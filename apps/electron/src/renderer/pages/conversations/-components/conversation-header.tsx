@@ -19,6 +19,7 @@
  * [OUTPUT]: 右侧渠道聊天通过headerActions注入列表Popover按钮；共用聊天标题/文件入口。
  * [OUTPUT]: 2026-10-14现行分离合同：员工主私聊右上角渠道入口，渠道详情保持只读来源与接入员工。
  * [OUTPUT]: bobo主聊天显示员工名，独立话题标题可在会话菜单中修改。
+ * [OUTPUT]: 聊天标题成员头像按当前员工的活动播放，单聊沿用成员资料入口。
  * [INPUT]: 最新会话/成员/资料快照、群组/员工配置、执行/渠道与文件入口、标题编辑与清理回调、统一 DropdownMenu 与成员资料浮层。
  * [OUTPUT]: 外部渠道仅显示接入员工与渠道信息入口，不呈现BOAI群成员管理。
  * [OUTPUT]: 聊天标题下拉菜单中的文件打开右侧详情；核心标题编辑及成员资料保持。
@@ -27,7 +28,7 @@
  */
 import { useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { cn } from 'cn'
-import type { Conversation, DigitalAgent, Resource } from '@boai/shared/domain'
+import type { Conversation, ConversationDetail, DigitalAgent, Resource } from '@boai/shared/domain'
 import { conversationSection, isChannelConversation, sortedConversations } from '@boai/shared/domain/conversation-list'
 import { isCoreConversation } from '@boai/shared/domain/core-agent'
 import { BookOpen, FolderOpen, List, MessageCircle, MoreHorizontal, Pencil, Settings, Trash2 } from '@/components/icons'
@@ -35,10 +36,11 @@ import { Button } from '@/components/ui/button'
 import { DropdownMenu, DropdownMenuContent, DropdownMenuGroup, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from '@/components/ui/dropdown-menu'
 import { Popover, PopoverContent, PopoverTitle, PopoverTrigger } from '@/components/ui/popover'
 import { ConversationHistoryDialog } from './conversation-history-dialog'
+import { employeeAvatarActivity } from './conversation-avatar'
 import { AgentInfoPopover } from './agent-info-popover'
 
 interface Props {
-  conversation: Conversation; busy: boolean
+  conversation: Conversation; busy: boolean; activeDetail?: ConversationDetail
   members: DigitalAgent[]; resources: Resource[]
   onDetails(): void
   onConfigureAgent(agent: DigitalAgent): void
@@ -81,7 +83,7 @@ export function ConversationTopics({ conversation, conversations, messageTimes, 
   </Popover>
 }
 
-export function ConversationHeader({ conversation, members, resources, busy, onDetails, onConfigureAgent, onEditTitle, onClear, onChannels, headerActions, onFiles, onKnowledge, onTasks }: Props) {
+export function ConversationHeader({ conversation, activeDetail, members, resources, busy, onDetails, onConfigureAgent, onEditTitle, onClear, onChannels, headerActions, onFiles, onKnowledge, onTasks }: Props) {
   const [clearing, setClearing] = useState(false)
   const [menuOpen, setMenuOpen] = useState(false)
   const pendingAction = useRef<(() => void) | null>(null)
@@ -102,9 +104,9 @@ export function ConversationHeader({ conversation, members, resources, busy, onD
   return <>
     <ConversationHeaderLayout title={title} titleGenerating={!coreMain && conversation.titleGenerating}>
         {headerActions}
-        {(conversation.kind === 'group' || channel) && <>
-          <div className="chat-members" aria-label={channel ? '接入员工' : '群聊成员'}>
-            {members.slice(0, 3).map(member => <AgentInfoPopover key={member.id} agent={member} resources={resources} placement="header" onConfigure={() => onConfigureAgent(member)} />)}
+        {members.length > 0 && <>
+          <div className="chat-members" aria-label={channel ? '接入员工' : conversation.kind === 'group' ? '群聊成员' : '会话员工'}>
+            {members.slice(0, 3).map(member => <AgentInfoPopover key={member.id} agent={member} activity={activeDetail ? employeeAvatarActivity(activeDetail, member.id) : undefined} resources={resources} placement="header" onConfigure={() => onConfigureAgent(member)} />)}
             {members.length > 3 && <Button variant="link" size="content" className="chat-members-more" aria-label={`打开${channel ? '渠道信息' : '群组设置'}，另有 ${members.length - 3} 位成员`} title={channel ? '渠道信息' : '群组设置'} onClick={event => { event.currentTarget.focus(); onDetails() }}>+{members.length - 3}</Button>}
           </div>
         </>}

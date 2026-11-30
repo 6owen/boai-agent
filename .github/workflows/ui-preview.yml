@@ -1,3 +1,7 @@
+# [INPUT]: PR head and screenshot target.
+# [OUTPUT]: Changed page and global screenshots from a standalone checkout.
+# [POS]: GitHub UI preview.
+# [PROTOCOL]: Update this header and the owning .folder.md when changed.
 # [OUTPUT]: Two PNGs per UI PR, one build: changed screen and fixed application smoke.
 name: UI preview
 
@@ -63,7 +67,6 @@ jobs:
         with:
           ref: ${{ needs.detect.outputs.sha }}
           path: pr
-          submodules: recursive
           persist-credentials: false
           allow-unsafe-pr-checkout: true
       - uses: pnpm/action-setup@v4

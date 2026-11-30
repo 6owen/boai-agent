@@ -1,6 +1,7 @@
 /*
  * [OUTPUT]: 已登记 gitlink 的 HEAD 与未提交源码同时影响构建和发布源码身份。
  * [OUTPUT]: 应用/开发编排外改使来源身份失效；部分构建清除旧全量资格且保留产物。
+ * [OUTPUT]: 子模块身份回归使用本地通用 Git 夹具。
  * [INPUT]: 独立Git工作目录、源码/技能源和实际构建文件。
  * [OUTPUT]: 应用外改拒绝；顶层安装包不影响身份，其他同名/近似目录仍校验，保留路径拒绝链接/文件。
  * [POS]: 开发/CI产物身份的真实文件负例，不启动应用。
@@ -131,13 +132,13 @@ it('CLI开发编排变化使旧构建身份失效', async () => {
 })
 
 it('子模块提交和未提交源码均影响构建身份，目录不会作为文件读取', async () => {
-  const sub = join(root, 'packages', 'avatar-motion')
+  const sub = join(root, 'packages', 'fixture-module')
   await mkdir(sub, { recursive: true })
   execFileSync('git', ['init', '-q'], { cwd: sub })
   await writeFile(join(sub, 'index.js'), 'export const value = 1')
   execFileSync('git', ['add', '--', 'index.js'], { cwd: sub })
   execFileSync('git', ['-c', 'user.name=Fixture', '-c', 'user.email=fixture@example.invalid', 'commit', '-qm', 'initial'], { cwd: sub })
-  execFileSync('git', ['-c', 'advice.addEmbeddedRepo=false', 'add', '--', 'packages/avatar-motion'], { cwd: root })
+  execFileSync('git', ['-c', 'advice.addEmbeddedRepo=false', 'add', '--', 'packages/fixture-module'], { cwd: root })
   execFileSync('git', ['-c', 'user.name=Fixture', '-c', 'user.email=fixture@example.invalid', 'commit', '-qm', 'pin submodule'], { cwd: root })
   const firstSource = await sourceIdentity(root)
   const first = await buildInputHash(root)

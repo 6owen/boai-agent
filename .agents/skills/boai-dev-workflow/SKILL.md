@@ -12,6 +12,7 @@ description: BOAI 日常开发、样式调整、Bug 修复和 PR 交付。按实
 [OUTPUT]: 2026-10-29新增boai-release共享技能，覆盖bumpp、本机候选/Release、下载与自动更新；普通开发转入发布须符合本次请求。
 [OUTPUT]: 2026-10-29用户明确调用git cpf时允许临时管理员检查例外，恢复记录和实际合并核验必需；普通交付保持。
 [OUTPUT]: 2026-10-29 PR录屏采用原生视频附件，独立发布凭据、缺配置及失败不得称在线播放。
+[OUTPUT]: 新开发检出直接安装独立依赖树。
 [INPUT]: 当前用户任务、独立worktree及Magpie Test/UI preview源码。
 [OUTPUT]: 工程测试与自动界面预览；撤销固定截图基准更新作为PR前置。
 [OUTPUT]: 任务worktree完成即回收；实际合并或最终提交archive存档二选一，编排会话负责子worktree。
@@ -39,7 +40,7 @@ description: BOAI 日常开发、样式调整、Bug 修复和 PR 交付。按实
 ## 开发与本地效果
 
 - 开始时核对用户要求、分支、status、remote、worktree；在独立功能worktree修改。main只同步实际合并提交，保留其他任务及未提交数据。
-- 需要运行代码才初始化子模块并安装独立依赖树：`git submodule update --init --recursive`、`pnpm install --frozen-lockfile --prefer-offline`。有效依赖直接复用；不把整个node_modules链接到另一worktree。纯文档不安装。
+- 需要运行代码时用 `pnpm install --frozen-lockfile --prefer-offline` 安装独立依赖树。有效依赖直接复用；不把整个node_modules链接到另一worktree。纯文档不安装。
 - 产品代码需要 Vitest 时，先运行 `pnpm test:changed --list` 确认选中的文件，再运行 `pnpm test:changed`。默认对比与 `origin/main` 的共同祖先，计入已提交、暂存和未暂存的改动，包括新文件。PR 目标分支不同则传对应基准引用。纯文档按上表检查。
 - 测试通过静态依赖关联。若样式、字符串读源码、动态加载或共享配置的测试漏选，用 `pnpm exec vitest run <相关测试文件>` 补跑并记录。选测为空要写清楚实际未执行；依赖 dist 的用例按对应构建前提准备。
 - 需要确认页面效果时，复用本任务已有预览或定向组件预览，截取受影响状态并实际看图。动画/连续交互按需短录屏；不为一个间距变化启动完整桌面流程、调用真实模型或反复录制无关页面。没有实际截图就不要声称看过效果。

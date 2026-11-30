@@ -5,6 +5,7 @@
  * [OUTPUT]: 跨目录但不形成文件环的业务依赖按逐方向清单核对，延迟和类型引用不计。
  * [OUTPUT]: 机器依赖图沿真实解析目标区分类型、静态/延迟、CommonJS 和公开重导出。
  * [OUTPUT]: 浏览器宿主入口经间接/延迟导入执行器或 Electron 也会在构建前被拒绝。
+ * [OUTPUT]: 使用 tokens 夹具验证公开导出与依赖方向。
  * [INPUT]: A minimal workspace using real package names, the build resolver and CI checker.
  * [OUTPUT]: Runtime cycles, manifest direction and private imports fail while type and lazy edges work.
  * [POS]: Contract tests for pnpm check:workspace without the application build.
@@ -21,29 +22,29 @@ it('checks package manifests and actual module initialization against the same d
   const scratch = resolve('.local')
   await mkdir(scratch, { recursive: true })
   const root = await mkdtemp(join(scratch, 'workspace-boundaries-'))
-  const avatar = join(root, 'packages/avatar-motion')
+  const tokens = join(root, 'packages/tokens')
   const app = join(root, 'apps/electron')
   const manifest = {
-    name: '@6owen/avatar-motion',
+    name: '@boai/tokens',
     exports: { '.': { types: './src/index.d.ts', default: './src/index.js' } },
   }
   const check = (...options: string[]) => execFileSync(process.execPath, ['scripts/check-workspace-boundaries.mjs', ...options], {
     cwd: root, stdio: 'pipe', encoding: 'utf8',
   })
   try {
-    for (const directory of [join(root, 'scripts'), join(app, 'src'), join(avatar, 'src')]) {
+    for (const directory of [join(root, 'scripts'), join(app, 'src'), join(tokens, 'src')]) {
       await mkdir(directory, { recursive: true })
     }
     for (const script of ['workspace-packages.mjs', 'runtime-module-dependencies.mjs', 'check-workspace-boundaries.mjs']) {
       await copyFile(resolve('scripts', script), join(root, 'scripts', script))
     }
     await writeFile(join(app, 'package.json'), JSON.stringify({
-      name: '@boai/electron', dependencies: { '@6owen/avatar-motion': 'workspace:*' },
+      name: '@boai/electron', dependencies: { '@boai/tokens': 'workspace:*' },
     }))
-    await writeFile(join(avatar, 'package.json'), JSON.stringify(manifest))
-    await writeFile(join(avatar, 'src/index.d.ts'), 'export type Frame = number')
-    await writeFile(join(avatar, 'src/index.js'), 'export const frame = 1')
-    await writeFile(join(app, 'src/main.ts'), "import '@6owen/avatar-motion'; import './view'; export type State = number")
+    await writeFile(join(tokens, 'package.json'), JSON.stringify(manifest))
+    await writeFile(join(tokens, 'src/index.d.ts'), 'export type Frame = number')
+    await writeFile(join(tokens, 'src/index.js'), 'export const frame = 1')
+    await writeFile(join(app, 'src/main.ts'), "import '@boai/tokens'; import './view'; export type State = number")
     const view = join(app, 'src/view.ts')
     await writeFile(view, "import { type State } from './main'; export const load = () => import('./main')")
     expect(check()).toContain('passed')
@@ -53,21 +54,21 @@ it('checks package manifests and actual module initialization against the same d
       files: { path: string; workspace: string; imports: { line: number; kind: string; specifier: string; target?: string }[] }[]
     }
     const report = graph()
-    expect(report.packages.find(item => item.name === '@boai/electron')?.dependencies).toEqual(['@6owen/avatar-motion'])
-    expect(report.packages.find(item => item.name === '@6owen/avatar-motion')?.exports['@6owen/avatar-motion']).toBe('packages/avatar-motion/src/index.js')
+    expect(report.packages.find(item => item.name === '@boai/electron')?.dependencies).toEqual(['@boai/tokens'])
+    expect(report.packages.find(item => item.name === '@boai/tokens')?.exports['@boai/tokens']).toBe('packages/tokens/src/index.js')
     expect(report.files.find(item => item.path === 'apps/electron/src/view.ts')?.imports).toEqual([
       { line: 1, kind: 'type', specifier: './main', target: 'apps/electron/src/main.ts' },
       { line: 1, kind: 'dynamic', specifier: './main', target: 'apps/electron/src/main.ts' },
     ])
-    await writeFile(view, "export * from '@6owen/avatar-motion'\nconst fs = require('node:fs')")
+    await writeFile(view, "export * from '@boai/tokens'\nconst fs = require('node:fs')")
     expect(graph().files.find(item => item.path === 'apps/electron/src/view.ts')?.imports).toEqual([
-      { line: 1, kind: 'reexport', specifier: '@6owen/avatar-motion', target: 'packages/avatar-motion/src/index.js' },
+      { line: 1, kind: 'reexport', specifier: '@boai/tokens', target: 'packages/tokens/src/index.js' },
       { line: 2, kind: 'require', specifier: 'node:fs' },
     ])
     await writeFile(view, "export * from './main'")
     expect(check).toThrow(/static import cycle: .*main\.ts -> .*view\.ts -> .*main\.ts/)
-    await writeFile(view, "import '@6owen/avatar-motion/src/index.js'")
-    expect(check).toThrow(/unresolved public export @6owen\/avatar-motion\/src\/index.js/)
+    await writeFile(view, "import '@boai/tokens/src/index.js'")
+    expect(check).toThrow(/unresolved public export @boai\/tokens\/src\/index.js/)
     await writeFile(view, '')
     const runtime = join(root, 'packages/runtime')
     await mkdir(join(runtime, 'src/adapters'), { recursive: true })
@@ -104,10 +105,10 @@ it('checks package manifests and actual module initialization against the same d
     await writeFile(third, '')
     expect(graph().runtimeModules).toEqual({ dependencies: { one: ['two'], three: [], two: ['three'] }, cycleGroups: [] })
 
-    await writeFile(join(avatar, 'package.json'), JSON.stringify({
+    await writeFile(join(tokens, 'package.json'), JSON.stringify({
       ...manifest, dependencies: { '@boai/electron': 'workspace:*' },
     }))
-    expect(check).toThrow(/forbidden dependency @6owen\/avatar-motion -> @boai\/electron/)
+    expect(check).toThrow(/forbidden dependency @boai\/tokens -> @boai\/electron/)
   } finally {
     await rm(root, { recursive: true, force: true })
   }

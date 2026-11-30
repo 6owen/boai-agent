@@ -156,8 +156,7 @@
     "@boai/desktop-plugin": "workspace:*",
     "agent-desktop": "1.1.0",
     "@boai/canvas-plugin": "workspace:*",
-    "@tldraw/tlschema": "5.6.0",
-    "@6owen/avatar-motion": "workspace:*"
+    "@tldraw/tlschema": "5.6.0"
   },
   "build": {
     "appId": "com.boai.agent",
