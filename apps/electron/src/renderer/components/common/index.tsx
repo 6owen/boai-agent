@@ -2,6 +2,7 @@
  * [OUTPUT]: ResourcePicker可提供独立详情入口，查看不切换勾选；网关就绪沿公开标识/真实凭据核对。
  * [OUTPUT]: Magpie本机公开标识和远程密钥分别判断已配置状态。
  * [OUTPUT]: 操作/加载/校验错误统一Sonner，页面不插入报错DOM；重试/核对等操作保持独立可用。
+ * [OUTPUT]: 员工头像支持按状态显示 WebP，下载或解码失败回退同一预设 PNG。
  * [INPUT]: React、图标、语义外观 token 与共享领域类型、统一 UI 基础组件与 Sonner 操作提示。
  * [OUTPUT]: useMutation和旧Banner错误统一使用Sonner，不渲染内联报错；状态提示与恢复操作独立保留，共用字段/头像/编辑框架与未保存守卫。
  * [POS]: apps/electron/src/renderer/components/common/index.tsx。
@@ -15,7 +16,7 @@ import { createContext, cloneElement, isValidElement, useCallback, useId, useCon
 import { ArrowRight, LoaderCircle, X } from '@/components/icons/index'
 import type { Connection, Resource } from '@boai/shared/domain'
 import type { AgentAvatar } from '@boai/shared/domain/avatars'
-import { avatarSource } from '@/assets/avatars'
+import { avatarSource, type AvatarMotionState } from '@/assets/avatars'
 import { ErrorToast, showErrorToast } from './error-feedback'
 export { ErrorToast, showErrorToast } from './error-feedback'
 
@@ -34,9 +35,9 @@ export function useDirty(value: unknown) {
   useEffect(() => () => guard.setDirty(false), [guard.setDirty])
   return () => { initial.current = serialized; guard.setDirty(false) }
 }
-export function Avatar({ name, color = colors[0], small = false, avatar, seed = name }: { name: string; color?: string; small?: boolean; avatar?: AgentAvatar; seed?: string }) {
-  const source = avatarSource(avatar, seed), [failedSource, setFailedSource] = useState<string | null>(null)
-  return <span className={`avatar${small ? ' small' : ''}`} style={{ background: avatar?.kind === 'image' && failedSource !== source ? `${color}18` : 'transparent', '--avatar-color': color } as CSSProperties} aria-hidden="true"><img src={failedSource === source ? avatarSource(undefined, seed) : source} alt="" draggable={false} onError={() => setFailedSource(source)} /></span>
+export function Avatar({ name, color = colors[0], small = false, avatar, seed = name, motion }: { name: string; color?: string; small?: boolean; avatar?: AgentAvatar; seed?: string; motion?: AvatarMotionState }) {
+  const source = avatarSource(avatar, seed, motion), [failedSource, setFailedSource] = useState<string | null>(null)
+  return <span className={`avatar${small ? ' small' : ''}`} style={{ background: avatar?.kind === 'image' && failedSource !== source ? `${color}18` : 'transparent', '--avatar-color': color } as CSSProperties} aria-hidden="true"><img src={failedSource === source ? avatarSource(avatar?.kind === 'image' ? undefined : avatar, seed) : source} alt="" draggable={false} onError={() => setFailedSource(source)} /></span>
 }
 export function Banner({ children, kind = 'error', onClose }: { children: ReactNode; kind?: 'error' | 'notice'; onClose?: () => void }) {
   if (kind === 'error') return <ErrorToast onClose={onClose}>{children}</ErrorToast>

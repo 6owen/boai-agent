@@ -10,7 +10,7 @@ description: BOAI Agent 项目的开发与交付统一入口。处理 dev/build�
 [OUTPUT]: test:changed 按 Git 变更选择本地 Vitest；开发 Agent 在 UI PR 正文指定受影响的界面状态。
 [OUTPUT]: 每个 UI PR 回填改动页面和全局主界面各一张截图，云端全量 Vitest 仅在 release 的 main 验证中执行。
 [OUTPUT]: 2026-11-17小改动按影响验证，普通PR交付不默认等待CI；实际分流归boai-dev-workflow与test-ci-plan。
-[OUTPUT]: 2026-11-16开发检出需初始化固定版本avatar-motion子模块，之后沿原pnpm安装/构建。
+[OUTPUT]: 开发检出直接安装 pnpm 依赖，员工头像的生成工具仅在导出时使用。
 [OUTPUT]: 2026-11-13新增test:ui:behavior构建后三项UI行为入口，工程Test与预览完成度边界见Git/CI技能。
 [OUTPUT]: 2026-11-10macOS打包排除调试映射、类型声明及依赖测试文档；浏览器/桌面CLI按目标架构保留Mac程序、helper与校验文件。
 [OUTPUT]: macOS arm64打包只分发DuckDB的arm64切片；暂停的语音识别引擎排除在发布包外。
@@ -57,7 +57,6 @@ Node与pnpm统一沿`package.json.engines`及`packageManager`，目前为Node `>
 新worktree需要运行代码时使用独立依赖树：
 
 ```sh
-git submodule update --init --recursive
 pnpm install --frozen-lockfile --prefer-offline
 ```
 

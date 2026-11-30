@@ -4,7 +4,7 @@
 [OUTPUT]: 开发默认提 PR 并开启自动合并；先看截图时保存实际文件并返回绝对路径。
 [OUTPUT]: 本地按 Git 变更运行 Vitest，UI PR 回填目标状态和全局主界面截图。
 [OUTPUT]: 2026-11-17本地按影响验证；PR Test分文档/前端/完整，普通交付不等待CI。
-[OUTPUT]: 2026-11-16开发检出需初始化固定版本avatar-motion子模块，之后沿原pnpm安装/构建。
+[OUTPUT]: 开发检出直接安装 pnpm 依赖，员工头像的生成工具仅在导出时使用。
 [OUTPUT]: 2026-11-13 test:ui:behavior在构建后验证固定三项UI行为，输出报告/截图/trace并接入Test。
 [OUTPUT]: 2026-11-10macOS打包排除调试映射、类型声明及依赖测试文档；浏览器/桌面CLI按目标架构保留Mac程序、helper与校验文件。
 [OUTPUT]: arm64安装包签名前裁剪DuckDB，暂停的语音引擎只保留在开发依赖中。
@@ -19,7 +19,7 @@
 
 ## 1. 环境和依赖
 
-首次检出或子模块提交变化后，先执行 `git submodule update --init --recursive`，取得固定版本的 `packages/avatar-motion` 独立public角色工具包，再安装依赖。
+首次检出直接安装 pnpm 依赖。重新生成数字员工头像时按 [generate-avatar](../../generate-avatar/SKILL.md) 准备专用工具。
 
 | 内容 | 当前实现与核对位置 |
 | --- | --- |

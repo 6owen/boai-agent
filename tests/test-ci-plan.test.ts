@@ -1,4 +1,5 @@
 /*
+ * [OUTPUT]: 普通检出即可运行 PR 与完整 Test。
  * [INPUT]: PR/manual events, a real temporary Git repository and actual workflow steps.
  * [OUTPUT]: Daily PRs cannot silently run build/UI/Vitest; explicit full runs and failing checks remain enforced.
  * [POS]: Lean CI routing regressions, no Electron or model calls.
@@ -52,7 +53,7 @@ it('ordinary PR execution excludes all expensive commands, while full dispatch k
   const smoke = steps.find((step: { name?: string }) => step.name === 'Global screenshot smoke')
   expect(smoke.run).toContain('--grep @global-screenshot')
   expect(smoke['continue-on-error']).toBe(true)
-  expect(commands('full')).toEqual([...commands('checks'), 'pnpm build', smoke.run, 'pnpm --filter @6owen/avatar-motion test', 'pnpm test'])
+  expect(commands('full')).toEqual([...commands('checks'), 'pnpm build', smoke.run, 'pnpm test'])
   expect(workflow.jobs.test.if).toContain("github.ref == 'refs/heads/main'")
   expect(workflow.jobs.required.needs).toEqual(['test'])
   const gate = workflow.jobs.required.steps[0].run

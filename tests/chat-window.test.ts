@@ -2,8 +2,7 @@
 /*
  * [OUTPUT]: 渠道读尾页期间只接受本会话实时正文；迟到旧页和手动取消仍有独立保护。
  * [OUTPUT]: 恢复已挂载的同一会话时跳过消息入场，新会话就绪仍有过渡。
- * [OUTPUT]: 单聊预置角色的动画画布与预览入口已下线，静态头像与会话操作仍可用。
- * [OUTPUT]: 2026-11-16聊天窗口夹具补完整matchMedia订阅和独立WebGL播放器替身，原聊天/减少动态断言保持。
+ * [OUTPUT]: 单聊标题按状态展示内置员工头像，历史消息保持 PNG。
  * [OUTPUT]: 2026-11-09任务入口夹具改从标题菜单打开，继续保留主聊天/草稿断言；本轮按用户要求未运行。
  * [OUTPUT]: 主聊天忙碌时消息立即展示且不挂载待发队列；仅任务会话提供队列操作。
  * [OUTPUT]: 恢复任务按钮仅请求右侧导航，主聊天编辑器/消息DOM与草稿保持。
@@ -34,15 +33,6 @@ import type { ChatDraft } from '../apps/electron/src/renderer/pages/conversation
 import { ChannelsTab, type ChannelChatWindow } from '../apps/electron/src/renderer/components/detail-panel/channels-tab'
 
 vi.mock('../apps/electron/src/renderer/pages/conversations/-components/composer-toolbar', () => ({ ComposerToolbar: ({ onSteer }: { onSteer?: () => void }) => onSteer ? h('button', { onClick: onSteer, 'data-test-steer': true }, '补充到当前执行') : null }))
-vi.mock('@6owen/avatar-motion', () => ({
-  characters: { ox: {}, tiger: {}, rabbit: {} },
-  AvatarPlayer: class {
-    setInput() {}
-    setActive() {}
-    resize() {}
-    dispose() {}
-  },
-}))
 const mediaQuery = (matches = false) => ({ matches, addEventListener: vi.fn(), removeEventListener: vi.fn() })
 let host: HTMLDivElement, root: Root, props: ChatViewProps
 const resizeObservers = new Set<{ targets: Set<Element>; callback: ResizeObserverCallback }>()
@@ -80,7 +70,7 @@ beforeEach(() => {
 afterEach(async () => { await act(async () => root.unmount()); host.remove(); vi.clearAllTimers(); vi.useRealTimers(); vi.unstubAllGlobals(); vi.restoreAllMocks() })
 const render = () => act(async () => root.render(h(ChatView, props)))
 
-it('keeps the static avatar and chat actions while character animation is offline', async () => {
+it('uses the current employee loop in the chat header and a poster on historical replies', async () => {
   props.snapshot.agents[0].avatar = { kind: 'preset', id: 'fox' }
   const message = props.detail!.messages[0]
   message.senderType = 'agent'
@@ -90,7 +80,11 @@ it('keeps the static avatar and chat actions while character animation is offlin
   expect(host.querySelector('.chat-header [aria-label="会话操作"]')).not.toBeNull()
   expect(host.querySelector('[aria-label="预览角色动画"]')).toBeNull()
   expect(host.querySelector('canvas[aria-label="角色动画"]')).toBeNull()
-  expect(host.querySelector('.messages img[src*="ox"]')).not.toBeNull()
+  expect(host.querySelector('.chat-header img')?.getAttribute('src')).toContain('fox-idle.webp')
+  expect(host.querySelector('.messages img')?.getAttribute('src')).toContain('fox-poster.png')
+  props.pageActive = false
+  await render()
+  expect(host.querySelector('.chat-header img')?.getAttribute('src')).toContain('fox-poster.png')
 })
 
 it('gives text and files separate toolbar anchors on a single message and opens the original preview', async () => {

@@ -1,4 +1,7 @@
-# [OUTPUT]: Lightweight PR checks; full Vitest is dispatched on main for release.
+# [INPUT]: PR or main release dispatch and the repository checkout.
+# [OUTPUT]: Lightweight PR checks and full Vitest on main for release.
+# [POS]: GitHub engineering checks.
+# [PROTOCOL]: Update this header and the owning .folder.md when changed.
 name: Test
 on:
   pull_request:
@@ -17,7 +20,6 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          submodules: recursive
           fetch-depth: 2
       - name: Select Test scope
         id: scope
@@ -59,8 +61,6 @@ jobs:
           path: ${{ runner.temp }}/global-screenshot/global.png
           retention-days: 7
           if-no-files-found: ignore
-      - run: pnpm --filter @6owen/avatar-motion test
-        if: steps.scope.outputs.mode == 'full'
       - run: pnpm test
         if: steps.scope.outputs.mode == 'full'
       - name: Test scope evidence

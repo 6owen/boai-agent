@@ -1,4 +1,5 @@
 <!--
+[OUTPUT]: 历史角色包引用指向当次审查的固定提交。
 [INPUT]: 父仓库和角色子模块的 Git 树、实际运行的工程检查及定向测试。
 [OUTPUT]: 包级覆盖矩阵、检查命令、已知失败与未验证范围。
 [POS]: ai-docs/code-review/docs/09-coverage-and-checks.md。
@@ -18,7 +19,7 @@
 | [apps/cli](../../../apps/cli) | 12 | [06](06-contracts-cli.md) |
 | [apps/design-docs](../../../apps/design-docs) | 45 | [04](04-interface.md) |
 | [apps/electron](../../../apps/electron) | 492 | [03](03-desktop.md)、[04](04-interface.md) |
-| [packages/avatar-motion](../../../packages/avatar-motion) | 6 | [04](04-interface.md) |
+| [packages/avatar-motion](https://github.com/6owen/avatar-motion/tree/0d756e3123984e077b159f78db0e856c66c6519d) | 6 | [04](04-interface.md) |
 | [packages/browser-plugins](../../../packages/browser-plugins) | 1 | [07](07-plugins.md) |
 | [packages/canvas-plugin](../../../packages/canvas-plugin) | 8 | [07](07-plugins.md) |
 | [packages/desktop-plugin](../../../packages/desktop-plugin) | 2 | [07](07-plugins.md) |

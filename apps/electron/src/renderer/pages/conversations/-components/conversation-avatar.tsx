@@ -1,79 +1,102 @@
 /*
- * [INPUT]: Current employee preset, host conversation/activity inputs and explicit preview controls.
- * [OUTPUT]: Lazy independent OpenAvatar player; hidden/reduced-motion pause, static fallback and full cleanup.
- * [POS]: Chat avatar host; no OS activity collection, TTS or employee state mutations.
- * [PROTOCOL]: Update Header and owning .folder.md when changed.
+ * [INPUT]: 当前会话、员工与真实运行/轮次状态，窗口可见性和减少动态偏好。
+ * [OUTPUT]: 员工自己的状态 WebP，终态播放一轮后恢复空闲，隐藏或减少动态时使用 PNG。
+ * [POS]: 聊天中的数字员工头像展示。
+ * [PROTOCOL]: 一旦本文件变化，必须同步更新 Header，并上浮检查所属目录 .folder.md。
  */
-import { useEffect, useRef, useState } from 'react'
-import type { DigitalAgent } from '@boai/shared/domain'
-import { defaultAvatar } from '@boai/shared/domain/avatars'
-import type { AvatarInput, AvatarPlayer } from '@6owen/avatar-motion'
-import { avatarImages } from '@/assets/avatars'
-import { Avatar, showErrorToast } from '@/components/common'
-import { SelectField } from '@/components/ui/select-field'
-import { Button } from '@/components/ui/button'
-import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/dialog'
-import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
+import { useEffect, useState, useSyncExternalStore } from 'react'
+import type { AgentRun, ConversationDetail, DigitalAgent, DiscussionTurn } from '@boai/shared/domain'
+import type { AvatarMotionState } from '@/assets/avatars'
+import { Avatar } from '@/components/common'
+import { byCreatedAt } from '../activity'
 
-const presets = { fox: 'ox', cat: 'tiger', rabbit: 'rabbit' } as const
-const states = ['idle', 'listening', 'thinking', 'speaking'] as const
-const activities = ['', 'searching', 'working', 'waiting', 'error', 'done', 'sleeping'] as const
-const userActivities = ['', 'coding', 'writing', 'reading', 'browsing', 'designing', 'form-filling', 'chatting', 'meeting', 'watching', 'listening-music', 'gaming', 'away']
-type Preset = keyof typeof presets
+export interface AvatarActivity { state: AvatarMotionState; until?: number }
+const idle: AvatarActivity = { state: 'idle' }
 
-function AvatarCanvas({ preset, input, active, large = false, playerRef }: { preset: Preset; input: AvatarInput; active: boolean; large?: boolean; playerRef?: { current: AvatarPlayer | null } }) {
-  const canvas = useRef<HTMLCanvasElement>(null), player = useRef<AvatarPlayer | null>(null)
-  const latest = useRef({ input, active }); latest.current = { input, active }
-  const [failed, setFailed] = useState(false)
-  useEffect(() => {
-    let live = true, observer: ResizeObserver | undefined
-    const reduced = matchMedia('(prefers-reduced-motion: reduce)')
-    const visible = () => player.current?.setActive(latest.current.active && !document.hidden && !reduced.matches)
-    document.addEventListener('visibilitychange', visible); reduced.addEventListener('change', visible)
-    void import('@6owen/avatar-motion').then(({ AvatarPlayer, characters }) => {
-      if (!live || !canvas.current) return
-      const instance = new AvatarPlayer(canvas.current, characters[presets[preset]], { quality: 'low', pixelRatio: 1, roomForEffects: large })
-      player.current = instance
-      if (playerRef) playerRef.current = instance
-      instance.setInput(latest.current.input)
-      observer = new ResizeObserver(() => instance.resize())
-      observer.observe(canvas.current)
-      instance.resize(); visible()
-    }).catch(error => { if (live) { setFailed(true); showErrorToast(String(error)) } })
-    return () => {
-      live = false; observer?.disconnect(); document.removeEventListener('visibilitychange', visible); reduced.removeEventListener('change', visible)
-      player.current?.dispose(); player.current = null
-      if (playerRef) playerRef.current = null
-    }
-  }, [preset, large, playerRef])
-  useEffect(() => {
-    player.current?.setInput(input)
-    player.current?.setActive(active && !document.hidden && !matchMedia('(prefers-reduced-motion: reduce)').matches)
-  }, [input, active])
-  return failed ? <img src={avatarImages[preset]} alt="" className={large ? 'mx-auto h-64 object-contain' : 'size-8 object-contain'} /> : <canvas ref={canvas} className={large ? 'block h-64 w-full' : 'block size-8'} aria-label="角色动画" />
+function terminal(state: 'blocked' | 'done', finishedAt?: string): AvatarActivity {
+  if (!finishedAt) return idle
+  const until = Date.parse(finishedAt) + (state === 'blocked' ? 3600 : 5400)
+  return Number.isFinite(until) ? { state, until } : idle
 }
 
-export function ConversationAvatar({ employee, input, active }: { employee: DigitalAgent; input: AvatarInput; active: boolean }) {
-  const [open, setOpen] = useState(false), [manual, setManual] = useState<AvatarInput | null>(null)
-  const preview = useRef<AvatarPlayer | null>(null)
-  const preset = employee.avatar?.kind === 'preset' ? employee.avatar.id : defaultAvatar(employee.id)
-  if (employee.avatar?.kind === 'image' || !(preset in presets)) return null
-  const id = preset as Preset, value = manual ?? input
-  const update = (patch: AvatarInput) => setManual({ ...value, ...patch })
-  return <>
-    <Tooltip><TooltipTrigger render={<Button variant="ghost" size="icon-sm" aria-label="预览角色动画" onClick={() => setOpen(true)} />}>
-      {active && !open ? <AvatarCanvas preset={id} input={input} active={active} /> : <Avatar name={employee.name} avatar={employee.avatar} seed={employee.id} />}
-    </TooltipTrigger><TooltipContent>角色动画</TooltipContent></Tooltip>
-    <Dialog open={active && open} onOpenChange={setOpen}><DialogContent className="sm:max-w-[560px]">
-      <DialogHeader><DialogTitle>{employee.name}</DialogTitle><DialogDescription className="sr-only">角色动画预览；默认跟随当前会话，也可手动触发状态和动作。</DialogDescription></DialogHeader>
-      {open && <AvatarCanvas preset={id} input={value} active={active} large playerRef={preview} />}
-      <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
-        <label className="grid gap-2 text-sm">Conversation<SelectField aria-label="Conversation" value={value.state ?? 'idle'} onValueChange={state => update({ state: state as AvatarInput['state'], voice: state === 'speaking' ? 0.6 : 0 })} options={states.map(value => ({ value, label: value }))} /></label>
-        <label className="grid gap-2 text-sm">Agent activity<SelectField aria-label="Agent activity" value={value.activity ?? ''} onValueChange={activity => update({ activity: activity as AvatarInput['activity'] || null })} options={activities.map(value => ({ value, label: value || 'none' }))} /></label>
-        <label className="grid gap-2 text-sm">Your activity<SelectField aria-label="Your activity" value={value.userActivity ?? ''} onValueChange={userActivity => update({ userActivity: userActivity || null })} options={userActivities.map(value => ({ value, label: value || 'none' }))} /></label>
-      </div>
-      <div className="flex flex-wrap gap-2" role="group" aria-label="Once">{['nod', 'hop', 'spin', 'wiggle'].map(motion => <Button key={motion} variant="secondary" size="sm" onClick={() => { preview.current?.playOnce(motion) }}>{motion}</Button>)}</div>
-      <Button variant="ghost" size="sm" disabled={!manual} onClick={() => { preview.current?.stopMotion(); setManual(null) }}>跟随会话</Button>
-    </DialogContent></Dialog>
-  </>
+export function runAvatarActivity(run: AgentRun): AvatarActivity {
+  switch (run.status) {
+    case 'queued': return { state: 'thinking' }
+    case 'running': return { state: run.phase === 'decision' || run.phase === 'coordination' ? 'thinking' : 'working' }
+    case 'waiting_approval': return { state: 'waiting' }
+    case 'failed':
+    case 'interrupted': return terminal('blocked', run.finishedAt)
+    case 'completed':
+      if (run.disposition === 'waiting' || run.disposition === 'blocked') return { state: run.disposition }
+      if (run.disposition === 'progress' || run.disposition === 'no_progress') return idle
+      return terminal('done', run.finishedAt)
+    case 'cancelled': return idle
+  }
+}
+
+function turnAvatarActivity(turn: DiscussionTurn): AvatarActivity {
+  switch (turn.status) {
+    case 'queued':
+    case 'evaluating': return { state: 'thinking' }
+    case 'executing':
+    case 'responding': return { state: 'working' }
+    case 'waiting_user': return { state: 'waiting' }
+    case 'budget_exhausted':
+    case 'failed':
+    case 'interrupted': return terminal('blocked', turn.finishedAt)
+    case 'completed': return terminal('done', turn.finishedAt)
+    case 'cancelled': return idle
+  }
+}
+
+export function employeeAvatarActivity(detail: ConversationDetail, employeeId: string): AvatarActivity {
+  const room = detail.conversation
+  const runs = detail.runs.filter(run => run.conversationId === room.id && run.agentId === employeeId && run.phase !== 'memory')
+    .sort((a, b) => byCreatedAt(b, a))
+  const live = runs.find(run => run.status === 'waiting_approval') ?? runs.find(run => run.status === 'running') ?? runs.find(run => run.status === 'queued')
+  if (live) return runAvatarActivity(live)
+  if (detail.messages.some(message => message.conversationId === room.id && message.senderType === 'agent' && message.senderId === employeeId && message.status === 'streaming')) {
+    return { state: 'working' }
+  }
+  const latest = runs[0]
+  const result = latest && latest.phase !== 'decision' ? runAvatarActivity(latest) : idle
+  // A room-wide turn without an employee assignment is evidence for a direct chat only.
+  if (room.kind === 'direct' && room.agentIds[0] === employeeId) {
+    const turn = detail.turns?.filter(turn => turn.conversationId === room.id && !turn.queueRemoved).sort((a, b) => byCreatedAt(b, a))[0]
+    if (turn && (!latest || latest.turnId === turn.id || turn.createdAt >= latest.createdAt)) {
+      if (turn.id === latest?.turnId && turn.status === 'completed' && latest.disposition) return result
+      return turnAvatarActivity(turn)
+    }
+  }
+  if (detail.decisions?.some(decision => decision.agentId === employeeId && decision.userQuestion && !decision.userQuestion.answeredMessageId &&
+    detail.turns?.some(turn => turn.id === decision.turnId && turn.conversationId === room.id && turn.status === 'waiting_user'))) {
+    return { state: 'waiting' }
+  }
+  return result
+}
+
+const reducedMotion = () => window.matchMedia?.('(prefers-reduced-motion: reduce)')
+const canAnimate = () => !document.hidden && !reducedMotion()?.matches
+function subscribeToVisibility(changed: () => void) {
+  const media = reducedMotion()
+  media?.addEventListener('change', changed)
+  document.addEventListener('visibilitychange', changed)
+  return () => {
+    media?.removeEventListener('change', changed)
+    document.removeEventListener('visibilitychange', changed)
+  }
+}
+
+export function ConversationAvatar({ employee, activity }: { employee: DigitalAgent; activity: AvatarActivity }) {
+  const visible = useSyncExternalStore(subscribeToVisibility, canAnimate, () => false)
+  const [expired, setExpired] = useState<number>()
+  const { state, until } = activity
+  const playingTerminal = until !== undefined && until > Date.now() && expired !== until
+  useEffect(() => {
+    if (!visible || !playingTerminal || until === undefined) return
+    const timer = window.setTimeout(() => setExpired(until), Math.max(0, until - Date.now()))
+    return () => window.clearTimeout(timer)
+  }, [visible, playingTerminal, until])
+  const current = until !== undefined && !playingTerminal ? 'idle' : state
+  return <Avatar name={employee.name} avatar={employee.avatar} seed={employee.id} color={employee.color} motion={visible ? current : undefined} />
 }

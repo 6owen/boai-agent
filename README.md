@@ -27,6 +27,7 @@
 [OUTPUT]: 2026-10-29 官方文件浏览器包、目录入口及相关构建/测试合同；JSON例外package.json增加包依赖及lint范围。
 [OUTPUT]: 根目录UI_TEST_CI.md提供日常UI修改、PR检查、合并与worktree收尾用法入口。
 [OUTPUT]: 2026-10-28按Magpie拆为Test与DeepSeek UI preview；固定PNG基准退出PR门禁，旧说明仅作历史，实际运行见22组03。
+[OUTPUT]: 数字员工头像直接读取 PNG 与按状态选择的 WebP，生成入口归仓库 Skill。
 [INPUT]: 现有产品能力、源码启动命令与resources/readme中的真实Electron界面截图。
 [OUTPUT]: 2026-10-27 GitHub产品展示首页；历史开发记录完整归档至ai-docs/2026-10-27-README历史开发记录.md。
 [POS]: 仓库公开介绍与使用入口；功能状态见各专题，开发规约真源为AGENTS.md。
@@ -101,7 +102,7 @@ BOAI 是一款本地优先的数字员工桌面应用。在熟悉的聊天界面
 准备 Node.js **22.13+**、pnpm **10**。macOS / Linux 源码构建还需要支持 Rust edition 2024 的 Rust / Cargo。
 
 ```sh
-git clone --recurse-submodules https://github.com/6owen/boai-agent.git
+git clone https://github.com/6owen/boai-agent.git
 cd boai-agent
 pnpm install
 pnpm dev
@@ -117,7 +118,7 @@ pnpm dev
 
 ## 开发与文档
 
-角色动画包独立维护于 [6owen/avatar-motion](https://github.com/6owen/avatar-motion)，通过 `packages/avatar-motion` 子模块固定引用。首次检出或更新后先执行 `git submodule update --init --recursive`，再按下方流程安装依赖。
+21 款数字员工头像随应用离线分发。通讯录与历史消息显示 PNG，活跃聊天按员工状态切换 WebP。生成新头像或重建小老虎等内置预设时，使用仓库开发技能。[数字员工头像生成](.agents/skills/generate-avatar/SKILL.md)
 
 本批 Issue 的实现与验证记录见 [2026-11-16 交付记录](ai-docs/implementation/2026-11-16-issues-141-150.md)。
 
