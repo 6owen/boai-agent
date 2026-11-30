@@ -1,6 +1,6 @@
 /*
  * [INPUT]: Validated avatar definition, Fluffy, and optional baked coat / face finish.
- * [OUTPUT]: Deterministic transparent portrait or loop frame using upstream state transitions.
+ * [OUTPUT]: Transparent overscan for the portrait and state loops, including ribbons outside the body.
  * [POS]: Headless export page, bundled only by the repository skill.
  * [PROTOCOL]: Update this header and the owning .folder.md when changed.
  */
@@ -46,11 +46,12 @@ window.prepareAvatar = async ({ definition, color, print, finish }) => {
         motionBlend: { from: { state, age: exit - entry }, t: moodProgress((time - exit) * 1000) } })
     }
 
-    const inner = Math.round(size * .8)
-    const pad = Math.round((size - inner) / 2)
-    paintCanvas(surface, liveFrame(definition, pose), inner, color, '#201817', coat)
-    if (tile.width !== size) tile.width = tile.height = size
-    context.clearRect(0, 0, size, size)
+    // The camera is applied at export. Capture beyond the model viewport for the celebration ribbons.
+    const pad = Math.ceil(size / 2)
+    const extent = size + 2 * pad
+    paintCanvas(surface, liveFrame(definition, pose), size, color, '#201817', coat)
+    if (tile.width !== extent) tile.width = tile.height = extent
+    context.clearRect(0, 0, extent, extent)
     context.drawImage(surface.canvas, pad + surface.left, pad + surface.top)
     return tile.toDataURL('image/png').split(',')[1]
   }

@@ -1,4 +1,5 @@
 /*
+ * [OUTPUT]: 聊天标题与顶栏不显示成员头像，员工资料从消息头像或群配置打开。
  * [OUTPUT]: 草稿往返后以真实全选/Backspace清空原子编辑器，原点名清空断言保留并核空正文/引用已移除；不以fill返回替代用户编辑结果。
  * [OUTPUT]: 命令完成不冒充交付同时核对原Work状态及该真实完成Run Card，旧任务卡不计当前覆盖。
  * [OUTPUT]: 共用定位辅助核对固定身份/焦点；运行定位限定右侧真实Card，避免虚拟容器同run属性重复；窄窗保持原严格不重叠关系，等待实际布局完成。
@@ -11,7 +12,7 @@
  * [OUTPUT]: 前两核心迁现行文件标签/执行过程；其余历史专项仍含退役任务与产物等入口，保留失败待T3逐项迁移，不冒称已验。
  * [OUTPUT]: 可选功能审阅留存原消息批准前后、真实命令原件与单次执行/未冒充交付事实。
  * [INPUT]: 单聊/群聊中文场景、单行群名与可点击成员入口、只读文件预览的折叠来源记录、真实 Electron 与隔离历史/离线模型支撑。
- * [OUTPUT]: 用浏览器原生Range建立待替换文字选区，避免操作系统导航键差异；实际姓名点击仍断言原选区替换与光标连续输入； 单聊/群聊头像真实资料无启用标签，按展开状态区分当前资料浮层与退出动画；资料底部直接进入对应员工可编辑配置并关闭浮层、复用记忆页的同一标签切回配置、关闭后头像恢复焦点且可再打开；群消息和标题指定不同成员不误开首人或群配置；同卡片与消息工具条、表情持久回执/引用草稿/复制/真实 Trace 和主题窄窗交互；长历史新消息不抢滚动且无旧式新消息悬浮返回按钮；D6提供显式阅读导航；Markdown真实应用内预览后显式外开并保留原路径/任务标签；本人头像靠右与当前个人资料名称；composer 姓名提及恢复实际 DOM 选区/连续点名/续写和选中替换，行内节点/草稿、提及/IME/空结果防误发；用户整组镜像且正文左对齐、员工靠左、渐隐标题、文件/工作、跨会话草稿、键盘及真实命令审批断言。
+ * [OUTPUT]: 用浏览器原生Range建立待替换文字选区，避免操作系统导航键差异；实际姓名点击仍断言原选区替换与光标连续输入； 单聊/群聊头像真实资料无启用标签，按展开状态区分当前资料浮层与退出动画；资料底部进入通讯录对应员工的可编辑资料、返回聊天沿原头像重新打开、Escape 后焦点回到头像；群消息和群配置分别打开指定成员；同卡片与消息工具条、表情持久回执/引用草稿/复制/真实 Trace 和主题窄窗交互；长历史新消息不抢滚动且无旧式新消息悬浮返回按钮；D6提供显式阅读导航；Markdown真实应用内预览后显式外开并保留原路径/任务标签；本人头像靠右与当前个人资料名称；composer 姓名提及恢复实际 DOM 选区/连续点名/续写和选中替换，行内节点/草稿、提及/IME/空结果防误发；用户整组镜像且正文左对齐、员工靠左、渐隐标题、文件/工作、跨会话草稿、键盘及真实命令审批断言。
  * [POS]: 单聊/群聊共享交互 E2E；不改写生产 DOM 或模拟业务响应。
  * [PROTOCOL]: 一旦本文件变化，必须同步更新 Header，并上浮检查所属目录 .folder.md。
  */
@@ -49,7 +50,8 @@ Then('群聊我的发言靠右员工靠左且文件归属明确', async ({ runti
   await expect(page.locator('.group-chat')).toBeVisible()
   await expect(page.locator('.chat-heading')).toHaveText('产品讨论组')
   await expect(page.locator('.chat-heading p')).toHaveCount(0)
-  await expect(page.locator('.chat-members').getByRole('button', { name: /^查看 .+ 的资料$/ })).toHaveCount(3)
+  await expect(page.locator('.chat-header .avatar')).toHaveCount(0)
+  await expect(page.locator('.global-toolbar .toolbar-conversation-identity')).toHaveCount(0)
   await page.locator('.messages').evaluate(element => { element.scrollTop = 0 })
   const user = await page.locator('#message-history-user .message-main').boundingBox(), agent = await page.locator('#message-history-research .message-main').boundingBox()
   const userCard = await page.locator('#message-history-user .message-card').boundingBox()
@@ -121,7 +123,7 @@ Then('引用点名草稿在切换会话后保留', async ({ runtime }) => {
   expect(directAvatar!.x).toBeGreaterThanOrEqual(directBody!.x + directBody!.width)
   expect(await page.locator('#message-history-direct-user .message-card').evaluate(element => getComputedStyle(element).backgroundColor)).not.toBe('rgba(0, 0, 0, 0)')
   await expect.poll(() => inputText(input)).toBe('')
-  await page.getByRole('button', { name: /产品讨论组/ }).click()
+  await page.locator('.conversation-list-container').getByRole('button', { name: /产品讨论组/ }).click()
   await expect.poll(() => inputText(input)).toBe(draft)
   await expect(page.locator('.reply-preview')).toContainText('回复 研究员')
   await expect(page.locator('.chat-composer .composer-mention-tag')).toHaveText('@写手')
@@ -291,7 +293,7 @@ Then('表情回应可选择撤销且重启后保留', async ({ runtime, groupDes
   await page.keyboard.press('Escape')
   await expect(row.getByRole('button', { name: '回应 写手 的消息', exact: true })).toBeFocused()
   await runtime.restart()
-  await runtime.page.getByRole('button', { name: /产品讨论组/ }).click()
+  await runtime.page.locator('.conversation-list-container').getByRole('button', { name: /产品讨论组/ }).click()
   const restored = runtime.page.locator('#message-history-note')
   await expect(restored.getByRole('button', { name: '取消赞回应，我', exact: true })).toBeVisible()
   expect(groupDesign.fixture!.state.calls).toBe(calls)
@@ -511,7 +513,7 @@ When('用户打开员工单聊并完成一轮真实回复', async ({ runtime, gr
 Then('单聊头像资料和消息卡片与群聊保持一致', async ({ runtime, groupDesign }) => {
   const page = runtime.page
   const cardStyle = (card: Locator) => card.evaluate(element => { const style = getComputedStyle(element); return { padding: style.padding, radius: style.borderRadius, background: style.backgroundColor, shadow: style.boxShadow } })
-  await page.getByRole('button', { name: /产品讨论组/ }).click()
+  await page.locator('.conversation-list-container').getByRole('button', { name: /产品讨论组/ }).click()
   const groupStyle = await cardStyle(page.locator('#message-history-research .message-card'))
   await page.getByRole('button', { name: /与研究员对话/ }).click()
   const row = page.locator(`#message-${groupDesign.directReplyId}`)
@@ -530,44 +532,39 @@ Then('单聊头像资料和消息卡片与群聊保持一致', async ({ runtime,
   for (const ids of [agent.skillIds, agent.knowledgeIds]) await expect(popover).toContainText(ids.length ? ids.map(id => snapshot.resources.find(resource => resource.id === id)?.name ?? '资料已移除').join('、') : '未绑定')
   await page.keyboard.press('Escape')
   await expect(row.getByRole('button', { name: '查看 研究员 的资料', exact: true })).toBeFocused()
-  const openConfiguration = async (trigger: Locator, agentId: string, reuseMemoryTab = false) => {
+  const openConfiguration = async (trigger: Locator, agentId: string) => {
     const target = snapshot.agents.find(agent => agent.id === agentId)!
     await trigger.click()
     await expect(popover.getByRole('heading', { name: target.name, exact: true })).toBeVisible()
     await expect(popover.getByText(/^(已启用|已停用)$/)).toHaveCount(0)
     await popover.getByRole('button', { name: '配置 Agent', exact: true }).click()
     await expect(popover).toHaveCount(0)
-    const panel = page.locator('.detail-content:visible')
-    await expect(panel.getByRole('tabpanel', { name: '配置', exact: true })).toBeVisible()
-    const name = panel.getByRole('textbox', { name: '员工名称', exact: true }), role = panel.getByRole('textbox', { name: '职责简介', exact: true })
-    await expect(name).toHaveValue(target.name); await expect(name).toBeEditable()
-    await expect(role).toHaveValue(target.role); await expect(role).toBeEditable()
-    await expect(panel.getByRole('button', { name: '保存修改', exact: true })).toBeVisible()
-    await expect(panel.getByRole('textbox', { name: '群聊名称', exact: true })).toHaveCount(0)
-    if (reuseMemoryTab) {
-      const tabs = page.getByRole('tablist', { name: '详情标签', exact: true }), count = await tabs.getByRole('tab').count()
-      await panel.getByRole('tab', { name: '记忆', exact: true }).click()
-      await expect(panel.getByRole('tabpanel', { name: '记忆', exact: true })).toBeVisible()
-      await trigger.click()
-      await popover.getByRole('button', { name: '配置 Agent', exact: true }).click()
-      await expect(popover).toHaveCount(0)
-      await expect(tabs.getByRole('tab')).toHaveCount(count)
-      await expect(tabs.getByRole('tab', { name: target.name, exact: true })).toHaveAttribute('aria-selected', 'true')
-      await expect(panel.getByRole('tabpanel', { name: '配置', exact: true })).toBeVisible()
-      await expect(name).toHaveValue(target.name); await expect(role).toHaveValue(target.role)
-    }
-    await page.getByRole('button', { name: '关闭详情', exact: true }).click()
-    await expect(trigger).toBeFocused()
+    const profile = page.locator('.contact-document:visible')
+    const name = profile.getByRole('textbox', { name: '员工名称', exact: true })
+    const role = profile.getByRole('textbox', { name: '员工职责', exact: true })
+    await expect(name).toHaveText(target.name)
+    await expect(name).toBeEditable()
+    await expect(role).toHaveText(target.role)
+    await expect(role).toBeEditable()
+    await expect(profile.getByRole('textbox', { name: '群聊名称', exact: true })).toHaveCount(0)
+    await page.getByRole('button', { name: '后退', exact: true }).click()
     await trigger.click()
     await expect(popover.getByRole('heading', { name: target.name, exact: true })).toBeVisible()
     await page.keyboard.press('Escape')
+    await expect(trigger).toBeFocused()
   }
-  await openConfiguration(row.getByRole('button', { name: '查看 研究员 的资料', exact: true }), 'researcher', true)
-  await page.getByRole('button', { name: /产品讨论组/ }).click()
+  await openConfiguration(row.getByRole('button', { name: '查看 研究员 的资料', exact: true }), 'researcher')
+  await page.locator('.conversation-list-container').getByRole('button', { name: /产品讨论组/ }).click()
   const writer = page.locator('#message-history-writer')
   await writer.scrollIntoViewIfNeeded()
   await openConfiguration(writer.getByRole('button', { name: '查看 写手 的资料', exact: true }), 'writer')
-  await openConfiguration(page.locator('.chat-members').getByRole('button', { name: '查看 设计师 的资料', exact: true }), 'reviewer')
+  await page.getByRole('button', { name: '会话操作', exact: true }).click()
+  await page.getByRole('menuitem', { name: '配置', exact: true }).click()
+  const groupProfile = page.locator('.contact-document:visible')
+  await expect(groupProfile.getByRole('button', { name: /^查看 .+ 的资料$/ })).toHaveCount(3)
+  await groupProfile.getByRole('button', { name: '查看 设计师 的资料', exact: true }).click()
+  await expect(page.getByRole('textbox', { name: '员工名称', exact: true })).toHaveText('设计师')
+  await page.getByRole('navigation', { name: '主导航' }).getByRole('button', { name: '会话', exact: true }).click()
   await page.getByRole('button', { name: /与研究员对话/ }).click()
   await row.scrollIntoViewIfNeeded()
   await row.hover()
@@ -591,7 +588,7 @@ Then('单聊表情引用复制与执行过程入口对应真实消息', async ({
   await row.getByRole('button', { name: '引用 研究员 的消息', exact: true }).click()
   await expect(page.locator('.reply-preview')).toContainText(`回复 研究员：${message.content}`)
   await expect(input).toHaveValue('单聊保留草稿')
-  await page.getByRole('button', { name: /产品讨论组/ }).click()
+  await page.locator('.conversation-list-container').getByRole('button', { name: /产品讨论组/ }).click()
   await expect(page.locator('.reply-preview')).toHaveCount(0)
   await page.getByRole('button', { name: /与研究员对话/ }).click()
   await expect(input).toHaveValue('单聊保留草稿')
