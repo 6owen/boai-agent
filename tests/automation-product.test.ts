@@ -1,5 +1,5 @@
 /*
- * [OUTPUT]: 手动和定点触发直接提交到独立话题，历史删改与聊天运行独立。
+ * [OUTPUT]: 手动和定点触发直接提交到独立话题，推理与输出的实时状态仅归当前话题。
  * [OUTPUT]: 2026-11-27 日志删除保留会话、执行和文件；UI或Session删除会话时关联日志同步消失。
  * [OUTPUT]: 2026-11-25 定时运行直接关联话题；定位、流式、旧记录迁移、独立上下文及原删除合同回归。
  * [OUTPUT]: 定时执行删除在旧独占会话与共享会话两条路径均不压缩整库，原文件/回执/恢复保护保持。
@@ -362,11 +362,15 @@ it('streams in the topic and updates the same reply without publishing into main
   expect(mainConversations((await f.service.handle('snapshot', undefined) as Snapshot).conversations).some(c => c.kind === 'direct' && c.agentIds[0] === 'researcher')).toBe(true)
   expect(f.events.filter(event => event.type === 'runtime-error')).toEqual([])
 })
-it('reads live execution evidence in its task without projecting it to the employee main chat', async () => {
+it('reads live execution evidence and thinking state in its task without projecting them to the employee main chat', async () => {
   let release!: () => void, started = false, calls = 0
+  let startReply!: () => Promise<void>
   const gate = new Promise<void>(resolve => { release = resolve })
   const f = await setup({ engine: { test: async () => '', decide: async ctx => ({ action: 'reply', responseKind: 'chat', observedThroughSequence: Math.max(...ctx.messages.map(m => m.sequence)) }), run: async ctx => {
-    calls++; await ctx.onExecutionEvent?.({ id: 'reasoning', eventType: 'agent.reasoning.block', payload: { text: '核对天气来源', itemId: 'reasoning' } }); started = true; await gate
+    calls++
+    await ctx.onExecutionEvent?.({ id: 'reasoning', eventType: 'agent.reasoning.block', payload: { text: '核对天气来源', itemId: 'reasoning' } })
+    startReply = async () => { await ctx.onExecutionEvent?.({ id: 'reply', eventType: 'agent.text.block', payload: { text: '已查到来源' } }) }
+    started = true; await gate
   } } })
   disposers.push(async () => release())
   const main = await f.service.handle('createConversation', { kind: 'direct', title: '普通主聊天', agentIds: ['researcher'] }) as Conversation
@@ -378,7 +382,9 @@ it('reads live execution evidence in its task without projecting it to the emplo
   const mainView = await f.service.handle('getConversationView', { conversationId: main.id }) as ConversationView
   noHistoryScan.mockRestore()
   expect(mainView.executionMirrors).toEqual([]); expect(mainView.runs).toEqual([]); expect(mainView.workItems).toEqual([])
+  expect(mainView.thinkingRunIds).toBeUndefined()
   const view = await f.service.handle('getConversationView', { conversationId: source.conversation.id }) as ConversationView
+  expect(view.thinkingRunIds).toEqual([run.id])
   expect(view.runs.find(value => value.id === run.id)).toMatchObject({ id: run.id, conversationId: occurrence.conversationId, status: 'running' })
   const history = await f.service.handle('listExecutionHistory', { conversationId: source.conversation.id }) as import('../packages/shared/src/domain/execution').ExecutionHistoryPage
   expect(history.items).toHaveLength(1); expect(history.items[0].run).toMatchObject({ id: run.id, status: 'running' })
@@ -387,6 +393,8 @@ it('reads live execution evidence in its task without projecting it to the emplo
   expect((await f.service.handle('getConversationView', { conversationId: main.id }) as ConversationView).executionMirrors).toEqual([])
   expect(await f.service.handle('listExecutionHistory', { conversationId: main.id })).toEqual({ items: [] })
   expect((await f.detail(occurrence.conversationId)).runs.find(value => value.id === run.id)?.status).toBe('running')
+  await startReply()
+  expect((await f.service.handle('getConversationView', { conversationId: source.conversation.id }) as ConversationView).thinkingRunIds).toBeUndefined()
   expect(calls).toBe(1); release()
 })
 it('commits the instruction to the visible employee task before the employee starts replying', async () => {

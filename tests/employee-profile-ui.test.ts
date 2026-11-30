@@ -1,5 +1,6 @@
 // @vitest-environment jsdom
 /*
+ * [OUTPUT]: 员工头像在分栏 Dialog 中预览高清动画，左栏提供标题和上传，确认新预设才保存。
  * [OUTPUT]: 联系人排序在保存回执前更新，保存失败恢复原顺序。
  * [OUTPUT]: 2026-11-09夹具移除已退役的通讯录工作区回调；本轮按用户要求未运行测试。
  * [OUTPUT]: 定时任务分类沿新显示名定位，保留原员工计划及切换检查。
@@ -332,11 +333,47 @@ test('identity typing and focus survive an in-flight save and the next blur save
   expect(button('高级配置').disabled).toBe(false)
 })
 
-test('the avatar can be changed directly and saves without a basic-info editor', async () => {
-  await fixture(); await click('更换员工头像')
-  await act(async () => document.querySelector<HTMLButtonElement>('[aria-label="内置头像"] button[aria-pressed="false"]')!.click())
+test('previews preset motion without saving until the employee applies the avatar', async () => {
+  committed.avatar = { kind: 'preset', id: 'fox' }
+  await fixture()
+  await click('更换员工头像')
+  const popup = document.querySelector('[role="dialog"].employee-avatar-picker')!
+  const panes = popup.querySelector('.employee-avatar-browser')!.children
+  expect(document.querySelector('[data-slot="dialog-overlay"]')).not.toBeNull()
+  expect(panes[0].querySelector('[data-slot="dialog-title"]')?.textContent).toBe('选择员工头像')
+  expect(panes[0].querySelector('button[aria-label="头像上传说明"]')).not.toBeNull()
+  expect(panes[0].querySelector('.employee-avatar-upload > button')?.textContent).toBe('上传本地图片')
+  expect(panes[0].querySelector('[aria-label="员工头像列表"]')).not.toBeNull()
+  expect(panes[1].getAttribute('aria-label')).toBe('头像预览')
+  await click('小兔子')
+  await act(async () => popup.querySelector<HTMLButtonElement>('[data-slot="dialog-close"]')!.click())
+  await vi.waitFor(() => expect(document.querySelector('.employee-avatar-picker')).toBeNull())
+  expect(request.mock.calls.some(([method]) => method === 'saveAgent')).toBe(false)
+  await click('更换员工头像')
+  const src = () => document.querySelector('[aria-label="头像预览"] img')?.getAttribute('src')
+  expect(src()).toContain('/preview/fox-poster.png') // The fixture requests reduced motion.
+  expect(button('使用此头像').getAttribute('data-variant')).toBe('default')
+  await act(async () => button('使用此头像').click())
+  await vi.waitFor(() => expect(document.querySelector('.employee-avatar-picker')).toBeNull())
+  expect(request.mock.calls.some(([method]) => method === 'saveAgent')).toBe(false)
+  await click('更换员工头像')
+  await click('小老虎')
+  await click('播放动画')
+  expect(src()).toContain('/preview/cat-idle.webp')
+  expect(document.querySelector('[aria-label="头像预览"] filter')).toBeNull()
+  for (const [label, file] of [['思考', 'thinking'], ['工作', 'working'], ['等待', 'waiting'], ['受阻', 'blocked'], ['完成', 'done']]) {
+    await act(async () => button(label).click())
+    expect(button(label).getAttribute('aria-selected')).toBe('true')
+    expect(src()).toContain(`/preview/cat-${file}.webp`)
+  }
+  await click('停止动画')
+  expect(src()).toContain('/preview/cat-poster.png')
+  expect(document.querySelectorAll('[aria-label="员工头像列表"] img[src*="/motion/"][src*="-poster.png"]')).toHaveLength(21)
+  expect(request.mock.calls.some(([method]) => method === 'saveAgent')).toBe(false)
+  await act(async () => button('使用此头像').click())
   expect(request.mock.calls.filter(([method]) => method === 'saveAgent')).toHaveLength(1)
-  expect(request).toHaveBeenCalledWith('saveAgent', expect.objectContaining({ expectedConfigVersion: 3, avatar: { kind: 'preset', id: expect.any(String) } }))
+  expect(request).toHaveBeenCalledWith('saveAgent', expect.objectContaining({ expectedConfigVersion: 3, avatar: { kind: 'preset', id: 'cat' } }))
+  expect(host.querySelector('.contact-profile-heading img')?.getAttribute('src')).toContain('cat-poster.png')
   expect(button('保存')).toBeUndefined()
   expect(host.textContent).not.toContain('基本信息')
 })

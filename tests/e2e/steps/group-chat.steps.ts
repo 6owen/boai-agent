@@ -1,5 +1,5 @@
 /*
- * [OUTPUT]: 聊天标题与顶栏不显示成员头像，员工资料从消息头像或群配置打开。
+ * [OUTPUT]: 群聊状态拼图在聊天标题左侧，员工资料从消息头像或群配置打开。
  * [OUTPUT]: 草稿往返后以真实全选/Backspace清空原子编辑器，原点名清空断言保留并核空正文/引用已移除；不以fill返回替代用户编辑结果。
  * [OUTPUT]: 命令完成不冒充交付同时核对原Work状态及该真实完成Run Card，旧任务卡不计当前覆盖。
  * [OUTPUT]: 共用定位辅助核对固定身份/焦点；运行定位限定右侧真实Card，避免虚拟容器同run属性重复；窄窗保持原严格不重叠关系，等待实际布局完成。
@@ -50,7 +50,8 @@ Then('群聊我的发言靠右员工靠左且文件归属明确', async ({ runti
   await expect(page.locator('.group-chat')).toBeVisible()
   await expect(page.locator('.chat-heading')).toHaveText('产品讨论组')
   await expect(page.locator('.chat-heading p')).toHaveCount(0)
-  await expect(page.locator('.chat-header .avatar')).toHaveCount(0)
+  await expect(page.locator('.chat-header-main .chat-header-avatar .group-avatar')).toBeVisible()
+  await expect(page.locator('.chat-header-actions .avatar')).toHaveCount(0)
   await expect(page.locator('.global-toolbar .toolbar-conversation-identity')).toHaveCount(0)
   await page.locator('.messages').evaluate(element => { element.scrollTop = 0 })
   const user = await page.locator('#message-history-user .message-main').boundingBox(), agent = await page.locator('#message-history-research .message-main').boundingBox()

@@ -19,8 +19,8 @@
  * [OUTPUT]: 右侧渠道聊天通过headerActions注入列表Popover按钮；共用聊天标题/文件入口。
  * [OUTPUT]: 2026-10-14现行分离合同：员工主私聊右上角渠道入口，渠道详情保持只读来源与接入员工。
  * [OUTPUT]: bobo主聊天显示员工名，独立话题标题可在会话菜单中修改。
- * [OUTPUT]: 聊天标题显示会话名和操作菜单，成员头像从标题栏移除。
- * [INPUT]: 最新会话与员工名、群组/员工配置、渠道与文件入口、标题编辑与清理回调、统一 DropdownMenu。
+ * [OUTPUT]: 聊天标题左侧显示当前会话的状态头像，右侧保留操作菜单。
+ * [INPUT]: 最新会话、成员与活动、群组/员工配置、渠道与文件入口、标题编辑与清理回调、统一 DropdownMenu。
  * [OUTPUT]: 外部渠道通过会话操作查看渠道信息和接入员工。
  * [OUTPUT]: 聊天标题下拉菜单中的文件打开右侧详情；核心标题编辑及成员资料保持。
  * [POS]: 会话标题交互；清空确认复用 ConversationHistoryDialog，持久操作交给宿主。
@@ -28,7 +28,8 @@
  */
 import { useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { cn } from 'cn'
-import type { Conversation } from '@boai/shared/domain'
+import type { Conversation, DigitalAgent } from '@boai/shared/domain'
+import type { ConversationView } from '@boai/shared/domain/reading'
 import { conversationSection, isChannelConversation, sortedConversations } from '@boai/shared/domain/conversation-list'
 import { isCoreConversation } from '@boai/shared/domain/core-agent'
 import { BookOpen, FolderOpen, List, MessageCircle, MoreHorizontal, Pencil, Settings, Trash2 } from '@/components/icons'
@@ -36,9 +37,10 @@ import { Button } from '@/components/ui/button'
 import { DropdownMenu, DropdownMenuContent, DropdownMenuGroup, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from '@/components/ui/dropdown-menu'
 import { Popover, PopoverContent, PopoverTitle, PopoverTrigger } from '@/components/ui/popover'
 import { ConversationHistoryDialog } from './conversation-history-dialog'
+import { ChatHeaderAvatar } from './conversation-avatar'
 
 interface Props {
-  conversation: Conversation; busy: boolean; employeeName?: string
+  conversation: Conversation; members: DigitalAgent[]; detail?: ConversationView | null; active: boolean; busy: boolean
   onDetails(): void
   onEditTitle(conversation: Conversation): void
   onClear(id: string, hide: boolean): Promise<void>
@@ -49,9 +51,12 @@ interface Props {
   headerActions?: ReactNode
 }
 
-export function ConversationHeaderLayout({ title, titleGenerating, description, children }: { title: string; titleGenerating?: boolean; description?: string; children?: ReactNode }) {
+export function ConversationHeaderLayout({ title, titleGenerating, description, avatar, children }: { title: string; titleGenerating?: boolean; description?: string; avatar?: ReactNode; children?: ReactNode }) {
   return <header className="chat-header">
-    <div className="chat-header-main"><div className="chat-heading"><h2 className={cn('chat-title', titleGenerating && 'w-fit shimmer')} aria-busy={titleGenerating || undefined}>{title}</h2>{description && <span className="field-hint">{description}</span>}</div></div>
+    <div className="chat-header-main">
+      {avatar}
+      <div className="chat-heading"><h2 className={cn('chat-title', titleGenerating && 'w-fit shimmer')} aria-busy={titleGenerating || undefined}>{title}</h2>{description && <span className="field-hint">{description}</span>}</div>
+    </div>
     <div className="chat-header-actions">{children}</div>
   </header>
 }
@@ -79,7 +84,7 @@ export function ConversationTopics({ conversation, conversations, messageTimes, 
   </Popover>
 }
 
-export function ConversationHeader({ conversation, employeeName, busy, onDetails, onEditTitle, onClear, onChannels, headerActions, onFiles, onKnowledge, onTasks }: Props) {
+export function ConversationHeader({ conversation, members, detail, active, busy, onDetails, onEditTitle, onClear, onChannels, headerActions, onFiles, onKnowledge, onTasks }: Props) {
   const [clearing, setClearing] = useState(false)
   const [menuOpen, setMenuOpen] = useState(false)
   const pendingAction = useRef<(() => void) | null>(null)
@@ -96,9 +101,10 @@ export function ConversationHeader({ conversation, employeeName, busy, onDetails
     action()
   }
   const coreMain = isCoreConversation(conversation) && conversation.employeeChat === 'main'
-  const title = coreMain ? employeeName ?? conversation.title : conversation.title
+  const title = coreMain ? members[0]?.name ?? conversation.title : conversation.title
   return <>
-    <ConversationHeaderLayout title={title} titleGenerating={!coreMain && conversation.titleGenerating}>
+    <ConversationHeaderLayout title={title} titleGenerating={!coreMain && conversation.titleGenerating}
+      avatar={<ChatHeaderAvatar members={members} group={conversation.kind === 'group' && !channel} title={title} detail={detail} overview={conversation.activity} active={active} />}>
         {headerActions}
         <DropdownMenu open={menuOpen} onOpenChange={open => { if (open) pendingAction.current = null; setMenuOpen(open) }} onOpenChangeComplete={completeMenuClose}>
           <DropdownMenuTrigger render={<Button ref={trigger} variant="ghost" size="icon-sm" aria-label="会话操作" />}><MoreHorizontal /></DropdownMenuTrigger>

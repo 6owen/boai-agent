@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 /*
  * [INPUT]: 真实头像组件、全部预设素材、会话事件及窗口动态偏好。
- * [OUTPUT]: 验证员工隔离、六态资源、终态回落、解码与减少动态回退，以及独立渲染预留标签时的话题、草稿和群聊身份。
+ * [OUTPUT]: 验证聊天标题状态与会话隔离、原始空闲动画、两档素材和减少动态回退。
  * [POS]: 数字员工头像资产与聊天宿主回归。
  * [PROTOCOL]: 一旦本文件变化，必须同步更新 Header，并上浮检查所属目录 .folder.md。
  */
@@ -11,8 +11,9 @@ import { afterEach, expect, it, vi } from 'vitest'
 import type { AgentRun, ConversationDetail, DigitalAgent, DiscussionTurn } from '@boai/shared/domain'
 import { avatarPresets } from '@boai/shared/domain/avatars'
 import { avatarMotionStates, avatarSource } from '../apps/electron/src/renderer/assets/avatars'
+import { Avatar } from '../apps/electron/src/renderer/components/common'
 import { ConversationIdentityTab } from '../apps/electron/src/renderer/components/app-shell/conversation-identity-tab'
-import { ConversationAvatar, employeeAvatarActivity, type AvatarActivity } from '../apps/electron/src/renderer/pages/conversations/-components/conversation-avatar'
+import { ChatHeaderAvatar, chatAvatarActivity, ConversationAvatar, employeeAvatarActivity, type AvatarActivity } from '../apps/electron/src/renderer/pages/conversations/-components/conversation-avatar'
 
 const employee: DigitalAgent = {
   id: 'reviewer', name: '小老虎', role: '设计师', color: '#EF871B', avatar: { kind: 'preset', id: 'cat' },
@@ -39,13 +40,19 @@ it('resolves all six offline loops and a PNG per preset, including legacy defaul
     const poster = avatarSource(avatar, '')
     expect(poster).toContain(`${id}-poster.png`)
     sources.add(poster)
+    const previewPoster = avatarSource(avatar, '', undefined, 'preview')
+    expect(previewPoster).toContain(`/preview/${id}-poster.png`)
+    sources.add(previewPoster)
     for (const state of avatarMotionStates) {
       const url = avatarSource(avatar, '', state)
       expect(url).toContain(`${id}-${state}.webp`)
       sources.add(url)
+      const preview = avatarSource(avatar, '', state, 'preview')
+      expect(preview).toContain(`/preview/${id}-${state}.webp`)
+      sources.add(preview)
     }
   }
-  expect(sources.size).toBe(21 * 7)
+  expect(sources.size).toBe(21 * 7 * 2)
   expect(avatarSource(undefined, 'reviewer', 'working')).toContain('cat-working.webp')
   expect(avatarSource({ kind: 'image', dataUrl: 'data:image/png;base64,original' }, 'reviewer', 'working')).toBe('data:image/png;base64,original')
 })
@@ -85,6 +92,84 @@ it('tracks live work, approvals and terminal results on their own employee and c
 })
 
 afterEach(() => { vi.useRealTimers(); vi.unstubAllGlobals(); vi.restoreAllMocks() })
+
+it('plays the unmodified idle WebP without subscribing to pointer movement', async () => {
+  vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true)
+  const listen = vi.spyOn(window, 'addEventListener')
+  const host = document.createElement('div'), root = createRoot(host)
+  try {
+    await act(async () => root.render(h(Avatar, { name: '小老虎', avatar: employee.avatar, motion: 'idle' })))
+    const image = host.querySelector('img')!
+    const src = image.getAttribute('src')
+    expect(src).toContain('/motion/cat-idle.webp')
+    window.dispatchEvent(new MouseEvent('pointermove', { clientX: 30, clientY: 80 }))
+    expect(image.getAttribute('src')).toBe(src)
+    expect(image.style.filter).toBe('')
+    expect(host.querySelector('filter')).toBeNull()
+    expect(listen.mock.calls.some(([type]) => type === 'pointermove')).toBe(false)
+  } finally {
+    await act(async () => root.unmount())
+  }
+})
+
+it('combines current room activity across participants, ignoring memory, removed turns and other rooms', () => {
+  const room = detail([run('running', { conversationId: 'other-room' }), run('running', { phase: 'memory' })])
+  room.conversation.kind = 'group'
+  room.turns = [{ ...turn('executing'), queueRemoved: true }, { ...turn('responding'), conversationId: 'other-room' }]
+  expect(chatAvatarActivity(room).state).toBe('idle')
+  room.turns.push(turn('evaluating'))
+  expect(chatAvatarActivity(room).state).toBe('thinking')
+  room.turns = [turn('executing')]
+  room.runs = [run('waiting_approval', { turnId: 't' })]
+  room.messages = [{ id: 'm', conversationId: 'c', senderType: 'agent', status: 'streaming' } as ConversationDetail['messages'][number]]
+  expect(chatAvatarActivity(room).state).toBe('idle')
+  room.runs.push(run('running', { id: 'second', agentId: 'other-member' }))
+  expect(chatAvatarActivity(room).state).toBe('working')
+  expect(chatAvatarActivity({ ...room, thinkingRunIds: ['second'] }).state).toBe('thinking')
+  room.turns.push({ ...turn('responding'), id: 'another-turn' })
+  expect(chatAvatarActivity({ ...room, thinkingRunIds: ['second'] }).state).toBe('working')
+  room.runs = [run('completed', { turnId: 't' })]
+  room.turns = [turn('executing')]
+  expect(chatAvatarActivity(room).state).toBe('working')
+  room.turns = [turn('cancelled')]
+  expect(chatAvatarActivity(room).state).toBe('idle')
+  room.turns = [turn('completed')]
+  room.turns.push({ ...turn('waiting_user'), id: 'previous', finishedAt: '2026-11-29T18:00:00.000Z' })
+  expect(chatAvatarActivity(room).state).toBe('done')
+  room.runs[0].disposition = 'waiting'
+  expect(chatAvatarActivity(room).state).toBe('done')
+  room.conversation.kind = 'direct'
+  expect(chatAvatarActivity(room).state).toBe('idle')
+  expect(chatAvatarActivity(detail([run('completed', { phase: 'decision' })])).state).toBe('idle')
+})
+
+it('uses one completion interval for the group portrait and its label, even with reduced motion', async () => {
+  vi.useFakeTimers()
+  vi.setSystemTime(new Date(time))
+  vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true)
+  vi.spyOn(document, 'hidden', 'get').mockReturnValue(false)
+  const media = Object.assign(new EventTarget(), { matches: false })
+  vi.stubGlobal('matchMedia', () => media)
+  const host = document.createElement('div'), root = createRoot(host)
+  const room = detail([run('completed')])
+  const members = [employee, { ...employee, id: 'custom', avatar: { kind: 'image' as const, dataUrl: 'data:image/png;base64,original' } }]
+  const show = () => act(async () => root.render(h(ChatHeaderAvatar, { group: true, members, detail: room, title: '设计组', active: true })))
+  const src = () => [...host.querySelectorAll('.group-avatar img')].map(img => img.getAttribute('src'))
+  const label = () => host.querySelector('[role="img"]')?.getAttribute('aria-label')
+  try {
+    await show()
+    expect(label()).toBe('会话状态：已完成')
+    expect(src()).toEqual([expect.stringContaining('cat-done.webp'), 'data:image/png;base64,original'])
+    await act(async () => { media.matches = true; media.dispatchEvent(new Event('change')); vi.advanceTimersByTime(5400) })
+    expect(src()[0]).toContain('cat-poster.png')
+    expect(label()).toBe('会话状态：空闲')
+    await act(async () => { media.matches = false; media.dispatchEvent(new Event('change')) })
+    expect(src()[0]).toContain('cat-idle.webp')
+    await act(async () => root.render(null))
+    await show()
+    expect(src()[0]).toContain('cat-idle.webp')
+  } finally { await act(async () => root.unmount()) }
+})
 
 it('resolves employee and group activity when the standalone identity tab is mounted', async () => {
   vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true)

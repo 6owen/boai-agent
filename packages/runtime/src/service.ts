@@ -1,4 +1,5 @@
 /*
+ * [OUTPUT]: 会话窗口携带正输出推理的活动运行标识，标题可随推理、回复和工具事件切换头像。
  * [OUTPUT]: 日期与时区计算沿 shared/domain/calendar。
  * [OUTPUT]: 团队规划接口归宿主合同；普通网关请求身份由共享的模型选择和调用记录生成。
  * [OUTPUT]: 宿主执行与工具批准归 authorization；旧命令授权沿原事务与配置撤销。
@@ -638,6 +639,7 @@ export class AppService {
   private messages = new Map<string, Message>()
   private runs = new Map<string, AgentRun>()
   private readonly replyPreviews = new WeakMap<AgentRun, string>()
+  private readonly thinkingRuns = new WeakSet<AgentRun>()
   private requests = new Map<string, RequestRecord>()
   private snapshots = new Map<string, RunSnapshot>()
   private activeEngineContexts = new Map<string, { context: EngineContext; definition: DigitalAgent }>()
@@ -2259,12 +2261,16 @@ export class AppService {
     const messages = messagePage.items.flatMap(item => item.status === 'available' && item.message ? [item.message] : [])
     const detail = await this.detail(query.conversationId, messages)
     const reading = await this.reading.readState(query.conversationId)
-    const replyPreviews = Object.fromEntries(detail.runs.flatMap(({ id }) => {
+    const replyPreviews: Record<string, string> = {}
+    const thinkingRunIds: string[] = []
+    for (const { id } of detail.runs) {
       const run = this.runs.get(id)
-      const text = run?.status === 'running' && !run.workId ? this.replyPreviews.get(run) : undefined
-      return text ? [[id, text]] : []
-    }))
-    return { ...detail, messagePage, reading, ...(Object.keys(replyPreviews).length ? { replyPreviews } : {}) }
+      if (run?.status !== 'running') continue
+      if (this.thinkingRuns.has(run)) thinkingRunIds.push(id)
+      const text = !run.workId && this.replyPreviews.get(run)
+      if (text) replyPreviews[id] = text
+    }
+    return { ...detail, messagePage, reading, ...(Object.keys(replyPreviews).length ? { replyPreviews } : {}), ...(thinkingRunIds.length ? { thinkingRunIds } : {}) }
   }
   private async conversationArtifacts(conversation: Conversation, discoverLegacy = false): Promise<Artifact[]> {
     const saved = await this.store.load<Artifact & { id: string; conversationId: string }>('artifacts', { conversationId: conversation.id })
@@ -5842,18 +5848,23 @@ export class AppService {
       })
       if (run.responseKind === 'chat' && !context.work) context.onReplyPreview = text => {
         if (!alive() || run.workId || publicMessages.size || (!text && !this.replyPreviews.has(run))) return
-        if (text) this.replyPreviews.set(run, this.redact(text, key))
-        else this.replyPreviews.delete(run)
+        if (text) {
+          this.thinkingRuns.delete(run)
+          this.replyPreviews.set(run, this.redact(text, key))
+        } else this.replyPreviews.delete(run)
         this.emit({ type: 'changed', conversationId: conversation.id })
       }
       const recordExecution = context.onExecutionEvent
       let hasStreamedText = false
       context.onExecutionEvent = async event => {
         if (event.eventType === 'agent.text.block') hasStreamedText = true
+        if (event.eventType === 'agent.reasoning.block') this.thinkingRuns.add(run)
+        else if (event.eventType === 'agent.text.block' || event.eventType.startsWith('activity.')) this.thinkingRuns.delete(run)
         await recordExecution?.(event)
       }
       context.onDelta = async delta => {
         if (!alive() || !delta) return
+        this.thinkingRuns.delete(run)
         if (native && !message.content) {
           const duplicate = [...publicMessages.values()].reverse().find(posted => posted.content.trim() === delta.trim())
           if (duplicate) { Object.assign(message, duplicate); run.messageId = duplicate.id; await this.store.write([record('runs', run)]); return }
@@ -5871,6 +5882,7 @@ export class AppService {
       }
       context.onTool = async event => {
         if (!alive()) return
+        this.thinkingRuns.delete(run)
         if (!native && !(hasStreamedText && event.name === 'task_step')) await context.onExecutionEvent?.(nativeActivity(event.id, { type: 'tool', name: event.name, ...(event.status === 'running' ? { arguments: event.detail } : { result: event.detail }), status: event.status }, event.status !== 'running'))
         const index = run.toolEvents.findIndex(tool => tool.id === event.id), previous = run.toolEvents[index]
         const safe = { ...event, detail: this.redact(event.detail, key), input: previous?.input ?? (event.status === 'running' ? this.redact(event.detail, key) : event.input ? this.redact(event.input, key) : undefined) }
@@ -6081,6 +6093,7 @@ export class AppService {
       throw new Error(this.redact(this.errorMessage(error), key))
     } finally {
       this.replyPreviews.delete(run)
+      this.thinkingRuns.delete(run)
       this.activeEngineContexts.delete(run.id)
       try { await Promise.all([this.dataSources.closeRun(run.id), this.webSearch.connections.closeRun(run.id), this.desktopPlugin.closeRun(run.id), this.canvas.closeRun(run.id)]) } finally {
         try { await this.browserPlugins.closeRun(run.id) } finally { try { await this.browserSessions.get(run.id)?.session.drain(); this.browserSessions.delete(run.id) } finally {

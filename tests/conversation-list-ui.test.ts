@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 /*
- * [OUTPUT]: 核心聊天内容标题使用员工名。
+ * [OUTPUT]: 核心聊天内容标题使用绑定员工的名称，与左侧状态头像并列。
  * [OUTPUT]: 空白 bobo 主聊排序、拖放置顶、重载及首条消息后的实际主聊接续。
  * [OUTPUT]: 核对核心主聊使用员工名称，最后一个核心会话删除后只保留列表空态。
  * [OUTPUT]: 核对置顶员工话题只在标题栏 Popover 查阅，侧栏余白可取消置顶。
@@ -53,7 +53,7 @@ it('uses shimmer on the title placeholder in both surfaces and removes it on the
   const draft = room('topic', { employeeChat: 'topic', title: '你知道今天星期几吗？', titleGenerating: true })
   const display = (conversation: Conversation) => act(async () => root.render([
     h(ConversationList, { ...props, key: 'list', snapshot: { ...props.snapshot, conversations: [conversation] } }),
-    h(ConversationHeader, { key: 'header', conversation, employeeName: coreAgent.name, busy: false,
+    h(ConversationHeader, { key: 'header', conversation, members: [coreAgent], active: true, busy: false,
       onDetails: vi.fn(), onEditTitle: vi.fn(), onClear: async () => {} }),
   ]))
   await display(draft)

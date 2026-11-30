@@ -1,9 +1,9 @@
 // @vitest-environment jsdom
 /*
- * [OUTPUT]: 活跃回复按状态播放员工头像，历史和未激活页面显示封面，标题栏只保留标题与操作。
+ * [OUTPUT]: 正文标题独占会话状态动画，流式回复与执行卡使用静态头像。
  * [OUTPUT]: 渠道读尾页期间只接受本会话实时正文；迟到旧页和手动取消仍有独立保护。
  * [OUTPUT]: 恢复已挂载的同一会话时跳过消息入场，新会话就绪仍有过渡。
- * [OUTPUT]: 单聊消息按状态展示内置员工头像，历史消息保持 PNG。
+ * [OUTPUT]: 切换会话立即更换标题状态，隐藏或减少动态时显示静态封面。
  * [OUTPUT]: 2026-11-09任务入口夹具改从标题菜单打开，继续保留主聊天/草稿断言；本轮按用户要求未运行。
  * [OUTPUT]: 主聊天忙碌时消息立即展示且不挂载待发队列；仅任务会话提供队列操作。
  * [OUTPUT]: 恢复任务按钮仅请求右侧导航，主聊天编辑器/消息DOM与草稿保持。
@@ -71,7 +71,7 @@ beforeEach(() => {
 afterEach(async () => { await act(async () => root.unmount()); host.remove(); vi.clearAllTimers(); vi.useRealTimers(); vi.unstubAllGlobals(); vi.restoreAllMocks() })
 const render = () => act(async () => root.render(h(ChatView, props)))
 
-it('shows the employee loop on a streaming reply and keeps the header and history static', async () => {
+it('plays the room state beside the title and keeps message and execution avatars static', async () => {
   props.snapshot.agents[0].avatar = { kind: 'preset', id: 'fox' }
   const detail = props.detail!
   const message = { ...detail.messages[0], senderType: 'agent' as const, senderId: props.snapshot.agents[0].id }
@@ -81,15 +81,33 @@ it('shows the employee loop on a streaming reply and keeps the header and histor
   expect(host.querySelector('.chat-header [aria-label="会话操作"]')).not.toBeNull()
   expect(host.querySelector('[aria-label="预览角色动画"]')).toBeNull()
   expect(host.querySelector('canvas[aria-label="角色动画"]')).toBeNull()
-  expect(host.querySelector('.chat-header img')).toBeNull()
-  const avatarSource = () => host.querySelector('.messages .message-avatar img')?.getAttribute('src')
-  expect(avatarSource()).toContain('fox-poster.png')
+  const header = () => host.querySelector('.chat-header-avatar img')?.getAttribute('src')
+  const messageAvatars = () => [...host.querySelectorAll('.messages .message-avatar img')].map(img => img.getAttribute('src'))
+  const poster = expect.stringContaining('fox-poster.png')
+  expect(host.querySelector('.chat-header-avatar + .chat-heading .chat-title')?.textContent).toBe('会话A')
+  expect(host.querySelector('.chat-header-actions img')).toBeNull()
+  expect(header()).toContain('fox-idle.webp')
+  expect(messageAvatars()).toEqual([poster])
+  const run = { id: 'run', agentId: props.snapshot.agents[0].id, agentName: '同事', conversationId: 'A', triggerMessageId: message.id, messageId: 'reply', phase: 'execution' as const, createdAt: message.createdAt, toolEvents: [], status: 'running' as const }
+  props.detail = { ...detail, runs: [run], thinkingRunIds: [run.id], messages: [message] }
+  await render()
+  expect(header()).toContain('fox-thinking.webp')
+  expect(host.querySelector('[data-chat-execution-run="run"]')).not.toBeNull()
+  expect(messageAvatars()).toEqual([poster, poster])
   props.detail = { ...detail, messages: [{ ...message, status: 'streaming' }] }
   await render()
-  expect(avatarSource()).toContain('fox-working.webp')
+  expect(header()).toContain('fox-working.webp')
+  expect(messageAvatars()).toEqual([poster])
   props.pageActive = false
   await render()
-  expect(avatarSource()).toContain('fox-poster.png')
+  expect(header()).toEqual(poster)
+  expect(messageAvatars()).toEqual([poster])
+  props.pageActive = true
+  props.conversation = room('B')
+  props.snapshot.conversations[1].activity = 'queued'
+  await render()
+  expect(header()).toContain('fox-thinking.webp')
+  expect(host.querySelector('.chat-title')?.textContent).toBe('会话B')
 })
 
 it('gives text and files separate toolbar anchors on a single message and opens the original preview', async () => {

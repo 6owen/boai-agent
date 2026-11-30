@@ -1,6 +1,6 @@
 /*
  * [OUTPUT]: 阅读、搜索和锚点 IPC 共用 domain/reading 的输入校验与推导类型。
- * [OUTPUT]: 会话窗口携带按运行标识的实时回复预览，发布及阅读身份继续来自消息页。
+ * [OUTPUT]: 会话窗口携带实时回复预览和正在推理的运行标识，发布及阅读身份继续来自消息页。
  * [INPUT]: 真实已提交员工完成事件、当前获准历史及本人可见快照。
  * [OUTPUT]: 本地多词 AND/确定性相关性、固定版本正文命中与有界覆盖进度/失败、绑定索引版本的稳定游标；执行轮次摘要最多80项/每项60字符；独立个人浏览与固定目标、阅读边界/缺口和独立锚点 CAS，不改变模型上下文或业务状态。
  * [POS]: shared/domain 的 D6 搜索与阅读合同；完成身份只由宿主发布事务产生。
@@ -103,7 +103,13 @@ export interface ConversationReadingState {
 }
 export interface ConversationMessageItem { messageId: string; sequence: number; status: 'available' | 'unavailable'; message?: Message; reason?: string; completion?: ConversationCompletionIdentity }
 export interface ConversationMessagePage { conversationId: string; items: ConversationMessageItem[]; beforeCursor?: ConversationMessageCursor; afterCursor?: ConversationMessageCursor; targetMessageId?: string }
-export interface ConversationView extends Omit<ConversationDetail, 'messages'> { messages: Message[]; messagePage: ConversationMessagePage; reading: ConversationReadingState; replyPreviews?: Record<string, string> }
+export interface ConversationView extends Omit<ConversationDetail, 'messages'> {
+  messages: Message[]
+  messagePage: ConversationMessagePage
+  reading: ConversationReadingState
+  replyPreviews?: Record<string, string>
+  thinkingRunIds?: string[]
+}
 export interface ConversationSearchResult { id: string; kind: ConversationSearchKind; conversationId: string; conversationTitle: string; time: string; agentId?: string; senderName?: string; name?: string; excerpt?: string; matchedIn?: 'name' | 'body' | 'name_and_body'; matchOffset?: number; status: 'available' | 'unavailable'; reason?: string; target: ConversationSearchTarget; completion?: ConversationCompletionIdentity }
 export interface ConversationSearchCoverage { total: number; indexed: number; pending: number; failed: number; skipped: number; indexRevision: number; batchProcessed: number; hasMore: boolean; failures?: { kind: 'material' | 'artifact'; id: string; name: string; reason: string }[] }
 export interface ConversationSearchPage { results: ConversationSearchResult[]; nextCursor?: ConversationSearchCursor; queryKey: string; coverage?: ConversationSearchCoverage }

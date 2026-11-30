@@ -1,5 +1,5 @@
 /*
- * [OUTPUT]: 聊天标题移除右侧成员头像，沿用消息区的渐隐间距。
+ * [OUTPUT]: 聊天状态头像在标题左侧居中，长标题保留截断，消息区沿用渐隐间距。
  * [OUTPUT]: 普通收发消息按内容适宽，宽面板上限80%，聊天面板至480px时上限90%。
  * [OUTPUT]: 带文件的消息分行排列，独立文件行与侧边操作栏顶对齐。
  * [OUTPUT]: 独立权限卡移除额外上下外边距，与消息头像顶部对齐；附在正文后的权限卡保留内容间距。
@@ -21,7 +21,9 @@
 .chat-heading { min-width:0 }
 .chat-panel { container:chat / inline-size }
 .chat-panel .chat-header { height:52px;padding:0 24px }
-.chat-header-main { flex:1;min-width:0 }
+.chat-header-main { display:flex;align-items:center;gap:8px;flex:1;min-width:0 }
+.chat-header-avatar { display:inline-flex;flex:none;pointer-events:auto }
+.chat-header-avatar > :is(.avatar,.group-avatar) { width:32px;height:32px;border-radius:var(--radius-md) }
 .chat-panel .chat-heading { pointer-events:auto }
 .chat-panel .chat-title { font-size:var(--text-ui-emphasis);font-weight:600 }
 /* Keep the shared 16px overlap so messages fade beneath the floating heading. */
