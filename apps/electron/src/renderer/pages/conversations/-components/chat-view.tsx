@@ -1,5 +1,5 @@
 /*
- * [OUTPUT]: 对话正文标题保留会话名与操作，消息内的员工头像按回复状态展示。
+ * [OUTPUT]: 会话状态动画集中在聊天标题左侧，消息和执行卡的员工头像始终使用封面。
  * [OUTPUT]: 回复正文在普通消息卡内逐步增长，沿原消息标识接收最终发布；停止入口在执行卡显示。
  * [OUTPUT]: 隐藏期间解除内容尺寸监听，恢复会话时沿用原阅读锚点或贴底意图。
  * [OUTPUT]: 会话仅在有待发送材料时向 Composer 提供附件区。
@@ -109,7 +109,6 @@ import { PromptBar, type PromptBarHandle } from './prompt-bar'
 import { ExternalFiles } from './external-files'
 import { ConversationQueue } from './conversation-queue'
 import { ComposerToolbar, type ComposerAgentPatch, type ComposerAgentSaveResult } from './composer-toolbar'
-import { runAvatarActivity } from './conversation-avatar'
 import { ConversationHeader } from './conversation-header'
 import { Fragment, useCallback, useEffect, useImperativeHandle, useLayoutEffect, useRef, useState, type ReactNode, type RefObject } from 'react'
 import { LoaderCircle, Reply, ShieldCheck, X } from '@/components/icons/index'
@@ -162,7 +161,7 @@ function ChatLayout(props: ChatViewProps & { conversation: Conversation }) {
   const replyMode = Boolean(draft.questionReply || questionPending || draft.artifactRevision || draft.materialEdit || artifactRevisionPending)
   const sendingLocked = !detail || busy || questionReplies.busy || questionPending || artifactRevisionPending || Boolean(draft.submission)
 
-  const members = snapshot.agents.filter(agent => conversation.agentIds.includes(agent.id))
+  const members = conversation.agentIds.map(id => snapshot.agents.find(agent => agent.id === id)).filter((agent): agent is DigitalAgent => Boolean(agent))
   const materialsAllowed = Boolean(detail) && !historicalChannel && !replyMode && !members.some(member => member.executionBackend?.kind === 'acp-local') && members.length > 0
   const materialDrafts = draft.materials ?? []
   const canSend = Boolean(detail) && !historicalChannel && !questionPending && !artifactRevisionPending && (!draft.artifactRevision || Boolean(artifactRevisionTarget(members.find(value => value.id === draft.artifactRevision!.targetAgentId), snapshot.connections))) && (!draft.materialEdit || Boolean(artifactRevisionTarget(members.find(value => value.id === draft.materialEdit!.targetAgentId), snapshot.connections))) && (!draft.questionReply || !questionReplies.storageError) && !draft.submission && materialDrafts.every(item => item.status === 'ready' && item.material?.status === 'ready' && !item.busy) && Boolean(draftContent(draft) || materialDrafts.length)
@@ -183,7 +182,7 @@ function ChatLayout(props: ChatViewProps & { conversation: Conversation }) {
   const external = conversation.kind === 'direct' && members[0]?.executionBackend?.kind === 'acp-local'
   useLayoutEffect(() => { setDraggingFiles(false) }, [conversation.id, pageActive])
   return <div data-conversation-view="chat" data-conversation-id={conversation.id} className={`chat-panel${group ? ' group-chat' : ''}`} onDragOver={event => { if (event.dataTransfer.types.includes('Files')) event.preventDefault() }} onDrop={event => { if (event.dataTransfer.types.includes('Files')) event.preventDefault() }}>
-    {!props.hideHeader && <ConversationHeader employeeName={members[0]?.name} onTasks={props.onTasks ? () => props.onTasks!() : undefined} onFiles={onFiles} onKnowledge={props.onKnowledge} headerActions={headerActions} onChannels={onChannels} conversation={snapshot.conversations.find(item => item.id === conversation.id) ?? conversation} busy={busy} onDetails={onDetails} onEditTitle={onEditTitle} onClear={onClear} />}
+    {!props.hideHeader && <ConversationHeader members={members} detail={detail} active={pageActive} onTasks={props.onTasks ? () => props.onTasks!() : undefined} onFiles={onFiles} onKnowledge={props.onKnowledge} headerActions={headerActions} onChannels={onChannels} conversation={snapshot.conversations.find(item => item.id === conversation.id) ?? conversation} busy={busy} onDetails={onDetails} onEditTitle={onEditTitle} onClear={onClear} />}
     <div className="conversation-chat-body">
       <ChatMessagesTransition conversationId={conversation.id} loading={!detail && loading} active={pageActive}>
         {detail ? <ChatHistory {...props} key={conversation.id} detail={detail} composerRef={composerRef} historyRef={historyRef} /> : !loading && <div className="chat-history-retry"><Button variant="ghost" onClick={onRetry}>重新载入消息</Button></div>}
@@ -285,7 +284,7 @@ function ChatHistory({ historyHeader, api, onTasks, onEmployeeTask, onCreateTask
   const executionCard = (run: typeof activeRuns[number]) => {
     const agent = snapshot.agents.find(member => member.id === run.agentId)
     return <article key={run.id} className="message-row agent">
-      <div className="message-avatar">{agent ? <AgentInfoPopover agent={agent} activity={pageActive && ['queued', 'running', 'waiting_approval'].includes(run.status) ? runAvatarActivity(run) : undefined} resources={snapshot.resources} onConfigure={() => onConfigureAgent(agent)} /> : <Avatar name={run.agentName} seed={run.agentId} />}</div>
+      <div className="message-avatar">{agent ? <AgentInfoPopover agent={agent} resources={snapshot.resources} onConfigure={() => onConfigureAgent(agent)} /> : <Avatar name={run.agentName} seed={run.agentId} />}</div>
       <div className="message-main min-w-0">{group && <div className="message-meta"><strong>{run.agentName}</strong></div>}
         <ChatExecutionCard api={api} run={run} active={pageActive} />
       </div>
@@ -480,7 +479,7 @@ function ChatHistory({ historyHeader, api, onTasks, onEmployeeTask, onCreateTask
             {message.status !== 'streaming' && message.status !== 'completed' && <small className={`message-status ${message.status}`}>{message.status === 'cancelled' ? '已取消 · 已有内容保留' : message.status === 'interrupted' ? '执行中断，可在执行过程中查看' : '回复失败，请查看执行过程'}</small>}
         </>
         return <Fragment key={message.id}><article className={`message-row ${message.senderType}${continued ? ' message-continuation' : ''}${focusMessage?.id === message.id ? ' message-target' : ''}`} aria-label={`${sender} ${timeText(message.createdAt)}`} tabIndex={-1} key={message.id} id={preview ? undefined : `message-${message.id}`} data-reading-message-id={preview ? undefined : message.id}>
-          <div className="message-avatar">{showUserAvatar ? <UserInfoPopover profile={snapshot.userProfile} onProfile={onProfile} /> : message.channel ? <Avatar name={message.senderName} seed={message.senderId} /> : message.senderType === 'system' ? <span className="avatar system-avatar" aria-hidden="true">·</span> : agent ? <AgentInfoPopover agent={agent} activity={pageActive && message.status === 'streaming' ? { state: attachedApprovals.length ? 'waiting' : 'working' } : undefined} resources={snapshot.resources} onConfigure={() => onConfigureAgent(agent)} /> : <Avatar name={message.senderName || '系统'} seed={message.senderId} />}</div>
+          <div className="message-avatar">{showUserAvatar ? <UserInfoPopover profile={snapshot.userProfile} onProfile={onProfile} /> : message.channel ? <Avatar name={message.senderName} seed={message.senderId} /> : message.senderType === 'system' ? <span className="avatar system-avatar" aria-hidden="true">·</span> : agent ? <AgentInfoPopover agent={agent} resources={snapshot.resources} onConfigure={() => onConfigureAgent(agent)} /> : <Avatar name={message.senderName || '系统'} seed={message.senderId} />}</div>
           <div className="message-main">
             <div className={`message-meta${!group ? ' message-meta-direct' : ''}`}>
               {group && <>

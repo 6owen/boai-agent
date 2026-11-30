@@ -3,7 +3,7 @@
 # dependencies = ["pillow>=11", "numpy>=2", "opencv-python-headless>=4.10"]
 # ///
 # [INPUT]: 上游固定版本、预设或通过官方 Skill 生成的几何定义。
-# [OUTPUT]: 依个人原画的可见比例和中心导出透明 PNG 与六态 WebP，光环展开时保留完整动作。
+# [OUTPUT]: 同一取景导出聊天、双倍密度选择器预览或高清归档使用的透明 PNG 与六态 WebP。
 # [POS]: 仓库头像生成 Skill 的离线入口。
 # [PROTOCOL]: 修改时同步 Header 与所属目录 .folder.md。
 import argparse
@@ -95,8 +95,11 @@ def export_avatar(args, work, key, source):
     ], text=True)
     if args.validate_only:
         return
-    size, poster, fps = (816, 1024, 24) if args.hd else (128, 256, 15)
-    render_size = size if args.hd else size * 2
+    size, poster, render_size, fps, quality = 128, 256, 256, 15, 88
+    if args.preview:
+        size, poster, render_size, quality = 384, 512, 512, 81
+    elif args.hd:
+        size, poster, render_size, fps, quality = 816, 1024, 816, 24, 95
     frames = [dict(file='poster.png', state='idle', time=0, duration=DURATIONS['idle'], size=poster, still=True)]
     for state, duration in DURATIONS.items():
         count = round(fps * duration)
@@ -119,7 +122,7 @@ def export_avatar(args, work, key, source):
         images = [frame_portrait(clean_frame(work / f'{state}-{i}.png'), camera, size) for i in range(count)]
         result = products / f'{key}-{state}.webp'
         images[0].save(result, save_all=True, append_images=images[1:], loop=0,
-                       duration=np.diff(times).tolist(), quality=95 if args.hd else 88, method=4)
+                       duration=np.diff(times).tolist(), quality=quality, method=4)
         verify_loop(result, duration, size)
     for path in products.iterdir():
         path.replace(args.out / path.name)
@@ -134,7 +137,9 @@ def main():
     parser.add_argument('--upstream', type=Path, default=Path(os.environ.get('AVATAR_REPO', ROOT / '.local/open-bot-avatar')))
     parser.add_argument('--out', type=Path)
     parser.add_argument('--color', default='#6C9FC2', help='Base color for a new definition')
-    parser.add_argument('--hd', action='store_true', help='Original 1024 px poster and 816 px / 24 fps loops')
+    profile = parser.add_mutually_exclusive_group()
+    profile.add_argument('--preview', action='store_true', help='Employee picker: 512 px poster and 384 px / 15 fps loops')
+    profile.add_argument('--hd', action='store_true', help='Original 1024 px poster and 816 px / 24 fps loops')
     parser.add_argument('--validate-only', action='store_true')
     args = parser.parse_args()
     args.upstream = args.upstream.resolve()
@@ -143,7 +148,8 @@ def main():
         parser.error(f'This Fluffy adapter targets open-bot-avatar {REVISION}; found {revision}')
     if args.definition and not args.out and not args.validate_only:
         parser.error('Choose --out for a new avatar.')
-    args.out = args.out or (ROOT / '.local/avatar-hd' if args.hd else AVATARS / 'motion')
+    if args.out is None:
+        args.out = ROOT / '.local/avatar-hd' if args.hd else AVATARS / ('preview' if args.preview else 'motion')
     presets = preset_files()
     jobs = [(None, None)] if args.definition else [(key, presets[key]) for key in (presets if args.all else args.preset)]
     if not args.validate_only:

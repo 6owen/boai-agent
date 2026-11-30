@@ -4,6 +4,7 @@ description: 为 BOAI 数字员工设计或重新导出 Fluffy 头像。复用 O
 ---
 <!--
 [INPUT]: 角色描述或 BOAI 预设 ID、上游生成提示和固定版本的离线渲染器。
+[OUTPUT]: 独立导出聊天缩略图与员工选择器双倍密度的预览图。
 [OUTPUT]: 与个人原画主体占比对齐的员工头像封面及 idle、thinking、working、waiting、blocked、done 循环动画。
 [POS]: BOAI 仓库开发技能。安装版员工技能通过产品内的安装与绑定机制管理。
 [PROTOCOL]: 一旦本文件变化，必须同步更新 Header，并上浮检查所属目录 .folder.md。
@@ -41,9 +42,12 @@ uv run .agents/skills/generate-avatar/scripts/export.py \
 ```sh
 uv run .agents/skills/generate-avatar/scripts/export.py --preset cat
 uv run .agents/skills/generate-avatar/scripts/export.py --all
+uv run .agents/skills/generate-avatar/scripts/export.py --all --preview
 ```
 
-首条重建小老虎，第二条重建 21 款。每款向 `apps/electron/src/renderer/assets/avatars/motion/` 写入 `<预设ID>-poster.png` 和六个 `<预设ID>-<状态>.webp`。标准导出为 256 px 封面和 128 px、15 fps 动画。用 `--out` 指定审阅目录，或用 `--hd` 生成 1024 px 封面与 816 px、24 fps 动画，高清输出默认在 `.local/avatar-hd/`。
+前两条命令向 `apps/electron/src/renderer/assets/avatars/motion/` 写入聊天和列表使用的 256 px PNG 封面和六个 128 px、15 fps WebP。第三条在相邻的 `preview/` 目录生成 512 px 封面和 384 px、15 fps 动画，用于员工选择器。新增或修改应用预设时，对该 ID 分别运行普通导出与 `--preview`，以相同的原始轮廓、贴图和取景生成两套素材。
+
+用 `--out` 指定审阅目录。需要归档大图时，用 `--hd` 生成 1024 px 封面与 816 px、24 fps 动画，默认输出到 `.local/avatar-hd/`。
 
 内置头像以个人资料中的同款原画为参照，对齐主体最长边的占比和中心。动画沿用封面的取景，光环接近边缘时才拉远。自定义角色默认占画布最长边的 88%。
 

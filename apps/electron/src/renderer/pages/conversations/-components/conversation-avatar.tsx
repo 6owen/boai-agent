@@ -1,17 +1,23 @@
 /*
- * [INPUT]: 当前会话、员工与真实运行/轮次状态，窗口可见性和减少动态偏好。
- * [OUTPUT]: 员工自己的状态 WebP，终态播放一轮后恢复空闲，隐藏、未活跃或减少动态时使用 PNG。
+ * [INPUT]: 当前会话、员工与真实运行/轮次状态，共享头像播放偏好。
+ * [OUTPUT]: 聊天标题按当前会话的空闲、思考、工作和完成状态播放员工或群头像。完成播放一轮后恢复空闲。
  * [POS]: 聊天中的数字员工头像展示。
  * [PROTOCOL]: 一旦本文件变化，必须同步更新 Header，并上浮检查所属目录 .folder.md。
  */
-import { useEffect, useState, useSyncExternalStore } from 'react'
-import type { AgentRun, ConversationDetail, DigitalAgent, DiscussionTurn } from '@boai/shared/domain'
+import { useEffect, useMemo, useState } from 'react'
+import type { AgentRun, Conversation, ConversationDetail, DigitalAgent, DiscussionTurn } from '@boai/shared/domain'
+import type { ConversationView } from '@boai/shared/domain/reading'
 import type { AvatarMotionState } from '@/assets/avatars'
 import { Avatar } from '@/components/common'
+import { GroupAvatar } from '@/components/common/group-avatar'
+import { useAvatarMotion } from '@/components/common/use-avatar-motion'
 import { byCreatedAt } from '../activity'
 
-export interface AvatarActivity { state: AvatarMotionState; until?: number }
-const idle: AvatarActivity = { state: 'idle' }
+export interface AvatarActivity<State extends AvatarMotionState = AvatarMotionState> { state: State; until?: number }
+const idle = { state: 'idle' } as const
+const chatStateLabels = { idle: '空闲', thinking: '思考中', working: '工作中', done: '已完成' }
+type ChatAvatarState = keyof typeof chatStateLabels
+type ChatActivityView = Pick<ConversationView, 'conversation' | 'runs' | 'turns' | 'messages' | 'thinkingRunIds'>
 
 function terminal(state: 'blocked' | 'done', finishedAt?: string): AvatarActivity {
   if (!finishedAt) return idle
@@ -75,28 +81,76 @@ export function employeeAvatarActivity(detail: ConversationDetail, employeeId: s
   return result
 }
 
-const reducedMotion = () => window.matchMedia?.('(prefers-reduced-motion: reduce)')
-const canAnimate = () => !document.hidden && !reducedMotion()?.matches
-function subscribeToVisibility(changed: () => void) {
-  const media = reducedMotion()
-  media?.addEventListener('change', changed)
-  document.addEventListener('visibilitychange', changed)
-  return () => {
-    media?.removeEventListener('change', changed)
-    document.removeEventListener('visibilitychange', changed)
+function lastEvent<T extends { createdAt: string; finishedAt?: string }>(events: T[]) {
+  return events.reduce<T | undefined>((last, event) =>
+    !last || (event.finishedAt ?? event.createdAt) >= (last.finishedAt ?? last.createdAt) ? event : last, undefined)
+}
+
+export function chatAvatarActivity(detail?: ChatActivityView | null, overview?: Conversation['activity']): AvatarActivity<ChatAvatarState> {
+  if (!detail) {
+    if (overview === 'running') return { state: 'working' }
+    if (overview === 'queued') return { state: 'thinking' }
+    return idle
   }
+  const roomId = detail.conversation.id
+  const runs = detail.runs.filter(run => run.conversationId === roomId && run.phase !== 'memory')
+  const turns = detail.turns?.filter(turn => turn.conversationId === roomId && !turn.queueRemoved) ?? []
+  const liveRuns = runs.filter(run => run.status === 'running' || run.status === 'queued' || run.status === 'waiting_approval')
+  const activeTurnIds = new Set(liveRuns.map(run => run.turnId))
+  const liveStates = liveRuns.map(run => run.status === 'running' && detail.thinkingRunIds?.includes(run.id) ? 'thinking' : runAvatarActivity(run).state)
+  for (const turn of turns) {
+    if (!activeTurnIds.has(turn.id) && ['queued', 'evaluating', 'executing', 'responding'].includes(turn.status)) {
+      liveStates.push(turnAvatarActivity(turn).state)
+    }
+  }
+  if (liveStates.includes('working')) return { state: 'working' }
+  // A streaming placeholder can coexist with its queued or paused run. The run owns its phase.
+  const streaming = detail.messages.some(message => message.conversationId === roomId && message.senderType === 'agent' && message.status === 'streaming' &&
+    !detail.runs.some(run => run.conversationId === roomId && (run.id === message.runId || run.messageId === message.id)))
+  if (streaming) return { state: 'working' }
+  if (liveStates.includes('thinking')) return { state: 'thinking' }
+  if (liveStates.includes('waiting')) return idle
+
+  const turn = lastEvent(turns)
+  const run = lastEvent(runs.filter(run => run.phase !== 'decision' && run.phase !== 'coordination'))
+  // A completed member run does not finish its turn. Legacy direct chats can have runs without turns.
+  let result: AvatarActivity
+  if (turn && (!run || turn.id === run.turnId || (turn.finishedAt ?? turn.createdAt) >= (run.finishedAt ?? run.createdAt))) {
+    if (detail.conversation.kind === 'direct' && run?.turnId === turn.id && run.disposition && run.disposition !== 'delivered') return idle
+    result = turnAvatarActivity(turn)
+  } else {
+    result = run ? runAvatarActivity(run) : idle
+  }
+  return result.state === 'done' ? { state: 'done', until: result.until } : idle
+}
+
+function useCurrentAvatarState<State extends AvatarMotionState>({ state, until }: AvatarActivity<State>): State | 'idle' {
+  const [expired, setExpired] = useState<number>()
+  const playingTerminal = until !== undefined && until > Date.now() && expired !== until
+  useEffect(() => {
+    if (!playingTerminal || until === undefined) return
+    const timer = window.setTimeout(() => setExpired(until), Math.max(0, until - Date.now()))
+    return () => window.clearTimeout(timer)
+  }, [playingTerminal, until])
+  return until !== undefined && !playingTerminal ? 'idle' : state
 }
 
 export function ConversationAvatar({ employee, activity }: { employee: DigitalAgent; activity?: AvatarActivity }) {
-  const visible = useSyncExternalStore(subscribeToVisibility, canAnimate, () => false)
-  const [expired, setExpired] = useState<number>()
-  const { state, until } = activity ?? idle
-  const playingTerminal = until !== undefined && until > Date.now() && expired !== until
-  useEffect(() => {
-    if (!visible || !playingTerminal || until === undefined) return
-    const timer = window.setTimeout(() => setExpired(until), Math.max(0, until - Date.now()))
-    return () => window.clearTimeout(timer)
-  }, [visible, playingTerminal, until])
-  const current = until !== undefined && !playingTerminal ? 'idle' : state
+  const visible = useAvatarMotion()
+  const current = useCurrentAvatarState(activity ?? idle)
   return <Avatar name={employee.name} avatar={employee.avatar} seed={employee.id} color={employee.color} motion={visible && activity ? current : undefined} />
+}
+
+export function ChatHeaderAvatar({ members, group, title, detail, overview, active }: {
+  members: DigitalAgent[]; group?: boolean; title: string; detail?: ChatActivityView | null; overview?: Conversation['activity']; active: boolean
+}) {
+  const activity = useMemo(() => chatAvatarActivity(detail, overview), [detail, overview])
+  const state = useCurrentAvatarState(activity)
+  const motion = useAvatarMotion() && active ? state : undefined
+  const employee = members[0]
+  const label = `会话状态：${chatStateLabels[state]}`
+  return <span className="chat-header-avatar" role="img" aria-label={label} title={label}>
+    {group ? <GroupAvatar members={members} motion={motion} /> :
+      <Avatar name={employee?.name ?? title} seed={employee?.id} avatar={employee?.avatar} color={employee?.color} motion={motion} />}
+  </span>
 }

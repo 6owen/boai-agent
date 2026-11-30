@@ -1,7 +1,7 @@
 /*
- * [OUTPUT]: 员工预设预览使用动态头像的 PNG 封面，个人选择器预览个人原画。
- * [INPUT]: 个人/员工头像值、内置生肖与毛绒角色透明 WebP、浏览器本地图片选择与统一 Popover/Button。
- * [OUTPUT]: 共用个人/员工头像选择，21 款顺序复用共享目录，上传说明仅列格式与大小并统一置于标题后的图标 tooltip，不占独立说明行；默认小牛与旧文字值同样选中；上传仅最新选择可回填；图片居中裁成 256px PNG，失败恢复焦点，保存前只更新表单。
+ * [OUTPUT]: 员工在分栏 Dialog 中预览并确认头像，个人资料通过 Popover 选择原画。
+ * [INPUT]: 个人/员工头像值、内置头像、本地图片选择及Dialog、Popover、Tooltip 与 Button。
+ * [OUTPUT]: 共用上传格式、居中裁剪、成功回填和失败恢复焦点。个人和员工各自沿用原保存入口。
  * [POS]: 个人资料和新建/编辑员工共用的头像控件，不直接修改持久数据。
  * [PROTOCOL]: 一旦本文件变化，必须同步更新 Header，并上浮检查所属目录 .folder.md。
  */
@@ -10,10 +10,12 @@ import { defaultUserAvatar, type UserAvatar as UserAvatarValue } from '@boai/sha
 import { useEffect, useRef, useState } from 'react'
 import { avatarPresets, AVATAR_IMAGE_MAX_LENGTH, defaultAvatar, type AgentAvatar } from '@boai/shared/domain/avatars'
 import { Avatar, Banner, errorText } from '@/components/common'
-import { InfoIcon, Pencil, Upload } from '@/components/icons'
+import { InfoIcon, LoaderCircle, Pencil, Upload } from '@/components/icons'
 import { Button } from '@/components/ui/button'
+import { Dialog, DialogContent, DialogTrigger } from '@/components/ui/dialog'
 import { Popover, PopoverContent, PopoverTitle, PopoverTrigger } from '@/components/ui/popover'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
+import { EmployeeAvatarPreview } from './employee-avatar-preview'
 
 export function AvatarPicker({ value, name, seed = name, disabled = false, onChange, onBusyChange, personal = false, onReset }: {
   personal?: boolean; onReset?: () => void; value?: UserAvatarValue; name: string; seed?: string; disabled?: boolean
@@ -21,11 +23,12 @@ export function AvatarPicker({ value, name, seed = name, disabled = false, onCha
 }) {
   const [open, setOpen] = useState(false), [uploading, setUploading] = useState(false), [error, setError] = useState('')
   const input = useRef<HTMLInputElement>(null), uploadButton = useRef<HTMLButtonElement>(null), mounted = useRef(true), selection = useRef(0)
+  const employeeDialog = useRef<HTMLDivElement>(null)
   useEffect(() => { mounted.current = true; return () => { mounted.current = false; selection.current++ } }, [])
   useEffect(() => {
     if (open && error && !uploading) uploadButton.current?.focus()
   }, [open, error, uploading])
-  const selected = value?.kind === 'image' ? undefined : value?.kind === 'preset' ? value.id : personal ? defaultUserAvatar.id : defaultAvatar(seed)
+  const personalPresetId = value?.kind === 'image' ? undefined : value?.kind === 'preset' ? value.id : defaultUserAvatar.id
   const upload = async (file: File) => {
     if (disabled) return
     const ticket = ++selection.current
@@ -47,17 +50,60 @@ export function AvatarPicker({ value, name, seed = name, disabled = false, onCha
     } catch (error) { if (mounted.current && ticket === selection.current) { setError(errorText(error)); setOpen(true) } }
     finally { if (mounted.current && ticket === selection.current) { setUploading(false); onBusyChange(false) } }
   }
-  return <Popover open={open} onOpenChange={setOpen}>
-    <PopoverTrigger render={<Button variant="ghost" size="content" className="avatar-picker-trigger" disabled={disabled || uploading} aria-label={personal ? '更换个人头像' : '更换员工头像'} title="更换头像" />}>
-      {personal ? <UserAvatar profile={{ displayName: name, avatar: value ?? defaultUserAvatar }} /> : <Avatar name={name} seed={seed} avatar={value?.kind === 'text' ? undefined : value} />}<span className="avatar-edit-badge"><Pencil /></span>
-    </PopoverTrigger>
-    <input ref={input} type="file" hidden aria-label={personal ? '上传个人头像' : '上传员工头像'} accept="image/png,image/jpeg,image/webp" onChange={event => { const file = event.target.files?.[0]; event.target.value = ''; if (file) void upload(file) }} />
-    <PopoverContent className="w-[284px] max-w-[calc(100vw-32px)]" sideOffset={8}>
-      <div className="flex items-center gap-1"><PopoverTitle>{personal ? '选择个人头像' : '选择员工头像'}</PopoverTitle><Tooltip><TooltipTrigger render={<Button type="button" variant="ghost" size="icon-xs" aria-label="头像上传说明" />}><InfoIcon /></TooltipTrigger><TooltipContent>PNG、JPG、WebP，最大 5 MB。</TooltipContent></Tooltip></div>
-      <div className="avatar-presets" role="group" aria-label="内置头像">{avatarPresets.map(preset => <Button key={preset.id} variant="ghost" size="content" className="avatar-preset" disabled={disabled || uploading} aria-label={preset.name} aria-pressed={selected === preset.id} onClick={() => { setError(''); onChange({ kind: 'preset', id: preset.id }); setOpen(false) }}>{personal ? <UserAvatar profile={{ displayName: preset.name, avatar: { kind: 'preset', id: preset.id } }} /> : <Avatar name={preset.name} avatar={{ kind: 'preset', id: preset.id }} />}</Button>)}</div>
+  const confirm = (change?: AgentAvatar) => {
+    setError('')
+    if (change) onChange(change)
+    setOpen(false)
+  }
+  const uploadAction = <Button ref={uploadButton} type="button" variant="secondary" size={personal ? 'sm' : 'default'}
+    disabled={disabled || uploading} aria-label="上传本地图片" aria-busy={uploading}
+    onClick={() => input.current?.click()}>
+    {uploading ? <LoaderCircle className="spinner" /> : <Upload />}
+    {uploading ? '正在处理图片…' : '上传本地图片'}
+  </Button>
+  const trigger = <Button type="button" variant="ghost" size="content" className="avatar-picker-trigger" disabled={disabled || uploading}
+    aria-label={personal ? '更换个人头像' : '更换员工头像'} title="更换头像">
+    {personal ? <UserAvatar profile={{ displayName: name, avatar: value ?? defaultUserAvatar }} /> : <Avatar name={name} seed={seed} avatar={value?.kind === 'text' ? undefined : value} />}
+    <span className="avatar-edit-badge"><Pencil /></span>
+  </Button>
+  const fileInput = <input ref={input} type="file" hidden aria-label={personal ? '上传个人头像' : '上传员工头像'} accept="image/png,image/jpeg,image/webp"
+    onChange={event => { const file = event.target.files?.[0]; event.target.value = ''; if (file) void upload(file) }} />
+  const uploadInfo = <Tooltip>
+    <TooltipTrigger render={<Button type="button" variant="ghost" size="icon-xs" aria-label="头像上传说明" />}><InfoIcon /></TooltipTrigger>
+    <TooltipContent>PNG、JPG、WebP，最大 5 MB。</TooltipContent>
+  </Tooltip>
+  const changeOpen = (next: boolean) => {
+    if (!personal && !next && uploading) return
+    setError('')
+    setOpen(next)
+  }
+  if (!personal) return <Dialog open={open} onOpenChange={changeOpen}>
+    <DialogTrigger render={trigger} />
+    {fileInput}
+    <DialogContent ref={employeeDialog} className="employee-avatar-picker h-[min(460px,calc(100dvh-32px))] gap-0 overflow-hidden p-0 sm:max-w-[720px]"
+      initialFocus={() => employeeDialog.current?.querySelector<HTMLElement>('[aria-current="true"]') ?? true}>
+      <EmployeeAvatarPreview current={value && value.kind !== 'text' ? value : { kind: 'preset', id: defaultAvatar(seed) }}
+        disabled={disabled || uploading} error={error} onConfirm={confirm} uploadInfo={uploadInfo} uploadAction={uploadAction} />
+    </DialogContent>
+  </Dialog>
+  return <Popover open={open} modal={false} onOpenChange={changeOpen}>
+    <PopoverTrigger render={trigger} />
+    {fileInput}
+    <PopoverContent className="w-[284px] max-w-[calc(100vw-32px)]" align="center" sideOffset={8}>
+      <div className="flex items-center gap-1">
+        <PopoverTitle>选择个人头像</PopoverTitle>
+        {uploadInfo}
+      </div>
+      <div className="avatar-presets" role="group" aria-label="内置头像">
+        {avatarPresets.map(preset => <Button key={preset.id} type="button" variant="ghost" size="content" className="avatar-preset"
+          disabled={disabled || uploading} aria-label={preset.name} aria-pressed={personalPresetId === preset.id}
+          onClick={() => confirm({ kind: 'preset', id: preset.id })}>
+          <UserAvatar profile={{ displayName: preset.name, avatar: { kind: 'preset', id: preset.id } }} />
+        </Button>)}
+      </div>
       {error && <Banner>{error}</Banner>}
-      <Button ref={uploadButton} variant="secondary" size="sm" disabled={disabled || uploading} onClick={() => input.current?.click()}><Upload />{uploading ? '正在处理图片…' : '上传本地图片'}</Button>
-      {personal && <Button variant="ghost" size="sm" disabled={disabled || uploading} onClick={() => { onReset?.(); setOpen(false) }}>恢复默认头像</Button>}
+      {uploadAction}
+      <Button type="button" variant="ghost" size="sm" disabled={disabled || uploading} onClick={() => { onReset?.(); setOpen(false) }}>恢复默认头像</Button>
     </PopoverContent>
   </Popover>
 }
