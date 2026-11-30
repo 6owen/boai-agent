@@ -1,6 +1,6 @@
 /*
  * [INPUT]: 当前会话、员工与真实运行/轮次状态，窗口可见性和减少动态偏好。
- * [OUTPUT]: 员工自己的状态 WebP，终态播放一轮后恢复空闲，隐藏或减少动态时使用 PNG。
+ * [OUTPUT]: 员工自己的状态 WebP，终态播放一轮后恢复空闲，隐藏、未活跃或减少动态时使用 PNG。
  * [POS]: 聊天中的数字员工头像展示。
  * [PROTOCOL]: 一旦本文件变化，必须同步更新 Header，并上浮检查所属目录 .folder.md。
  */
@@ -87,10 +87,10 @@ function subscribeToVisibility(changed: () => void) {
   }
 }
 
-export function ConversationAvatar({ employee, activity }: { employee: DigitalAgent; activity: AvatarActivity }) {
+export function ConversationAvatar({ employee, activity }: { employee: DigitalAgent; activity?: AvatarActivity }) {
   const visible = useSyncExternalStore(subscribeToVisibility, canAnimate, () => false)
   const [expired, setExpired] = useState<number>()
-  const { state, until } = activity
+  const { state, until } = activity ?? idle
   const playingTerminal = until !== undefined && until > Date.now() && expired !== until
   useEffect(() => {
     if (!visible || !playingTerminal || until === undefined) return
@@ -98,5 +98,5 @@ export function ConversationAvatar({ employee, activity }: { employee: DigitalAg
     return () => window.clearTimeout(timer)
   }, [visible, playingTerminal, until])
   const current = until !== undefined && !playingTerminal ? 'idle' : state
-  return <Avatar name={employee.name} avatar={employee.avatar} seed={employee.id} color={employee.color} motion={visible ? current : undefined} />
+  return <Avatar name={employee.name} avatar={employee.avatar} seed={employee.id} color={employee.color} motion={visible && activity ? current : undefined} />
 }

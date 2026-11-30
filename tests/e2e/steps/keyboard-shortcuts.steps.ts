@@ -1,4 +1,5 @@
 /*
+ * [OUTPUT]: 从群聊消息头像打开员工资料，键盘操作沿用浮层作用域。
  * [OUTPUT]: 设置入口沿本人菜单的其他配置二级菜单选择模型连接，原业务断言保持。
  * [OUTPUT]: 模型连接从本人菜单“其他配置”进入，原行为断言保持。
  * [OUTPUT]: 第五场聚焦真实外观Select的关闭触发器，四组合不能误开搜索或改变原导航；原四场保持。
@@ -150,7 +151,7 @@ When('用户在编辑器组合输入或弹层内按应用组合键', async ({ ru
   await menu.getByRole('menuitem', { name: '其他配置', exact: true }).focus()
   for (const key of ['k', 'b', '[', ']']) { await page.keyboard.press(`${primary}+${key}`); await expect(menu).toBeVisible(); await unchanged() }
   await page.keyboard.press('Escape'); await expect(menu).toBeHidden()
-  await page.locator('.chat-header').getByRole('button', { name: '查看 研究员 的资料', exact: true }).click()
+  await page.locator('#message-history-research').getByRole('button', { name: '查看 研究员 的资料', exact: true }).click()
   const popover = page.locator('.agent-info-popover')
   await popover.getByRole('button', { name: '配置 Agent', exact: true }).focus()
   for (const key of ['k', 'b', '[', ']']) { await page.keyboard.press(`${primary}+${key}`); await expect(popover).toBeVisible(); await unchanged() }

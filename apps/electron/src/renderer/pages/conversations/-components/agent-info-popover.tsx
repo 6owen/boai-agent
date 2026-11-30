@@ -1,8 +1,8 @@
 /*
  * [OUTPUT]: 普通/执行消息共用资料卡与rounded-md头像触发器，不传独立round覆盖。
- * [OUTPUT]: 资料入口可显示当前会话活动，资料卡本身显示员工封面。
+ * [OUTPUT]: 消息头像打开员工资料，实时回复按员工状态播放。预留顶栏组件也可复用资料卡。
  * [INPUT]: 当前员工与已绑定资料快照、头像所在位置、配置导航回调、共享 Avatar/Popover/Separator。
- * [OUTPUT]: 点击消息或标题头像查看姓名、职责和技能/知识资料，不展示启用状态；底部配置按钮关闭浮层并通过稳定头像入口跳转该员工配置；标题保持原尺寸重叠头像。
+ * [OUTPUT]: 点击头像查看姓名、职责和技能/知识资料，底部配置按钮通过原触发器跳转该员工配置。
  * [POS]: 单聊/群聊消息与群标题共用的员工资料浮层，复用系统 Soft 皮肤。
  * [PROTOCOL]: 一旦本文件变化，必须同步更新 Header，并上浮检查所属目录 .folder.md。
  */
@@ -14,16 +14,17 @@ import { Popover, PopoverContent, PopoverDescription, PopoverTitle, PopoverTrigg
 import { Separator } from '@/components/ui/separator'
 import { ConversationAvatar, type AvatarActivity } from './conversation-avatar'
 
-export function AgentInfoPopover({ agent, resources, onConfigure, placement = 'message', activity }: { activity?: AvatarActivity; agent: DigitalAgent; resources: Resource[]; onConfigure(): void; placement?: 'message' | 'header' }) {
+export function AgentInfoPopover({ agent, resources, onConfigure, placement = 'message', activity }: { activity?: AvatarActivity; agent: DigitalAgent; resources: Resource[]; onConfigure(): void; placement?: 'message' | 'toolbar' | 'member' }) {
   const [open, setOpen] = useState(false)
   const trigger = useRef<HTMLButtonElement>(null)
-  const header = placement === 'header'
+  const triggerClass = { message: 'message-avatar-trigger rounded-md', toolbar: 'toolbar-conversation-tab', member: 'conversation-member-row' }[placement]
   const names = (ids: string[]) => ids.map(id => resources.find(resource => resource.id === id)?.name ?? '资料已移除').join('、') || '未绑定'
   return <Popover open={open} onOpenChange={setOpen}>
-    <PopoverTrigger render={<Button ref={trigger} variant={header ? 'link' : 'ghost'} size={header ? 'icon-xs' : 'icon'} className={header ? 'chat-member-avatar rounded-md' : 'message-avatar-trigger rounded-md'} aria-label={`查看 ${agent.name} 的资料`} title={agent.name} />}>
+    <PopoverTrigger render={<Button ref={trigger} variant="ghost" size={placement === 'message' ? 'icon' : 'content'} className={triggerClass} aria-label={`查看 ${agent.name} 的资料`} title={agent.name} />}>
       {activity && agent.avatar?.kind !== 'image' ? <ConversationAvatar employee={agent} activity={activity} /> : <Avatar name={agent.name} seed={agent.id} avatar={agent.avatar} color={agent.color} />}
+      {placement !== 'message' && <span className="truncate">{agent.name}</span>}
     </PopoverTrigger>
-    <PopoverContent side={header ? 'bottom' : 'right'} align={header ? 'end' : 'start'} className="agent-info-popover w-72 max-w-[calc(100vw-24px)] gap-3 p-4">
+    <PopoverContent side={placement === 'toolbar' ? 'bottom' : 'right'} align="start" className="agent-info-popover w-72 max-w-[calc(100vw-24px)] gap-3 p-4">
       <div className="agent-info-heading">
         <Avatar name={agent.name} seed={agent.id} avatar={agent.avatar} color={agent.color} />
         <div className="agent-info-identity"><PopoverTitle>{agent.name}</PopoverTitle></div>

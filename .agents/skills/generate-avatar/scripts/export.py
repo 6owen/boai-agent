@@ -3,7 +3,7 @@
 # dependencies = ["pillow>=11", "numpy>=2", "opencv-python-headless>=4.10"]
 # ///
 # [INPUT]: 上游固定版本、预设或通过官方 Skill 生成的几何定义。
-# [OUTPUT]: 透明 PNG 和六个可循环播放的 WebP，验证通过后写入输出目录。
+# [OUTPUT]: 依个人原画的可见比例和中心导出透明 PNG 与六态 WebP，光环展开时保留完整动作。
 # [POS]: 仓库头像生成 Skill 的离线入口。
 # [PROTOCOL]: 修改时同步 Header 与所属目录 .folder.md。
 import argparse
@@ -23,15 +23,46 @@ REVISION = 'e10afe49d46da8ffcc6545f5d6e8ba1de4ea8c5d'
 DURATIONS = {'idle': 3.6, 'thinking': 4.2, 'working': 5.4, 'waiting': 3.6, 'blocked': 3.6, 'done': 5.4}
 
 
-def clean_frame(path, size):
+def clean_frame(path):
     with Image.open(path) as image:
         frame = np.array(image.convert('RGBA'))
     # Keep fine translucent fibers connected to the silhouette; discard faint GPU tile edges.
     core = np.uint8(frame[:, :, 3] > 76)
-    radius = max(1, round(frame.shape[0] * 6 / 816))
+    radius = max(1, round(frame.shape[0] / 2 * 6 / 816))
     kernel = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (2 * radius + 1,) * 2)
     frame[cv2.dilate(core, kernel) == 0] = 0
-    return Image.fromarray(frame).resize((size, size), Image.Resampling.LANCZOS)
+    return Image.fromarray(frame)
+
+
+def subject_bounds(image):
+    return image.getchannel('A').point(lambda alpha: 255 if alpha >= 32 else 0).getbbox()
+
+
+def portrait_camera(poster, source):
+    # Match the longest visible edge and the placement of the same preset in the personal picker.
+    fill, target_x, target_y = .88, .5, .5
+    if source:
+        with Image.open(source) as original:
+            left, top, right, bottom = subject_bounds(original.convert('RGBA'))
+            fill = max((right - left) / original.width, (bottom - top) / original.height)
+            target_x, target_y = (left + right) / (2 * original.width), (top + bottom) / (2 * original.height)
+    left, top, right, bottom = subject_bounds(poster)
+    side = max(right - left, bottom - top) / fill
+    cx = (left + right) / 2 + (.5 - target_x) * side
+    cy = (top + bottom) / 2 + (.5 - target_y) * side
+    return cx / poster.width, cy / poster.height, side / poster.width
+
+
+def frame_portrait(image, camera, size):
+    cx, cy, side = (value * image.width for value in camera)
+    bounds = image.getchannel('A').getbbox()
+    if bounds:
+        left, top, right, bottom = bounds
+        # Keep the resting camera until an effect would cross its edge. Small poses never zoom in.
+        side = max(side, 2 * max(cx - left, right - cx, cy - top, bottom - cy) / .98)
+    half = side / 2
+    box = tuple(round(n) for n in (cx - half, cy - half, cx + half, cy + half))
+    return image.crop(box).resize((size, size), Image.Resampling.LANCZOS)
 
 
 def verify_loop(path, duration, size):
@@ -79,11 +110,13 @@ def export_avatar(args, work, key, source):
 
     products = work / 'products'
     products.mkdir()
-    clean_frame(work / 'poster.png', poster).save(products / f'{key}-poster.png')
+    portrait = clean_frame(work / 'poster.png')
+    camera = portrait_camera(portrait, source)
+    frame_portrait(portrait, camera, poster).save(products / f'{key}-poster.png')
     for state, duration in DURATIONS.items():
         count = round(fps * duration)
         times = [round(i * duration * 1000 / count) for i in range(count + 1)]
-        images = [clean_frame(work / f'{state}-{i}.png', size) for i in range(count)]
+        images = [frame_portrait(clean_frame(work / f'{state}-{i}.png'), camera, size) for i in range(count)]
         result = products / f'{key}-{state}.webp'
         images[0].save(result, save_all=True, append_images=images[1:], loop=0,
                        duration=np.diff(times).tolist(), quality=95 if args.hd else 88, method=4)

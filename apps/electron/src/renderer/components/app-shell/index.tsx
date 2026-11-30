@@ -1,4 +1,5 @@
 /*
+ * [OUTPUT]: 窗口顶栏的会话头像玻璃标签已暂停，保留入口供后续调整。
  * [OUTPUT]: 主聊天的刷新、实时事件和翻页统一从分页结果投影可见消息。
  * [OUTPUT]: 打开核心助手时仅续接可见主聊，已隐藏的旧会话通过空白首发入口重新开始。
  * [OUTPUT]: 群设置面板使用基础配置表单。
@@ -176,6 +177,7 @@ import { useChatMaterials } from './use-chat-materials'
 import { withFirstMessageUploads } from './first-message-uploads'
 import { getDesktopClient } from '@/services/request/desktop-client'
 import { DesktopToolbar } from './desktop-toolbar'
+// import { ConversationIdentityTab } from './conversation-identity-tab'
 import { DesktopNotificationProvider } from './notification-center'
 import type { NotificationTarget } from '@boai/shared/ipc/notifications'
 import { PanelResize } from '@/components/common/panel-resize'
@@ -1328,7 +1330,17 @@ export function AppShell() {
     <ConversationSearch api={api} active={conversationSearchOpen} snapshot={snapshot} selectedId={selectedId} request={searchRequest} onOpen={(result, current) => openSearchResult(result, current, () => setConversationSearchOpen(false))} onUnavailable={searchSourceUnavailable} />
   </Dialog></>
   return <DesktopNotificationProvider api={api} onOpen={openNotification}><GuardContext.Provider value={guard}><ScheduleNavigationContext.Provider value={id => { setScheduleLocation({ kind: 'definition', id }); applyRoute({ ...routeRef.current, page: 'schedules' }) }}><EmployeeResourceNavigation.Provider value={target => target.kind === 'web-search-settings' ? (() => { setSettingsSection('web-search'); applyRoute({ ...routeRef.current, page: 'settings' }) })() : target.kind === 'knowledge-files' ? openPanel({ type: 'knowledge', id: target.id }) : openCatalogResult(target.kind, target.id, target.name)}><EmployeeTasksNavigation.Provider value={id => openPanel({ type: 'employee-tasks', id, requestId: crypto.randomUUID() })}><EmployeeExecutionNavigation.Provider value={target => openPanel({ type: 'trace', id: target.conversationId, agentId: target.agentId, runId: target.runId, title: target.title })}><Tabs value={detailTabs.activeKey} onValueChange={value => { if (typeof value === 'string') { const task = detailTabs.tabs.find(tab => tab.key === value)?.target; if (task?.type === 'employee-tasks') void openEmployeeTask(task); else dispatchDetails({ type: 'select', key: value }) } }} className={`app-shell gap-0${effectiveList ? ' list-open' : ''}${skillsNavigation ? ' skills-navigation' : ''}`} data-page={route.page} data-detail-motion={animateDetail ? undefined : 'none'} data-panel-resizing={listResizing || detailLayout.resizing} style={{'--list-width':`${listWidth}px`,'--detail-width':`${detailLayout.width}px`} as CSSProperties}>
-    <DesktopToolbar title={title} browserAction={headerActions} detailHeader={panel && <DetailPanelHeader focusOnMount={animateDetail && !route.focusMessage && !route.focusApproval} tabs={detailTabs.tabs.map(tab => ({ key: tab.key, ...describePanel(tab.target), dirty: Boolean(tabDirty[tab.key]) }))} activeKey={detailTabs.activeKey} onClose={requestCloseTab} onOpenStart={WORKSPACE_UI_ENABLED && route.page === 'conversations' && conversation ? () => openPanel({ type: 'user-workspace', id: conversation.id, view: 'start' }, 'conversations') : undefined} onMove={(key, targetKey, placement) => dispatchDetails({ type: 'move', key, targetKey, placement })} />} showListToggle={route.page === 'conversations' || route.page === 'contacts' || route.page === 'schedules'} listLabel={route.page === 'conversations' ? '显示或隐藏会话列表' : route.page === 'contacts' ? '显示或隐藏通讯录列表' : '显示或隐藏定时任务列表'} listShown={listShown} detailOpen={detailOpen} canBack={historyIndex.current > 0} canForward={historyIndex.current < history.current.length - 1} detailDisabled={!detailTabs.tabs.length && !(conversation && route.page === 'conversations') && route.page !== 'schedules'} onBack={goBack} onForward={goForward} onToggleList={toggleList} onToggleDetails={toggleDetails} />
+    <DesktopToolbar title={title}
+      /* 暂停顶栏的头像与名称玻璃标签。
+      conversationIdentity={route.page === 'conversations' &&
+        <ConversationIdentityTab
+          key={route.employeeChatDraft?.employeeId ?? (route.coreDraft ? CORE_AGENT_ID : conversation?.id)}
+          active={!conversationSearchOpen && !canvasCentered} conversation={conversation}
+          draftEmployeeId={route.employeeChatDraft?.employeeId ?? (route.coreDraft ? CORE_AGENT_ID : undefined)}
+          detail={currentDetail} agents={snapshot.agents} resources={snapshot.resources}
+          onConfigureAgent={agent => openContact({ kind: 'agent', id: agent.id })} />}
+      */
+      browserAction={headerActions} detailHeader={panel && <DetailPanelHeader focusOnMount={animateDetail && !route.focusMessage && !route.focusApproval} tabs={detailTabs.tabs.map(tab => ({ key: tab.key, ...describePanel(tab.target), dirty: Boolean(tabDirty[tab.key]) }))} activeKey={detailTabs.activeKey} onClose={requestCloseTab} onOpenStart={WORKSPACE_UI_ENABLED && route.page === 'conversations' && conversation ? () => openPanel({ type: 'user-workspace', id: conversation.id, view: 'start' }, 'conversations') : undefined} onMove={(key, targetKey, placement) => dispatchDetails({ type: 'move', key, targetKey, placement })} />} showListToggle={route.page === 'conversations' || route.page === 'contacts' || route.page === 'schedules'} listLabel={route.page === 'conversations' ? '显示或隐藏会话列表' : route.page === 'contacts' ? '显示或隐藏通讯录列表' : '显示或隐藏定时任务列表'} listShown={listShown} detailOpen={detailOpen} canBack={historyIndex.current > 0} canForward={historyIndex.current < history.current.length - 1} detailDisabled={!detailTabs.tabs.length && !(conversation && route.page === 'conversations') && route.page !== 'schedules'} onBack={goBack} onForward={goForward} onToggleList={toggleList} onToggleDetails={toggleDetails} />
     <div className="app-body"><nav className="navigation-rail" aria-label="主导航"><div className="rail-top">{([
       {page:'conversations',icon:Home,label:'会话'},
       {page:'contacts',icon:Contact,label:'通讯录'},

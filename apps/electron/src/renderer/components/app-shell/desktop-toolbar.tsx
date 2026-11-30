@@ -1,4 +1,5 @@
 /*
+ * [OUTPUT]: 窗口导航后预留会话身份标签位置，当前调用方未启用。
  * [OUTPUT]: 浏览器和检索共用详情标签前的标题栏操作区。
  * [OUTPUT]: 右侧面板开关使用500ms延迟Tooltip，按显隐状态提示展开/收起；原点击和无障碍状态保持。
  * [OUTPUT]: 详情标签区域常驻并随面板共用宽度过渡；开关按钮独立固定在右侧，跨页显隐不经过零宽裁切。
@@ -17,6 +18,7 @@ interface Props {
   canBack: boolean; canForward: boolean; detailDisabled: boolean
   detailHeader?: ReactNode
   browserAction?: ReactNode
+  conversationIdentity?: ReactNode
   onBack(): void; onForward(): void; onToggleList(): void; onToggleDetails(): void
 }
 export function DesktopToolbar(props: Props) {
@@ -26,6 +28,7 @@ export function DesktopToolbar(props: Props) {
       <Button variant="ghost" size="icon-sm" aria-label="前进" disabled={!props.canForward} onClick={props.onForward}><ArrowRight /></Button>
       {props.showListToggle && <Button variant="ghost" size="icon-sm" aria-label={props.listLabel} title={props.listLabel} aria-pressed={props.listShown} onClick={props.onToggleList}>{props.listShown ? <PanelRight /> : <PanelLeft />}</Button>}
     </div>
+    {props.conversationIdentity}
     <span className="sr-only">{props.title}</span>
     {props.browserAction && <div className="ml-auto flex shrink-0 items-center">{props.browserAction}</div>}
     <div className="toolbar-right toolbar-detail" data-open={props.detailOpen} data-disabled={props.detailDisabled} style={props.browserAction ? { marginLeft: 0 } : undefined}>

@@ -1,0 +1,25 @@
+/*
+ * [INPUT]: 顶栏身份标签、群成员行与当前主题的控件颜色。
+ * [OUTPUT]: 玻璃标签的折射、高光和焦点样式，随预留组件加载。
+ * [POS]: conversation-identity-tab.tsx 的局部样式。
+ */
+.toolbar-conversation-identity { position:relative;display:flex;min-width:0;max-width:min(28vw,16rem) }
+.global-toolbar .toolbar-conversation-tab {
+  --toolbar-glass-sheen:linear-gradient(135deg,var(--soft-surface-highlight),transparent 54%,var(--soft-emphasis-top));
+  display:inline-flex;align-items:center;gap:6px;width:max-content;min-width:0;max-width:100%;height:32px;
+  padding:2px 12px 2px 5px;border:1px solid var(--soft-emphasis-edge);border-radius:var(--radius-pill);corner-shape:round;
+  color:var(--foreground);font-size:var(--text-ui-body);font-weight:600;
+  background-color:var(--soft-surface-tint);
+  background-image:var(--toolbar-glass-sheen);
+  box-shadow:inset 0 1px 1px var(--soft-highlight),inset 0 -1px 1px var(--soft-outer-highlight),var(--shadow-small);
+  backdrop-filter:blur(6px) saturate(1.35);-webkit-app-region:no-drag;
+}
+@supports (backdrop-filter:url("#glass")) {
+  .global-toolbar .toolbar-conversation-tab { backdrop-filter:var(--toolbar-refraction) blur(1px) saturate(1.35) }
+}
+.global-toolbar .toolbar-conversation-tab.soft-button-ghost:is(:hover,[data-popup-open]) { background:var(--toolbar-glass-sheen) var(--soft-surface-highlight) }
+.global-toolbar .toolbar-conversation-tab:focus-visible { box-shadow:0 0 0 2px var(--ring),var(--shadow-control) }
+.toolbar-conversation-tab>:is(.avatar,.group-avatar) { flex:none;width:26px;height:26px;border:0;border-radius:var(--radius-sm) }
+.toolbar-conversation-tab>.group-avatar { padding:0;background:transparent }
+.conversation-member-row { display:flex;align-items:center;gap:8px;min-width:0;padding:3px 8px;text-align:start }
+.conversation-member-row>.avatar { flex:none;width:26px;height:26px }

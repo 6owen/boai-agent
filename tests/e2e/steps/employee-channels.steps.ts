@@ -1,4 +1,5 @@
 /*
+ * [OUTPUT]: 渠道面板从会话操作进入渠道信息，核对接入员工。
  * [OUTPUT]: 配置文件入口沿人格与行为页内源文件，文件编辑保持独立Dialog及局部草稿守卫。
  * [OUTPUT]: 渠道编辑定位独立Dialog，局部关闭确认后再切换员工分类；原绑定及保存断言保持。
  * [OUTPUT]: 未保存确认使用取消/退出；需保存时取消确认并操作原表单，不通过确认提交。
@@ -377,13 +378,15 @@ Then('外部群单列渠道会话并显示只读来源信息', async ({ runtime 
   await expect(channelList.getByRole('button', { name: '研发A群 · 飞书', exact: true })).toBeVisible()
   await expect(page.getByRole('group', { name: '普通会话', exact: true }).getByRole('button', { name: /研发A群/ })).toHaveCount(0)
   await channelList.getByRole('button', { name: '研发A群 · 飞书', exact: true }).click()
-  await expect(channelPanel(page).locator('.chat-header').getByLabel('接入员工')).toBeVisible()
+  await expect(page.locator('.global-toolbar .toolbar-conversation-identity')).toHaveCount(0)
+  await expect(channelPanel(page).locator('.chat-header .avatar')).toHaveCount(0)
   await expect(channelPanel(page).locator('.chat-header').getByLabel('群聊成员')).toHaveCount(0)
   await channelPanel(page).getByRole('button', { name: '会话操作', exact: true }).click()
   await page.getByRole('menuitem', { name: '渠道信息', exact: true }).click()
   const info = page.locator('.detail-section[aria-label="渠道信息"]')
   await expect(info).toContainText('oc_room_a')
   await expect(info).toContainText('研究员')
+  await expect(info.getByRole('button', { name: '研究员', exact: true })).toBeVisible()
   await expect(info.getByRole('textbox')).toHaveCount(0)
   await expect(info.getByRole('button', { name: /添加|解散|保存/ })).toHaveCount(0)
   await runtime.reviewNativeCheckpoint('渠道会话-单独列表与只读来源信息')

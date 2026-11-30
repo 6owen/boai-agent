@@ -4,7 +4,7 @@ description: 为 BOAI 数字员工设计或重新导出 Fluffy 头像。复用 O
 ---
 <!--
 [INPUT]: 角色描述或 BOAI 预设 ID、上游生成提示和固定版本的离线渲染器。
-[OUTPUT]: 员工头像封面及 idle、thinking、working、waiting、blocked、done 循环动画。
+[OUTPUT]: 与个人原画主体占比对齐的员工头像封面及 idle、thinking、working、waiting、blocked、done 循环动画。
 [POS]: BOAI 仓库开发技能。安装版员工技能通过产品内的安装与绑定机制管理。
 [PROTOCOL]: 一旦本文件变化，必须同步更新 Header，并上浮检查所属目录 .folder.md。
 -->
@@ -44,6 +44,8 @@ uv run .agents/skills/generate-avatar/scripts/export.py --all
 ```
 
 首条重建小老虎，第二条重建 21 款。每款向 `apps/electron/src/renderer/assets/avatars/motion/` 写入 `<预设ID>-poster.png` 和六个 `<预设ID>-<状态>.webp`。标准导出为 256 px 封面和 128 px、15 fps 动画。用 `--out` 指定审阅目录，或用 `--hd` 生成 1024 px 封面与 816 px、24 fps 动画，高清输出默认在 `.local/avatar-hd/`。
+
+内置头像以个人资料中的同款原画为参照，对齐主体最长边的占比和中心。动画沿用封面的取景，光环接近边缘时才拉远。自定义角色默认占画布最长边的 88%。
 
 预设表沿用应用的图标清单与透明原画，包含历史 ID，例如小牛 `fox`、小老虎 `cat` 和小龙 `bear`。小老虎另用原版几何、虎纹和白口鼻印花、圆墨镜和鼻头的光滑材质掩码。[小老虎源素材](assets/)
 
