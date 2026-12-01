@@ -1,4 +1,5 @@
 /*
+ * [OUTPUT]: 受理回执保存实际运行会话身份，回到话题时按原持久引用恢复。
  * [OUTPUT]: 持久标识的 JSON 字节摘要使用共用编码，字段及顺序由本业务传入。
  * [OUTPUT]: 已授权会话消息的窗口、当前轮及身份投影归 conversations；模型角色/图片装配归 API 适配器。
  * [OUTPUT]: 当前获准包/贡献身份参与原生session续用；无包保留原指纹，启停/解绑或版本变化不续用旧能力上下文。
@@ -118,7 +119,7 @@ export abstract class NativeConversationEngine {
       if (receipt.inputAccepted === true) {
         const thread = receipt.sessionId ?? submittedThreadId, turn = receipt.turnId ?? submittedTurnId
         if (!thread || !turn || thread !== submittedThreadId || turn !== submittedTurnId) throw new Error('原生交接受理身份与已提交输入不一致')
-        await this.sessions.update(session, { deliveryState: 'accepted' })
+        await this.sessions.update(session, { deliveryState: 'accepted', acceptedSessionId: thread })
         await context.nativeHandoff?.accepted(thread, turn)
       }
     }, signal: AbortSignal.any([context.signal, productController.signal]), publishNativeMessage: context.publishNativeMessage ? async (content: string, callId: string) => {
