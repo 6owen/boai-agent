@@ -9,6 +9,8 @@ import { copyFile, mkdir, mkdtemp, readFile, rm, symlink, writeFile } from 'node
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { checkPlugin, createPlugin } from '../scripts/runtime-plugin-devkit.mjs'
+import { bundledRuntimePlugins } from '../packages/shared/src/plugins/runtime-catalog'
+import { z } from 'zod'
 import { RuntimePlugins } from '../packages/runtime/src/modules/backends/runtime-plugins'
 
 const roots: string[] = []
@@ -44,6 +46,41 @@ test('preflight returns the original install hash without executing a module, an
   await writeFile(join(lease.root, 'plugin.mjs'), 'changed')
   await expect(restarted.verifyPackage(ref)).rejects.toThrow('文件已变化')
   await expect(readFile(marker)).rejects.toThrow()
+})
+
+test('exported native modules declare the host worker independently of their plugin ID', async () => {
+  // The previous module-driver reader accepted only kind and entry, and rejected unknown fields.
+  const previousDriver = z.object({ kind: z.literal('module'), entry: z.string() }).strict()
+  const f = await fixture()
+  expect(previousDriver.safeParse(f.manifest.contributions[0].driver).success).toBe(true)
+  expect(await checkPlugin(f.directory)).not.toHaveProperty('requiresHost')
+  const bundle = join(f.root, 'runtime', 'plugins')
+  const manager = new RuntimePlugins(join(f.root, 'registry'), bundle)
+  await manager.init()
+  const worker = join(f.root, 'runtime', 'paseo-host', 'worker.mjs')
+  await mkdir(join(worker, '..'), { recursive: true })
+  for (const original of bundledRuntimePlugins) {
+    const manifest = structuredClone(original)
+    manifest.id = 'example.repackaged.' + original.id
+    const driver = manifest.contributions[0].driver
+    if (driver.kind !== 'module') throw new Error('Expected a packaged module')
+    expect(driver.requiresHost).toBe('paseo-worker')
+    expect(previousDriver.safeParse(driver).success).toBe(false)
+    await copyFile(join(f.directory, 'plugin.mjs'), join(f.directory, driver.entry))
+    await writeFile(join(f.directory, 'manifest.json'), JSON.stringify(manifest))
+    expect(await checkPlugin(f.directory)).toMatchObject({ id: manifest.id, requiresHost: 'paseo-worker' })
+    const revision = manager.snapshot().revision
+    await expect(manager.install(f.directory, revision)).rejects.toThrow('缺少此组件')
+    expect(manager.snapshot().revision).toBe(revision)
+    await writeFile(worker, 'throw Error("installation must not run the worker")')
+    const installed = await manager.install(f.directory, revision)
+    const item = installed.plugins.find(plugin => plugin.manifest.id === manifest.id)!
+    const ref = { pluginId: manifest.id, providerId: manifest.contributions[0].providerId, packageHash: item.packageHash }
+    const lease = await manager.acquire(ref)
+    lease.release()
+    await rm(worker)
+    await expect(manager.acquire(ref)).rejects.toThrow('缺少此组件')
+  }
 })
 
 test.each([

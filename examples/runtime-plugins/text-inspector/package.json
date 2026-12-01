@@ -13,7 +13,7 @@
     "check": "node tools/check-package.mjs package"
   },
   "devDependencies": {
-    "@boai/runtime-plugin-sdk": "file:./vendor/boai-runtime-plugin-sdk-0.1.0.tgz",
+    "@boai/runtime-plugin-sdk": "file:./vendor/boai-runtime-plugin-sdk-0.1.1.tgz",
     "esbuild": "0.28.2",
     "typescript": "7.0.2"
   }
