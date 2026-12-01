@@ -7,7 +7,7 @@
 
 # Paseo 本机员工执行重构
 
-起点为 BOAI `52a11b6f`，上游为 Paseo `v0.18.2`（`7762ce06398a365a31befd507da9319d0175b6b6`）。设计取舍与各批验收分别记录在[架构决策](decisions.md)和[优化任务池](tasks.md)。
+起点为 BOAI `52a11b6f`，上游为 Paseo `v0.18.2`（`7762ce06398a365a31befd507da9319d0175b6b6`）。设计取舍与各批验收分别记录在[架构决策](decisions.md)和[优化任务池](tasks.md)。合并后发现的三项 P1、四项 P2 及 Claude 员工的实测结果见 [PR #280 代码审查](review-280.md)。
 
 ## 迁移前的生产入口
 
