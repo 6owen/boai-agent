@@ -1,6 +1,6 @@
 /*
  * [INPUT]: Trusted prebuilt local packages, explicit CAS changes and runtime leases.
- * [OUTPUT]: Atomic installs, host requirement and integrity checks, and active-version leases without launching drivers.
+ * [OUTPUT]: Read-only package integrity checks, plus host availability checks when installing or acquiring an execution lease.
  * [POS]: Runtime plugin package owner; never runs install scripts or copies CLI credentials.
  * [PROTOCOL]: Update Header and backends/.folder.md when changing package lifecycle.
  */
@@ -82,7 +82,6 @@ export class RuntimePlugins {
   }
   async verifyPackage(ref: Pick<RuntimePluginRef, 'pluginId' | 'providerId'> & Partial<RuntimePluginRef>, allowDisabled = false) {
     const item = this.resolvePackage(ref, allowDisabled)
-    await this.requireHost(item.contribution.driver)
     const current = item.bundled ? hash(Buffer.concat([Buffer.from(JSON.stringify(item.manifest)), await readFile(join(item.root, item.contribution.driver.kind === 'module' ? item.contribution.driver.entry : 'acp.mjs'))])) : (await this.readPackage(item.root)).hash
     if (current !== item.hash) throw new Error('运行时插件文件已变化，请重新安装核对')
     const latest = this.resolvePackage(ref, allowDisabled)
@@ -92,6 +91,7 @@ export class RuntimePlugins {
   async acquire(ref: RuntimePluginRef) {
     const item = this.resolve(ref)
     await this.verifyPackage(ref)
+    await this.requireHost(item.contribution.driver)
     this.resolve(ref)
     this.leases.set(ref.pluginId, (this.leases.get(ref.pluginId) ?? 0) + 1)
     let released = false
