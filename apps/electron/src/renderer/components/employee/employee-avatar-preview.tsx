@@ -1,11 +1,11 @@
 /*
  * [INPUT]: 员工当前头像、预览与缩略图素材、Dialog 标题、共享按钮和滚动容器。
- * [OUTPUT]: 上传后缓存并预览，确认后应用；本机图片可重新选用和删除；预设使用全局 Tabs 预览六态动画。
+ * [OUTPUT]: 与快选共用候选列表，上传后预览，确认后应用；本机图片可重新选用和删除；预设使用全局 Tabs 预览六态动画。
  * [POS]: 员工头像 Dialog 的两栏内容，浏览状态在关闭后释放。
  * [PROTOCOL]: 修改时同步所属目录 .folder.md。
  */
-import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
-import { avatarPresets, type AgentAvatar } from '@boai/shared/domain/avatars'
+import { useLayoutEffect, useRef, useState, type ReactNode } from 'react'
+import type { AgentAvatar } from '@boai/shared/domain/avatars'
 import { avatarMotionStates, type AvatarMotionState } from '@/assets/avatars'
 import { Avatar, Banner, errorText } from '@/components/common'
 import { useAvatarMotion } from '@/components/common/use-avatar-motion'
@@ -16,74 +16,49 @@ import { ResizableHandle, ResizablePanel, ResizablePanelGroup } from '@/componen
 import { ScrollArea } from '@/components/ui/scroll-area'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import { ToggleGroup, ToggleGroupItem } from '@/components/ui/toggle-group'
-import { listLocalAvatars, removeLocalAvatar, saveLocalAvatar, type LocalAvatar } from './local-avatar-library'
+import { presetOptions, type useEmployeeAvatarOptions } from './use-employee-avatar-options'
 import './employee-avatar-preview.css'
 
 const stateLabels: Record<AvatarMotionState, string> = {
   idle: '空闲', thinking: '思考', working: '工作', waiting: '等待', blocked: '受阻', done: '完成',
 }
-const presets = avatarPresets.map(({ id, name }) => ({ id, name, avatar: { kind: 'preset' as const, id } }))
-
-export type AvatarUploadHandler = (dataUrl: string, fileName: string) => void | Promise<void>
-
 interface Props {
   titleId: string
-  current: AgentAvatar
+  library: ReturnType<typeof useEmployeeAvatarOptions>
+  previewId?: string
+  onPreview(id?: string): void
   disabled: boolean
   error: string
   uploadInfo: ReactNode
-  renderUpload(onUpload: AvatarUploadHandler): ReactNode
+  uploadAction: ReactNode
   onConfirm(change?: AgentAvatar): void
 }
 
-export function EmployeeAvatarPreview({ titleId, current, disabled, error, uploadInfo, renderUpload, onConfirm }: Props) {
-  const [uploads, setUploads] = useState<LocalAvatar[]>()
-  const [libraryError, setLibraryError] = useState('')
+export function EmployeeAvatarPreview({ titleId, library, previewId, onPreview, disabled, error, uploadInfo, uploadAction, onConfirm }: Props) {
+  const { choices, currentId } = library
+  const [removeError, setRemoveError] = useState('')
   const [removing, setRemoving] = useState(false)
-  const currentImage = current.kind === 'image' ? current.dataUrl : undefined
-  useEffect(() => {
-    let live = true
-    listLocalAvatars(currentImage).then(items => {
-      if (live) setUploads(items)
-    }).catch(cause => { if (live) setLibraryError('无法读取本地头像列表：' + errorText(cause)) })
-    return () => { live = false }
-  }, [currentImage])
-  const localChoices = uploads?.map(({ id, name, dataUrl }) => ({ id, name, avatar: { kind: 'image' as const, dataUrl } }))
-    ?? (current.kind === 'image' ? [{ id: 'current-image', name: '本地图片', avatar: current }] : [])
-  const choices = [...localChoices, ...presets]
-  const currentId = current.kind === 'preset' ? current.id : localChoices.find(item => item.avatar.dataUrl === currentImage)?.id
-  const [previewId, setPreviewId] = useState<string>()
   const [motion, setMotion] = useState<AvatarMotionState>('idle')
   const [playback, setPlayback] = useState<'auto' | 'play' | 'stop'>('auto')
   const canPlay = useAvatarMotion(playback === 'play')
   const playing = canPlay && playback !== 'stop'
   const applied = choices.find(item => item.id === currentId)
-  const choice = choices.find(item => item.id === previewId) ?? applied ?? presets[0]!
+  const choice = choices.find(item => item.id === previewId) ?? applied ?? presetOptions[0]!
   const animated = choice.avatar.kind === 'preset'
   const list = useRef<HTMLDivElement>(null)
 
   useLayoutEffect(() => {
-    list.current?.querySelector('[aria-current="true"]')?.scrollIntoView?.({ block: 'nearest' })
-  }, [currentId])
-
-  const previewUpload = async (dataUrl: string, fileName: string) => {
-    const id = await saveLocalAvatar(dataUrl, fileName)
-    const images = await listLocalAvatars(currentImage)
-    setUploads(images)
-    setLibraryError('')
-    setPreviewId(id)
-    list.current?.scrollTo?.({ top: 0 })
-  }
+    list.current?.querySelector('[aria-pressed="true"]')?.scrollIntoView?.({ block: 'nearest' })
+  }, [choice.id])
 
   const remove = async () => {
     const id = choice.id
     setRemoving(true)
-    setLibraryError('')
+    setRemoveError('')
     try {
-      await removeLocalAvatar(id)
-      setUploads(items => items?.filter(item => item.id !== id))
-      setPreviewId(undefined)
-    } catch (cause) { setLibraryError('无法删除本地头像：' + errorText(cause)) }
+      await library.remove(id)
+      onPreview(undefined)
+    } catch (cause) { setRemoveError('无法删除本地头像：' + errorText(cause)) }
     finally { setRemoving(false) }
   }
 
@@ -101,12 +76,12 @@ export function EmployeeAvatarPreview({ titleId, current, disabled, error, uploa
             {uploadInfo}
           </div>
         </div>
-        <div className="flex shrink-0 items-center px-[12px]">{renderUpload(previewUpload)}</div>
+        <div className="flex shrink-0 items-center px-[12px]">{uploadAction}</div>
         <ScrollArea className="min-h-0 flex-1 py-5" viewportProps={{ ref: list, className: 'overscroll-contain scroll-fade-y scroll-fade-6' }}>
           <div className="px-[12px]">
-            <ToggleGroup orientation="vertical" value={[choice.id]} aria-label="员工头像列表" aria-busy={uploads === undefined && !libraryError} disabled={disabled || removing}
-              onValueChange={([id]) => { if (id) setPreviewId(id) }} className="w-full">
-              {choices.map(item => <ToggleGroupItem key={item.avatar.kind === 'image' && item.avatar.dataUrl === currentImage ? 'current-image' : item.id} value={item.id} aria-label={item.name}
+            <ToggleGroup orientation="vertical" value={[choice.id]} aria-label="员工头像列表" aria-busy={!library.loaded && !library.error} disabled={disabled || removing}
+              onValueChange={([id]) => { if (id) onPreview(id) }} className="w-full">
+              {choices.map(item => <ToggleGroupItem key={item.avatar.kind === 'image' && item.id === currentId ? 'current-image' : item.id} value={item.id} aria-label={item.name}
                 aria-current={item.id === currentId || undefined} className="employee-avatar-option h-10 rounded-md">
                 <Avatar name={item.name} avatar={item.avatar} />
                 <span className="truncate">{item.name}</span>
@@ -142,9 +117,9 @@ export function EmployeeAvatarPreview({ titleId, current, disabled, error, uploa
             </div>
           </Tabs> : preview}
         </div>
-        {(error || libraryError) && <Banner>{error || libraryError}</Banner>}
+        {(error || removeError) && <Banner>{error || removeError}</Banner>}
         <div className="flex shrink-0 justify-end px-6 py-4">
-          {uploads && !animated && <Button type="button" variant="ghost" size="sm" className="mr-auto text-destructive"
+          {library.loaded && !animated && <Button type="button" variant="ghost" size="sm" className="mr-auto text-destructive"
             disabled={disabled || removing} onClick={() => void remove()}><Trash2 />从本地列表删除</Button>}
           <Button type="button" size="sm" disabled={disabled || removing} onClick={() => onConfirm(choice.id === currentId ? undefined : choice.avatar)}>使用此头像</Button>
         </div>
