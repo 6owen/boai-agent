@@ -3,6 +3,7 @@
  * [OUTPUT]: Mac ARM/Intel retain their launchers, helpers, checksums and runtime assets while excluding debug/development files and foreign binaries.
  * [OUTPUT]: Preserve runtime imports under nested test folders such as @iconify/utils/lib/emoji/test.
  * [OUTPUT]: Keep the DuckDB binding, stage its ARM dylib outside the ASAR list, and omit the paused voice engine.
+ * [OUTPUT]: Keep the Claude Agent SDK JavaScript and license while omitting unused platform CLI packages.
  * [POS]: Packaging filter regression; no Electron launch, external model or personal data.
  * [PROTOCOL]: Update Header and tests/.folder.md when this file changes.
  */
@@ -66,6 +67,14 @@ it.each(['arm64', 'x64'])('Mac %s package and candidate filters preserve runnabl
     expect(filter(join(root, 'node_modules/@scope/example/test'), directoryStat)).toBe(false)
     expect(filter(join(root, 'node_modules/example/docs'), directoryStat)).toBe(false)
     expect(filter(join(root, 'node_modules/sherpa-onnx-node'), directoryStat)).toBe(false)
+    for (const prefix of ['node_modules/', 'node_modules/@getpaseo/server/node_modules/']) {
+      const sdk = prefix + '@anthropic-ai/claude-agent-sdk'
+      expect(accepts(sdk + '/sdk.mjs')).toBe(true)
+      expect(accepts(sdk + '/LICENSE.md')).toBe(true)
+      for (const binary of ['darwin-arm64/claude', 'linux-x64-musl/claude', 'win32-x64/claude.exe']) {
+        expect(accepts(sdk + '-' + binary)).toBe(false)
+      }
+    }
 
     const info = { config, projectDir: root, buildResourcesDir: 'resources', debugLogger: { isEnabled: false } }
     const appFilters = getMainFileMatchers(root, '/fixture/output', macro, config.mac, { info }, '/fixture/output', false).map((matcher: { createFilter: () => (path: string, info: typeof fileStat) => boolean }) => matcher.createFilter())

@@ -38,3 +38,11 @@ Codex 的旧外部契约在 `turn/start` 后保存 CLI 自己的 turnId，并确
 ## 008 · 约束上游依赖的归属
 
 各工作区只有 runtime-plugins 可以声明和导入 Paseo。生产应用的根发布清单负责安装依赖。私有客户端的版本耦合保留在单一 daemon 宿主，业务和 UI 沿 BOAI 自己的协议。pnpm check:workspace 检查 manifest、类型导入、动态导入、私有路径的字面量解析以及进程源码。测试用正反例保证检查会拒绝违规依赖。
+
+## 009 · 两种原生协议的兼容要求
+
+Paseo 会话适用于 ACP 和 Pi。它的通用 Codex 前台 ID 与实际 turn/start 返回值不同，runtimeInfo 还缺少 BOAI 需要的实际 modelProvider。Claude 的通用权限请求 ID、result 终态，以及可能来自目录或缓存的 contextWindow，无法证明 BOAI 既有的原生审批、后台退出和当轮模型用量。Codex / Claude 各只有一条正常员工执行路径。直接复用官方 spawnProcess，由既有原始协议层确认这些事实。彻底改成通用 daemon 需给上游增加能返回上述事实、并参与提交前授权的接口，属于后续架构决策。[Codex 源码](https://github.com/getpaseo/paseo/blob/v0.18.2/packages/server/src/server/agent/providers/codex-app-server-agent.ts) · [Claude 源码](https://github.com/getpaseo/paseo/blob/v0.18.2/packages/server/src/server/agent/providers/claude/agent.ts)
+
+## 010 · 固定版本补丁和分发
+
+保留三处有现行调用方的上游适配：ACP 宿主只提供已授权的回调；本地 worker 按真实活动 session 确认网关及 Pi 控制；Electron 在以自身可执行文件运行 Node 入口时保留对应的运行标志。补丁属于 pinned npm 包，发行物保留原包许可。上游自有代码为 Apache-2.0，内含的第三方组件沿各自许可，BOAI 继续启动用户验证过的本机程序。[上游许可](https://github.com/getpaseo/paseo/blob/v0.18.2/LICENSE) · [Claude 官方条款说明](https://code.claude.com/docs/en/legal-and-compliance)

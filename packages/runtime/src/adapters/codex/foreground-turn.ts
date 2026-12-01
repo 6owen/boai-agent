@@ -2,7 +2,7 @@
  * [INPUT]: The verified app-server client and a single open BOAI execution.
  * [OUTPUT]: A submitted foreground turn, an exact-target steering function and its terminal result.
  * [POS]: Native Codex foreground lifecycle. Adapted from Paseo v0.18.2
- * codex-app-server-agent.ts startTurn/steerActiveTurn. Apache-2.0, see ../Paseo-LICENSE.txt.
+ * codex-app-server-agent.ts startTurn/steerActiveTurn. Apache-2.0, see packages/runtime-plugins/Paseo-LICENSE.txt.
  * BOAI uses the CLI turn ID for both admission and receipts, preserves source checks
  * across awaits, and drains already admitted input before releasing the process.
  * [PROTOCOL]: Update codex/.folder.md when changing submission or receipt ownership.

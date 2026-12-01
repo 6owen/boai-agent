@@ -1,11 +1,11 @@
 /*
  * [INPUT]: Raw bytes from a verified native process.
  * [OUTPUT]: Complete UTF-8 lines, with a byte cap applied before concatenation.
- * [POS]: Shared provider stdout framing for Codex and Claude. The caller owns protocol and process exit.
- * [PROTOCOL]: Update adapters/.folder.md when changing the framing contract.
+ * [POS]: Shared provider stdout framing for Codex, Claude and Pi. The caller owns protocol and process exit.
+ * [PROTOCOL]: Update runtime-plugins/src/.folder.md when changing the framing contract.
  *
  * Adapted from Paseo v0.18.2, packages/server/src/server/agent/providers/jsonl-frame-decoder.ts
- * Licensed under Apache-2.0 (Paseo-LICENSE.txt). BOAI changes: fail closed at the existing limit,
+ * Licensed under Apache-2.0 (../Paseo-LICENSE.txt). BOAI changes: fail closed at the existing limit,
  * preserve CR bytes, and optionally flush an unterminated final line for existing stdio clients.
  */
 export class ProviderLineReader {

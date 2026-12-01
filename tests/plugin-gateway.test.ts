@@ -118,10 +118,10 @@ test('a native source change during openSession rejects before user submission',
 test.each(['chat', 'responses', 'messages'] as const)('native %s source config stores only a credential reference and uses distinct provider identities', protocol => {
   const source = { protocol, baseUrl: 'http://127.0.0.1:3425/relay/v1', modelId: 'vendor/org/model', apiKey: 'synthetic-private-key' }, first = piGatewaySource(source), second = piGatewaySource(source), acp = opencodeGatewaySource(source)
   expect(first.providerId).not.toBe(second.providerId)
-  expect(first.extension).toContain('"contextWindow":0')
+  expect(first.configuration.models[0].contextWindow).toBe(0)
   const known = piGatewaySource({ ...source, model: { contextWindow: 1000000, maxOutputTokens: 393216, reasoning: true } })
-  expect(known.extension).toContain('"contextWindow":1000000'); expect(known.extension).toContain('"maxTokens":393216')
-  expect(first.extension).not.toContain(source.apiKey); expect(first.env.BOAI_PI_GATEWAY_API_KEY).toBe(source.apiKey)
+  expect(known.configuration.models[0]).toMatchObject({ contextWindow: 1000000, maxTokens: 393216 })
+  expect(JSON.stringify(first.configuration)).not.toContain(source.apiKey); expect(first.env.BOAI_PI_GATEWAY_API_KEY).toBe(source.apiKey)
   expect(first.baseUrl).toBe(protocol === 'messages' ? 'http://127.0.0.1:3425/relay' : source.baseUrl)
   expect(acp.env.OPENCODE_CONFIG_CONTENT).not.toContain(source.apiKey); expect(acp.env.BOAI_OPENCODE_GATEWAY_API_KEY).toBe(source.apiKey)
   expect(acp.modelId.endsWith('/vendor/org/model')).toBe(true)

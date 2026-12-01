@@ -5,7 +5,7 @@
  * [PROTOCOL]: Keep the adapter directory map aligned with the production readers.
  */
 import { expect, it, vi } from 'vitest'
-import { ProviderLineReader } from '../packages/runtime/src/adapters/provider-line-reader'
+import { ProviderLineReader } from '@boai/runtime-plugins/provider-lines'
 
 it('counts raw bytes before decoding and flushes a final unterminated line exactly once', () => {
   const lines: string[] = []

@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 /*
  * [INPUT]: Isolated Pi RPC or ACP stdio requests; ACP separates instructions and JSON without relying on JSON key order.
- * [OUTPUT]: Deterministic native lifecycle/tool side effects; no model is called.
+ * [OUTPUT]: Native lifecycle and tool side effects, Pi session JSONL and Paseo read-only history queries.
  * [POS]: Runtime plugin protocol fixture shared by module and Electron tests.
  * [PROTOCOL]: Update fixtures/.folder.md with behavior changes.
  */
@@ -13,9 +13,21 @@ import { business } from './native-business.mjs'
 if (process.argv.includes('--version')) { process.stdout.write('0.85.1\n'); process.exit(0) }
 const args = process.argv.slice(2), arg = name => args[args.indexOf(name) + 1]
 const pi = args.includes('--mode'), send = value => process.stdout.write(JSON.stringify(value) + '\n')
-const sessionPath = pi ? args.includes('--session') ? arg('--session') : join(arg('--session-dir') || process.cwd(), `${randomUUID()}.jsonl`) : join(process.cwd(), 'acp-session.json')
+const sessionPath = pi ? args.includes('--session') ? arg('--session') : join(args.includes('--session-dir') ? arg('--session-dir') : process.cwd(), `${randomUUID()}.jsonl`) : join(process.cwd(), 'acp-session.json')
 let session = { id: randomUUID(), messages: [] }, running = false, bridge, handlers = new Map(), callbacks = new Map()
-try { session = JSON.parse(await readFile(sessionPath, 'utf8')) } catch {}
+try {
+ const saved = await readFile(sessionPath, 'utf8')
+ if (pi) {
+  const [header, ...entries] = saved.trim().split('\n').map(line => JSON.parse(line))
+  session = { id: header.id, messages: entries.filter(row => row.message?.role === 'user').map(row => row.message.content) }
+ } else session = JSON.parse(saved)
+} catch {}
+async function saveSession() {
+ await mkdir(join(sessionPath, '..'), { recursive: true })
+ const rows = [{ type: 'session', version: 3, cwd: process.cwd(), id: session.id, timestamp: new Date().toISOString() },
+   ...session.messages.map((content, index) => ({ type: 'message', id: String(index + 1), parentId: index ? String(index) : null, message: { role: 'user', content } }))]
+ await writeFile(sessionPath, pi ? rows.map(row => JSON.stringify(row)).join('\n') + '\n' : JSON.stringify(session))
+}
 if (pi && args.includes('--extension')) await (await import(pathToFileURL(arg('--extension')).href)).default({ registerTool: tool => handlers.set(tool.name, tool) })
 async function tool(name, input, callId = randomUUID()) {
  if (pi) { const value = await handlers.get(name).execute(callId, input, new AbortController().signal); return JSON.parse(value.content[0].text) }
@@ -26,10 +38,10 @@ async function prompt(frame, input) {
  const source = pi ? input : input[0].text.slice(input[0].text.lastIndexOf('\n\n') + 2)
  const data = JSON.parse(source), content = data.messages.map(message=>message.content).join('\n')
  await appendFile(join(process.cwd(),'plugin-submissions.jsonl'),JSON.stringify({sessionId:session.id,input:data})+'\n')
- session.messages.push(content);await mkdir(join(sessionPath,'..'),{recursive:true});await writeFile(sessionPath,JSON.stringify(session))
+ session.messages.push(content);await saveSession()
  running=true
  if(content.includes('PLUGIN_UNKNOWN')){await appendFile('plugin-effects.txt','once\n');process.exit(3)}
- if(pi)send({type:'response',id:frame.id,command:'prompt',success:true})
+ if(pi){send({type:'response',id:frame.id,command:'prompt',success:true});send({type:'agent_start'});send({type:'turn_start'})}
  const delta = value => pi ? send({type:'message_update',assistantMessageEvent:{type:'text_delta',contentIndex:0,delta:value}}) : send({jsonrpc:'2.0',method:'session/update',params:{sessionId:session.id,update:{sessionUpdate:'agent_message_chunk',content:{type:'text',text:value}}}})
  if(pi)send({type:'message_start',message:{role:'assistant'}})
  delta('正在处理\u2028完整行')
@@ -40,15 +52,32 @@ async function prompt(frame, input) {
  }
  let text = await business(data,tool) ?? `插件回复 ${session.messages.length}`
  if(content.includes('PLUGIN_PUBLISH')){await writeFile('plugin.md','# 插件成果\n');await tool('publish_artifact',{path:'plugin.md'});text='插件文件已交付'}
- if(pi){send({type:'message_end',message:{role:'assistant',stopReason:'stop',content:[{type:'text',text}]}});send({type:'agent_end',messages:[]});send({type:'agent_settled'})}
+ if(pi){
+  send({type:'message_end',message:{role:'assistant',stopReason:'stop',content:[{type:'text',text:'正在处理\u2028完整行'}]}})
+  send({type:'message_start',message:{role:'assistant'}});delta(text)
+  const final = {role:'assistant',stopReason:'stop',content:[{type:'text',text}]}
+  send({type:'message_end',message:final});send({type:'agent_end',willRetry:false,messages:[final]});send({type:'agent_settled'})
+ }
  else {delta(text);send({jsonrpc:'2.0',id:frame.id,result:{stopReason:'end_turn'}})}
  running=false
 }
 async function handle(frame){
  if(callbacks.has(frame.id)){callbacks.get(frame.id)(frame);callbacks.delete(frame.id);return}
  if(pi){
-  if(frame.type==='get_state')return send({type:'response',id:frame.id,command:frame.type,success:true,data:{sessionId:session.id,sessionFile:sessionPath,isStreaming:running,pendingMessageCount:0}})
+  if(frame.type==='get_state')return send({type:'response',id:frame.id,command:frame.type,success:true,data:{sessionId:session.id,sessionFile:sessionPath,messageCount:session.messages.length,isStreaming:running,pendingMessageCount:0}})
+  if(frame.type==='get_commands'||frame.type==='get_available_models'){
+   const data=frame.type==='get_commands'?{commands:[]}:{models:[]}
+   return send({type:'response',id:frame.id,command:frame.type,success:true,data})
+  }
+  if(frame.type==='prompt' && frame.message.startsWith('/paseo_capture_entries ')) {
+   const {requestId} = JSON.parse(Buffer.from(frame.message.split(' ')[1], 'base64url').toString())
+   const treeEntries = session.messages.map((text,index)=>({id:String(index+1),text}))
+   send({type:'extension_ui_request',id:randomUUID(),method:'notify',message:'PASEO_ENTRY_CAPTURE '+JSON.stringify({requestId,treeEntries})})
+   return send({type:'response',id:frame.id,command:frame.type,success:true,data:{agentInvoked:false}})
+  }
   if(frame.type==='prompt')return prompt(frame,frame.message)
+  if(frame.type==='follow_up'||frame.type==='steer'||frame.type==='clear_queue'||frame.type==='abort')
+   await appendFile(join(process.cwd(),'plugin-input-controls.jsonl'),JSON.stringify({command:frame.type,message:frame.message,sessionId:session.id})+'\n')
   if(frame.type==='abort'){running=false;send({type:'agent_settled'})}
   return send({type:'response',id:frame.id,command:frame.type,success:true})
  }

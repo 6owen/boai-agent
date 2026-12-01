@@ -7,12 +7,14 @@
  * [PROTOCOL]: Update scripts/.folder.md and runtime developer guide on changes.
  */
 import { buildWorkspace as build } from './workspace-packages.mjs'
-import { mkdir, writeFile, copyFile, readFile } from 'node:fs/promises'
-import { resolve, join } from 'node:path'
+import { cp, mkdir, writeFile, copyFile, readFile } from 'node:fs/promises'
+import { basename, resolve, join } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { z } from 'zod'
 export async function buildRuntimePlugins() {
  const directory='dist/runtime/plugins'
+ await cp('packages/runtime-plugins/paseo-host','dist/runtime/paseo-host',{recursive:true,filter:source=>basename(source)!=='.folder.md'})
+ await copyFile('node_modules/@getpaseo/server/LICENSE','dist/runtime/paseo-host/LICENSE-Paseo.txt')
  await build({entryPoints:['packages/runtime/src/adapters/plugins/runner.ts','packages/runtime-plugins/src/pi.ts','packages/runtime-plugins/src/acp.ts','packages/runtime-plugins/src/opencode.ts','packages/shared/src/plugins/runtime-catalog.ts'],outdir:directory,outbase:'.',entryNames:'[name]',outExtension:{'.js':'.mjs'},bundle:true,platform:'node',format:'esm',target:'node22',legalComments:'eof'})
  const {bundledRuntimePlugins,runtimeManifestSchema}=await import(pathToFileURL(resolve(directory,'runtime-catalog.mjs')).href+`?build=${Date.now()}`)
  await copyFile('packages/runtime-plugin-sdk/src/runtime-api.ts',join(directory,'runtime-api.ts'))
