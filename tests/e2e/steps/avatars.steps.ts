@@ -1,5 +1,5 @@
 /*
- * [OUTPUT]: 员工从头像入口打开分栏 Dialog，验证高清预览、工具行和原保存路径。
+ * [OUTPUT]: 员工上传后先预览，关闭保留缓存，显式确认才更新头像；支持跨重启复用和删除。
  * [OUTPUT]: 未保存确认使用取消/退出；需保存时取消确认并操作原表单，不通过确认提交。
  * [INPUT]: 员工头像上传与跨页面持久化的中文场景、Electron fixture 与现有产品 API。
  * [OUTPUT]: 21 款头像顺序、离线加载及背景/孔洞透明、主体保留/浅深色截图、新旧头像与上传图片跨页面持久化的真实桌面业务步骤与断言。
@@ -139,9 +139,20 @@ async function saveUploadedAvatar(previous: Awaited<ReturnType<typeof rejectInva
   const choosing = page.waitForEvent('filechooser')
   await page.getByRole('button', { name: '上传本地图片', exact: true }).click()
   await (await choosing).setFiles({ name: 'my-avatar.png', mimeType: 'image/png', buffer: Buffer.from(fixture, 'base64') })
-  await expect(preview).toHaveAttribute('src', /^data:image\/png;base64,/)
-  await expect(preview).not.toHaveAttribute('src', rabbit!)
-  const uploaded = await preview.getAttribute('src')
+  const picker = page.getByRole('dialog', { name: '选择员工头像', exact: true })
+  const option = picker.getByRole('button', { name: 'my-avatar.png', exact: true })
+  const image = picker.getByRole('region', { name: '头像预览' }).locator('img')
+  await expect(option).toHaveAttribute('aria-pressed', 'true')
+  await expect(picker.getByRole('button', { name: '小兔子' })).toHaveAttribute('aria-current', 'true')
+  await expect(image).toHaveAttribute('src', /^data:image\/png;base64,/)
+  const uploaded = await image.getAttribute('src')
+  await picker.getByRole('button', { name: '关闭头像选择' }).click()
+  await expect(preview).toHaveAttribute('src', rabbit!)
+  await dialog.getByRole('button', { name: '更换员工头像' }).click()
+  await expect(option).toHaveAttribute('aria-pressed', 'false')
+  await option.click()
+  await picker.getByRole('button', { name: '使用此头像' }).click()
+  await expect(preview).toHaveAttribute('src', uploaded!)
   await dialog.getByRole('button', { name: '创建员工', exact: true }).click()
   await expect(dialog).toBeHidden()
   const row = page.locator('.conversation-item').filter({ hasText: '头像设计师' })
@@ -244,6 +255,17 @@ async function verifyPersistedAvatar(previous: Awaited<ReturnType<typeof verifyM
   })
   const oldSource = await page!.locator('.contact-profile-heading img').getAttribute('src')
   await page!.getByRole('button', { name: '更换员工头像' }).click()
+  const cachedImage = page!.getByRole('group', { name: '员工头像列表' }).getByRole('button', { name: 'my-avatar.png', exact: true })
+  await cachedImage.click()
+  await expect(page!.getByRole('region', { name: '头像预览' }).locator('img')).toHaveAttribute('src', uploaded!)
+  await page!.getByRole('button', { name: '使用此头像', exact: true }).click()
+  await expect(page!.locator('.contact-profile-heading img')).toHaveAttribute('src', uploaded!)
+  await page!.getByRole('button', { name: '更换员工头像' }).click()
+  await page!.getByRole('button', { name: '从本地列表删除', exact: true }).click()
+  await expect(cachedImage).toHaveCount(0)
+  await page!.getByRole('button', { name: '关闭头像选择', exact: true }).click()
+  await expect(page!.locator('.contact-profile-heading img')).toHaveAttribute('src', uploaded!)
+  await page!.getByRole('button', { name: '更换员工头像' }).click()
   await page!.getByRole('group', { name: '员工头像列表' }).getByRole('button', { name: '围巾团子', exact: true }).click()
   await page!.getByRole('button', { name: '使用此头像', exact: true }).click()
   await expect(page!.locator('.contact-profile-heading img')).not.toHaveAttribute('src', oldSource!)
@@ -252,6 +274,11 @@ async function verifyPersistedAvatar(previous: Awaited<ReturnType<typeof verifyM
   await runtime.close(); await launch(); page = runtime.page
   await page!.getByRole('navigation', { name: '主导航' }).getByRole('button', { name: '会话', exact: true }).click()
   await expect(page!.getByLabel('普通会话', { exact: true }).locator('.conversation-item').filter({ hasText: '头像设计师' }).locator('img')).toHaveAttribute('src', newSource!)
+  await page!.getByRole('navigation', { name: '主导航' }).getByRole('button', { name: '通讯录', exact: true }).click()
+  await page!.getByRole('group', { name: '联系人', exact: true }).getByRole('button', { name: '头像设计师', exact: true }).click()
+  await page!.getByRole('button', { name: '更换员工头像' }).click()
+  await expect(page!.getByRole('group', { name: '员工头像列表' })).toHaveAttribute('aria-busy', 'false')
+  await expect(page!.getByRole('button', { name: 'my-avatar.png', exact: true })).toHaveCount(0)
   expect(errors).toEqual([])
 }
 

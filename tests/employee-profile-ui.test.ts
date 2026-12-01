@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 /*
- * [OUTPUT]: 员工头像在分栏 Dialog 中预览高清动画，左栏提供标题和上传，确认新预设才保存。
+ * [OUTPUT]: 员工头像沿执行记录的分栏与标题，左栏提供上传，右栏使用全局标签预览并确认保存。
  * [OUTPUT]: 联系人排序在保存回执前更新，保存失败恢复原顺序。
  * [OUTPUT]: 2026-11-09夹具移除已退役的通讯录工作区回调；本轮按用户要求未运行测试。
  * [OUTPUT]: 定时任务分类沿新显示名定位，保留原员工计划及切换检查。
@@ -338,13 +338,16 @@ test('previews preset motion without saving until the employee applies the avata
   await fixture()
   await click('更换员工头像')
   const popup = document.querySelector('[role="dialog"].employee-avatar-picker')!
-  const panes = popup.querySelector('.employee-avatar-browser')!.children
+  const sidebar = popup.querySelector('aside')!
+  const detail = popup.querySelector('section[aria-label="头像预览"]')!
   expect(document.querySelector('[data-slot="dialog-overlay"]')).not.toBeNull()
-  expect(panes[0].querySelector('[data-slot="dialog-title"]')?.textContent).toBe('选择员工头像')
-  expect(panes[0].querySelector('button[aria-label="头像上传说明"]')).not.toBeNull()
-  expect(panes[0].querySelector('.employee-avatar-upload > button')?.textContent).toBe('上传本地图片')
-  expect(panes[0].querySelector('[aria-label="员工头像列表"]')).not.toBeNull()
-  expect(panes[1].getAttribute('aria-label')).toBe('头像预览')
+  expect(sidebar.querySelector('.contact-manager-sidebar-heading')?.textContent).toBe('选择员工头像')
+  expect(sidebar.querySelector('.contact-manager-sidebar-heading [data-slot="dialog-title"] + button[aria-label="头像上传说明"]')).not.toBeNull()
+  expect(sidebar.querySelector('button[aria-label="上传本地图片"]')?.getAttribute('data-size')).toBe('sm')
+  expect(sidebar.querySelector('[aria-label="员工头像列表"]')).not.toBeNull()
+  expect(popup.querySelector('[role="separator"][aria-label="调整员工头像列表宽度"]')).not.toBeNull()
+  expect(detail.querySelector('h2, [role="heading"]')).toBeNull()
+  expect(detail.querySelector('[role="tablist"][data-slot="tabs-list"]')).not.toBeNull()
   await click('小兔子')
   await act(async () => popup.querySelector<HTMLButtonElement>('[data-slot="dialog-close"]')!.click())
   await vi.waitFor(() => expect(document.querySelector('.employee-avatar-picker')).toBeNull())
