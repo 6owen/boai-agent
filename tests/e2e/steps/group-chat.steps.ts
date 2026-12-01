@@ -1,5 +1,5 @@
 /*
- * [OUTPUT]: 群聊状态拼图在聊天标题左侧，员工资料从消息头像或群配置打开。
+ * [OUTPUT]: 单聊标题与消息头像打开同一员工资料，群聊拼图展开成员后查看个人资料。
  * [OUTPUT]: 草稿往返后以真实全选/Backspace清空原子编辑器，原点名清空断言保留并核空正文/引用已移除；不以fill返回替代用户编辑结果。
  * [OUTPUT]: 命令完成不冒充交付同时核对原Work状态及该真实完成Run Card，旧任务卡不计当前覆盖。
  * [OUTPUT]: 共用定位辅助核对固定身份/焦点；运行定位限定右侧真实Card，避免虚拟容器同run属性重复；窄窗保持原严格不重叠关系，等待实际布局完成。
@@ -555,7 +555,18 @@ Then('单聊头像资料和消息卡片与群聊保持一致', async ({ runtime,
     await expect(trigger).toBeFocused()
   }
   await openConfiguration(row.getByRole('button', { name: '查看 研究员 的资料', exact: true }), 'researcher')
+  await openConfiguration(page.locator('.chat-header:visible').getByRole('button', { name: '查看 研究员 的资料', exact: true }), 'researcher')
   await page.locator('.conversation-list-container').getByRole('button', { name: /产品讨论组/ }).click()
+  const groupAvatar = page.locator('.chat-header:visible').getByRole('button', { name: '查看 产品讨论组 的成员', exact: true })
+  await groupAvatar.click()
+  const members = page.getByRole('group', { name: '群聊成员', exact: true })
+  const member = members.getByRole('button', { name: '查看 写手 的资料', exact: true })
+  await member.click()
+  await expect(popover.getByRole('heading', { name: '写手', exact: true })).toBeVisible()
+  await page.keyboard.press('Escape')
+  await expect(member).toBeFocused()
+  await page.keyboard.press('Escape')
+  await expect(groupAvatar).toBeFocused()
   const writer = page.locator('#message-history-writer')
   await writer.scrollIntoViewIfNeeded()
   await openConfiguration(writer.getByRole('button', { name: '查看 写手 的资料', exact: true }), 'writer')

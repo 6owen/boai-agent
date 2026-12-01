@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 /*
- * [OUTPUT]: 正文标题独占会话状态动画，流式回复与执行卡使用静态头像。
+ * [OUTPUT]: 标题状态头像和消息头像打开相同的员工资料，流式回复与执行卡使用静态头像。
  * [OUTPUT]: 渠道读尾页期间只接受本会话实时正文；迟到旧页和手动取消仍有独立保护。
  * [OUTPUT]: 恢复已挂载的同一会话时跳过消息入场，新会话就绪仍有过渡。
  * [OUTPUT]: 切换会话立即更换标题状态，隐藏或减少动态时显示静态封面。
@@ -108,6 +108,34 @@ it('plays the room state beside the title and keeps message and execution avatar
   await render()
   expect(header()).toContain('fox-thinking.webp')
   expect(host.querySelector('.chat-title')?.textContent).toBe('会话B')
+})
+
+it('opens the same employee profile from the conversation header and messages, and dismisses it on a room switch', async () => {
+  const agent = props.snapshot.agents[0]
+  agent.role = '资料研究员'
+  props.onConfigureAgent = vi.fn()
+  const detail = props.detail!
+  props.detail = { ...detail, messages: [{ ...detail.messages[0], senderType: 'agent', senderId: agent.id }] }
+  await render()
+  const header = () => host.querySelector<HTMLButtonElement>('button.chat-header-avatar')!
+  const card = () => document.querySelector<HTMLElement>('.agent-info-popover[data-open]')!
+  await act(async () => host.querySelector<HTMLButtonElement>('.messages .message-avatar-trigger')!.click())
+  const messageProfile = card().textContent
+  await act(async () => card().querySelector('button')!.click())
+  await act(async () => header().click())
+  expect(card().textContent).toBe(messageProfile)
+  expect(card().textContent).toContain('资料研究员')
+  props.detail = { ...props.detail!, messages: [{ ...props.detail!.messages[0], status: 'streaming' }] }
+  await render()
+  expect(header().getAttribute('aria-description')).toBe('会话状态：工作中')
+  expect(card().textContent).toBe(messageProfile)
+  await act(async () => card().querySelector('button')!.click())
+  expect(props.onConfigureAgent).toHaveBeenCalledTimes(2)
+  expect(props.onConfigureAgent).toHaveBeenLastCalledWith(agent)
+  await act(async () => header().click())
+  props.conversation = room('B')
+  await render()
+  expect(card()).toBeNull()
 })
 
 it('gives text and files separate toolbar anchors on a single message and opens the original preview', async () => {

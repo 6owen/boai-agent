@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 /*
  * [INPUT]: 真实头像组件、全部预设素材、会话事件及窗口动态偏好。
- * [OUTPUT]: 验证聊天标题状态与会话隔离、原始空闲动画、两档素材和减少动态回退。
+ * [OUTPUT]: 验证可查看成员的标题头像状态与会话隔离、原始空闲动画、两档素材和减少动态回退。
  * [POS]: 数字员工头像资产与聊天宿主回归。
  * [PROTOCOL]: 一旦本文件变化，必须同步更新 Header，并上浮检查所属目录 .folder.md。
  */
@@ -13,7 +13,8 @@ import { avatarPresets } from '@boai/shared/domain/avatars'
 import { avatarMotionStates, avatarSource } from '../apps/electron/src/renderer/assets/avatars'
 import { Avatar } from '../apps/electron/src/renderer/components/common'
 import { ConversationIdentityTab } from '../apps/electron/src/renderer/components/app-shell/conversation-identity-tab'
-import { ChatHeaderAvatar, chatAvatarActivity, ConversationAvatar, employeeAvatarActivity, type AvatarActivity } from '../apps/electron/src/renderer/pages/conversations/-components/conversation-avatar'
+import { ChatHeaderAvatar } from '../apps/electron/src/renderer/pages/conversations/-components/chat-header-avatar'
+import { chatAvatarActivity, ConversationAvatar, employeeAvatarActivity, type AvatarActivity } from '../apps/electron/src/renderer/pages/conversations/-components/conversation-avatar'
 
 const employee: DigitalAgent = {
   id: 'reviewer', name: '小老虎', role: '设计师', color: '#EF871B', avatar: { kind: 'preset', id: 'cat' },
@@ -153,9 +154,9 @@ it('uses one completion interval for the group portrait and its label, even with
   const host = document.createElement('div'), root = createRoot(host)
   const room = detail([run('completed')])
   const members = [employee, { ...employee, id: 'custom', avatar: { kind: 'image' as const, dataUrl: 'data:image/png;base64,original' } }]
-  const show = () => act(async () => root.render(h(ChatHeaderAvatar, { group: true, members, detail: room, title: '设计组', active: true })))
+  const show = () => act(async () => root.render(h(ChatHeaderAvatar, { group: true, resources: [], onConfigureAgent: vi.fn(), members, detail: room, title: '设计组', active: true })))
   const src = () => [...host.querySelectorAll('.group-avatar img')].map(img => img.getAttribute('src'))
-  const label = () => host.querySelector('[role="img"]')?.getAttribute('aria-label')
+  const label = () => host.querySelector('button.chat-header-avatar')?.getAttribute('aria-description')
   try {
     await show()
     expect(label()).toBe('会话状态：已完成')

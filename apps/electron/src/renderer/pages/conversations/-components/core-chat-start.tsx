@@ -1,5 +1,5 @@
 /*
- * [OUTPUT]: 首发草稿的聊天标题展示当前员工的空闲头像，所选附件在发送前可移除。
+ * [OUTPUT]: 首发草稿的聊天标题展示当前员工的可打开员工资料的空闲头像，所选附件在发送前可移除。
  * [OUTPUT]: 2026-11-09 bobo首发不配置项目目录，使用默认工作区。
  * [OUTPUT]: 首发显示员工默认项目并沿原配置版本编辑；不提前创建空会话，首次发送由宿主固定目录。
  * [OUTPUT]: 2026-11-06 首发继续隐藏文件上传，不再向工具栏传递已移除的目录菜单回调。
@@ -23,7 +23,7 @@ import { FileText, X } from '@/components/icons'
 import { Attachment, AttachmentContent, AttachmentMedia, AttachmentTitle } from '@/components/ui/attachment'
 import { Button } from '@/components/ui/button'
 import { PromptBar } from './prompt-bar'
-import { ChatHeaderAvatar } from './conversation-avatar'
+import { ChatHeaderAvatar } from './chat-header-avatar'
 import { ConversationHeaderLayout } from './conversation-header'
 import { ComposerToolbar, type ComposerAgentPatch, type ComposerAgentSaveResult } from './composer-toolbar'
 import type { ChatDraft } from '../presentation'
@@ -68,7 +68,7 @@ export function CoreChatStart({ pageActive, api, snapshot, draft, setDraft, busy
   </section>
   return <div className="chat-panel core-chat-start">
     <ConversationHeaderLayout title={topic ? `与${name}的新话题` : name}
-      avatar={employee && <ChatHeaderAvatar members={members} title={name} active={pageActive} />} />
+      avatar={employee && <ChatHeaderAvatar key={employee.id} resources={snapshot.resources} onConfigureAgent={onConfigureAgent} members={members} title={name} active={pageActive} />} />
     <div className="messages"><div className="chat-empty">
       <div className="avatar-stack">{employee && <Avatar name={employee.name} seed={employee.id} avatar={employee.avatar} color={employee.color} />}</div>
       {!topic && <h2>与{name}聊一聊</h2>}

@@ -1,7 +1,7 @@
 /*
  * [INPUT]: 当前会话、员工与真实运行/轮次状态，共享头像播放偏好。
  * [OUTPUT]: 聊天标题按当前会话的空闲、思考、工作和完成状态播放员工或群头像。完成播放一轮后恢复空闲。
- * [POS]: 聊天中的数字员工头像展示。
+ * [POS]: 聊天中的数字员工头像及标题状态。
  * [PROTOCOL]: 一旦本文件变化，必须同步更新 Header，并上浮检查所属目录 .folder.md。
  */
 import { useEffect, useMemo, useState } from 'react'
@@ -9,7 +9,6 @@ import type { AgentRun, Conversation, ConversationDetail, DigitalAgent, Discussi
 import type { ConversationView } from '@boai/shared/domain/reading'
 import type { AvatarMotionState } from '@/assets/avatars'
 import { Avatar } from '@/components/common'
-import { GroupAvatar } from '@/components/common/group-avatar'
 import { useAvatarMotion } from '@/components/common/use-avatar-motion'
 import { byCreatedAt } from '../activity'
 
@@ -17,7 +16,7 @@ export interface AvatarActivity<State extends AvatarMotionState = AvatarMotionSt
 const idle = { state: 'idle' } as const
 const chatStateLabels = { idle: '空闲', thinking: '思考中', working: '工作中', done: '已完成' }
 type ChatAvatarState = keyof typeof chatStateLabels
-type ChatActivityView = Pick<ConversationView, 'conversation' | 'runs' | 'turns' | 'messages' | 'thinkingRunIds'>
+export type ChatActivityView = Pick<ConversationView, 'conversation' | 'runs' | 'turns' | 'messages' | 'thinkingRunIds'>
 
 function terminal(state: 'blocked' | 'done', finishedAt?: string): AvatarActivity {
   if (!finishedAt) return idle
@@ -141,16 +140,9 @@ export function ConversationAvatar({ employee, activity }: { employee: DigitalAg
   return <Avatar name={employee.name} avatar={employee.avatar} seed={employee.id} color={employee.color} motion={visible && activity ? current : undefined} />
 }
 
-export function ChatHeaderAvatar({ members, group, title, detail, overview, active }: {
-  members: DigitalAgent[]; group?: boolean; title: string; detail?: ChatActivityView | null; overview?: Conversation['activity']; active: boolean
-}) {
+export function useChatAvatarStatus(detail: ChatActivityView | null | undefined, overview: Conversation['activity'], active: boolean) {
   const activity = useMemo(() => chatAvatarActivity(detail, overview), [detail, overview])
   const state = useCurrentAvatarState(activity)
   const motion = useAvatarMotion() && active ? state : undefined
-  const employee = members[0]
-  const label = `会话状态：${chatStateLabels[state]}`
-  return <span className="chat-header-avatar" role="img" aria-label={label} title={label}>
-    {group ? <GroupAvatar members={members} motion={motion} /> :
-      <Avatar name={employee?.name ?? title} seed={employee?.id} avatar={employee?.avatar} color={employee?.color} motion={motion} />}
-  </span>
+  return { motion, label: `会话状态：${chatStateLabels[state]}` }
 }
