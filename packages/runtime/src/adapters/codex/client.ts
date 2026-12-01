@@ -1,4 +1,5 @@
 /*
+ * [OUTPUT]: 逐行解析采用 Paseo 的字节分帧；进程、原始 RPC 和受理回执归现有宿主。
  * [OUTPUT]: 本机协议与宿主命令复用进程组实际退出屏障，独立原生传输可单独装载。
  * [OUTPUT]: 原生握手接受已核准程序的实际版本变化；精确旧版本限制只留旧阶段入口，协议与文件身份仍核对。
  * [OUTPUT]: 诊断识别turn/steer请求，沿原超时/失联规则且不重发。
@@ -23,7 +24,7 @@ import { employeeEnvironment } from '@boai/shared/cli/employee-environment'
 import { workingDirectoryTarget } from '../../modules/workspaces/working-directory'
 import { spawn, type ChildProcessWithoutNullStreams } from 'node:child_process'
 import { mkdir } from 'node:fs/promises'
-import { StringDecoder } from 'node:string_decoder'
+import { ProviderLineReader } from '../provider-line-reader'
 import type { LaunchProfile } from '@boai/shared/domain/backends'
 import { inspectProgram } from '../../modules/backends/program'
 import { CODEX_SUPPORTED_VERSIONS, codexStartupArgs } from './policy'
@@ -73,8 +74,7 @@ export class CodexClient {
   private pending = new Map<RpcId, { method: string; resolve(value: JsonRecord): void; reject(reason: Error): void }>()
   private notifications: Promise<void> = Promise.resolve()
   private requests = new Set<Promise<unknown>>()
-  private buffer = ''
-  private decoder = new StringDecoder('utf8')
+  private readonly lines: ProviderLineReader
   private bytes = 0
   private nextId = 0
   private closed = false
@@ -84,6 +84,10 @@ export class CodexClient {
   private readonly abort: () => void
 
   private constructor(private readonly input: CodexClientInput, command: string, args: string[], env: NodeJS.ProcessEnv) {
+    this.lines = new ProviderLineReader(input.native ? 64 * 1024 * 1024 : MESSAGE_LIMIT, line => {
+      if (!line.trim()) return
+      try { this.dispatch(object(JSON.parse(line))) } catch { this.fail(new Error('Codex返回了无效JSON-RPC事件')) }
+    }, () => this.fail(new Error('Codex 单条协议消息超过传输限制')))
     this.failure = new Promise((_, reject) => { this.rejectFailure = reject })
     // A server may fail while the caller is between requests; retain the failure without an unhandled rejection.
     void this.failure.catch(() => {})
@@ -94,7 +98,10 @@ export class CodexClient {
       this.child.once('error', () => { this.fail(new Error('无法启动本机Codex程序')); resolve() })
       this.child.once('close', () => { if (!this.closed) this.fail(new Error('Codex进程已退出，未确认请求不可自动重试')); resolve() })
     })
-    this.child.stdout.on('data', (chunk: Buffer) => this.read(chunk))
+    this.child.stdout.on('data', (chunk: Buffer) => {
+      this.account(chunk.length)
+      if (!this.fault && !this.closed) this.lines.write(chunk)
+    })
     this.child.stderr.on('data', (chunk: Buffer) => this.account(chunk.length))
     this.child.stdin.on('error', () => { if (!this.closed) this.fail(new Error('Codex连接已断开，请核对原请求')) })
     if (input.native) {
@@ -161,6 +168,7 @@ export class CodexClient {
   async close() {
     if (!this.closed) {
       this.closed = true
+      this.lines.close()
       this.input.signal.removeEventListener('abort', this.abort)
       const error = this.fault ?? new Error('Codex连接已关闭')
       for (const pending of this.pending.values()) pending.reject(error)
@@ -185,25 +193,13 @@ export class CodexClient {
   private fail(error: Error) {
     if (this.fault || this.closed) return
     this.fault = error
+    this.lines.close()
     for (const pending of this.pending.values()) pending.reject(error)
     this.pending.clear()
     this.rejectFailure(error)
     this.kill()
   }
   private account(size: number) { this.bytes += size; if (!this.input.native && this.bytes > OUTPUT_LIMIT) this.fail(new Error('Codex输出超过8MiB，已停止并保留待核对状态')) }
-  private read(chunk: Buffer) {
-    this.account(chunk.length)
-    if (this.fault || this.closed) return
-    this.buffer += this.decoder.write(chunk)
-    let newline: number
-    while ((newline = this.buffer.indexOf('\n')) >= 0) {
-      const line = this.buffer.slice(0, newline); this.buffer = this.buffer.slice(newline + 1)
-      if (Buffer.byteLength(line) > (this.input.native ? 64 * 1024 * 1024 : MESSAGE_LIMIT)) { this.fail(new Error('Codex 单条协议消息超过传输限制')); return }
-      if (!line.trim()) continue
-      try { this.dispatch(object(JSON.parse(line))) } catch { this.fail(new Error('Codex返回了无效JSON-RPC事件')); return }
-    }
-    if (Buffer.byteLength(this.buffer) > (this.input.native ? 64 * 1024 * 1024 : MESSAGE_LIMIT)) this.fail(new Error('Codex单条未完成协议消息超过传输限制'))
-  }
   private dispatch(message: JsonRecord) {
     const id = typeof message.id === 'number' || typeof message.id === 'string' ? message.id : undefined
     if (typeof message.method !== 'string') {

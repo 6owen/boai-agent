@@ -22,3 +22,7 @@ BOAI 的会话存储按员工、话题和 provider 归属核对来源。它有�
 ## 004 · 私有连接及作用域
 
 daemon 受 BOAI 管理，只允许本机连接。每个进程只能获得该次执行获准的 CLI、环境和产品工具。长期持久状态不得保存单次回执凭据或旧的工具 URL。退出依原登记资源回收，不能接管个人 Paseo 或别的员工进程。[上游配置](https://github.com/getpaseo/paseo/blob/v0.18.2/public-docs/configuration.md)
+
+## 005 · 需要逐帧证据的原生入口
+
+Codex 的旧外部契约在 `turn/start` 后保存 CLI 自己的 turnId，并确认返回的模型提供方。Paseo 创建自己的前台轮次 ID，当前公开的运行信息也未给出 Codex 实际 modelProvider。Claude 的现有来源与工具包核对依赖同一进程的控制回应。直接替换这些回执会改变员工历史、原轮补充或来源确认。可以独立移交的传输逻辑先迁移并删除旧实现。两种原生进程目前共同使用从固定版本 [ProviderLineReader](https://github.com/getpaseo/paseo/blob/v0.18.2/packages/server/src/server/agent/providers/jsonl-frame-decoder.ts) 移植的字节拆行，适配了 BOAI 的现有上限和 EOF 行为。

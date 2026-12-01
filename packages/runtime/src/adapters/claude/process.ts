@@ -1,4 +1,5 @@
 /*
+ * [OUTPUT]: 逐行解析共用 Paseo 的有界字节分帧，兼容末行缺少换行的 CLI。
  * [OUTPUT]: 本机协议与宿主命令复用进程组实际退出屏障，独立原生传输可单独装载。
  * [OUTPUT]: 员工进程使用原run短期环境租约，剥离owner/服务密钥变量，实际退出后撤回；不可用时禁止CLI用户配置回退。
  * [OUTPUT]: 2026-10-11 持续原生Claude生产驱动支持本机登录/显式API、原生工具与公开过程；旧私有阶段仅作兼容回归。
@@ -14,7 +15,7 @@
 import { assertNativeProcessGuard } from '../native-process-guard'
 import { join } from 'node:path'
 import { spawn } from 'node:child_process'
-import { StringDecoder } from 'node:string_decoder'
+import { ProviderLineReader } from '../provider-line-reader'
 import { NATIVE_PROCESS_SUPERVISOR, waitForProcessGroupExit } from '../native-process-supervisor'
 import { CLAUDE_INPUT_LIMIT } from './policy'
 import { employeeEnvironment } from '@boai/shared/cli/employee-environment'
@@ -47,11 +48,10 @@ export async function runClaudeProcess(input: {
     { cwd: input.cwd, env: { ...employeeEnvironment(input.env, input.cliEnvironment), ELECTRON_RUN_AS_NODE: '1' },
       shell: false, detached: true, stdio: ['pipe', 'pipe', 'pipe', 'ipc'] })
   let cliExitReceived = false
-  let fault: Error | undefined, bytes = 0, buffer = '', callbacks = Promise.resolve()
+  let fault: Error | undefined, bytes = 0, callbacks = Promise.resolve()
   let stdoutBytes = 0, stderrBytes = 0
   let receivedLines = 0, handledLines = 0, callbackActive = false, processGroupExited = false, exitCode: number | null = null
   let stoppedAt: Pick<ClaudeProcessReceipt, 'stoppedBecause' | 'callbackActiveAtStop' | 'pendingAtStop'> | undefined
-  const decoder = new StringDecoder('utf8')
   const kill = () => {
     if (input.native) { if (child.connected) child.send({ type: 'stop' }, () => {}); return }
     try { if (child.pid) process.kill(-child.pid, 'SIGKILL') }
@@ -63,7 +63,6 @@ export async function runClaudeProcess(input: {
   }
   const abort = () => fail(input.signal.reason instanceof Error ? input.signal.reason : new Error('Claude执行已取消'), 'cancelled')
   const enqueue = (line: string) => {
-    if (Buffer.byteLength(line) > lineLimit) { fail(new Error(`Claude事件超过${lineLimit / 1024 / 1024}MiB限制`), 'line-limit'); return }
     if (!line.trim()) return
     receivedLines++
     callbacks = callbacks.then(async () => {
@@ -74,17 +73,13 @@ export async function runClaudeProcess(input: {
       finally { callbackActive = false }
     })
   }
+  const lines = new ProviderLineReader(lineLimit, enqueue, () =>
+    fail(new Error(`Claude事件超过${lineLimit / 1024 / 1024}MiB限制`), 'line-limit'))
   const read = (chunk: Buffer) => {
     stdoutBytes = Math.min(Number.MAX_SAFE_INTEGER, stdoutBytes + chunk.length)
     bytes += chunk.length
     if (!input.native && bytes > OUTPUT_LIMIT) { fail(new Error('Claude输出超过8MiB限制'), 'output-limit'); return }
-    if (fault) return
-    buffer += decoder.write(chunk)
-    let newline: number
-    while ((newline = buffer.indexOf('\n')) !== -1) {
-      enqueue(buffer.slice(0, newline)); buffer = buffer.slice(newline + 1)
-    }
-    if (Buffer.byteLength(buffer) > lineLimit) fail(new Error(`Claude事件超过${lineLimit / 1024 / 1024}MiB限制`), 'line-limit')
+    if (!fault) lines.write(chunk)
   }
   const stopped = new Promise<number | null>(resolve => {
     child.once('error', () => fail(new Error('无法启动本机Claude程序'), 'spawn'))
@@ -126,8 +121,7 @@ export async function runClaudeProcess(input: {
   }
   try {
     await stopped
-    buffer += decoder.end()
-    if (buffer) enqueue(buffer)
+    lines.end()
     await callbacks
     // The parent closing its pipes is not an exit receipt for descendants.
     kill()
@@ -137,6 +131,7 @@ export async function runClaudeProcess(input: {
     if (!cliExitReceived || exitCode !== 0) { fail(new Error('Claude进程未正常结束，原请求需要核对'), 'process-exit'); throw fault }
     return { exitCode, bytesReceived: bytes }
   } finally {
+    lines.close()
     if (timer) clearTimeout(timer); input.signal.removeEventListener('abort', abort)
     try { input.onReceipt?.({ receivedLines, handledLines, processGroupExited, exitCode, stdoutBytes, stderrBytes, ...stoppedAt }) } catch { /* Observation never changes process ownership or the original error. */ }
   }
