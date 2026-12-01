@@ -1,4 +1,5 @@
 /*
+ * [OUTPUT]: 前台提交、实际轮次 ID 和同轮补充由 foreground-turn 持有。
  * [OUTPUT]: 原生线程及准备后来源通过命名字段回传。
  * [OUTPUT]: 主轮次按原生 final_answer 阶段流式提供回复预览。
  * [OUTPUT]: 有包绑定时在thread start/resume后、turn/start前核对完整原生能力归属；重复或未知不提交输入，原生开关保持。
@@ -22,6 +23,7 @@
  * [POS]: Codex员工生产会话驱动；协议移植来源许可见shared/rovai/LICENSE。
  * [PROTOCOL]: 一旦本文件变化，必须同步更新Header，并上浮检查所属目录.folder.md。
  */
+import { CodexForegroundTurn } from './foreground-turn'
 import { assertCodexNativeSource, prepareCodexNativeSource } from './native-source'
 import { collectCodexCapabilityInventory, readCodexCapabilityConfig, readCodexCapabilitySkills } from './capability-inventory'
 import { codexToolResult } from '../native-tool-result'
@@ -47,24 +49,14 @@ export async function runCodexConversation(context: EngineContext, input: Native
   const { runtimeProfile: profile, runtimeDirectory: directory, signal } = context
   if (!profile?.verified || !directory) throw new Error('请先测试本机 Codex 连接')
   const gateway = context.connection ? codexGatewaySource(context.connection, context.agent.modelId, context.apiKey, process.env) : undefined
-  let releaseSteering: (() => void) | undefined, turnEnded = false
-  const steeringCalls = new Set<Promise<void>>()
-  let threadId = input.threadId ?? '', turnId = '', finalText = '', completedTurn: Record<string, unknown> | undefined
+  const foreground = new CodexForegroundTurn()
+  let threadId = input.threadId ?? '', finalText = ''
   let replyItemId: string | undefined, replyPreview = ''
-  let resolveDone!: () => void, rejectDone!: (error: Error) => void
-  const done = new Promise<void>((resolve, reject) => { resolveDone = resolve; rejectDone = reject }); void done.catch(() => {})
   let releaseReady!: () => void
   const ready = new Promise<void>(resolve => { releaseReady = resolve })
   const calls = new Map<string, { signature: string; result: Promise<unknown> }>()
   const children = new Map<string, { parentId: string; turnId?: string }>()
   const answeredActions = new WeakMap<object, string>()
-  const complete = (turn: Record<string, unknown>) => {
-    if (!turnId) { completedTurn = turn; return }
-    if (turn.id !== turnId) return
-    turnEnded = true; releaseSteering?.()
-    if (turn.status === 'completed') resolveDone()
-    else rejectDone(new Error(String(recordValue(turn.error).message ?? `Codex 本轮${turn.status === 'interrupted' ? '已中断' : '失败'}`)))
-  }
   await assertCodexNativeSource(context)
   const preparation = await prepareCodexNativeSource(context)
   let client: CodexClient | undefined
@@ -75,7 +67,7 @@ export async function runCodexConversation(context: EngineContext, input: Native
     onRequest: async (method, params) => {
       await ready; signal.throwIfAborted()
       const child = children.get(String(params.threadId))
-      if (params.threadId && params.threadId !== threadId && !child || params.turnId && params.turnId !== (child?.turnId ?? turnId)) throw new Error('原生请求不属于当前会话轮次')
+      if (params.threadId && params.threadId !== threadId && !child || params.turnId && params.turnId !== (child?.turnId ?? foreground.id)) throw new Error('原生请求不属于当前会话轮次')
       if (method === 'item/tool/call') {
         const name = String(params.tool), id = string(params.callId, '工具身份')
         const tool = params.namespace === 'boai' && input.tools.find(tool => tool.name === name)
@@ -89,7 +81,7 @@ export async function runCodexConversation(context: EngineContext, input: Native
         calls.set(id, { signature, result }); return result
       }
       if (!context.requestNativeAction) throw new Error('原生交互未接入')
-      const id = `${turnId}:${String(params.itemId ?? params.callId ?? randomUUID())}:${method}`
+      const id = `${foreground.id}:${String(params.itemId ?? params.callId ?? randomUUID())}:${method}`
       answeredActions.set(params, id)
       if (method === 'item/tool/requestUserInput') {
         const response = await context.requestNativeAction({ id, method, kind: 'input', title: '需要你的回复', detail: params,
@@ -109,7 +101,7 @@ export async function runCodexConversation(context: EngineContext, input: Native
       const child = children.get(String(params.threadId))
       if (params.threadId && params.threadId !== threadId && !child) return
       if (child && method === 'turn/started') child.turnId = String(recordValue(params.turn).id)
-      if (!child && params.turnId && turnId && params.turnId !== turnId) return
+      if (!child && params.turnId && foreground.id && params.turnId !== foreground.id) return
       const nativeItem = recordValue(params.item)
       if (nativeItem.type === 'subAgentActivity' && typeof nativeItem.agentThreadId === 'string' && nativeItem.agentThreadId !== threadId && !children.has(nativeItem.agentThreadId)) {
         children.set(nativeItem.agentThreadId, { parentId: child ? `${params.threadId}:${nativeItem.id}` : String(nativeItem.id) })
@@ -144,7 +136,7 @@ export async function runCodexConversation(context: EngineContext, input: Native
         const tokens = recordValue(params.tokenUsage)
         if (typeof tokens.modelContextWindow === 'number') await context.onNativeExecution?.({ contextWindowTokens: tokens.modelContextWindow })
       }
-      if (method === 'turn/completed') complete(object(params.turn))
+      if (method === 'turn/completed') foreground.completed(object(params.turn))
     },
   })
   client = started.client
@@ -175,34 +167,11 @@ export async function runCodexConversation(context: EngineContext, input: Native
       signal.throwIfAborted()
       await assertCodexNativeSource(context)
     }
-    const response = await client.request('turn/start', { threadId, clientUserMessageId: context.triggerMessageId || randomUUID(),
-      input: [{ type: 'text', text: input.prompt, text_elements: [] }, ...input.images.map(url => ({ type: 'image', url }))],
-      ...(options?.effort ? { effort: options.effort } : {}) })
-    turnId = string(object(response.turn).id, '原生轮次身份')
-    await input.onSubmitted(threadId, turnId); await context.onNativeExecution?.({ sessionId: threadId, turnId, inputAccepted: true }); releaseReady()
-    if (completedTurn) complete(completedTurn)
-    if (!turnEnded && context.registerNativeSteering) {
-      releaseSteering = context.registerNativeSteering((messageId, content) => {
-        const call = (async () => {
-          signal.throwIfAborted()
-          if (turnEnded) throw new Error('原生轮次已结束，未补充到下一轮')
-          await assertCodexNativeSource(context)
-          signal.throwIfAborted()
-          if (turnEnded) throw new Error('原生轮次已结束，未补充到下一轮')
-          const response = await client!.request('turn/steer', { threadId, expectedTurnId: turnId, clientUserMessageId: messageId, input: [{ type: 'text', text: content, text_elements: [] }] })
-          if (response.turnId !== turnId) throw new Error('Codex补充回执轮次不匹配，未自动重发')
-        })()
-        steeringCalls.add(call)
-        void call.finally(() => steeringCalls.delete(call)).catch(() => {})
-        return call
-      })
-      await context.onNativeExecution?.({ canSteer: true })
-    }
-    await client.wait(done); await Promise.all([...steeringCalls]); await client.drain(); signal.throwIfAborted()
+    await foreground.run(client, context, threadId, input, options?.effort, releaseReady)
     await context.onDelta(finalText)
     return { text: finalText }
   } finally {
-    releaseSteering?.()
+    foreground.close()
     controller.abort(new Error('Codex 原生turn已退出')); releaseReady()
     preparation?.dispose()
     try { await client?.close() } finally { cli?.release() }

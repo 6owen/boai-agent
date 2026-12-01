@@ -34,3 +34,28 @@ it.each(['subAgentActivity', 'collabAgentToolCall'])('retains child events intro
   expect(JSON.stringify(events)).not.toContain('unrelated')
   expect(texts).toEqual(['parent result'])
 })
+
+it('keeps the actual foreground completion when an older terminal arrives before the start response', async () => {
+  const submitted = vi.fn()
+  const registerNativeSteering = vi.fn()
+  vi.spyOn(CodexClient, 'start').mockImplementation(async input => ({
+    client: {
+      async request(method: string) {
+        if (method === 'thread/start') return { thread: { id: 'topic' } }
+        expect(method).toBe('turn/start')
+        for (const id of ['current', 'older']) {
+          await input.onNotification?.('turn/completed', { threadId: 'topic', turn: { id, status: 'completed' } })
+        }
+        return { turn: { id: 'current' } }
+      },
+      wait: (terminal: Promise<void>) => Promise.race([terminal, Promise.reject(new Error('lost native terminal'))]),
+      drain: async () => {}, close: async () => {},
+    } as unknown as CodexClient, verified: {} as never,
+  }))
+  const context = { signal: new AbortController().signal, runtimeProfile: { verified: {} }, runtimeDirectory: { cwd: '/' },
+    agent: {}, onDelta: async () => {}, registerNativeSteering } as unknown as EngineContext
+  await runCodexConversation(context, { instructions: '', prompt: 'hello', images: [], tools: [],
+    onSession: async () => {}, onSubmitted: submitted })
+  expect(submitted).toHaveBeenCalledExactlyOnceWith('topic', 'current')
+  expect(registerNativeSteering).not.toHaveBeenCalled()
+})

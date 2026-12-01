@@ -30,3 +30,7 @@ Codex 的旧外部契约在 `turn/start` 后保存 CLI 自己的 turnId，并确
 ## 006 · 交接对准本次接收方
 
 适配器在提交前报告打开的实际会话和可选持久引用。交接仓库只绑定实际会话，受理时再核对同一接收方和轮次。话题存储持有续聊引用，无法续聊的插件只登记本次接收方。没有该区分时，Paseo 的有效回执会因持久引用不同而被交接仓库拒绝。
+
+## 007 · Codex 的真实前台轮次
+
+从 Paseo 的 startTurn / steerActiveTurn 移植前台控制模式，继续使用 BOAI 已验证的 CLI 回执 ID。一个前台轮次持有原始 turn/start、只向该轮发送的 turn/steer 和结束登记。来源核对前后都检查轮次，未确认的输入不能自动进入下一轮。以前只有一个提前到达的终态槽位，如果旧轮次的迟到终态随后到达，会覆盖实际终态。现在按回执 ID 匹配，匹配后释放未使用的早到事件。[固定上游实现](https://github.com/getpaseo/paseo/blob/v0.18.2/packages/server/src/server/agent/providers/codex-app-server-agent.ts)
