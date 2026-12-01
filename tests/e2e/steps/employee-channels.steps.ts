@@ -1,5 +1,5 @@
 /*
- * [OUTPUT]: 渠道聊天标题左侧显示接入员工头像，渠道信息仍从会话操作进入。
+ * [OUTPUT]: 渠道聊天标题左侧显示接入员工头像，点击打开该员工的资料。
  * [OUTPUT]: 配置文件入口沿人格与行为页内源文件，文件编辑保持独立Dialog及局部草稿守卫。
  * [OUTPUT]: 渠道编辑定位独立Dialog，局部关闭确认后再切换员工分类；原绑定及保存断言保持。
  * [OUTPUT]: 未保存确认使用取消/退出；需保存时取消确认并操作原表单，不通过确认提交。
@@ -380,6 +380,11 @@ Then('外部群单列渠道会话并显示只读来源信息', async ({ runtime 
   await channelList.getByRole('button', { name: '研发A群 · 飞书', exact: true }).click()
   await expect(page.locator('.global-toolbar .toolbar-conversation-identity')).toHaveCount(0)
   await expect(channelPanel(page).locator('.chat-header-main .chat-header-avatar > .avatar')).toBeVisible()
+  const avatar = channelPanel(page).locator('.chat-header').getByRole('button', { name: '查看 研究员 的资料', exact: true })
+  await avatar.click()
+  await expect(page.locator('.agent-info-popover[data-open]').getByRole('heading', { name: '研究员', exact: true })).toBeVisible()
+  await page.keyboard.press('Escape')
+  await expect(avatar).toBeFocused()
   await expect(channelPanel(page).locator('.chat-header-actions .avatar')).toHaveCount(0)
   await expect(channelPanel(page).locator('.chat-header').getByLabel('群聊成员')).toHaveCount(0)
   await channelPanel(page).getByRole('button', { name: '会话操作', exact: true }).click()

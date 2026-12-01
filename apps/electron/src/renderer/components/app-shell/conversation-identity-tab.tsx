@@ -1,4 +1,5 @@
 /*
+ * [OUTPUT]: 与聊天标题共用群成员和员工资料 Popover。
  * [INPUT]: 当前主会话或首发草稿、员工资料与该会话的执行状态。
  * [OUTPUT]: 预留的顶栏玻璃标签。启用时单聊打开员工资料，群聊打开成员列表。
  * [POS]: 桌面顶栏的当前聊天身份，复用消息资料卡和群头像布局。
@@ -9,8 +10,7 @@ import type { Conversation, ConversationDetail, DigitalAgent, Resource } from '@
 import { isChannelConversation } from '@boai/shared/domain/conversation-list'
 import { GroupAvatarView } from '@boai/ui/group-avatar'
 import { Button } from '@/components/ui/button'
-import { Popover, PopoverContent, PopoverTitle, PopoverTrigger } from '@/components/ui/popover'
-import { AgentInfoPopover } from '@/pages/conversations/-components/agent-info-popover'
+import { AgentInfoPopover, GroupMembersPopover } from '@/pages/conversations/-components/agent-info-popover'
 import { ConversationAvatar, employeeAvatarActivity } from '@/pages/conversations/-components/conversation-avatar'
 import glassMap from './toolbar-glass-map.svg?inline'
 import './conversation-identity-tab.css'
@@ -55,17 +55,10 @@ export function ConversationIdentityTab({ active = true, conversation, draftEmpl
 
   const members = room.agentIds.flatMap(id => agents.find(agent => agent.id === id) ?? [])
   return <ToolbarGlass>
-    <Popover>
-      <PopoverTrigger render={<Button variant="ghost" size="content" className="toolbar-conversation-tab" aria-label={`查看 ${room.title} 的成员`} title={room.title} />}>
+    <GroupMembersPopover title={room.title} members={members} resources={resources} onConfigureAgent={onConfigureAgent}
+      trigger={<Button variant="ghost" size="content" className="toolbar-conversation-tab" title={room.title}>
         <GroupAvatarView members={members.slice(0, 9).map(member => ({ id: member.id, content: <ConversationAvatar employee={member} activity={activity(member)} /> }))} />
         <span className="truncate">{room.title}</span>
-      </PopoverTrigger>
-      <PopoverContent align="start" className="w-52">
-        <PopoverTitle>群聊成员</PopoverTitle>
-        <div className="grid max-h-[min(18rem,var(--available-height))] gap-0.5 overflow-y-auto" role="group" aria-label="群聊成员">
-          {members.map(member => <AgentInfoPopover key={member.id} agent={member} placement="member" resources={resources} onConfigure={() => onConfigureAgent(member)} />)}
-        </div>
-      </PopoverContent>
-    </Popover>
+      </Button>} />
   </ToolbarGlass>
 }

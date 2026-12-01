@@ -15,7 +15,7 @@
  * [OUTPUT]: 任务Dialog可传入同一消息滚动区的任务标题/要求，顶部沿全局ScrollArea与Scroll Fade；普通聊天不变。
  * [OUTPUT]: 员工主聊天用户消息可显式设为任务，原自动化消息及任务消息直接定位关联。
  * [OUTPUT]: 聊天中的自动化消息可打开员工关联任务，执行过程及主聊天输入保持。
- * [OUTPUT]: 主聊天提供员工任务入口，任务详情不重复渲染私有上下文聊天标题。
+ * [OUTPUT]: 主聊天标题头像与消息共用员工配置入口，任务详情不重复渲染私有上下文聊天标题。
  * [OUTPUT]: 任务上下文仅在回复原问题/修订原成果时打开输入框，普通新指令从任务入口创建。
  * [OUTPUT]: 明确补充入口固定唯一活动Codex轮次；普通发送及停止保持，消息回执显示真实投递。
  * [OUTPUT]: 执行卡头像复用正常消息AgentInfoPopover，移除执行卡及失败决策的常驻查看/继续动作。
@@ -182,7 +182,7 @@ function ChatLayout(props: ChatViewProps & { conversation: Conversation }) {
   const external = conversation.kind === 'direct' && members[0]?.executionBackend?.kind === 'acp-local'
   useLayoutEffect(() => { setDraggingFiles(false) }, [conversation.id, pageActive])
   return <div data-conversation-view="chat" data-conversation-id={conversation.id} className={`chat-panel${group ? ' group-chat' : ''}`} onDragOver={event => { if (event.dataTransfer.types.includes('Files')) event.preventDefault() }} onDrop={event => { if (event.dataTransfer.types.includes('Files')) event.preventDefault() }}>
-    {!props.hideHeader && <ConversationHeader members={members} detail={detail} active={pageActive} onTasks={props.onTasks ? () => props.onTasks!() : undefined} onFiles={onFiles} onKnowledge={props.onKnowledge} headerActions={headerActions} onChannels={onChannels} conversation={snapshot.conversations.find(item => item.id === conversation.id) ?? conversation} busy={busy} onDetails={onDetails} onEditTitle={onEditTitle} onClear={onClear} />}
+    {!props.hideHeader && <ConversationHeader resources={snapshot.resources} onConfigureAgent={onConfigureAgent} members={members} detail={detail} active={pageActive} onTasks={props.onTasks ? () => props.onTasks!() : undefined} onFiles={onFiles} onKnowledge={props.onKnowledge} headerActions={headerActions} onChannels={onChannels} conversation={snapshot.conversations.find(item => item.id === conversation.id) ?? conversation} busy={busy} onDetails={onDetails} onEditTitle={onEditTitle} onClear={onClear} />}
     <div className="conversation-chat-body">
       <ChatMessagesTransition conversationId={conversation.id} loading={!detail && loading} active={pageActive}>
         {detail ? <ChatHistory {...props} key={conversation.id} detail={detail} composerRef={composerRef} historyRef={historyRef} /> : !loading && <div className="chat-history-retry"><Button variant="ghost" onClick={onRetry}>重新载入消息</Button></div>}

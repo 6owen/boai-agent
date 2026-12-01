@@ -19,7 +19,7 @@
  * [OUTPUT]: 右侧渠道聊天通过headerActions注入列表Popover按钮；共用聊天标题/文件入口。
  * [OUTPUT]: 2026-10-14现行分离合同：员工主私聊右上角渠道入口，渠道详情保持只读来源与接入员工。
  * [OUTPUT]: bobo主聊天显示员工名，独立话题标题可在会话菜单中修改。
- * [OUTPUT]: 聊天标题左侧显示当前会话的状态头像，右侧保留操作菜单。
+ * [OUTPUT]: 标题左侧的状态头像打开员工资料或群成员，切换会话后收起。
  * [INPUT]: 最新会话、成员与活动、群组/员工配置、渠道与文件入口、标题编辑与清理回调、统一 DropdownMenu。
  * [OUTPUT]: 外部渠道通过会话操作查看渠道信息和接入员工。
  * [OUTPUT]: 聊天标题下拉菜单中的文件打开右侧详情；核心标题编辑及成员资料保持。
@@ -28,7 +28,7 @@
  */
 import { useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { cn } from 'cn'
-import type { Conversation, DigitalAgent } from '@boai/shared/domain'
+import type { Conversation, DigitalAgent, Resource } from '@boai/shared/domain'
 import type { ConversationView } from '@boai/shared/domain/reading'
 import { conversationSection, isChannelConversation, sortedConversations } from '@boai/shared/domain/conversation-list'
 import { isCoreConversation } from '@boai/shared/domain/core-agent'
@@ -37,10 +37,11 @@ import { Button } from '@/components/ui/button'
 import { DropdownMenu, DropdownMenuContent, DropdownMenuGroup, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from '@/components/ui/dropdown-menu'
 import { Popover, PopoverContent, PopoverTitle, PopoverTrigger } from '@/components/ui/popover'
 import { ConversationHistoryDialog } from './conversation-history-dialog'
-import { ChatHeaderAvatar } from './conversation-avatar'
+import { ChatHeaderAvatar } from './chat-header-avatar'
 
 interface Props {
   conversation: Conversation; members: DigitalAgent[]; detail?: ConversationView | null; active: boolean; busy: boolean
+  resources: Resource[]; onConfigureAgent(agent: DigitalAgent): void
   onDetails(): void
   onEditTitle(conversation: Conversation): void
   onClear(id: string, hide: boolean): Promise<void>
@@ -84,7 +85,7 @@ export function ConversationTopics({ conversation, conversations, messageTimes, 
   </Popover>
 }
 
-export function ConversationHeader({ conversation, members, detail, active, busy, onDetails, onEditTitle, onClear, onChannels, headerActions, onFiles, onKnowledge, onTasks }: Props) {
+export function ConversationHeader({ conversation, members, resources, onConfigureAgent, detail, active, busy, onDetails, onEditTitle, onClear, onChannels, headerActions, onFiles, onKnowledge, onTasks }: Props) {
   const [clearing, setClearing] = useState(false)
   const [menuOpen, setMenuOpen] = useState(false)
   const pendingAction = useRef<(() => void) | null>(null)
@@ -104,7 +105,7 @@ export function ConversationHeader({ conversation, members, detail, active, busy
   const title = coreMain ? members[0]?.name ?? conversation.title : conversation.title
   return <>
     <ConversationHeaderLayout title={title} titleGenerating={!coreMain && conversation.titleGenerating}
-      avatar={<ChatHeaderAvatar members={members} group={conversation.kind === 'group' && !channel} title={title} detail={detail} overview={conversation.activity} active={active} />}>
+      avatar={<ChatHeaderAvatar key={conversation.id} resources={resources} onConfigureAgent={onConfigureAgent} members={members} group={conversation.kind === 'group' && !channel} title={title} detail={detail} overview={conversation.activity} active={active} />}>
         {headerActions}
         <DropdownMenu open={menuOpen} onOpenChange={open => { if (open) pendingAction.current = null; setMenuOpen(open) }} onOpenChangeComplete={completeMenuClose}>
           <DropdownMenuTrigger render={<Button ref={trigger} variant="ghost" size="icon-sm" aria-label="会话操作" />}><MoreHorizontal /></DropdownMenuTrigger>
