@@ -26,3 +26,7 @@ daemon 受 BOAI 管理，只允许本机连接。每个进程只能获得该次�
 ## 005 · 需要逐帧证据的原生入口
 
 Codex 的旧外部契约在 `turn/start` 后保存 CLI 自己的 turnId，并确认返回的模型提供方。Paseo 创建自己的前台轮次 ID，当前公开的运行信息也未给出 Codex 实际 modelProvider。Claude 的现有来源与工具包核对依赖同一进程的控制回应。直接替换这些回执会改变员工历史、原轮补充或来源确认。可以独立移交的传输逻辑先迁移并删除旧实现。两种原生进程目前共同使用从固定版本 [ProviderLineReader](https://github.com/getpaseo/paseo/blob/v0.18.2/packages/server/src/server/agent/providers/jsonl-frame-decoder.ts) 移植的字节拆行，适配了 BOAI 的现有上限和 EOF 行为。
+
+## 006 · 交接对准本次接收方
+
+适配器在提交前报告打开的实际会话和可选持久引用。交接仓库只绑定实际会话，受理时再核对同一接收方和轮次。话题存储持有续聊引用，无法续聊的插件只登记本次接收方。没有该区分时，Paseo 的有效回执会因持久引用不同而被交接仓库拒绝。

@@ -1,4 +1,5 @@
 /*
+ * [OUTPUT]: 已打开会话与持久引用分别回传，绑定交接时使用实际 ID。
  * [OUTPUT]: 显式业务cwd只核对原目录，不因进程准备而创建或授予写入。
  * [OUTPUT]: 员工进程使用原run短期环境租约，剥离owner/服务密钥变量，实际退出后撤回；不可用时禁止CLI用户配置回退。
  * [OUTPUT]: 原生来源按有界配置/环境指纹隔离续聊，Runtime API v2可选inspectSource在开会话及提交前复核；不重放旧输入或改变本机预算。
@@ -117,7 +118,7 @@ export async function runPlugin(plugins: RuntimePlugins, profile: LaunchProfile,
             sessionId = opened.sessionId
             if (modelSource && (opened.modelSource?.protocol !== modelSource.protocol || opened.modelSource?.modelId !== modelSource.modelId)) throw new Error('插件未确认所选网关来源，未发送本轮消息')
             await assertNativeSource()
-            if (opened.resumeRef) await input.onSession(opened.resumeRef)
+            await input.onSession(sessionId, { resumeRef: opened.resumeRef ?? null })
             await context.onNativeExecution?.({ sessionId, ...(modelSource ? { selectedModelId: modelSource.modelId, modelSource: { mode: 'boai-connection' as const, connectionId: context.connection!.id, connectionRevision: context.connection!.revision ?? 1, protocol: modelSource.protocol, selectedModelId: modelSource.modelId } } : {}) })
             requestId = context.runId
             const response = await request('submit', { requestId, text: input.prompt, images: input.images })

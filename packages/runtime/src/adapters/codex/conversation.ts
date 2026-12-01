@@ -1,4 +1,5 @@
 /*
+ * [OUTPUT]: 原生线程及准备后来源通过命名字段回传。
  * [OUTPUT]: 主轮次按原生 final_answer 阶段流式提供回复预览。
  * [OUTPUT]: 有包绑定时在thread start/resume后、turn/start前核对完整原生能力归属；重复或未知不提交输入，原生开关保持。
  * [OUTPUT]: 握手及原生线程成功后、用户输入前回传实际程序版本；网关最低版本按实际握手核对。
@@ -165,7 +166,7 @@ export async function runCodexConversation(context: EngineContext, input: Native
     const preparedSource = await preparation?.verify(!input.threadId && ['workspaceWrite', 'dangerFullAccess', 'externalSandbox'].includes(String(sandbox.type)))
     if (preparedSource) context = { ...context, nativeSourceFingerprint: preparedSource }
     await context.onNativeProgram?.(started.verified)
-    await input.onSession(threadId, preparedSource)
+    await input.onSession(threadId, { preparedSourceFingerprint: preparedSource })
     await context.onNativeExecution?.({ sessionId: threadId, ...(typeof thread.model === 'string' ? { modelId: thread.model } : {}), ...(gateway ? { selectedModelId: gateway.model, modelSource: { mode: 'boai-connection' as const, connectionId: context.connection!.id, connectionRevision: context.connection!.revision ?? 1, protocol: 'responses' as const, selectedModelId: gateway.model } } : {}) })
     await assertCodexNativeSource(context)
     if (context.assertNativeCapabilities) {

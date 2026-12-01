@@ -1,4 +1,5 @@
 /*
+ * [OUTPUT]: 插件恢复引用或不支持续聊时，交接均绑定本次真实会话。
  * [INPUT]: 隔离AppService/SQLite、真实Codex/Claude适配器及确定性stdio协议进程。
  * [OUTPUT]: 当前项目文件交付/原件保留、切换映射、未知重建拒绝及交接真实接受证据；零外部模型。
  * [POS]: WT3 原生项目与上下文交接定向验收，不替代供应商或桌面验收。
@@ -167,6 +168,31 @@ it('a transport write without any native accepted response leaves the handoff un
   expect(calls).toEqual(['prepared', 'bound', 'unknown'])
 })
 
+
+it.each(['saved-topic-ref', null])('binds handoff receipts to the running session with resumeRef %s', async resumeRef => {
+  const cwd = await project(), store = new ProductStore(join(cwd, 'handoff.sqlite'))
+  await store.init()
+  cleanup.push(() => store.close())
+  class PluginEngine extends NativeConversationEngine {
+    protected async conversation(context: EngineContext, input: NativeConversationInput) {
+      await input.onSession('live-session', { resumeRef })
+      await input.onSubmitted('live-session', 'native-turn')
+      await context.onNativeExecution?.({ sessionId: 'live-session', turnId: 'native-turn', inputAccepted: true })
+      return { text: 'received' }
+    }
+  }
+  const evidence: string[][] = []
+  const context = { agent: { id: 'employee', instructions: '', skillIds: [], configVersion: 1 }, conversation: { id: 'topic' },
+    runId: 'run', triggerMessageId: 'message', messages: [], resources: [], signal: new AbortController().signal,
+    nativeHandoff: { payload: 'history', prepare: async () => {}, bindSession: async (id: string) => { evidence.push([id]) },
+      accepted: async (id: string, turn: string) => { evidence.push([id, turn]) } },
+  } as unknown as EngineContext
+  await new PluginEngine(store, 'plugin-example').run(context)
+  expect(evidence).toEqual([['live-session'], ['live-session', 'native-turn']])
+  const [saved] = await store.load<{ threadId?: string; acceptedSessionId: string }>('pluginSessions')
+  expect(saved.threadId).toBe(resumeRef ?? undefined)
+  expect(saved.acceptedSessionId).toBe('live-session')
+})
 
 it('refuses a source changed between reading and staging without publishing stale bytes', async () => {
   const cwd = await project(), source = join(cwd, 'original.md')
