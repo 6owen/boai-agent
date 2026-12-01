@@ -29,7 +29,12 @@
 - 第三批 `c0678aec`：持久交接在提交前绑定实际打开的运行会话。原生回执、可恢复的外部引用、一次性会话分别验证，原生来源与交接 45 项定向通过。
 - 第四批 `4a2694a0`：Codex 前台轮次的提交、终态及原轮补充移入同一实现，修正提交回执前多个终态到达时可能丢失实际终态的问题。实际轮次和原生补充回执必须相符。29 项定向通过、1 项跳过。
 - 第五批 `a696b9b7`：CI 依赖检查纳入独立 worker、Paseo manifest 依赖与静态/延迟导入，检查到私有客户端只属于 daemon 宿主。工作区静态检查通过，含拒绝违规引用的 4 项测试通过。
-- 第六批：Pi、OpenCode 和声明式 ACP 的现有员工入口使用官方 daemon/client。Codex、Claude 的正常员工入口使用官方 spawnProcess 包裹同一所有权 guard，读取各自的原生回执。Paseo 依赖与 BOAI 适配固定在 runtime-plugins 工作区，原重复执行循环与中转进程已从正常调用路径移除。
+- 第六批 `e926cd47`：Pi、OpenCode 和声明式 ACP 的现有员工入口使用官方 daemon/client。Codex、Claude 的正常员工入口使用官方 spawnProcess 包裹同一所有权 guard，读取各自的原生回执。Paseo 依赖与 BOAI 适配固定在 runtime-plugins 工作区，原重复执行循环与中转进程已从正常调用路径移除。
+
+- 第七批 `eb29ebff`：导出 Pi 和 OpenCode 0.3.0 时声明必需的宿主 worker，随包分发内联源码的许可。旧宿主安装时能识别不支持，新宿主完成改 ID 后的第三方安装、聊天和文件发布。普通 SDK 插件继续独立运行。
+- 第八批 `0aaa096b`：只回收这次创建、还没有发出恢复引用的目录，保留原有话题。真实 ACP 测试覆盖一次性运行、导入失败、再次恢复和原生材料逐字节核对。
+
+- 第九批 `6e1cfe66`：区分只读版本清点与实际执行。缺少 worker 时仍可确认磁盘上的插件版本，安装或新执行会诊断缺失，插件内容改变时仍由原有哈希校验拒绝。三个相关测试文件共 22 项通过。
 
 ## 从用户入口核对的结果
 
@@ -40,7 +45,9 @@
 | 原有数据 | 旧 ACP 原生 ID、旧 Pi session 文件通过当前产品驱动导入同一线程；单次只发一条新输入。已有连接继续核对固定插件内容哈希，应用升级改变内置插件后，原连接须重新测试并保存。旧连接的自动信任与旧个人数据库的原机升级未作验收。 |
 | Codex | AppService 通过原版 0.162.1 的显式 Responses 网关实测；0.167.0 的三个能力归属场景通过。0.172.0 与这两组既有固定版本约束不符，首次 4 项失败，未放宽门槛。 |
 | Claude | 已安装 CLI 2.1.332 经 AppService 完成显式 Messages 网关、原生与产品工具验证。真实本机进程树验证覆盖取消、宿主 SIGKILL 和独立所有者恢复。 |
-| 桌面分发 | 未签名 macOS arm64 .app 的 Electron 以后台 Node 模式加载包内 adapter、SDK、worker；ACP 与 Pi 各两轮均只发两条新输入并续同一原生会话。图形界面、正式安装及升级是单独的验证范围。 |
+| 桌面分发 | 未签名 macOS arm64 .app 的 Electron 以后台 Node 模式加载包内 adapter、SDK、worker；ACP 与 Pi 各两轮均只发两条新输入并续同一原生会话。16 个随包运行文件与冻结版本逐字节一致，0.3.0 的两个导出清单已核对。无恢复能力的 ACP 另做两次独立运行，两次关闭后均无遗留目录。清单裁掉未使用的 Claude 原生可执行文件 353,037,664 字节（336.7 MiB），包内确认保留 SDK JavaScript 与第三方许可。图形界面、正式安装及升级是单独的验证范围。 |
+
+最终代码 `6e1cfe66` 的生产构建、类型检查、工作区架构检查及 UI lint 通过。离线 frozen lockfile 检查通过。按 `pnpm test:changed` 选择 206 个文件，最终 3,105 项通过，135 项按原条件跳过。首次整组选测有四项失败，其中两个进程故障夹具需用与产品相同的模块解析方式，两个版本清点场景暴露第九批缺陷。修正后整组从头运行通过。
 
 可复验入口包括 `tests/runtime-plugin-conversation.test.ts`、`tests/plugin-gateway-wire.test.ts`、`tests/paseo-native-import.test.ts`、`tests/codex-gateway-wire.test.ts`、`tests/capability-codex-wire.test.ts` 和 `tests/claude-gateway-wire.test.ts`。真实 CLI 测试使用各文件声明的环境开关与版本。本轮使用本地模型服务和临时数据目录。
 

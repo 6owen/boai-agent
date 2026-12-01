@@ -46,3 +46,11 @@ Paseo 会话适用于 ACP 和 Pi。它的通用 Codex 前台 ID 与实际 turn/s
 ## 010 · 固定版本补丁和分发
 
 保留三处有现行调用方的上游适配：ACP 宿主只提供已授权的回调；本地 worker 按真实活动 session 确认网关及 Pi 控制；Electron 在以自身可执行文件运行 Node 入口时保留对应的运行标志。补丁属于 pinned npm 包，发行物保留原包许可。上游自有代码为 Apache-2.0，内含的第三方组件沿各自许可，BOAI 继续启动用户验证过的本机程序。[上游许可](https://github.com/getpaseo/paseo/blob/v0.18.2/LICENSE) · [Claude 官方条款说明](https://code.claude.com/docs/en/legal-and-compliance)
+
+## 011 · 可分发插件的宿主要求
+
+Pi 和 OpenCode 0.3.0 导出模块在 manifest 声明 `driver.requiresHost: "paseo-worker"`。安装和执行前由插件注册表核对随应用分发的 worker。旧版严格清单读取器会在安装时报告不支持，独立编写的普通 v1/v2 插件沿用原协议。导出包随附实际内联代码的来源与许可证。
+
+## 012 · 会话目录归属
+
+未声明恢复能力的 ACP 进程按次获得临时目录。新建持久话题或导入旧原生会话时，worker 独占分配自己的注册目录，待实际身份、目录、模型和状态核实后才保留它并返回恢复引用。失败时只回收这次新分配且可证明归属的目录。已存在的话题和旧原生会话文件始终归原所有者，恢复失败后可用原引用再次打开。
