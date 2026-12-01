@@ -1,4 +1,5 @@
 /*
+ * [OUTPUT]: Paseo imports and manifest dependencies have a single package owner; private client resolution is also checked.
  * [OUTPUT]: 团队规划接口归宿主合同；普通网关请求身份由共享的模型选择和调用记录生成。
  * [OUTPUT]: 本机协议与宿主命令复用进程组实际退出屏障，独立原生传输可单独装载。
  * [OUTPUT]: Every new cross-directory value cycle fails, including when an obsolete migration file is present.
@@ -69,7 +70,23 @@ it('checks package manifests and actual module initialization against the same d
     expect(check).toThrow(/static import cycle: .*main\.ts -> .*view\.ts -> .*main\.ts/)
     await writeFile(view, "import '@boai/tokens/src/index.js'")
     expect(check).toThrow(/unresolved public export @boai\/tokens\/src\/index.js/)
+    await writeFile(view, "import type { PaseoApi } from '@getpaseo/client'")
+    expect(check).toThrow(/Paseo import outside the runtime provider package/)
     await writeFile(view, '')
+    await writeFile(join(tokens, 'package.json'), JSON.stringify({ ...manifest, optionalDependencies: { '@getpaseo/client': '*' } }))
+    expect(check).toThrow(/Paseo dependency outside the runtime provider package/)
+    await writeFile(join(tokens, 'package.json'), JSON.stringify(manifest))
+    const providers = join(root, 'packages/providers')
+    await mkdir(join(providers, 'src'), { recursive: true })
+    await mkdir(join(providers, 'paseo-host'))
+    await writeFile(join(providers, 'package.json'), JSON.stringify({ name: '@boai/runtime-plugins' }))
+    const privateClient = "const resolved = hostRequire.resolve('@getpaseo/client/internal/daemon-client')"
+    await writeFile(join(providers, 'src/paseo-daemon.ts'), privateClient)
+    const worker = join(providers, 'paseo-host/worker.mjs')
+    await writeFile(worker, privateClient)
+    expect(check).toThrow(/private Paseo client import outside the daemon owner/)
+    await writeFile(worker, "import { createPaseoDaemon } from '@getpaseo/server'")
+    expect(check()).toContain('passed')
     const runtime = join(root, 'packages/runtime')
     await mkdir(join(runtime, 'src/adapters'), { recursive: true })
     await writeFile(join(runtime, 'package.json'), JSON.stringify({ name: '@boai/runtime', exports: { './browser': './src/browser.ts' } }))

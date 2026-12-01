@@ -34,3 +34,7 @@ Codex 的旧外部契约在 `turn/start` 后保存 CLI 自己的 turnId，并确
 ## 007 · Codex 的真实前台轮次
 
 从 Paseo 的 startTurn / steerActiveTurn 移植前台控制模式，继续使用 BOAI 已验证的 CLI 回执 ID。一个前台轮次持有原始 turn/start、只向该轮发送的 turn/steer 和结束登记。来源核对前后都检查轮次，未确认的输入不能自动进入下一轮。以前只有一个提前到达的终态槽位，如果旧轮次的迟到终态随后到达，会覆盖实际终态。现在按回执 ID 匹配，匹配后释放未使用的早到事件。[固定上游实现](https://github.com/getpaseo/paseo/blob/v0.18.2/packages/server/src/server/agent/providers/codex-app-server-agent.ts)
+
+## 008 · 约束上游依赖的归属
+
+各工作区只有 runtime-plugins 可以声明和导入 Paseo。生产应用的根发布清单负责安装依赖。私有客户端的版本耦合保留在单一 daemon 宿主，业务和 UI 沿 BOAI 自己的协议。pnpm check:workspace 检查 manifest、类型导入、动态导入、私有路径的字面量解析以及进程源码。测试用正反例保证检查会拒绝违规依赖。
