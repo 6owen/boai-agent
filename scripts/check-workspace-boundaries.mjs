@@ -1,4 +1,5 @@
 /*
+ * [OUTPUT]: Paseo imports belong to the runtime provider package; only its daemon owner can reach the private client API.
  * [OUTPUT]: Runtime business directories reject every static value cycle without a migration exception.
  * [OUTPUT]: 业务模块环按逐方向历史清单核对；新增或已退出的环内依赖均在 CI 报出。
  * [OUTPUT]: --graph 从同一次 AST 检查输出工作区公开入口、真实源码和逐条依赖的类型、位置与目标。
@@ -66,9 +67,12 @@ for (const group of ['apps', 'packages']) {
     if (!allowed[manifest.name]) fail(manifestFile, `no dependency contract for ${manifest.name}`)
     const workspace = { directory, manifest, name: manifest.name, aliases: workspaceSourceAliases(directory, manifest) }
     workspaces.push(workspace)
-    await walk(resolve(directory, 'src'), path => {
-      if (sourceExtensions.has(extname(path))) files.push({ path, workspace })
-    }).catch(error => { if (error.code !== 'ENOENT') throw error })
+    const sources = manifest.name === '@boai/runtime-plugins' ? ['src', 'paseo-host'] : ['src']
+    for (const source of sources) {
+      await walk(resolve(directory, source), path => {
+        if (sourceExtensions.has(extname(path))) files.push({ path, workspace })
+      }).catch(error => { if (error.code !== 'ENOENT') throw error })
+    }
   }
 }
 const byName = new Map(workspaces.map(value => [value.name, value]))
@@ -94,6 +98,9 @@ async function resolvePublic(workspace, specifier) {
 for (const workspace of workspaces) {
   const { dependencies, peerDependencies, optionalDependencies } = workspace.manifest
   for (const name of Object.keys({ ...dependencies, ...peerDependencies, ...optionalDependencies })) {
+    if (name.startsWith('@getpaseo/') && workspace.name !== '@boai/runtime-plugins') {
+      fail(resolve(workspace.directory, 'package.json'), `Paseo dependency outside the runtime provider package: ${name}`)
+    }
     if (byName.has(name) && !allowed[workspace.name]?.includes(name)) {
       fail(resolve(workspace.directory, 'package.json'), `forbidden dependency ${workspace.name} -> ${name}`)
     }
@@ -114,6 +121,8 @@ function importedSpecifiers(ast) {
     if (['ImportDeclaration', 'ExportNamedDeclaration', 'ExportAllDeclaration', 'ImportExpression'].includes(node.type)) source = node.source
     else if (node.type === 'TSImportType') source = node.argument
     else if (node.type === 'CallExpression' && (node.callee?.type === 'Import' || (node.callee?.type === 'Identifier' && node.callee.name === 'require'))) source = node.arguments?.[0]
+    else if (node.type === 'CallExpression' && node.callee?.type === 'MemberExpression'
+      && node.callee.property?.name === 'resolve' && node.arguments?.[0]?.value?.startsWith?.('@getpaseo/')) source = node.arguments[0]
     if (source?.type === 'StringLiteral') {
       const onlyTypeSpecifiers = node.specifiers?.length > 0 && node.specifiers.every(spec => spec.importKind === 'type' || spec.exportKind === 'type')
       const typeOnly = node.importKind === 'type' || node.exportKind === 'type' || node.type === 'TSImportType' || onlyTypeSpecifiers
@@ -139,6 +148,12 @@ for (const { path, workspace } of files) {
   if (report) reportFiles.push(report)
   for (const imported of imports) {
     const value = cleanSpecifier(imported.value), at = `line ${imported.line}`
+    if (value.startsWith('@getpaseo/')) {
+      if (workspace.name !== '@boai/runtime-plugins') fail(path, `${at} Paseo import outside the runtime provider package: ${value}`)
+      if (value.startsWith('@getpaseo/client/internal/') && path !== resolve(workspace.directory, 'src/paseo-daemon.ts')) {
+        fail(path, `${at} private Paseo client import outside the daemon owner: ${value}`)
+      }
+    }
     let target
     if (value.startsWith('.')) {
       target = await resolveFile(resolve(dirname(path), value))

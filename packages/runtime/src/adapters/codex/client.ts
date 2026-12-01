@@ -1,4 +1,6 @@
 /*
+ * [OUTPUT]: 原生程序由 Paseo spawnProcess 启动并直接与所有权 guard 通信，关闭等待 guard 退出。
+ * [OUTPUT]: 逐行解析采用 Paseo 的字节分帧；进程、原始 RPC 和受理回执归现有宿主。
  * [OUTPUT]: 本机协议与宿主命令复用进程组实际退出屏障，独立原生传输可单独装载。
  * [OUTPUT]: 原生握手接受已核准程序的实际版本变化；精确旧版本限制只留旧阶段入口，协议与文件身份仍核对。
  * [OUTPUT]: 诊断识别turn/steer请求，沿原超时/失联规则且不重发。
@@ -23,13 +25,13 @@ import { employeeEnvironment } from '@boai/shared/cli/employee-environment'
 import { workingDirectoryTarget } from '../../modules/workspaces/working-directory'
 import { spawn, type ChildProcessWithoutNullStreams } from 'node:child_process'
 import { mkdir } from 'node:fs/promises'
-import { StringDecoder } from 'node:string_decoder'
+import { ProviderLineReader } from '@boai/runtime-plugins/provider-lines'
 import type { LaunchProfile } from '@boai/shared/domain/backends'
 import { inspectProgram } from '../../modules/backends/program'
 import { CODEX_SUPPORTED_VERSIONS, codexStartupArgs } from './policy'
 import { assertNativeProcessGuard, nativeProcessGuard } from '../native-process-guard'
 import { join } from 'node:path'
-import { NATIVE_PROCESS_SUPERVISOR, waitForProcessGroupExit } from '../native-process-supervisor'
+import { launchGuardedPaseoProcess } from '@boai/runtime-plugins/paseo-process'
 import type { codexGatewaySource } from './gateway-source'
 
 type JsonRecord = Record<string, unknown>
@@ -66,6 +68,7 @@ export interface CodexClientInput {
 }
 
 export class CodexClient {
+  private readonly native?: ReturnType<typeof launchGuardedPaseoProcess>
   private readonly child: ChildProcessWithoutNullStreams
   private readonly stopped: Promise<void>
   private readonly failure: Promise<never>
@@ -73,8 +76,7 @@ export class CodexClient {
   private pending = new Map<RpcId, { method: string; resolve(value: JsonRecord): void; reject(reason: Error): void }>()
   private notifications: Promise<void> = Promise.resolve()
   private requests = new Set<Promise<unknown>>()
-  private buffer = ''
-  private decoder = new StringDecoder('utf8')
+  private readonly lines: ProviderLineReader
   private bytes = 0
   private nextId = 0
   private closed = false
@@ -84,24 +86,28 @@ export class CodexClient {
   private readonly abort: () => void
 
   private constructor(private readonly input: CodexClientInput, command: string, args: string[], env: NodeJS.ProcessEnv) {
+    this.lines = new ProviderLineReader(input.native ? 64 * 1024 * 1024 : MESSAGE_LIMIT, line => {
+      if (!line.trim()) return
+      try { this.dispatch(object(JSON.parse(line))) } catch { this.fail(new Error('Codex返回了无效JSON-RPC事件')) }
+    }, () => this.fail(new Error('Codex 单条协议消息超过传输限制')))
     this.failure = new Promise((_, reject) => { this.rejectFailure = reject })
     // A server may fail while the caller is between requests; retain the failure without an unhandled rejection.
     void this.failure.catch(() => {})
-    this.child = input.native
-      ? spawn(process.execPath, ['--input-type=commonjs', '-e', NATIVE_PROCESS_SUPERVISOR], { cwd: input.cwd, env: { ...env, ELECTRON_RUN_AS_NODE: '1' }, shell: false, detached: true, stdio: ['pipe', 'pipe', 'pipe', 'ipc'] }) as ChildProcessWithoutNullStreams
-      : spawn(command, args, { cwd: input.cwd, env, shell: false, detached: true, stdio: ['pipe', 'pipe', 'pipe'] })
+    if (input.native) {
+      this.native = launchGuardedPaseoProcess({ command, args, env, cwd: input.cwd, node: input.profile.runtime === 'node',
+        guard: nativeProcessGuard(), ledger: join(input.privateHome ?? input.cwd, 'owned-processes') })
+    }
+    this.child = this.native?.child ?? spawn(command, args, { cwd: input.cwd, env, shell: false, detached: true, stdio: ['pipe', 'pipe', 'pipe'] })
     this.stopped = new Promise(resolve => {
       this.child.once('error', () => { this.fail(new Error('无法启动本机Codex程序')); resolve() })
       this.child.once('close', () => { if (!this.closed) this.fail(new Error('Codex进程已退出，未确认请求不可自动重试')); resolve() })
     })
-    this.child.stdout.on('data', (chunk: Buffer) => this.read(chunk))
+    this.child.stdout.on('data', (chunk: Buffer) => {
+      this.account(chunk.length)
+      if (!this.fault && !this.closed) this.lines.write(chunk)
+    })
     this.child.stderr.on('data', (chunk: Buffer) => this.account(chunk.length))
     this.child.stdin.on('error', () => { if (!this.closed) this.fail(new Error('Codex连接已断开，请核对原请求')) })
-    if (input.native) {
-      this.child.on('message', () => { if (!this.closed) this.fail(new Error('Codex 原生进程已退出，请核对原请求')) })
-      this.child.stdin.end()
-      this.child.send({ command, args, stdin: '', node: input.profile.runtime === 'node', interactive: true, guard: nativeProcessGuard(), ledger: join(input.privateHome ?? input.cwd,'owned-processes') }, error => { if (error) this.fail(new Error('Codex 监督连接无法启动')) })
-    }
     this.child.stdout.on('error', () => this.fail(new Error('Codex事件流读取失败')))
     this.abort = () => this.fail(input.signal.reason instanceof Error ? input.signal.reason : new Error('Codex执行已取消'))
     input.signal.addEventListener('abort', this.abort, { once: true })
@@ -161,6 +167,7 @@ export class CodexClient {
   async close() {
     if (!this.closed) {
       this.closed = true
+      this.lines.close()
       this.input.signal.removeEventListener('abort', this.abort)
       const error = this.fault ?? new Error('Codex连接已关闭')
       for (const pending of this.pending.values()) pending.reject(error)
@@ -168,7 +175,6 @@ export class CodexClient {
       this.kill()
     }
     await this.stopped
-    if (this.input.native && this.child.pid) await waitForProcessGroupExit(this.child.pid)
     // Notification callbacks belong to this run and must leave before its permit is released.
     await this.notifications.catch(() => {})
     await Promise.allSettled([...this.requests])
@@ -178,32 +184,23 @@ export class CodexClient {
   private write(message: JsonRecord) {
     if (this.closed || this.fault) return
     const value = JSON.stringify(message) + '\n'
-    if (this.input.native) this.child.send({ type: 'write', value }, error => { if (error) this.fail(new Error('Codex 监督连接已断开')) })
-    else this.child.stdin.write(value)
+    this.child.stdin.write(value)
   }
-  private kill() { if (this.input.native) { if (this.child.connected) this.child.send({ type: 'stop' }, () => {}); return } try { if (this.child.pid) process.kill(-this.child.pid, 'SIGKILL') } catch { this.child.kill('SIGKILL') } }
+  private kill() {
+    if (this.native) { this.native.stop(); return }
+    try { if (this.child.pid) process.kill(-this.child.pid, 'SIGKILL') }
+    catch { this.child.kill('SIGKILL') }
+  }
   private fail(error: Error) {
     if (this.fault || this.closed) return
     this.fault = error
+    this.lines.close()
     for (const pending of this.pending.values()) pending.reject(error)
     this.pending.clear()
     this.rejectFailure(error)
     this.kill()
   }
   private account(size: number) { this.bytes += size; if (!this.input.native && this.bytes > OUTPUT_LIMIT) this.fail(new Error('Codex输出超过8MiB，已停止并保留待核对状态')) }
-  private read(chunk: Buffer) {
-    this.account(chunk.length)
-    if (this.fault || this.closed) return
-    this.buffer += this.decoder.write(chunk)
-    let newline: number
-    while ((newline = this.buffer.indexOf('\n')) >= 0) {
-      const line = this.buffer.slice(0, newline); this.buffer = this.buffer.slice(newline + 1)
-      if (Buffer.byteLength(line) > (this.input.native ? 64 * 1024 * 1024 : MESSAGE_LIMIT)) { this.fail(new Error('Codex 单条协议消息超过传输限制')); return }
-      if (!line.trim()) continue
-      try { this.dispatch(object(JSON.parse(line))) } catch { this.fail(new Error('Codex返回了无效JSON-RPC事件')); return }
-    }
-    if (Buffer.byteLength(this.buffer) > (this.input.native ? 64 * 1024 * 1024 : MESSAGE_LIMIT)) this.fail(new Error('Codex单条未完成协议消息超过传输限制'))
-  }
   private dispatch(message: JsonRecord) {
     const id = typeof message.id === 'number' || typeof message.id === 'string' ? message.id : undefined
     if (typeof message.method !== 'string') {

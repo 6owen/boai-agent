@@ -1,15 +1,16 @@
 /*
  * [INPUT]: Trusted prebuilt local packages, explicit CAS changes and runtime leases.
- * [OUTPUT]: Atomic installs, active-version leases and shared read-only package integrity checks without launching drivers.
+ * [OUTPUT]: Read-only package integrity checks, plus host availability checks when installing or acquiring an execution lease.
  * [POS]: Runtime plugin package owner; never runs install scripts or copies CLI credentials.
  * [PROTOCOL]: Update Header and backends/.folder.md when changing package lifecycle.
  */
 import { createHash, randomUUID } from 'node:crypto'
-import { lstat, mkdir, readFile, readdir, rename, rm, writeFile } from 'node:fs/promises'
+import { lstat, mkdir, readFile, readdir, rename, rm, stat, writeFile } from 'node:fs/promises'
 import { dirname, join, relative, resolve } from 'node:path'
 import { z } from 'zod'
 import { applicationPlugins } from '@boai/shared/plugins/catalog'
 import { bundledRuntimePlugins, runtimeContribution, runtimeManifestSchema, validateRuntimeConfig, type RuntimeManifest, type RuntimePluginCatalog } from '@boai/shared/plugins/runtime-catalog'
+import { paseoHostWorkerPath } from '@boai/runtime-plugins/paseo-host-path'
 import type { RuntimePluginRef } from '@boai/runtime-plugin-sdk'
 const saved = z.object({ revision: z.number().int().nonnegative(), packages: z.record(z.string(), z.object({ hash: z.string().regex(/^[a-f0-9]{64}$/), enabled: z.boolean() }).strict()).refine(value => Object.keys(value).length <= 100), disabled: z.array(z.string()).max(100) }).strict()
 export const runtimeBundleRoot = () => resolve(process.env.BOAI_RUNTIME_PLUGIN_BUNDLE ?? 'dist/runtime/plugins')
@@ -71,6 +72,14 @@ export class RuntimePlugins {
     const item = this.resolvePackage(ref, allowDisabled)
     return { ...item, config: validateRuntimeConfig(item.contribution, ref.config) }
   }
+  private async requireHost(driver: RuntimeManifest['contributions'][number]['driver']) {
+    if (driver.kind !== 'module' || !driver.requiresHost) return
+    const file = await stat(paseoHostWorkerPath(this.bundle)).catch(error => {
+      if (error.code === 'ENOENT' || error.code === 'ENOTDIR') return undefined
+      throw error
+    })
+    if (!file?.isFile()) throw new Error('此运行时插件需要 BOAI 随附的 Paseo worker，当前宿主缺少此组件')
+  }
   async verifyPackage(ref: Pick<RuntimePluginRef, 'pluginId' | 'providerId'> & Partial<RuntimePluginRef>, allowDisabled = false) {
     const item = this.resolvePackage(ref, allowDisabled)
     const current = item.bundled ? hash(Buffer.concat([Buffer.from(JSON.stringify(item.manifest)), await readFile(join(item.root, item.contribution.driver.kind === 'module' ? item.contribution.driver.entry : 'acp.mjs'))])) : (await this.readPackage(item.root)).hash
@@ -82,6 +91,7 @@ export class RuntimePlugins {
   async acquire(ref: RuntimePluginRef) {
     const item = this.resolve(ref)
     await this.verifyPackage(ref)
+    await this.requireHost(item.contribution.driver)
     this.resolve(ref)
     this.leases.set(ref.pluginId, (this.leases.get(ref.pluginId) ?? 0) + 1)
     let released = false
@@ -108,6 +118,7 @@ export class RuntimePlugins {
   async install(directory: string, expectedRevision: number) {
     this.check(expectedRevision)
     const item = await this.readPackage(resolve(directory)), current = this.packages.get(item.manifest.id)
+    await this.requireHost(item.manifest.contributions[0].driver)
     if (current?.hash === item.hash) return this.snapshot()
     if (this.leases.has(item.manifest.id)) throw new Error('此插件仍在执行，请等实际退出后更新')
     if (this.changing.has(item.manifest.id)) throw new Error('此插件正在更新')

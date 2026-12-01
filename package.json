@@ -69,6 +69,8 @@
     "release:publish": "node scripts/release-publish.mjs"
   },
   "dependencies": {
+    "@getpaseo/server": "0.18.2",
+    "@getpaseo/client": "0.18.2",
     "@agentclientprotocol/sdk": "1.5.0",
     "@ai-sdk/anthropic": "2.0.105",
     "@babel/parser": "7.29.9",
@@ -174,6 +176,7 @@
       "!**/*.d.{ts,mts,cts}",
       "!**/node_modules/{[!@]*,@*/*}/{test,tests,__tests__,docs,examples,coverage}{,/**/*}",
       "!**/node_modules/sherpa-onnx-*{,/**/*}",
+      "!**/node_modules/@anthropic-ai/claude-agent-sdk-{darwin,linux,win32}-*{,/**/*}",
       "!**/node_modules/@duckdb/node-bindings-darwin-arm64/libduckdb.dylib",
       "!**/node_modules/agent-{browser,desktop}/bin/*-{linux,win32}-*",
       "!**/node_modules/agent-{browser,desktop}/bin/*-darwin-!(${arch}|${arch}.sha256)"
@@ -190,6 +193,8 @@
       "dist/skills-cli/**/*",
       "dist/main/app-icons/**/*",
       "dist/runtime/plugins/**/*",
+      "dist/runtime/paseo-host/session-context/**/*",
+      "node_modules/@esbuild/**/*",
       "dist/voice-input/**/*",
       "node_modules/agent-browser/**/*",
       "node_modules/agent-desktop/**/*",

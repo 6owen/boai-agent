@@ -16,7 +16,7 @@ export function piGatewaySource(source: RuntimeModelSource) {
   // Pi uses the Anthropic SDK, which appends /v1/messages itself.
   const baseUrl = source.protocol === 'messages' ? source.baseUrl.replace(/\/v1\/?$/, '') : source.baseUrl
   const configuration = { api, baseUrl, apiKey: `$${keyName}`, models: [model] }
-  return { providerId, baseUrl, extension: `pi.registerProvider(${JSON.stringify(providerId)}, ${JSON.stringify(configuration)});`, env: { ...process.env, [keyName]: source.apiKey } }
+  return { providerId, baseUrl, configuration, env: { ...process.env, [keyName]: source.apiKey } }
 }
 export function opencodeGatewaySource(source: RuntimeModelSource) {
   const providerId = `boai_gateway_${randomUUID().replaceAll('-', '')}`, keyName = 'BOAI_OPENCODE_GATEWAY_API_KEY'

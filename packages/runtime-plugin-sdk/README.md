@@ -17,3 +17,5 @@ Within BOAI, development exports resolve to TypeScript sources. To consume the S
 `node scripts/runtime-plugin-devkit.mjs create /absolute/new-directory` creates a standalone Text Inspector example with the tarball vendored locally. In that directory, run `pnpm install`, `pnpm typecheck`, `pnpm build` and `pnpm check`. Install the generated `package/` directory using BOAI's existing runtime plugin settings.
 
 These commands create local artifacts; they do not publish to npm. The SDK remains private and no public license is declared. Package preflight does not execute a provider or prove runtime compatibility; BOAI's existing runner checks the exported API version when initializing it.
+
+A module that uses the Paseo worker distributed with BOAI declares `"requiresHost": "paseo-worker"` inside its `driver` object. The Pi and OpenCode 0.3.0 packages include this declaration. BOAI checks for its worker at installation and before execution. Older hosts reject the unknown field during manifest validation. Self-contained modules can omit it.

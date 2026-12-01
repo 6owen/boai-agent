@@ -1,0 +1,77 @@
+diff --git a/dist/server/server/agent/providers/acp-agent.js b/dist/server/server/agent/providers/acp-agent.js
+--- a/dist/server/server/agent/providers/acp-agent.js
++++ b/dist/server/server/agent/providers/acp-agent.js
+@@ -148,6 +148,23 @@
+     return {
+         ...(cursor ? { cursor } : {}),
+         ...(cwd ? { cwd } : {}),
++    };
++}
++// BOAI modification: the host only supplies approval and session notifications.
++// Use the same restricted client for probes, new sessions and resumed sessions.
++function boaiAcpHost(client) {
++    const unavailable = () => { throw new Error("BOAI host capability is unavailable"); };
++    return {
++        requestPermission: params => client.requestPermission(params),
++        sessionUpdate: params => client.sessionUpdate(params),
++        extNotification: client.extNotification?.bind(client),
++        readTextFile: unavailable,
++        writeTextFile: unavailable,
++        createTerminal: unavailable,
++        terminalOutput: unavailable,
++        releaseTerminal: unavailable,
++        waitForTerminalExit: unavailable,
++        killTerminal: unavailable,
+     };
+ }
+ const BASE_ACP_CLIENT_CAPABILITIES = {
+@@ -1051,7 +1068,7 @@
+             });
+         });
+         const stream = createLoggedNdJsonStream(Writable.toWeb(child.stdin), Readable.toWeb(child.stdout), { logger: this.logger, provider: this.provider });
+-        const connection = new ClientSideConnection(() => client, stream);
++        const connection = new ClientSideConnection(() => boaiAcpHost(client), stream);
+         return {
+             child,
+             ownsProcessGroup: detached,
+@@ -2468,7 +2485,7 @@
+             }
+         });
+         const stream = createLoggedNdJsonStream(Writable.toWeb(child.stdin), Readable.toWeb(child.stdout), { logger: this.logger, provider: this.provider });
+-        const connection = new ClientSideConnection(() => this, stream);
++        const connection = new ClientSideConnection(() => boaiAcpHost(this), stream);
+         // Take ownership before initialize so the outer initialization guard can
+         // close the process even when the ACP handshake itself rejects.
+         this.child = child;
+diff --git a/dist/server/server/agent/provider-registry.js b/dist/server/server/agent/provider-registry.js
+--- a/dist/server/server/agent/provider-registry.js
++++ b/dist/server/server/agent/provider-registry.js
+@@ -227,6 +227,8 @@
+ }
+ export function wrapSessionProvider(provider, inner) {
+     return {
++        // BOAI modification: live model verification and Pi turn control in the private worker.
++        [Symbol.for("boai.paseo.native-session")]: inner,
+         provider,
+         get id() {
+             return inner.id;
+diff --git a/dist/server/server/paseo-env.js b/dist/server/server/paseo-env.js
+--- a/dist/server/server/paseo-env.js
++++ b/dist/server/server/paseo-env.js
+@@ -94,9 +94,13 @@
+ export function createExternalProcessEnv(baseEnv, ...overlays) {
+     return buildExternalProcessEnv(baseEnv, overlays);
+ }
+-export function createExternalCommandProcessEnv(_command, baseEnv, ...overlays) {
+-    // Deprecated command parameter: retained while callers migrate to createExternalProcessEnv.
+-    return buildExternalProcessEnv(baseEnv, overlays);
++export function createExternalCommandProcessEnv(command, baseEnv, ...overlays) {
++    const env = buildExternalProcessEnv(baseEnv, overlays);
++    // BOAI modification: a selected JavaScript provider runs in this same Electron binary.
++    if (command === process.execPath && process.versions.electron && process.env.ELECTRON_RUN_AS_NODE === "1") {
++        env.ELECTRON_RUN_AS_NODE = "1";
++    }
++    return env;
+ }
+ export function buildSelfNodeCommand(args, envOverlay) {
+     const env = buildExternalProcessEnv(process.env, []);

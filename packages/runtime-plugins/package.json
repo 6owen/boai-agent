@@ -5,6 +5,21 @@
   "type": "module",
   "description": "Private BOAI runtime provider implementations",
   "exports": {
+    "./paseo-host-path": {
+      "types": "./src/paseo-host-path.ts",
+      "development": "./src/paseo-host-path.ts",
+      "default": "./src/paseo-host-path.ts"
+    },
+    "./provider-lines": {
+      "types": "./src/provider-line-reader.ts",
+      "development": "./src/provider-line-reader.ts",
+      "default": "./src/provider-line-reader.ts"
+    },
+    "./paseo-process": {
+      "types": "./src/paseo-process.ts",
+      "development": "./src/paseo-process.ts",
+      "default": "./src/paseo-process.ts"
+    },
     "./pi": {
       "types": "./src/pi.ts",
       "development": "./src/pi.ts",
@@ -25,6 +40,11 @@
   "dependencies": {
     "@agentclientprotocol/sdk": "1.5.0",
     "@boai/runtime-plugin-sdk": "workspace:*",
-    "@boai/shared": "workspace:*"
+    "@boai/shared": "workspace:*",
+    "@getpaseo/client": "0.18.2",
+    "@getpaseo/server": "0.18.2"
+  },
+  "devDependencies": {
+    "@getpaseo/plugin": "0.18.2"
   }
 }

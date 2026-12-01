@@ -40,4 +40,6 @@ Runtime API使用v2，清单`apiVersion`使用2，probe回执`protocolVersion`�
 
 可安装内容只有`package/`目录，不是这个开发项目，也不是SDK tarball。第三方运行依赖须打包进模块，Node内置模块可以保留。不要依赖动态拼接的import/require；静态预检无法证明这类依赖的运行可用性。插件是受信任的本机代码，预检不是安全沙箱或运行认证。
 
+Pi/OpenCode 0.3.0 导出模块使用 BOAI 应用随附的 Paseo worker。它们在 `driver.requiresHost` 中声明 `paseo-worker`，预检会显示该要求。本例独立运行，无需填写此字段。
+
 此例不调用`services.tool`或`services.action`；实际适配器只能在声明支持并实现对应能力后调用它们。模型凭据只通过现有私有`modelSource`传入，不能写进清单、配置、日志或事件。

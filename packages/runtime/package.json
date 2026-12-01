@@ -81,6 +81,7 @@
     "@ai-sdk/anthropic": "2.0.105",
     "@babel/parser": "7.29.9",
     "@boai/runtime-plugin-sdk": "workspace:*",
+    "@boai/runtime-plugins": "workspace:*",
     "@boai/shared": "workspace:*",
     "@boai/transport": "workspace:*",
     "@iconify-json/lucide": "1.2.130",

@@ -1,4 +1,5 @@
 /*
+ * [OUTPUT]: 核对持久恢复键和运行受理身份不同的取消续聊，以及已有单 ID 记录。
  * [OUTPUT]: Codex/Claude首轮来源摘要逐字节兼容已发布的原生会话。
  * [OUTPUT]: 2026-11-24 第三阶段：Mastra 第三阶段回归覆盖原生文件/MCP/快照/Trace、实时补充、断流及 OM 致命失败退出；完整结果见实施记录。
  * [OUTPUT]: 普通聊天与两次员工任务沿兼容原生session续接，仅追加新输入。
@@ -16,13 +17,13 @@ import type { EngineContext } from '../packages/runtime/src/contracts'
 import type { Message, MemoryEntry } from '../packages/shared/src/domain'
 import { MATERIAL_PARSE_VERSION } from '../packages/shared/src/domain/materials'
 import { ProductStore } from '../packages/runtime/src/adapters/storage/product-store'
-import { CodexSessions, digest } from '../packages/runtime/src/adapters/codex/sessions'
+import { jsonSha256 as digest } from '../packages/runtime/src/json-digest'
 import { NativeSessions } from '../packages/runtime/src/adapters/native-sessions'
 
 const cleanups: (() => Promise<unknown>)[] = []
 afterEach(async () => { for (const cleanup of cleanups.splice(0).reverse()) await cleanup() })
 describe.each(['codex', 'claude'] as const)('%s session source contract', runtime => {
-const repository = (store: ProductStore) => runtime === 'codex' ? new CodexSessions(store) : new NativeSessions(store, 'claude')
+const repository = (store: ProductStore) => new NativeSessions(store, runtime)
 const createdAt = '2026-10-05T00:00:00.000Z'
 function message(id: string, sequence: number, overrides: Partial<Message> = {}): Message {
   return { id, sequence, conversationId: 'chat-a', turnId: `turn-${id}`, senderType: 'user', senderId: 'user', senderName: 'User', content: `Private message ${id}`, status: 'completed', createdAt, ...overrides }
@@ -101,6 +102,23 @@ it.each(['confirmed', 'pending', 'host-interrupted', 'unknown-input', 'wrong-ses
   expect(next.threadId).toBe(allowed ? 'native-cancelled' : undefined)
   expect(next.messages.map(value => value.id)).toEqual(allowed ? ['followup'] : ['cancelled-input', 'followup'])
   expect(next.priorReply).toBeUndefined()
+})
+
+it.each([true, false])('checks the accepted session identity separately from its durable resume reference (matches=%s)', async matches => {
+  const f = await fixture()
+  const firstMessage = message('first', 1)
+  const first = await f.sessions.begin(context([firstMessage]), 'verified-config')
+  await f.sessions.update(first.session, {
+    state: 'interrupted', threadId: 'durable-reference', acceptedSessionId: 'provider-session', turnId: 'turn',
+  })
+  await f.store.write([{ collection: 'runs', id: 'run-1', value: {
+    id: 'run-1', status: 'cancelled', backend: {
+      kind: `${runtime}-local`, sessionId: matches ? 'provider-session' : 'durable-reference', turnId: 'turn', inputAccepted: true,
+    },
+  } }])
+  const next = await f.sessions.begin(context([firstMessage, message('followup', 2)], { runId: 'run-2' }), 'verified-config')
+  expect(next.threadId).toBe(matches ? 'durable-reference' : undefined)
+  expect(next.messages.map(value => value.id)).toEqual(matches ? ['followup'] : ['first', 'followup'])
 })
 
 it('keeps two employees and multiple conversations isolated when they use the same executable configuration', async () => {

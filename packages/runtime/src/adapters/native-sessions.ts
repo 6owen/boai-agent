@@ -1,4 +1,5 @@
 /*
+ * [OUTPUT]: 原生恢复键沿用原数据，受理的执行会话身份单独核对，续聊和补充输入共享存储键。
  * [OUTPUT]: 持久标识的 JSON 字节摘要使用共用编码，字段及顺序由本业务传入。
  * [OUTPUT]: 已授权会话消息的窗口、当前轮及身份投影归 conversations；模型角色/图片装配归 API 适配器。
  * [OUTPUT]: 目录/配置/显式交接重建保留最小原生映射和原因；未知投递阻止新线程绕过，源核验保持。
@@ -30,6 +31,8 @@ interface Session {
   deliveryState?: 'prepared' | 'submitted' | 'accepted' | 'unknown'
   resumeInvalidated?: 'restored-backup' | 'installation-changed' | 'unverified-installation' | 'room-merged'
   state: 'pending' | 'completed' | 'interrupted'; threadId?: string; turnId?: string; outputHash?: string; completedInvocationId?: string
+  /** The running provider identity can differ from the durable reference in threadId. */
+  acceptedSessionId?: string
   inputMessageIds: string[]
   sources: { id: string; hash: string }[]
   memories: { id: string; hash: string }[]
@@ -38,9 +41,21 @@ interface Session {
   materialRefs?: MaterialReadRef[]
 }
 
+function storageNamespace(runtime: string) {
+  return runtime.startsWith('plugin-') ? 'plugin' : runtime
+}
+
+function chatSessionKey(runtime: string, agentId: string, conversationId: string) {
+  const key = [agentId, conversationId, 'chat']
+  if (storageNamespace(runtime) === 'plugin') key.push(runtime)
+  return digest(key)
+}
+
 /** Accepted live input joins the session's source fence in the message transaction. */
 export async function recordNativeInput(tx: RecordTransaction, runtime: string, runId: string, agentId: string, conversationId: string, message: Message, original: Message) {
-  const collection = runtime.startsWith('plugin-') ? 'pluginSessions' : `${runtime}Sessions`, id = digest([agentId, conversationId, 'chat', ...(runtime.startsWith('plugin-') ? [runtime] : [])]), current = await tx.get<Session>(collection, id)
+  const collection = `${storageNamespace(runtime)}Sessions`
+  const id = chatSessionKey(runtime, agentId, conversationId)
+  const current = await tx.get<Session>(collection, id)
   if (!current || current.runId !== runId || current.state !== 'pending' || current.resumeInvalidated) throw new Error('原生输入所属会话已结束或失效')
   const merge = <T extends { id: string }>(old: T[] | undefined, fresh: T[]) => [...new Map([...(old ?? []), ...fresh].map(value => [value.id, value])).values()]
   const refs = message.materialSources ?? []
@@ -49,7 +64,11 @@ export async function recordNativeInput(tx: RecordTransaction, runtime: string, 
 export class NativeSessions {
   private readonly collection: string
   private readonly runtimeCollection: string
-  constructor(private readonly store: ProductStore, private readonly runtime: string) { this.collection = runtime.startsWith('plugin-') ? 'pluginSessions' : `${runtime}Sessions`; this.runtimeCollection = runtime.startsWith('plugin-') ? 'pluginRuntime' : `${runtime}Runtime` }
+  constructor(private readonly store: ProductStore, private readonly runtime: string) {
+    const namespace = storageNamespace(runtime)
+    this.collection = `${namespace}Sessions`
+    this.runtimeCollection = `${namespace}Runtime`
+  }
   /** This is database reconciliation only: never open a native process on startup. */
   async recover(dataPath: string) {
     const collection = this.collection
@@ -64,7 +83,7 @@ export class NativeSessions {
   }
   async begin(context: EngineContext, fingerprint: string) {
     const collection = this.collection
-    const id = digest([context.agent.id, context.conversation.id, 'chat', ...(this.runtime.startsWith('plugin-') ? [this.runtime] : [])])
+    const id = chatSessionKey(this.runtime, context.agent.id, context.conversation.id)
     return this.store.transaction(async tx => {
       const previous = await tx.get<Session>(collection, id)
       let alternate: { session: Session; runtime: string; createdAt: string } | undefined
@@ -104,7 +123,7 @@ export class NativeSessions {
       // tools exited and the original native input was actually accepted.
       const cancelled = previous?.state === 'interrupted' && previousRun?.status === 'cancelled'
         && previousRun.backend?.kind === `${this.runtime}-local` && previousRun.backend.inputAccepted === true
-        && !!previous.threadId && previousRun.backend.sessionId === previous.threadId
+        && !!previous.threadId && previousRun.backend.sessionId === (previous.acceptedSessionId ?? previous.threadId)
         && !!previous.turnId && (this.runtime !== 'codex' || previousRun.backend.turnId === previous.turnId)
         && runActions.every(action => action.status === 'answered' && action.delivery === 'submitted')
       const completed = previous?.state === 'completed' && (this.runtime === 'codex' ? !!previous.turnId : !!previous.completedInvocationId && previous.completedInvocationId === previous.runId) && !!previousReply
@@ -153,7 +172,7 @@ export class NativeSessions {
         priorReply: valid && previousReply ? { messageId: previousReply.id, ...(this.runtime === 'codex' ? { nativeTurnId: previous.turnId } : { hostRunId: previous.completedInvocationId }) } : undefined }
     })
   }
-  async update(session: Session, changes: Partial<Pick<Session, 'threadId' | 'turnId' | 'fingerprint' | 'outputHash' | 'state' | 'completedInvocationId' | 'deliveryState'>>) {
+  async update(session: Session, changes: Partial<Pick<Session, 'threadId' | 'acceptedSessionId' | 'turnId' | 'fingerprint' | 'outputHash' | 'state' | 'completedInvocationId' | 'deliveryState'>>) {
     const collection = this.collection
     await this.store.transaction(async tx => {
       const current = await tx.get<Session>(collection, session.id)

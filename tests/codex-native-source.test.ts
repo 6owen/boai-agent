@@ -36,7 +36,7 @@ async function fixture() {
       }
       return { client } as unknown as Awaited<ReturnType<typeof CodexClient.start>>
     })
-    await runCodexConversation(context, { instructions: '', prompt: 'first user message', images: [], tools: [], ...(options.resume ? { threadId: 'thread-1' } : {}), onSession: async (_, fingerprint) => { fingerprints.push(fingerprint); await options.afterSession?.() }, onSubmitted: async () => {} })
+    await runCodexConversation(context, { instructions: '', prompt: 'first user message', images: [], tools: [], ...(options.resume ? { threadId: 'thread-1' } : {}), onSession: async (_, opened) => { fingerprints.push(opened?.preparedSourceFingerprint); await options.afterSession?.() }, onSubmitted: async () => {} })
   }
   return { root, config, cwd, project, path, original, trust, context, calls, fingerprints, run }
 }

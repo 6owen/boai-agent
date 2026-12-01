@@ -74,9 +74,15 @@ for (const provider of ['pi', 'opencode'] as const) test.skipIf(process.env.BOAI
     const connection = await service.handle('saveConnection', { name: 'Wire Magpie', provider: 'openai-compatible', baseUrl: `${endpoint}/relay`, defaultModel: 'group/work', ...(privateAuth ? { apiKey: key } : {}), gateway: { kind: 'magpie', auth: privateAuth ? 'key' : 'local', protocol } }) as Connection
     const agent = await service.handle('saveAgent', { name: '网关原生验证', role: '测试', instructions: '按消息回答', color: '#00AABB', connectionId: connection.id, modelId: '', executionBackend: { kind: 'runtime-plugin', profileId: profile.id, pluginId: plugin.manifest.id, providerId: provider }, skillIds: [], knowledgeIds: [], allowCommands: true, active: true }) as DigitalAgent
     const chat = await service.handle('createConversation', { kind: 'direct', title: 'Wire', agentIds: [agent.id] }) as Conversation
-    const message = await service.handle('sendMessage', { conversationId: chat.id, content: '只回答 BOAI_GATEWAY_WIRE_OK。', mentionIds: [], requestId: `${batch}-${provider}-${protocol}` }) as Message
-    await expect.poll(async () => { const view = await service!.handle('getConversation', { id: chat.id }) as ConversationDetail; run = view.runs.find(value => value.triggerMessageId === message.id); return run && ['completed', 'failed', 'cancelled', 'interrupted'].includes(run.status) }, { timeout: 60000, interval: 100 }).toBe(true)
-    expect(run?.status, run?.error).toBe('completed')
+    let sessionId: string | undefined
+    for (const turn of [1, 2]) {
+      const message = await service.handle('sendMessage', { conversationId: chat.id, content: '只回答 BOAI_GATEWAY_WIRE_OK。', mentionIds: [], requestId: `${batch}-${provider}-${protocol}-${turn}` }) as Message
+      await expect.poll(async () => { const view = await service!.handle('getConversation', { id: chat.id }) as ConversationDetail; run = view.runs.find(value => value.triggerMessageId === message.id); return run && ['completed', 'failed', 'cancelled', 'interrupted'].includes(run.status) }, { timeout: 60000, interval: 100 }).toBe(true)
+      expect(run?.status, run?.error).toBe('completed')
+      expect(run?.backend?.sessionId).toBeTruthy()
+      if (turn === 1) sessionId = run?.backend?.sessionId
+      else expect(run?.backend?.sessionId).toBe(sessionId)
+    }
     expect(requests.length).toBeGreaterThan(0); expect(requests.length).toBeLessThanOrEqual(8)
     expect(requests.every(request => request.model === 'group/work' && request.keyMatches)).toBe(true)
     expect(requests.some(request => request.toolNames.includes('bash'))).toBe(true)
@@ -86,7 +92,15 @@ for (const provider of ['pi', 'opencode'] as const) test.skipIf(process.env.BOAI
     for (const file of nativeFiles) expect(await readFile(file.path, 'utf8')).toBe(file.text)
     await service.close()
     if (privateAuth) {
-      for (const entry of await readdir(root, { recursive: true, withFileTypes: true })) if (entry.isFile()) expect((await readFile(join(entry.parentPath, entry.name))).includes(Buffer.from(key)), entry.name).toBe(false)
+      for (const entry of await readdir(root, { recursive: true, withFileTypes: true })) {
+        if (!entry.isFile()) continue
+        const bytes = await readFile(join(entry.parentPath, entry.name)).catch(error => {
+          // SQLite can unlink its checkpointed WAL and shared-memory sidecars after enumeration.
+          if (error.code === 'ENOENT' && /\.sqlite-(shm|wal)$/.test(entry.name)) return undefined
+          throw error
+        })
+        if (bytes) expect(bytes.includes(Buffer.from(key)), entry.name).toBe(false)
+      }
     }
   } catch (error) { failure = error instanceof Error ? error.message : String(error); throw error }
   finally {
