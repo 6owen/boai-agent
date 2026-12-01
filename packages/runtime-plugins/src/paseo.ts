@@ -1,5 +1,6 @@
 /*
  * [INPUT]: RuntimeServices, one verified launch, and its privately leased Paseo daemon.
+ * [OUTPUT]: A new durable scope is retained only after opening and native source verification succeed.
  * [OUTPUT]: BOAI session identity, one native submission, correlated tool/permission/text events and cancellation.
  * [POS]: The session side of the Paseo backend. Program discovery and account policy belong to the caller.
  * [PROTOCOL]: Update Header and the runtime-plugins/src directory map when changing this contract.
@@ -273,10 +274,11 @@ export function createPaseoSessionDriver(services: RuntimeServices, options: Pas
     services.signal.throwIfAborted()
     const existing = decodeReference(input.resumeRef)
     const scope = existing?.scope ?? randomUUID()
+    const unpublished = !existing && !input.ephemeral
     instructions = input.instructions
     try {
       if (input.tools.length) bridge = await toolServer(services, input.tools)
-      lease = await openPaseoDaemon({ provider: options.provider, launch: services.launch, scope, ephemeral: input.ephemeral, env: options.env,
+      lease = await openPaseoDaemon({ provider: options.provider, launch: services.launch, scope, ephemeral: input.ephemeral, unpublished, env: options.env,
         signal: services.signal, sessionOpen: { instructions: options.provider === 'acp' ? '' : instructions, mcpUrl: bridge?.url } })
       const { client, providerId } = lease
       let id = existing?.agentId
@@ -298,6 +300,8 @@ export function createPaseoSessionDriver(services: RuntimeServices, options: Pas
       }
       if (modelId && options.provider === 'acp') await lease.verifyAcpModel(agent.id, modelId)
       if (options.piGateway) await lease.verifyPiGateway(agent.id, options.piGateway)
+      services.signal.throwIfAborted()
+      if (unpublished) await lease.publish()
       interrupted = false
       return { sessionId: agent.id, ...(input.ephemeral ? {} : { resumeRef: referencePrefix + scope + ':' + agent.id }),
         ...(options.modelSource ? { modelSource: options.modelSource } : {}) }

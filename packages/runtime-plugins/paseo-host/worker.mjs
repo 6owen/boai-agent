@@ -4,32 +4,22 @@
  * [POS]: Isolated worker running the pinned upstream server with its public bootstrap API.
  * [PROTOCOL]: Update the runtime-plugins map when the integration changes.
  */
-import { mkdir, mkdtemp, rm } from 'node:fs/promises'
-import { rmSync } from 'node:fs'
-import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { DatabaseSync } from 'node:sqlite'
+import { acquireTopicHome } from './topic-home.mjs'
 import { setEnvironmentData } from 'node:worker_threads'
 import { BUILTIN_PROVIDER_IDS, createPaseoDaemon, createRootLogger, hashDaemonPassword, loadConfig } from '@getpaseo/server'
 
-let daemon, lock, startup, temporaryHome
+let daemon, topic, startup
 async function shutdown() {
   // A crashed parent cannot enforce its graceful-stop deadline. Bound this worker's own exit too.
-  const deadline = setTimeout(() => {
-    try { if (temporaryHome) rmSync(temporaryHome, { recursive: true, force: true }) }
-    finally { process.exit(1) }
-  }, 5000)
+  const finish = code => { try { topic?.release() } finally { process.exit(code) } }
+  const deadline = setTimeout(() => finish(1), 5000)
   try {
     await startup
     await daemon?.stop()
   } finally {
-    try {
-      lock?.close()
-      if (temporaryHome) await rm(temporaryHome, { recursive: true, force: true, maxRetries: 3 })
-    } finally {
-      clearTimeout(deadline)
-      process.exit(0)
-    }
+    clearTimeout(deadline)
+    finish(0)
   }
 }
 
@@ -40,19 +30,13 @@ process.once('message', input => {
   })
 })
 
-async function start({ home, temporaryRoot, provider, providerId, command, password, sessionOpen }) {
-  if (temporaryRoot) {
-    await mkdir(temporaryRoot, { recursive: true, mode: 0o700 })
-    temporaryHome = await mkdtemp(join(temporaryRoot, 'paseo-once-'))
-    home = temporaryHome
+async function start({ home, temporaryRoot, unpublished, provider, providerId, command, password, sessionOpen }) {
+  topic = acquireTopicHome({ home, temporaryRoot, unpublished })
+  home = topic.home
+  if (topic.temporary) {
     process.env.PASEO_HOME = home
-    if (process.connected) process.send({ temporaryHome })
-  } else {
-    await mkdir(home, { recursive: true, mode: 0o700 })
+    if (process.connected) process.send({ temporaryHome: home })
   }
-  // The OS releases this independent lock when the owning process dies. Never take over a live topic.
-  lock = new DatabaseSync(join(home, 'owner.sqlite'))
-  lock.exec('BEGIN EXCLUSIVE')
   const pluginDirectory = fileURLToPath(new URL('./session-context', import.meta.url)).replace(/app\.asar(?=[/\\])/, 'app.asar.unpacked')
   const providers = Object.fromEntries(BUILTIN_PROVIDER_IDS.map(id => [id, { enabled: false }]))
   providers[providerId] = {
@@ -88,6 +72,7 @@ async function start({ home, temporaryRoot, provider, providerId, command, passw
 }
 
 async function control(manager, providerId, request) {
+  if (request.kind === 'publish-topic') return topic.publish()
   if (request.kind === 'pi-follow-up' || request.kind === 'pi-verify-gateway') {
     const { runPiControl } = await import('./pi-controls.mjs')
     return runPiControl(manager, providerId, request)

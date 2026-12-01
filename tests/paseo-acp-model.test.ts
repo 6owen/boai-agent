@@ -1,6 +1,6 @@
 /*
  * [INPUT]: A private Paseo worker and an ACP executable with controlled native model replies.
- * [OUTPUT]: Actual missing and mismatched model confirmations stop new and restored prompts.
+ * [OUTPUT]: Model receipts and new-store rollback, including existing native histories and retained topics.
  * [POS]: Regression for native model authority above the upstream requested-value fallback.
  * [PROTOCOL]: Update this header and tests/.folder.md when the model receipt changes.
  */
@@ -15,7 +15,10 @@ import { createPaseoSessionDriver } from '../packages/runtime-plugins/src/paseo'
 
 test('ACP requires the current model from the native response every time it opens a topic', async () => {
   const cwd = await realpath(await mkdtemp(join(tmpdir(), 'boai-acp-model-')))
-  const program = join(cwd, 'model.mjs')
+  const program = join(cwd, 'model.mjs'), privateHome = join(cwd, 'employee')
+  const legacySession = randomUUID(), nativeHistory = JSON.stringify({ sessionId: legacySession, messages: ['saved native turn'] })
+  await mkdir(privateHome)
+  await writeFile(join(cwd, 'native-history'), nativeHistory)
   await writeFile(program, `
     import { createInterface } from 'node:readline'
     import { appendFile, readFile } from 'node:fs/promises'
@@ -27,6 +30,10 @@ test('ACP requires the current model from the native response every time it open
       const reply = result => console.log(JSON.stringify({ jsonrpc: '2.0', id: frame.id, result }))
       if (frame.method === 'initialize') reply({ protocolVersion: 1, agentInfo: { name: 'model-fixture', version: '1.0' }, agentCapabilities: { loadSession: true } })
       else if (frame.method === 'session/new' || frame.method === 'session/load') {
+        if (frame.method === 'session/load' && frame.params.sessionId === ${JSON.stringify(legacySession)}) {
+          if (JSON.parse(await readFile('native-history', 'utf8')).sessionId !== frame.params.sessionId) throw Error('missing original history')
+          await appendFile('legacy-loaded', '1')
+        }
         reply({ sessionId: frame.params.sessionId ?? randomUUID(), configOptions: [option('default')] })
       } else if (frame.method === 'session/set_config_option') {
         const mode = await readFile('model-response', 'utf8')
@@ -38,20 +45,34 @@ test('ACP requires the current model from the native response every time it open
     }
   `)
   vi.stubEnv('BOAI_RUNTIME_PLUGIN_BUNDLE', join(process.cwd(), 'packages/runtime-plugins/src'))
-  const services: RuntimeServices = { launch: { executable: program, runtime: 'node', args: [], cwd, privateHome: cwd, config: {} },
+  const services: RuntimeServices = { launch: { executable: program, runtime: 'node', args: [], cwd, privateHome, config: {} },
     signal: new AbortController().signal, emit: vi.fn(), tool: vi.fn(), action: vi.fn() }
   const driver = createPaseoSessionDriver(services, { provider: 'acp', modelId: 'selected' })
   const session = { instructions: 'employee', tools: [] }
+  const stores = () => readdir(join(privateHome, 'paseo')).catch(error => {
+    if (error.code === 'ENOENT') return []
+    throw error
+  })
   try {
     await writeFile(join(cwd, 'model-response'), 'missing')
     await expect(driver.openSession(session)).rejects.toThrow('未确认所选网关模型')
+    expect(await stores()).toEqual([])
+    await expect(driver.openSession({ ...session, resumeRef: legacySession })).rejects.toThrow('未确认所选网关模型')
+    expect(await readFile(join(cwd, 'legacy-loaded'), 'utf8')).toContain('1')
+    expect(await readFile(join(cwd, 'native-history'), 'utf8')).toBe(nativeHistory)
+    expect(await stores()).toEqual([])
     await writeFile(join(cwd, 'model-response'), 'selected')
     const { resumeRef } = await driver.openSession(session)
     await driver.submit({ requestId: randomUUID(), text: 'one', images: [] })
     await driver.closeSession()
+    const retained = await stores()
+    expect(retained).toHaveLength(1)
     await writeFile(join(cwd, 'model-response'), 'default')
     await expect(driver.openSession({ ...session, resumeRef })).rejects.toThrow('未确认所选网关模型')
+    expect(await stores()).toEqual(retained)
     expect(await readFile(join(cwd, 'prompts'), 'utf8')).toBe('1')
+    await writeFile(join(cwd, 'model-response'), 'selected')
+    expect((await driver.openSession({ ...session, resumeRef })).resumeRef).toBe(resumeRef)
   } finally { await driver.closeSession(); vi.unstubAllEnvs(); await rm(cwd, { recursive: true, force: true }) }
 }, 60_000)
 

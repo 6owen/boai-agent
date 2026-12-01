@@ -47,7 +47,7 @@ function setup() {
   const lease = { client: { agents: { ref: vi.fn(() => handle), create: vi.fn(async () => handle) } }, providerId: 'boai-acp',
     createDefaultSession: vi.fn(async () => sessionId), importSession: vi.fn(async () => sessionId),
     verifyAcpModel: vi.fn(async (_id, model) => { if (model !== 'verified') throw new Error('ACP未确认所选网关模型') }),
-    stop: vi.fn(), close: vi.fn(), steer: vi.fn() }
+    publish: vi.fn(), stop: vi.fn(), close: vi.fn(), steer: vi.fn() }
   openDaemon.mockResolvedValue(lease)
   const services: RuntimeServices = {
     launch: { executable: 'agent', args: [], cwd: '/work', privateHome: '/private', config: {} },
@@ -90,10 +90,13 @@ test('legacy native handles import once and future opens reuse the saved Paseo s
   const { driver, lease } = setup()
   const opened = await driver.openSession({ ...instructions, resumeRef: 'legacy-thread' })
   const originalScope = openDaemon.mock.calls[0][0].scope
+  expect(openDaemon.mock.calls[0][0].unpublished).toBe(true)
+  expect(lease.publish).toHaveBeenCalledOnce()
   expect(lease.importSession).toHaveBeenCalledExactlyOnceWith('legacy-thread', '/work')
   await driver.closeSession()
   await expect(driver.openSession({ ...instructions, resumeRef: opened.resumeRef })).resolves.toEqual(opened)
-  expect(openDaemon.mock.calls[1][0].scope).toBe(originalScope)
+  expect(openDaemon.mock.calls[1][0]).toMatchObject({ scope: originalScope, unpublished: false })
+  expect(lease.publish).toHaveBeenCalledOnce()
   expect(lease.importSession).toHaveBeenCalledOnce()
   expect(lease.createDefaultSession).not.toHaveBeenCalled()
 })
@@ -127,6 +130,7 @@ test('gateway mismatch blocks delivery even if the caller selected the model in 
   const driver = createPaseoSessionDriver(services, { provider: 'acp', modelId: 'unmatched', modelSource: { protocol: 'messages', modelId: 'unmatched' } })
   await expect(driver.openSession(instructions)).rejects.toThrow('未确认所选网关模型')
   expect(lease.close).toHaveBeenCalledOnce()
+  expect(lease.publish).not.toHaveBeenCalled()
   expect(handle.send).not.toHaveBeenCalled()
 })
 

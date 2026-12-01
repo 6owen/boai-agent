@@ -20,12 +20,14 @@ export interface PaseoDaemonInput {
   launch: RuntimeLaunch
   scope: string
   ephemeral?: boolean
+  unpublished?: boolean
   bundleRoot?: string
   sessionOpen: { instructions: string; mcpUrl?: string }
   env?: NodeJS.ProcessEnv
   signal?: AbortSignal
 }
 export interface PaseoDaemonLease {
+  publish(): Promise<void>
   client: PaseoApi
   providerId: string
   createDefaultSession(cwd: string): Promise<string>
@@ -42,6 +44,9 @@ export async function openPaseoDaemon(input: PaseoDaemonInput): Promise<PaseoDae
   const { launch, signal } = input
   signal?.throwIfAborted()
   if (!input.scope.trim()) throw new Error('Paseo requires a topic scope')
+  if (input.unpublished && (input.ephemeral || !/^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/i.test(input.scope))) {
+    throw new Error('A new durable Paseo topic requires its own random scope')
+  }
   const identity = createHash('sha256').update(JSON.stringify([input.scope, input.provider, launch.executable, launch.runtime, launch.args])).digest('hex')
   const home = join(launch.privateHome, 'paseo', identity)
   const providerId = input.provider === 'acp' ? 'boai-acp' : input.provider
@@ -106,7 +111,7 @@ export async function openPaseoDaemon(input: PaseoDaemonInput): Promise<PaseoDae
       })
       signal?.addEventListener('abort', abort, { once: true })
       if (signal?.aborted) abort()
-      else child.send({ home, temporaryRoot: input.ephemeral ? resolve(launch.privateHome) : undefined, provider: input.provider, providerId, command, password, sessionOpen: input.sessionOpen }, error => { if (error) reject(error) })
+      else child.send({ home, unpublished: input.unpublished, temporaryRoot: input.ephemeral ? resolve(launch.privateHome) : undefined, provider: input.provider, providerId, command, password, sessionOpen: input.sessionOpen }, error => { if (error) reject(error) })
     })
     signal?.throwIfAborted()
     const raw = new wire.DaemonClient({ url: `ws://127.0.0.1:${port}/ws`, password, clientId: randomUUID(), clientType: 'cli', reconnect: { enabled: true, baseDelayMs: 100, maxDelayMs: 1000 } })
@@ -136,7 +141,7 @@ export async function openPaseoDaemon(input: PaseoDaemonInput): Promise<PaseoDae
       })
     }
     return {
-      client: api, providerId, close,
+      client: api, providerId, close, publish: () => control({ kind: 'publish-topic' }),
       async createDefaultSession(cwd) { return (await raw.createAgent({ provider: providerId, cwd })).id },
       async importSession(providerHandleId, cwd) { return (await raw.importAgent({ providerId, providerHandleId, cwd })).id },
       steer: (agentId, expectedTurnId, messageId, text) => control({ kind: 'steer', agentId, expectedTurnId, messageId, text }),

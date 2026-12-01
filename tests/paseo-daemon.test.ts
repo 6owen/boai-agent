@@ -5,12 +5,14 @@
  * [PROTOCOL]: Update the tests map when the contract changes.
  */
 import { fork } from 'node:child_process'
+import { randomUUID } from 'node:crypto'
 import { once } from 'node:events'
 import { copyFile, mkdir, mkdtemp, readdir, rm, symlink, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { setTimeout as delay } from 'node:timers/promises'
 import { pathToFileURL } from 'node:url'
+import { build } from 'esbuild'
 import { expect, test } from 'vitest'
 import { openPaseoDaemon, type PaseoDaemonInput } from '../packages/runtime-plugins/src/paseo-daemon'
 
@@ -48,7 +50,9 @@ test.each([false, true])('a crashed BOAI owner releases the topic and respects i
     env: { HOME: directory, PATH: process.env.PATH },
   }
   const script = join(directory, 'owner.mjs')
-  const hostModule = pathToFileURL(resolve('packages/runtime-plugins/src/paseo-daemon.ts')).href
+  const module = join(directory, 'paseo-daemon.mjs')
+  await build({ entryPoints: ['packages/runtime-plugins/src/paseo-daemon.ts'], outfile: module, bundle: true, platform: 'node', format: 'esm' })
+  const hostModule = pathToFileURL(module).href
   await writeFile(script, `
     import { openPaseoDaemon } from ${JSON.stringify(hostModule)}
     process.once('message', async input => {
@@ -62,7 +66,10 @@ test.each([false, true])('a crashed BOAI owner releases the topic and respects i
   `)
   const owner = fork(script, [], { execArgv: [], stdio: ['ignore', 'ignore', 'ignore', 'ipc'] })
   try {
-    const ready = once(owner, 'message')
+    const ready = Promise.race([
+      once(owner, 'message'),
+      once(owner, 'exit').then(() => { throw new Error('Fixture owner exited before startup') }),
+    ])
     owner.send(input)
     expect((await ready)[0]).toEqual({ ready: true })
     const sessions = () => readdir(directory).then(files => files.filter(name => name.startsWith('paseo-once-')))
@@ -117,6 +124,7 @@ test('cancellation and failed initialization remove only the lease’s own tempo
     const broken = join(directory, 'broken')
     await mkdir(join(broken, 'paseo-host'), { recursive: true })
     await copyFile(resolve('packages/runtime-plugins/paseo-host/worker.mjs'), join(broken, 'paseo-host/worker.mjs'))
+    await copyFile(resolve('packages/runtime-plugins/paseo-host/topic-home.mjs'), join(broken, 'paseo-host/topic-home.mjs'))
     await symlink(resolve('packages/runtime-plugins/node_modules'), join(broken, 'node_modules'), 'junction')
     await expect(openPaseoDaemon({ ...input, signal: undefined, bundleRoot: join(broken, 'plugins') }))
       .rejects.toThrow()
@@ -124,4 +132,33 @@ test('cancellation and failed initialization remove only the lease’s own tempo
   } finally {
     await rm(directory, { recursive: true, force: true })
   }
+}, 60_000)
+
+test('only the allocator can discard a new durable scope before its reference is published', async () => {
+  const directory = await mkdtemp(join(tmpdir(), 'boai-paseo-publish-'))
+  const input: PaseoDaemonInput = {
+    provider: 'acp', scope: randomUUID(), unpublished: true, bundleRoot: resolve('packages/runtime-plugins/src'),
+    sessionOpen: { instructions: 'employee' },
+    launch: { executable: process.execPath, args: [], cwd: directory, privateHome: directory, config: {} },
+    env: { HOME: directory, PATH: process.env.PATH },
+  }
+  try {
+    const fresh = await openPaseoDaemon(input)
+    try {
+      await expect(openPaseoDaemon(input)).rejects.toThrow(/exist/i)
+      await expect(openPaseoDaemon({ ...input, unpublished: false })).rejects.toThrow(/published/)
+    } finally { await fresh.close() }
+    const root = join(directory, 'paseo')
+    expect(await readdir(root)).toEqual([])
+
+    const published = await openPaseoDaemon(input)
+    try { await published.publish() } finally { await published.close() }
+    const [scope] = await readdir(root)
+    expect(scope).toBeTruthy()
+    // Even a caller incorrectly declaring this known scope as new cannot erase it.
+    await expect(openPaseoDaemon(input)).rejects.toThrow(/exist/i)
+    const restored = await openPaseoDaemon({ ...input, unpublished: false })
+    try { await expect(restored.publish()).rejects.toThrow('not owned') } finally { await restored.close() }
+    expect(await readdir(root)).toEqual([scope])
+  } finally { await rm(directory, { recursive: true, force: true }) }
 }, 60_000)
