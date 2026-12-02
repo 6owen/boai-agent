@@ -6,6 +6,7 @@
  * [POS]: Claude 员工沿原配置与话题归属调用 Paseo 的官方 Claude provider。
  * [PROTOCOL]: 一旦本文件变化，必须同步更新Header，并上浮检查所属目录.folder.md。
  */
+import { ClaudeLiveTopics } from './live-topics'
 import { claudeNativeSourceIdentity } from './native-source'
 import type { EngineContext } from '../../contracts'
 import type { ProductStore } from '../storage/product-store'
@@ -13,11 +14,15 @@ import { NativeConversationEngine, type NativeConversationInput } from '../nativ
 import { runPaseoClaudeConversation } from './paseo-conversation'
 export const CLAUDE_EMPLOYEE_POLICY_VERSION = 12
 export class ClaudeEmployeeEngine extends NativeConversationEngine {
+  private readonly topics = new ClaudeLiveTopics()
+  close() { return this.topics.close() }
+  closeEmployee(id: string, conversationId?: string) { return this.topics.closeEmployee(id, conversationId) }
+  closeConversation(id: string) { return this.topics.closeConversation(id) }
   constructor(store: ProductStore) { super(store, 'claude') }
   protected async sourceFingerprint(context: EngineContext) {
     // Reject an unverifiable capability before creating a pending session record.
     if (context.assertNativeCapabilities) throw new Error('Paseo Claude 尚未提供技能包和 MCP 的同进程归属清单，无法核验已绑定的原生能力包')
     if (!context.connection && context.runtimeProfile && context.runtimeDirectory) return claudeNativeSourceIdentity(context)
   }
-  protected conversation(context: EngineContext, input: NativeConversationInput) { return runPaseoClaudeConversation(context, input) }
+  protected conversation(context: EngineContext, input: NativeConversationInput) { return runPaseoClaudeConversation(context, input, this.topics) }
 }

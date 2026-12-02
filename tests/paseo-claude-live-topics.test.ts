@@ -1,0 +1,66 @@
+/*
+ * [INPUT]: A Claude topic and independent turn-scoped BOAI services.
+ * [OUTPUT]: The hot official driver changes tool authority between turns and never retries a submission.
+ * [POS]: Host lifecycle companion to the installed CLI process identity test.
+ */
+import { expect, it, vi } from 'vitest'
+import type { RuntimeServices } from '@boai/runtime-plugin-sdk'
+import { createPaseoSessionDriver } from '@boai/runtime-plugins/paseo'
+import { ClaudeLiveTopics } from '../packages/runtime/src/adapters/claude/live-topics'
+
+vi.mock('@boai/runtime-plugins/paseo', () => ({ createPaseoSessionDriver: vi.fn() }))
+
+function setup() {
+  const topics = new ClaudeLiveTopics()
+  const request = { employeeId: 'employee', conversationId: 'topic', signature: 'verified', options: { provider: 'claude' as const },
+    input: { instructions: 'answer', tools: [], resumeRef: 'durable-ref' }, retain: true }
+  const drivers = vi.mocked(createPaseoSessionDriver)
+  drivers.mockReset()
+  drivers.mockImplementation(() => ({
+    openSession: vi.fn(async () => ({ sessionId: 'agent', resumeRef: 'durable-ref' })), closeSession: vi.fn(async () => {}),
+    readyToReuse: () => true, finishTurn: async () => {}, updateCliEnvironment: async () => {},
+    submit: vi.fn(async () => ({ text: 'done' })), inspect: vi.fn(), interrupt: vi.fn(), sendInput: vi.fn(),
+  }))
+  const turn = () => {
+    const controller = new AbortController()
+    const tool = vi.fn(async () => ({ content: [] }))
+    const services: RuntimeServices = { launch: { executable: 'claude', cwd: '/', privateHome: '/', args: [], config: {} },
+      signal: controller.signal, emit: vi.fn(), tool, action: vi.fn() }
+    return { services, abort: (reason: unknown) => controller.abort(reason), tool }
+  }
+  return { topics, request, drivers, turn }
+}
+
+it('reuses the open driver, routes work only to its active turn and rejects an overlapping send', async () => {
+  const { topics, request, drivers, turn } = setup()
+  const a = turn(), b = turn(), c = turn()
+  const call = () => drivers.mock.calls[0][0].tool('publish', {}, 'call')
+  await topics.use(request, a, async () => { await call(); return { text: 'first' } })
+  await expect(call()).rejects.toThrow('没有活动运行')
+  await topics.use(request, b, async () => {
+    await expect(topics.use(request, c, vi.fn())).rejects.toThrow('活动运行')
+    await call()
+    return { text: 'second' }
+  })
+  expect(drivers).toHaveBeenCalledTimes(1)
+  expect(a.tool).toHaveBeenCalledTimes(1)
+  expect(b.tool).toHaveBeenCalledTimes(1)
+  expect(c.tool).not.toHaveBeenCalled()
+  await topics.closeConversation('topic')
+  expect(drivers.mock.results[0].value.closeSession).toHaveBeenCalledTimes(1)
+})
+
+it('closes stale configuration before opening, and drops the failed handle without repeating its work', async () => {
+  const { topics, request, drivers, turn } = setup()
+  await topics.use(request, turn(), async () => ({ text: 'first' }))
+  const changed = { ...request, signature: 'changed' }
+  const fail = vi.fn(async () => { throw new Error('unknown delivery') })
+  await expect(topics.use(changed, turn(), fail)).rejects.toThrow('unknown delivery')
+  expect(drivers).toHaveBeenCalledTimes(2)
+  expect(fail).toHaveBeenCalledOnce()
+  for (const built of drivers.mock.results) expect(built.value.closeSession).toHaveBeenCalledOnce()
+  await topics.use(changed, turn(), async () => ({ text: 'new request' }))
+  expect(drivers).toHaveBeenCalledTimes(3)
+  await topics.close()
+  await expect(topics.use(changed, turn(), vi.fn())).rejects.toThrow('已关闭')
+})
