@@ -1,4 +1,5 @@
 /*
+ * [OUTPUT]: 已核对的 Claude 运行配置按当前程序文件身份复用 SHA-256。
  * [OUTPUT]: 持久标识的 JSON 字节摘要使用共用编码，字段及顺序由本业务传入。
  * [OUTPUT]: Codex运行指纹剔除程序版本观察元数据，保留用户配置、人工验证及程序身份核验。
  * [OUTPUT]: Runtime API v2私有模型来源按清单/握手/会话三次核对，Pi与OpenCode明确网关接入；v1原生来源兼容，凭据不进入公共配置或回执。
@@ -43,13 +44,13 @@ export function resolveClaudeRuntime(input: Pick<DigitalAgent, 'executionBackend
   if (profile.args.length || profile.codexHome || profile.localConfigId) return rejectModelBinding('CONFIG_CHANGED', 'Claude需要受管程序与明确API来源')
   if (profile.useExistingLogin) {
     if (input.connectionId) return rejectModelBinding('CONFIG_CHANGED', '本机登录不能同时选择API来源')
-    const file = inspectProgram(profile.executable, CLAUDE_PROGRAM_LIMIT)
+    const file = inspectProgram(profile.executable, CLAUDE_PROGRAM_LIMIT, 'unchanged')
     if (file.path !== profile.executable || file.hash !== profile.executableHash) return rejectModelBinding('CONFIG_CHANGED', 'Claude程序已变化，请重新核对')
     return { executionBackend: backend, nativeOptions: input.nativeOptions, connectionId: '', modelId: input.modelId, fingerprint: jsonSha256({ executionBackend: backend, ...(input.nativeOptions ? {nativeOptions: input.nativeOptions} : {}), profile, modelId: input.modelId }) }
   }
   if (!connection || connection.id !== input.connectionId) return rejectModelBinding('MODEL_UNAVAILABLE', '请选择Claude使用的兼容API连接')
   assertClaudeGatewayVersion(connection, profile.verified.version)
-  const provider = claudeProvider(connection, input.modelId), file = inspectProgram(profile.executable, CLAUDE_PROGRAM_LIMIT)
+  const provider = claudeProvider(connection, input.modelId), file = inspectProgram(profile.executable, CLAUDE_PROGRAM_LIMIT, 'unchanged')
   if (file.path !== profile.executable || file.hash !== profile.executableHash || file.runtime !== profile.runtime) return rejectModelBinding('CONFIG_CHANGED', 'Claude程序已变化，请重新核对')
   return { executionBackend: backend, nativeOptions: input.nativeOptions, connectionId: connection.id, modelId: provider.model, fingerprint: jsonSha256({ executionBackend: backend, ...(input.nativeOptions ? {nativeOptions: input.nativeOptions} : {}), profile, connection, modelId: provider.model }) }
 }
