@@ -15,6 +15,11 @@
       "development": "./src/provider-line-reader.ts",
       "default": "./src/provider-line-reader.ts"
     },
+    "./paseo": {
+      "types": "./src/paseo.ts",
+      "development": "./src/paseo.ts",
+      "default": "./src/paseo.ts"
+    },
     "./paseo-process": {
       "types": "./src/paseo-process.ts",
       "development": "./src/paseo-process.ts",

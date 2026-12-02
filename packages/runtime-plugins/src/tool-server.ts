@@ -1,13 +1,13 @@
 /*
  * [INPUT]: Frozen tool schemas and host callback services.
- * [OUTPUT]: Authenticated loopback MCP/native bridge; calls retain stable identities and never replay after disconnect.
+ * [OUTPUT]: Authenticated loopback MCP/native bridge; duplicate calls share a result across Claude tool-use and Pi/ACP transport IDs.
  * [POS]: Plugin-only bridge; business authority remains in the host tools.
  * [PROTOCOL]: Update Header and plugins/.folder.md when changing the bridge.
  */
 import { createServer } from 'node:http'
 import { randomBytes, randomUUID } from 'node:crypto'
 import type { RuntimeServices, RuntimeTool } from '@boai/runtime-plugin-sdk'
-export async function toolServer(services: RuntimeServices, tools: RuntimeTool[]) {
+export async function toolServer(services: Pick<RuntimeServices, 'tool'>, tools: RuntimeTool[], requireClaudeToolId = false) {
   const token = randomBytes(32).toString('hex'), calls = new Map<string, { fingerprint: string; result: Promise<unknown> }>()
   const active = new Set<Promise<unknown>>(); let closing = false
   const server = createServer(async (request, response) => {
@@ -26,7 +26,11 @@ export async function toolServer(services: RuntimeServices, tools: RuntimeTool[]
       else if (frame.method === 'tools/call') {
         const { name, arguments: input } = frame.params ?? {}, tool = tools.find(item => item.name === name)
         if (!tool) throw new Error('Unknown host tool')
-        const callId = typeof frame.params?.callId === 'string' ? frame.params.callId : `mcp-${frame.id ?? randomUUID()}`
+        const claudeToolId = frame.params?._meta?.['claudecode/toolUseId']
+        if ((requireClaudeToolId || claudeToolId !== undefined) && (typeof claudeToolId !== 'string' || !/^[\w-]{1,200}$/.test(claudeToolId))) {
+          throw new Error('Claude工具请求缺少稳定调用身份')
+        }
+        const callId = claudeToolId ?? (typeof frame.params?.callId === 'string' ? frame.params.callId : `mcp-${frame.id ?? randomUUID()}`)
         const fingerprint = JSON.stringify([name, input]), prior = calls.get(callId)
         if (prior && prior.fingerprint !== fingerprint) throw new Error('Tool identity reused with different input')
         const operation = prior?.result ?? services.tool(name, input, callId)

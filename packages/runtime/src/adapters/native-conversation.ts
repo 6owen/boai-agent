@@ -61,7 +61,7 @@ import { boboResponseInstructions } from '../modules/employees/phase-instruction
 import { createNativeProducts } from './native-products'
 
 export interface NativeConversationInput {
-  instructions: string; nativeInstructions?: string; prompt: string; threadId?: string; images: string[]; tools: NativeTool[]
+  instructions: string; nativeInstructions?: string; prompt: string; threadId?: string; ephemeral?: boolean; images: string[]; tools: NativeTool[]
   cancelProducts?(): void
   /** An omitted resumeRef uses the native session ID. Null explicitly marks an unresumable session. */
   onSession(sessionId: string, options?: { resumeRef?: string | null; preparedSourceFingerprint?: string }): Promise<void>
@@ -85,7 +85,7 @@ export abstract class NativeConversationEngine {
     const instructions = `${context.bootstrap?.baseInstructions ?? context.bootstrap?.instructions ?? context.agent.instructions}\n\n${context.bootstrap?.dynamicInstructions ?? ''}\n\nThis is an enabled employee behavior, not an owner message. ${input.instruction}\n\n${behaviorContext.instructions}\nReturn only JSON matching ${JSON.stringify(z.toJSONSchema(agentBehaviorResultSchema))}. Only supplied message IDs are valid evidence. Native configuration and permissions remain in force. Do not act outside the configured behavior. Choose skip when there is no useful update. A draft is not a sent message.`
     let draftUsage: ModelUsage = {}
     const draftContext: EngineContext = { ...context, onUsage: async usage => { draftUsage = { ...usage }; await context.onUsage?.(usage) } }
-    const result = await this.conversation(draftContext, { instructions, nativeInstructions: instructions, prompt: behaviorContext.prompt, images: [], tools,
+    const result = await this.conversation(draftContext, { instructions, nativeInstructions: instructions, ephemeral: true, prompt: behaviorContext.prompt, images: [], tools,
       cancelProducts: () => {}, onSession: async () => {}, onSubmitted: async () => {} })
     const draft = agentBehaviorResultSchema.parse(parseJson(result.text))
     if (!needsReflectionReview(context, draft)) return draft
@@ -95,7 +95,7 @@ export abstract class NativeConversationEngine {
       for (const field of ['inputTokens', 'outputTokens', 'totalTokens'] as const) if (usage[field] !== undefined) cumulative[field] = (draftUsage[field] ?? 0) + usage[field]!
       await context.onUsage?.(cumulative)
     } }
-    const reviewed = await this.conversation(reviewContext, { instructions: reviewInstructions, nativeInstructions: reviewInstructions, prompt: reflectionReviewPrompt(behaviorContext.prompt, draft), images: [], tools: [],
+    const reviewed = await this.conversation(reviewContext, { instructions: reviewInstructions, nativeInstructions: reviewInstructions, ephemeral: true, prompt: reflectionReviewPrompt(behaviorContext.prompt, draft), images: [], tools: [],
       cancelProducts: () => {}, onSession: async () => {}, onSubmitted: async () => {} })
     return agentBehaviorResultSchema.parse(parseJson(reviewed.text))
   }

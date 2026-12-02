@@ -26,7 +26,7 @@ import { inspectProgram } from '../../modules/backends/program'
 import { runClaudeProcess } from '../claude/process'
 import { NativeConversationEngine, type NativeConversationInput } from '../native-conversation'
 import { nativeToolContent } from '../native-tool-result'
-import { nativeActivity } from '../native-events'
+import { projectRuntimeOutput } from './output'
 import { pluginFrameSchema } from './validation'
 const support = z.enum(['supported', 'unsupported', 'unknown'])
 const probeSchema = z.object({ name: z.string().min(1).max(100), version: z.string().min(1).max(100), protocolVersion: z.literal(1), capabilities: z.object({ chat: support, resume: support, images: support, tools: support, actions: support, steer: support, followUp: support }).strict(), modelSource: z.object({ protocols: z.array(z.enum(['chat', 'responses', 'messages'])).min(1).max(3) }).strict().optional() }).strict()
@@ -57,12 +57,7 @@ export async function runPlugin(plugins: RuntimePlugins, profile: LaunchProfile,
       if (!accepted) { accepted = true; await input.onSubmitted(sessionId, requestId); await context.onNativeExecution?.({ sessionId, turnId: requestId, inputAccepted: true }) }
     } else if (event.type === 'action.resumed') await context.onNativeActionSubmitted?.(event.actionId)
     else if (event.type === 'session.idle') idle = true
-    else if (event.type === 'message.delta' || event.type === 'reasoning.delta') await context.onExecutionEvent?.({ id: event.id, eventType: event.type === 'message.delta' ? 'agent.text.block' : 'agent.reasoning.block', payload: { text: '' }, appendText: event.delta })
-    else if (event.type === 'message.completed') await context.onExecutionEvent?.({ id: event.id, eventType: 'agent.text.block', payload: { itemId: event.id, text: event.text } })
-    else if (event.type === 'tool.started' || event.type === 'tool.updated' || event.type === 'tool.completed') {
-      const completed = event.type === 'tool.completed'
-      await context.onExecutionEvent?.(nativeActivity(event.id, { name: event.name, input: event.input, result: event.output, isError: event.failed }, completed))
-    }
+    else await projectRuntimeOutput(context, event)
   }
   const abort = () => {
     // Interrupt is best effort; actual supervised resource exit remains authoritative.

@@ -96,9 +96,11 @@ describe.each(['codex','claude'] as const)('%s 原生生命周期',runtime=>{
   await f.restart();expect((await f.detail()).messages.filter(message=>message.senderType==='agent')).toEqual(messages)
  })
 
- it('keeps reported model capacity without BOAI native usage or cost accounting',async()=>{
+ it('only records capacity with per-turn provenance and keeps BOAI native usage and cost absent',async()=>{
   const f=await setup(),d=await f.wait(await f.send('你好'))
-  expect(d.runs[0].backend?.contextWindowTokens).toBe(200000)
+  // Paseo combines Claude's result, earlier turns and its model catalog without exposing the source.
+  expect(d.runs[0].backend?.contextWindowTokens).toBe(runtime === 'claude' ? undefined : 200000)
+  if (runtime === 'claude') expect(d.runs[0].backend?.contextWindowSource).toBeUndefined()
   expect(d.runs[0].backend?.contextUsedTokens).toBeUndefined()
   expect(d.runs[0].backend?.totalCostUsd).toBeUndefined()
   expect(d.runs[0].usage).toBeUndefined()

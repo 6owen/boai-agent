@@ -54,3 +54,10 @@ Pi 和 OpenCode 0.3.0 导出模块在 manifest 声明 `driver.requiresHost: "pas
 ## 012 · 会话目录归属
 
 未声明恢复能力的 ACP 进程按次获得临时目录。新建持久话题或导入旧原生会话时，worker 独占分配自己的注册目录，待实际身份、目录、模型和状态核实后才保留它并返回恢复引用。失败时只回收这次新分配且可证明归属的目录。已存在的话题和旧原生会话文件始终归原所有者，恢复失败后可用原引用再次打开。
+
+
+## 013 · Claude 员工直接使用 Paseo 的 Claude provider
+
+2026-12-02。用户要求与 Paseo 的常规接入一致。已配置的 `claude-local` 员工进入同一个聊天入口后，由 Paseo v0.18.2 自带的 `claude` provider 打开会话、发送输入、处理原生工具并返回结果。这一决定取代第 009 项中关于 Claude 的选择。BOAI 将员工配置、工具授权和工作目录传给上游，把回复发布回原话题，并为下一轮保存 Paseo 会话引用。[Paseo Claude provider](https://github.com/getpaseo/paseo/blob/v0.18.2/packages/server/src/server/agent/providers/claude/agent.ts)
+
+旧驱动在已收到结果和空闲事件后，可能因程序退出超时把执行记成失败。对于有原会话结果回执的这类历史记录，用户新发的消息可在同一 BOAI 话题交给 Paseo。原失败记录保留，新一轮只投递当前消息。
