@@ -73,7 +73,7 @@ export class ClaudeLiveTopics {
       if (previous && previous !== topic) await previous.close()
       topic.controller.signal.throwIfAborted()
       if (!topic.opened) topic.opened = await topic.driver.openSession(input)
-      else if (options.env?.BOAI_SERVER_TOKEN) await topic.driver.updateCliEnvironment(options.env)
+      else await topic.driver.updateCliEnvironment(options.env ?? {})
       const answer = await run(topic.driver, topic.opened)
       await topic.driver.finishTurn?.()
       topic.controller.signal.throwIfAborted()
@@ -90,7 +90,8 @@ export class ClaudeLiveTopics {
         this.topics.delete(key)
         this.topics.set(key, topic)
         const idle = Array.from(this.topics).filter(([, entry]) => !entry.turn && !entry.controller.signal.aborted)
-        await Promise.all(idle.slice(0, Math.max(0, idle.length - MAX_IDLE_TOPICS)).map(([id, entry]) => this.release(id, entry)))
+        // Evicting an unrelated idle process cannot change the receipt for this completed submission.
+        await Promise.allSettled(idle.slice(0, Math.max(0, idle.length - MAX_IDLE_TOPICS)).map(([id, entry]) => this.release(id, entry)))
       }
     }
   }
