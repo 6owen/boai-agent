@@ -61,3 +61,5 @@ Pi 和 OpenCode 0.3.0 导出模块在 manifest 声明 `driver.requiresHost: "pas
 2026-12-02。用户要求与 Paseo 的常规接入一致。已配置的 `claude-local` 员工进入同一个聊天入口后，由 Paseo v0.18.2 自带的 `claude` provider 打开会话、发送输入、处理原生工具并返回结果。这一决定取代第 009 项中关于 Claude 的选择。BOAI 将员工配置、工具授权和工作目录传给上游，把回复发布回原话题，并为下一轮保存 Paseo 会话引用。[Paseo Claude provider](https://github.com/getpaseo/paseo/blob/v0.18.2/packages/server/src/server/agent/providers/claude/agent.ts)
 
 旧驱动在已收到结果和空闲事件后，可能因程序退出超时把执行记成失败。对于有原会话结果回执的这类历史记录，用户新发的消息可在同一 BOAI 话题交给 Paseo。原失败记录保留，新一轮只投递当前消息。
+
+同一员工在同一话题继续聊天时，BOAI 持有官方已打开的 agent，下一轮直接提交到该 agent。工具权限和员工 CLI 凭据在每轮分别绑定和撤销。员工撤权、话题清理和应用退出时释放对应进程；最多保留四个空闲话题，逐出后沿保存的引用恢复。真实 Claude Code 测试同时检查连续两轮的进程复用、文件归属和权限撤销。[Paseo 消息入口](https://github.com/getpaseo/paseo/blob/v0.18.2/packages/app/src/composer/actions.ts#L223)
