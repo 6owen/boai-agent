@@ -12,12 +12,13 @@ import type { PaseoAgent, PaseoAgentHandle, PaseoAgentPermissionResponse, PaseoA
 import type { RuntimeAction, RuntimeModelProtocol, RuntimeProvider, RuntimeServices, RuntimeSessionInput, RuntimeSubmission } from '@boai/runtime-plugin-sdk'
 import { openPaseoDaemon, type PaseoDaemonLease } from './paseo-daemon'
 import { toolServer } from './tool-server'
-import { claudeConfiguredModel } from './claude-model'
+import { claudeConfiguredDefaults } from './claude-settings'
 
 export interface PaseoSessionOptions {
   provider: 'acp' | 'pi' | 'claude'
   bundleRoot?: string
   modeId?: string
+  useNativePermissions?: boolean
   thinkingOptionId?: string
   env?: NodeJS.ProcessEnv
   permissionResponse?(request: Permission, services: RuntimeServices): Promise<PaseoAgentPermissionResponse>
@@ -283,15 +284,19 @@ export function createPaseoSessionDriver(services: RuntimeServices, options: Pas
     instructions = input.instructions
     try {
       if (input.tools.length) bridge = await toolServer(services, input.tools, options.provider === 'claude')
-      const modelId = options.modelId ?? services.launch.modelId
-        ?? (options.provider === 'claude' ? await claudeConfiguredModel(services.launch.cwd, options.env ?? process.env) : undefined)
+      const selectedModel = options.modelId ?? services.launch.modelId
+      const inheritMode = options.useNativePermissions && !options.modeId
+      const defaults = options.provider === 'claude' && (!selectedModel || inheritMode)
+        ? await claudeConfiguredDefaults(services.launch.cwd, options.env ?? process.env) : undefined
+      const modelId = selectedModel ?? defaults?.modelId
+      const modeId = options.modeId ?? (inheritMode ? defaults?.modeId ?? 'default' : undefined)
       lease = await openPaseoDaemon({ provider: options.provider, launch: services.launch, scope, ephemeral: input.ephemeral, unpublished, env: options.env, bundleRoot: options.bundleRoot,
         signal: services.signal, sessionOpen: { instructions: options.provider === 'acp' ? '' : instructions, mcpUrl: bridge?.url } })
       const { client, providerId } = lease
       let id = existing?.agentId
       if (!id && input.resumeRef) id = await lease.importSession(input.resumeRef, services.launch.cwd)
       if (options.provider === 'claude') {
-        const controls = { modeId: options.modeId, thinkingOptionId: options.thinkingOptionId, modelId }
+        const controls = { modeId, thinkingOptionId: options.thinkingOptionId, modelId }
         if (!id) id = await lease.createDefaultSession(services.launch.cwd, controls)
       }
       if (!id && (!modelId || options.provider === 'acp')) id = await lease.createDefaultSession(services.launch.cwd)
@@ -310,10 +315,10 @@ export function createPaseoSessionDriver(services: RuntimeServices, options: Pas
       }
       if (options.provider === 'claude') {
         if (input.resumeRef) {
-          await lease.applySessionConfig(agent.id, { modelId, modeId: options.modeId, thinkingOptionId: options.thinkingOptionId })
+          await lease.applySessionConfig(agent.id, { modelId, modeId, thinkingOptionId: options.thinkingOptionId })
           snapshot = (await agent.refresh())?.agent
         }
-        if (!snapshot || (options.modeId && snapshot.currentModeId !== options.modeId)) {
+        if (!snapshot || (modeId && snapshot.currentModeId !== modeId)) {
           throw new Error('Paseo 未确认 Claude 员工的权限模式')
         }
       }
