@@ -16,7 +16,7 @@ import type { DaemonClient } from '@getpaseo/client/internal/daemon-client'
 import type { RuntimeLaunch } from '@boai/runtime-plugin-sdk'
 
 export interface PaseoDaemonInput {
-  provider: 'acp' | 'pi'
+  provider: 'acp' | 'pi' | 'claude'
   launch: RuntimeLaunch
   scope: string
   ephemeral?: boolean
@@ -26,11 +26,13 @@ export interface PaseoDaemonInput {
   env?: NodeJS.ProcessEnv
   signal?: AbortSignal
 }
+interface SessionControls { modeId?: string; thinkingOptionId?: string; modelId?: string }
 export interface PaseoDaemonLease {
   publish(): Promise<void>
   client: PaseoApi
   providerId: string
-  createDefaultSession(cwd: string): Promise<string>
+  createDefaultSession(cwd: string, controls?: SessionControls): Promise<string>
+  applySessionConfig(agentId: string, controls: SessionControls): Promise<void>
   importSession(providerHandleId: string, cwd: string): Promise<string>
   steer(agentId: string, expectedTurnId: string, messageId: string, text: string): Promise<void>
   followUpPi(agentId: string, expectedTurnId: string, text: string): Promise<void>
@@ -142,7 +144,14 @@ export async function openPaseoDaemon(input: PaseoDaemonInput): Promise<PaseoDae
     }
     return {
       client: api, providerId, close, publish: () => control({ kind: 'publish-topic' }),
-      async createDefaultSession(cwd) { return (await raw.createAgent({ provider: providerId, cwd })).id },
+      async createDefaultSession(cwd, controls) {
+        const config = { provider: providerId, cwd, modeId: controls?.modeId,
+          thinkingOptionId: controls?.thinkingOptionId, model: controls?.modelId }
+        return (await raw.createAgent({ config })).id
+      },
+      async applySessionConfig(agentId, controls) {
+        if (controls.modeId || controls.thinkingOptionId || controls.modelId !== undefined) await raw.applyAgentConfig(agentId, controls)
+      },
       async importSession(providerHandleId, cwd) { return (await raw.importAgent({ providerId, providerHandleId, cwd })).id },
       steer: (agentId, expectedTurnId, messageId, text) => control({ kind: 'steer', agentId, expectedTurnId, messageId, text }),
       followUpPi: (agentId, expectedTurnId, text) => control({ kind: 'pi-follow-up', agentId, expectedTurnId, text }),

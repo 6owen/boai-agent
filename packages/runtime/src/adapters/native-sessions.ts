@@ -138,7 +138,19 @@ export class NativeSessions {
       const unknown = previous && !cancelled && (previous.deliveryState === 'unknown'
         || previous.state === 'pending' && (previous.deliveryState === 'submitted' || previous.deliveryState === 'accepted' || previousRun?.backend?.inputAccepted === true)
         || runActions.some(action => action.delivery === 'unknown'))
-      if (!valid && unknown) throw new Error('原生输入投递或执行结果仍未知；请先核对原运行，不能通过切换目录或新会话重放')
+      // The retired Claude reader raised this error only after result + idle.
+      // Migrate on a new user message; never submit older queue entries to Paseo.
+      const originalInput = unknown ? messages.find(message => message.id === previousRun?.triggerMessageId) : undefined
+      const freshInput = originalInput && messages.find(message => message.id === context.triggerMessageId && message.senderType === 'user' && message.sequence > originalInput.sequence)
+      const resultSource = previousRun?.backend?.contextWindowSource
+      const migrateClaudeResult = unknown && this.runtime === 'claude' && previous?.state === 'pending'
+        && previousRun?.status === 'failed' && previousRun.error === 'Claude 关闭输入后未退出'
+        && previousRun.backend?.kind === 'claude-local' && previousRun.backend.inputAccepted === true
+        && previousRun.backend.sessionId === previous.threadId && previous.turnId === previousRun.id
+        && resultSource?.event === 'result.modelUsage' && resultSource.runId === previousRun.id && resultSource.sessionId === previous.threadId
+        && !context.continuation && !context.nativeHandoff && runActions.every(action => action.status === 'answered' && action.delivery === 'submitted')
+        && freshInput
+      if (!valid && unknown && !migrateClaudeResult) throw new Error('原生输入投递或执行结果仍未知；请先核对原运行，不能通过切换目录或新会话重放')
       if (previousRun && ['running', 'waiting_approval', 'queued'].includes(previousRun.status)) throw new Error('原生会话仍有活动执行，不能切换或重建')
       const transitionSource = previous ?? alternate?.session
       if (transitionSource && !valid) {
@@ -163,7 +175,7 @@ export class NativeSessions {
         for (const action of actions) if (action.runId === previous.runId && action.status === 'answered' && action.responseMessageId) knownIds.add(action.responseMessageId)
         for (const message of messages) if (message.runId === previous.runId && message.senderId === context.agent.id) knownIds.add(message.id)
       }
-      const added = messages.filter(message => !knownIds.has(message.id))
+      const added = migrateClaudeResult ? [migrateClaudeResult] : messages.filter(message => !knownIds.has(message.id))
       const merge = <T extends { id: string }>(old: T[] | undefined, fresh: T[]) => [...new Map([...(valid ? old ?? [] : []), ...fresh].map(value => [value.id, value])).values()]
       const session: Session = { id, conversationId: context.conversation.id, agentId: context.agent.id, sourceVersion: 2, runtime: this.runtime, fingerprint, workingDirectory: context.workingDirectory, runId: context.runId, state: 'pending', deliveryState: 'prepared', memories, materials: merge(previous?.materials, materials), sources: merge(previous?.sources, sources), rawSources: rawSources ? merge(previous?.rawSources, rawSources) : undefined, materialRefs: merge(previous?.materialRefs, context.materialRefs ?? []), inputMessageIds: added.map(message => message.id) }
       await tx.put({ collection, id, value: session })

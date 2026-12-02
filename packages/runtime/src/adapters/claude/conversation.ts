@@ -18,7 +18,7 @@
  * [OUTPUT]: 原生init中的Skills及插件公开身份进入原执行回执，路径/账号/配置仍不持久化。
  * [INPUT]: Rovai claude.rs/claude_control.rs @ f9acc239 (MIT)、已核对程序和持续员工session。
  * [OUTPUT]: stream-json双向控制、原生登录/工具/插件、公开过程和完整工具参数结果；用户批准精确回传。
- * [POS]: Claude生产会话驱动；不采用旧私有阶段或空工具策略，许可见shared/rovai/LICENSE。
+ * [POS]: 迁移前的 Claude stream-json 协议测试对照。员工执行入口见 paseo-conversation.ts。
  * [PROTOCOL]: 一旦本文件变化，必须同步更新Header，并上浮检查所属目录.folder.md。
  */
 import { workingDirectoryTarget } from '../../modules/workspaces/working-directory'

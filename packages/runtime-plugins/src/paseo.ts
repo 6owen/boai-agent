@@ -1,5 +1,6 @@
 /*
  * [INPUT]: RuntimeServices, one verified launch, and its privately leased Paseo daemon.
+ * [OUTPUT]: Claude employee sessions use the selected local program, model, mode and run-scoped tools.
  * [OUTPUT]: A new durable scope is retained only after opening and native source verification succeed.
  * [OUTPUT]: BOAI session identity, one native submission, correlated tool/permission/text events and cancellation.
  * [POS]: The session side of the Paseo backend. Program discovery and account policy belong to the caller.
@@ -11,9 +12,13 @@ import type { PaseoAgent, PaseoAgentHandle, PaseoAgentPermissionResponse, PaseoA
 import type { RuntimeAction, RuntimeModelProtocol, RuntimeProvider, RuntimeServices, RuntimeSessionInput, RuntimeSubmission } from '@boai/runtime-plugin-sdk'
 import { openPaseoDaemon, type PaseoDaemonLease } from './paseo-daemon'
 import { toolServer } from './tool-server'
+import { claudeConfiguredModel } from './claude-model'
 
 export interface PaseoSessionOptions {
-  provider: 'acp' | 'pi'
+  provider: 'acp' | 'pi' | 'claude'
+  bundleRoot?: string
+  modeId?: string
+  thinkingOptionId?: string
   env?: NodeJS.ProcessEnv
   permissionResponse?(request: Permission, services: RuntimeServices): Promise<PaseoAgentPermissionResponse>
   piGateway?: { providerId: string; modelId: string; baseUrl: string }
@@ -277,13 +282,18 @@ export function createPaseoSessionDriver(services: RuntimeServices, options: Pas
     const unpublished = !existing && !input.ephemeral
     instructions = input.instructions
     try {
-      if (input.tools.length) bridge = await toolServer(services, input.tools)
-      lease = await openPaseoDaemon({ provider: options.provider, launch: services.launch, scope, ephemeral: input.ephemeral, unpublished, env: options.env,
+      if (input.tools.length) bridge = await toolServer(services, input.tools, options.provider === 'claude')
+      const modelId = options.modelId ?? services.launch.modelId
+        ?? (options.provider === 'claude' ? await claudeConfiguredModel(services.launch.cwd, options.env ?? process.env) : undefined)
+      lease = await openPaseoDaemon({ provider: options.provider, launch: services.launch, scope, ephemeral: input.ephemeral, unpublished, env: options.env, bundleRoot: options.bundleRoot,
         signal: services.signal, sessionOpen: { instructions: options.provider === 'acp' ? '' : instructions, mcpUrl: bridge?.url } })
       const { client, providerId } = lease
       let id = existing?.agentId
-      const modelId = options.modelId ?? services.launch.modelId
       if (!id && input.resumeRef) id = await lease.importSession(input.resumeRef, services.launch.cwd)
+      if (options.provider === 'claude') {
+        const controls = { modeId: options.modeId, thinkingOptionId: options.thinkingOptionId, modelId }
+        if (!id) id = await lease.createDefaultSession(services.launch.cwd, controls)
+      }
       if (!id && (!modelId || options.provider === 'acp')) id = await lease.createDefaultSession(services.launch.cwd)
       agent = id ? client.agents.ref(id) : await client.agents.create({
         idempotencyKey: scope, cwd: services.launch.cwd, config: { provider: `${providerId}/${modelId}` },
@@ -297,6 +307,15 @@ export function createPaseoSessionDriver(services: RuntimeServices, options: Pas
         snapshot = (await agent.reload())?.agent
         if (!snapshot || snapshot.id !== agent.id || snapshot.provider !== providerId || snapshot.cwd !== services.launch.cwd
           || snapshot.status === 'running' || snapshot.activeTurn || snapshot.pendingPermissions.length) throw new Error('Paseo 未确认原会话已恢复到空闲状态')
+      }
+      if (options.provider === 'claude') {
+        if (input.resumeRef) {
+          await lease.applySessionConfig(agent.id, { modelId, modeId: options.modeId, thinkingOptionId: options.thinkingOptionId })
+          snapshot = (await agent.refresh())?.agent
+        }
+        if (!snapshot || (options.modeId && snapshot.currentModeId !== options.modeId)) {
+          throw new Error('Paseo 未确认 Claude 员工的权限模式')
+        }
       }
       if (modelId && options.provider === 'acp') await lease.verifyAcpModel(agent.id, modelId)
       if (options.piGateway) await lease.verifyPiGateway(agent.id, options.piGateway)
@@ -347,7 +366,11 @@ export function createPaseoSessionDriver(services: RuntimeServices, options: Pas
         // turn when a provider returns only tool calls this time.
         const response = options.provider === 'acp' ? timeline.assistantChunks.join('')
           : timeline.assistantChunks.length ? result.lastMessage ?? timeline.assistantChunks.join('') : ''
-        return { text: response }
+        // runtimeModel originates in Claude's system/init frame; the snapshot model may
+        // instead be a selected catalog alias and cannot serve as a native receipt.
+        const runtimeModel = result.final?.runtimeInfo?.extra?.runtimeModel
+        return { text: response, ...(options.provider === 'claude' && typeof runtimeModel === 'string'
+          ? { reportedModelId: runtimeModel } : {}) }
       }
     } finally { running = false; activeTurnId = undefined; await timeline.close() }
   }

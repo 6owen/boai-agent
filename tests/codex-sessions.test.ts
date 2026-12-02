@@ -121,6 +121,33 @@ it.each([true, false])('checks the accepted session identity separately from its
   expect(next.messages.map(value => value.id)).toEqual(matches ? ['followup'] : ['first', 'followup'])
 })
 
+if (runtime === 'claude') it.each(['new-message', 'same-message', 'missing-result', 'unknown-approval'] as const)(
+  'moves a legacy Claude shutdown failure to Paseo only for fresh input (%s)', async scenario => {
+    const f = await fixture(), first = message('first', 1), blocked = message('blocked', 2), fresh = message('fresh', 3)
+    const old = await f.sessions.begin(context([first]), 'old-profile')
+    await f.sessions.update(old.session, { threadId: 'old-claude-thread', turnId: 'run-1', deliveryState: 'unknown' })
+    await f.store.write([{ collection: 'runs', id: 'run-1', value: {
+      id: 'run-1', agentId: 'employee-a', conversationId: 'chat-a', triggerMessageId: first.id,
+      status: 'failed', error: 'Claude 关闭输入后未退出',
+      backend: { kind: 'claude-local', sessionId: 'old-claude-thread', inputAccepted: true,
+        ...(scenario !== 'missing-result' && { contextWindowSource: { event: 'result.modelUsage', runId: 'run-1', sessionId: 'old-claude-thread' } }) },
+    } }])
+    if (scenario === 'unknown-approval') await f.store.write([{ collection: 'nativeActions', id: 'action', value: {
+      id: 'action', runId: 'run-1', kind: 'approval', status: 'interrupted', delivery: 'unknown',
+    } }])
+    const next = f.sessions.begin(context([first, blocked, fresh], {
+      runId: 'run-3', triggerMessageId: scenario === 'same-message' ? first.id : fresh.id,
+    }), 'updated-profile')
+    if (scenario !== 'new-message') {
+      await expect(next).rejects.toThrow('原生输入投递或执行结果仍未知')
+      return
+    }
+    const opened = await next
+    expect(opened.threadId).toBeUndefined()
+    expect(opened.messages.map(value => value.id)).toEqual([fresh.id])
+  },
+)
+
 it('keeps two employees and multiple conversations isolated when they use the same executable configuration', async () => {
   const f = await fixture(), base = context([])
   const contexts = [['employee-a', 'chat-a'], ['employee-b', 'chat-a'], ['employee-a', 'chat-b']].map(([agentId, conversationId], index) => context([message(`private-${index}`, 1, { conversationId })], {

@@ -51,13 +51,15 @@
 
 可复验入口包括 `tests/runtime-plugin-conversation.test.ts`、`tests/plugin-gateway-wire.test.ts`、`tests/paseo-native-import.test.ts`、`tests/codex-gateway-wire.test.ts`、`tests/capability-codex-wire.test.ts` 和 `tests/claude-gateway-wire.test.ts`。真实 CLI 测试使用各文件声明的环境开关与版本。本轮使用本地模型服务和临时数据目录。
 
+2026-12-02 起，普通 Claude 员工也使用 Paseo 的 Claude provider。已配置员工无需重建。已有记录的迁移和当前调用入口见[架构决策第 013 项](decisions.md#013--claude-员工直接使用-paseo-的-claude-provider)。
+
 ## 权威实现
 
 | 业务职责 | 现行代码 |
 | --- | --- |
 | 员工、话题、资料归属、是否允许续聊与交接 | `packages/runtime/src/adapters/native-conversation.ts`、`native-sessions.ts` 和现有交接域 |
-| ACP / Pi 的第三方协议循环、会话恢复、事件订阅、停止 | 固定的 Paseo server/client；`packages/runtime-plugins/src/paseo.ts` 将它接入 RuntimeProvider |
+| ACP / Pi / Claude 的第三方协议循环、会话恢复、事件订阅、停止 | 固定的 Paseo server/client；`packages/runtime-plugins/src/paseo.ts` 将它接入 RuntimeProvider |
 | daemon 的凭据、进程独占、上游私有调用 | `packages/runtime-plugins/src/paseo-daemon.ts` 和随包的 `paseo-host/worker.mjs` |
-| Codex / Claude 程序启动、隔离与退出 | `packages/runtime-plugins/src/paseo-process.ts` 的官方 spawnProcess + BOAI 所有权 guard |
-| Codex 原生 thread/turn、精确补充、Claude 原始审批与用量证据 | 两个原生适配器及 `codex/foreground-turn.ts`。具体兼容理由见决策 005 与 009 |
+| Codex 程序启动、隔离与退出 | `packages/runtime-plugins/src/paseo-process.ts` 的官方 spawnProcess + BOAI 所有权 guard |
+| Codex 原生 thread/turn 和精确补充 | Codex 原生适配器及 `codex/foreground-turn.ts`。具体兼容理由见决策 005 与 009 |
 | 插件对外协议与产品工具授权 | 现有 runtime-plugin-sdk，已安装模块沿 runtime 插件宿主；Paseo 只消费当轮工具 |
