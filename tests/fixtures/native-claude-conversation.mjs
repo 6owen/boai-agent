@@ -1,5 +1,6 @@
 #!/usr/bin/env node
 /*
+ * [OUTPUT]: 兼容 Claude SDK 的内联 MCP 配置、原生会话 ID、最终 assistant 消息及标准错误结果。
  * [OUTPUT]: 协议夹具支持仅第二员工提问延迟1200ms，真实提问/回答协议保持；不认证模型或生产延迟。
  * [OUTPUT]: 执行未完成时的正文/思考增量回归，最终答复与私有协议字段保持分离。
  * [OUTPUT]: 固定文件修订从宿主授权原消息取 revisionRequestId，允许独立内部会话无旧交付历史；普通同会话修订保持。
@@ -17,10 +18,17 @@ import { createInterface } from 'node:readline'
 import { randomUUID } from 'node:crypto'
 import { readFile, appendFile, writeFile } from 'node:fs/promises'
 if(process.argv.includes('--version')) { process.stdout.write('2.1.140 (Claude Code)\n');process.exit(0) }
-const arg=name=>process.argv[process.argv.indexOf(name)+1]
-const session=arg(process.argv.includes('--resume')?'--resume':'--session-id')
-const emit=value=>process.stdout.write(JSON.stringify({session_id:session,...value})+'\n')
-const mcp=JSON.parse(await readFile(arg('--mcp-config'),'utf8')).mcpServers.boai
+// Node receives both GNU --name=value options and separate --name value arguments.
+const argv=process.argv.slice(2).flatMap(value=>{
+ const option=/^(--[a-z-]+)=(.*)$/s.exec(value)
+ return option?[option[1],option[2]]:[value]
+})
+const arg=name=>argv.includes(name)?argv[argv.indexOf(name)+1]:undefined
+const session=arg('--resume')??arg('--session-id')??randomUUID()
+const emit=value=>process.stdout.write(JSON.stringify({session_id:session,uuid:randomUUID(),...value})+'\n')
+// The Claude SDK supplies inline JSON; direct CLI invocations may provide a config file.
+const mcpConfig=arg('--mcp-config')
+const mcp=mcpConfig?JSON.parse(mcpConfig.trimStart().startsWith('{')?mcpConfig:await readFile(mcpConfig,'utf8')).mcpServers.boai:undefined
 let sessionHeader,rpc=0
 async function request(method,params,notification=false){
  const response=await fetch(mcp.url,{method:'POST',headers:{...mcp.headers,'Content-Type':'application/json',Accept:'application/json, text/event-stream',...(sessionHeader?{'Mcp-Session-Id':sessionHeader,'MCP-Protocol-Version':'2025-11-25'}:{})},body:JSON.stringify({jsonrpc:'2.0',...(notification?{}:{id:++rpc}),method,...(params?{params}:{})})})
@@ -28,8 +36,10 @@ async function request(method,params,notification=false){
  if(notification)return
  const json=await response.json();if(json.error)throw Error(JSON.stringify(json.error));return json.result
 }
-await request('initialize',{protocolVersion:'2025-11-25',capabilities:{},clientInfo:{name:'native fixture',version:'1'}})
-await request('notifications/initialized',undefined,true)
+if(mcp){
+ await request('initialize',{protocolVersion:'2025-11-25',capabilities:{},clientInfo:{name:'native fixture',version:'1'}})
+ await request('notifications/initialized',undefined,true)
+}
 const callbacks=new Map()
 const ask=(name,input)=>{const id=randomUUID();emit({type:'control_request',request_id:id,request:{subtype:'can_use_tool',tool_name:name,tool_use_id:randomUUID(),input}});return new Promise(resolve=>callbacks.set(id,resolve))}
 const tool=async(name,input,id=randomUUID())=>{
@@ -39,7 +49,7 @@ const tool=async(name,input,id=randomUUID())=>{
  if(result.isError)throw Error(result.content[0].text)
  return name==='browser_tool'?result.content:JSON.parse(result.content[0].text)
 }
-await appendFile('native-thread-requests.jsonl',JSON.stringify({method:process.argv.includes('--resume')?'thread/resume':'thread/start',params:{argv:process.argv.slice(2),session}})+'\n')
+await appendFile('native-thread-requests.jsonl',JSON.stringify({method:arg('--resume')?'thread/resume':'thread/start',params:{argv:argv.map(value=>mcpConfig?.trimStart().startsWith('{')&&value===mcpConfig?'[inline MCP config]':value),session}})+'\n')
 createInterface({input:process.stdin}).on('line',async line=>{
  const frame=JSON.parse(line)
  if(frame.type==='control_response'){callbacks.get(frame.response.request_id)?.(frame.response.response);callbacks.delete(frame.response.request_id);return}
@@ -59,17 +69,22 @@ createInterface({input:process.stdin}).on('line',async line=>{
  stream({type:'content_block_start',index:0,content_block:{type:'thinking',thinking:'先检查'}})
  stream({type:'content_block_delta',index:0,delta:{type:'thinking_delta',thinking:'输入'}})
  stream({type:'content_block_delta',index:0,delta:{type:'signature_delta',signature:'private-reasoning-must-not-persist'}})
+ stream({type:'content_block_stop',index:0})
  stream({type:'content_block_start',index:1,content_block:{type:'text',text:''}})
  stream({type:'content_block_delta',index:1,delta:{type:'text_delta',text:'正在处理原生请求。'}})
- emit({type:'assistant',message:{id,content:[{type:'text',text:'正在处理原生请求。'}]}})
+ stream({type:'content_block_stop',index:1})
+ stream({type:'message_stop'})
+ emit({type:'assistant',message:{id,role:'assistant',type:'message',content:[{type:'thinking',thinking:'先检查输入'},{type:'text',text:'正在处理原生请求。'}]}})
 
- if(text.includes('NATIVE_NONZERO_RESULT')){process.exitCode=1;emit({type:'result',subtype:'error',is_error:true,errors:['400 native tool schema rejected']});emit({type:'system',subtype:'session_state_changed',state:'idle'});return}
- if(text.includes('NATIVE_FAILURE')){emit({type:'result',subtype:'error',is_error:true,errors:['401 native authentication failed']});emit({type:'system',subtype:'session_state_changed',state:'idle'});return}
+ if(text.includes('NATIVE_NONZERO_RESULT')){process.exitCode=1;emit({type:'result',subtype:'error_during_execution',is_error:true,errors:['400 native tool schema rejected']});emit({type:'system',subtype:'session_state_changed',state:'idle'});return}
+ if(text.includes('NATIVE_FAILURE')){emit({type:'result',subtype:'error_during_execution',is_error:true,errors:['401 native authentication failed']});emit({type:'system',subtype:'session_state_changed',state:'idle'});return}
  if(text.includes('NATIVE_UNKNOWN')){await writeFile('unknown-effect','once');process.exit(3)}
  if(text.includes('NATIVE_SUBAGENT')){
   emit({type:'assistant',message:{id:randomUUID(),content:[{type:'tool_use',id:'spawn',name:'Agent',input:{prompt:'read child'}}]}})
+  emit({type:'system',subtype:'task_started',task_id:'child-task',task_type:'local_agent',tool_use_id:'spawn',subagent_type:'general-purpose',description:'Read child fixture',prompt:'read child'})
   emit({type:'assistant',parent_tool_use_id:'spawn',message:{id:randomUUID(),content:[{type:'tool_use',id:'child-read',name:'Read',input:{file_path:'child.txt'}}]}})
   emit({type:'user',parent_tool_use_id:'spawn',message:{content:[{type:'tool_result',tool_use_id:'child-read',content:'child-evidence'}]}})
+  emit({type:'system',subtype:'task_notification',task_id:'child-task',tool_use_id:'spawn',status:'completed',summary:'Child finished',output_file:'child.txt'})
   emit({type:'user',message:{content:[{type:'tool_result',tool_use_id:'spawn',content:'child finished'}]}})
  }
  if(text.includes('NATIVE_MANY'))for(let index=0;index<125;index++){
@@ -104,8 +119,17 @@ createInterface({input:process.stdin}).on('line',async line=>{
   emit({type:'user',message:{content:[{type:'tool_result',tool_use_id:'shell',content:'完整输出🌱'.repeat(30000)}]}})
   emit({type:'system',subtype:'plugin/newOperation',title:'原生插件事件',result:'full extension'})
  }
+ // Claude Code emits its final assistant message before the result envelope.
+ if(reply){
+  const finalId=randomUUID()
+  stream({type:'message_start',message:{id:finalId,type:'message',role:'assistant',model:resolved??'fixture',content:[]}})
+  stream({type:'content_block_start',index:0,content_block:{type:'text',text:''}})
+  stream({type:'content_block_delta',index:0,delta:{type:'text_delta',text:reply}})
+  stream({type:'content_block_stop',index:0});stream({type:'message_stop'})
+  emit({type:'assistant',message:{id:finalId,type:'message',role:'assistant',content:[{type:'text',text:reply}],stop_reason:'end_turn'}})
+ }
  const modelUsage=selected==='alias-fixture'?{'fixture-main[1m]':{contextWindow:1000000},...(!text.includes('NATIVE_METADATA_NEXT')?{fixture:{contextWindow:200000}}:{})}:selected==='missing-meta-fixture'?{}:{fixture:{contextWindow:200000}}
  emit({type:'result',subtype:'success',result:reply,total_cost_usd:0.001,modelUsage,usage:{input_tokens:10,cache_creation_input_tokens:0,cache_read_input_tokens:0,output_tokens:text.includes('NATIVE_HIGH_USAGE')?29653:5}})
  emit({type:'system',subtype:'session_state_changed',state:'idle'})
- }catch(error){emit({type:'result',subtype:'error',is_error:true,errors:[String(error)]});emit({type:'system',subtype:'session_state_changed',state:'idle'})}
+ }catch(error){emit({type:'result',subtype:'error_during_execution',is_error:true,errors:[String(error)]});emit({type:'system',subtype:'session_state_changed',state:'idle'})}
 })
