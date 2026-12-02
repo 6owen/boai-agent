@@ -17,12 +17,21 @@ test('Claude MCP retries retain their tool-use ID across RPC requests', async ()
   const bridge = await toolServer({ tool }, tools, true)
   const params = { arguments: { n: 2 }, _meta: { 'claudecode/toolUseId': 'toolu_native' } }
   try {
+    expect((await call(bridge.url, 0, params)).error).toBeDefined()
+    bridge.beginTurn('first')
     const replies = await Promise.all([call(bridge.url, 1, params), call(bridge.url, 88, params)])
     expect(replies.map(reply => reply.id)).toEqual([1, 88])
     expect(replies.every(reply => reply.result)).toBe(true)
     expect((await call(bridge.url, 2, { ...params, arguments: { n: 42 } })).error).toBeDefined()
     expect((await call(bridge.url, 3, { arguments: {}, callId: 'not-a-claude-receipt' })).error).toBeDefined()
-    expect(tool.mock.calls).toEqual([['probe', { n: 2 }, 'toolu_native']])
+    bridge.endTurn()
+    await bridge.drain()
+    expect((await call(bridge.url, 5, params)).error).toBeDefined()
+    bridge.beginTurn('next')
+    expect((await call(bridge.url, 6, params)).error).toBeDefined()
+    const next = { ...params, _meta: { 'claudecode/toolUseId': 'toolu_next' } }
+    expect((await call(bridge.url, 7, next)).result).toBeDefined()
+    expect(tool.mock.calls).toEqual([['probe', { n: 2 }, 'toolu_native'], ['probe', { n: 2 }, 'toolu_next']])
   } finally { await bridge.close() }
 })
 

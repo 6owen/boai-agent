@@ -1,4 +1,5 @@
 /*
+ * [OUTPUT]: Claude 话题热会话在话题清理、员工撤权及宿主退出时释放。
  * [OUTPUT]: 会话窗口携带正输出推理的活动运行标识，标题可随推理、回复和工具事件切换头像。
  * [OUTPUT]: 日期与时区计算沿 shared/domain/calendar。
  * [OUTPUT]: 团队规划接口归宿主合同；普通网关请求身份由共享的模型选择和调用记录生成。
@@ -2898,6 +2899,7 @@ export class AppService {
     if (this.options.applicationHost?.available) await this.options.applicationHost.request('closeUserWorkspace', { conversationId: id })
     await this.previews.clearConversation(id)
     await this.terminals.clearConversation(id)
+    await this.claudeEngine.closeConversation(id)
     const discussions = [...this.conversations.values()].filter(room => room.channelDiscussion?.conversationId === id)
     for (const room of discussions) this.assertConversationIdle(room.id)
     if (sessionReceipt) {
@@ -6510,6 +6512,7 @@ export class AppService {
       for (const work of (await this.works.listInConversation(conversation.id)).filter(work => work.ownerAgentId === agentId)) await this.works.cancelTree(work.id, reason)
     }
     await Promise.all([...this.browserSessions.values()].filter(({session}) => session.lease.agentId===agentId && (!conversationId || session.lease.conversationId===conversationId)).map(({session}) => session.drain()))
+    await this.claudeEngine.closeEmployee(agentId, conversationId)
     // A completed decision may still hold a speaking candidate after its Run ended.
     for (const conversation of this.conversations.values()) if (conversation.agentIds.includes(agentId) && (!conversationId || conversation.id === conversationId)) await this.scheduler.cancel(conversation.id, reason, this.closing)
   }
@@ -6787,6 +6790,7 @@ export class AppService {
     await this.scheduler.close()
     await Promise.allSettled([...this.externalTasks])
     await Promise.allSettled([...this.adapterExits])
+    await this.claudeEngine.close()
     await Promise.all([...this.browserSessions.values()].map(({session})=>session.drain()))
     await this.options.browserHost?.request('disconnect',{})
     this.requestModelSecrets.clear()

@@ -1,5 +1,5 @@
 /*
- * [INPUT]: Frozen tool schemas and host callback services.
+ * [INPUT]: Frozen tool schemas and the active employee turn.
  * [OUTPUT]: Authenticated loopback MCP/native bridge; duplicate calls share a result across Claude tool-use and Pi/ACP transport IDs.
  * [POS]: Plugin-only bridge; business authority remains in the host tools.
  * [PROTOCOL]: Update Header and plugins/.folder.md when changing the bridge.
@@ -9,11 +9,17 @@ import { randomBytes, randomUUID } from 'node:crypto'
 import type { RuntimeServices, RuntimeTool } from '@boai/runtime-plugin-sdk'
 export async function toolServer(services: Pick<RuntimeServices, 'tool'>, tools: RuntimeTool[], requireClaudeToolId = false) {
   const token = randomBytes(32).toString('hex'), calls = new Map<string, { fingerprint: string; result: Promise<unknown> }>()
-  const active = new Set<Promise<unknown>>(); let closing = false
+  const active = new Set<Promise<unknown>>()
+  // A late retry from a finished Claude turn must never execute against its successor.
+  // Retain only the used IDs, not results or arguments, across turns.
+  const retiredIds = new Set<string>()
+  let turnId: string | undefined
+  let closing = false
   const server = createServer(async (request, response) => {
     let id: string | number | null = null
     try {
       if (closing || request.method !== 'POST' || request.url !== `/${token}`) { response.writeHead(404).end(); return }
+      const requestTurn = turnId
       let size = 0; const parts: Buffer[] = []
       for await (const chunk of request) { size += chunk.length; if (size > 4 * 1024 * 1024) throw new Error('Tool request too large'); parts.push(chunk) }
       const frame = JSON.parse(Buffer.concat(parts).toString())
@@ -24,6 +30,7 @@ export async function toolServer(services: Pick<RuntimeServices, 'tool'>, tools:
       else if (frame.method === 'tools/list') result = { tools }
       else if (frame.method === 'ping') result = {}
       else if (frame.method === 'tools/call') {
+        if (requireClaudeToolId && (!turnId || requestTurn !== turnId)) throw new Error('Claude 工具调用没有活动轮次')
         const { name, arguments: input } = frame.params ?? {}, tool = tools.find(item => item.name === name)
         if (!tool) throw new Error('Unknown host tool')
         const claudeToolId = frame.params?._meta?.['claudecode/toolUseId']
@@ -31,6 +38,7 @@ export async function toolServer(services: Pick<RuntimeServices, 'tool'>, tools:
           throw new Error('Claude工具请求缺少稳定调用身份')
         }
         const callId = claudeToolId ?? (typeof frame.params?.callId === 'string' ? frame.params.callId : `mcp-${frame.id ?? randomUUID()}`)
+        if (retiredIds.has(callId)) throw new Error('Claude 工具调用所属轮次已结束')
         const fingerprint = JSON.stringify([name, input]), prior = calls.get(callId)
         if (prior && prior.fingerprint !== fingerprint) throw new Error('Tool identity reused with different input')
         const operation = prior?.result ?? services.tool(name, input, callId)
@@ -42,5 +50,21 @@ export async function toolServer(services: Pick<RuntimeServices, 'tool'>, tools:
   })
   await new Promise<void>((resolve, reject) => { server.once('error', reject); server.listen(0, '127.0.0.1', () => { server.off('error', reject); resolve() }) })
   const address = server.address(); if (!address || typeof address === 'string') throw new Error('Bridge address unavailable')
-  return { url: `http://127.0.0.1:${address.port}/${token}`, async close() { closing = true; server.closeAllConnections(); await new Promise<void>(resolve => server.close(() => resolve())); await Promise.allSettled(active) } }
+  return {
+    url: `http://127.0.0.1:${address.port}/${token}`,
+    beginTurn(requestId: string) { turnId = requestId },
+    endTurn() {
+      if (!requireClaudeToolId || !turnId) return
+      turnId = undefined
+      for (const id of calls.keys()) retiredIds.add(id)
+      calls.clear()
+    },
+    async drain() { await Promise.allSettled(active) },
+    async close() {
+      closing = true
+      server.closeAllConnections()
+      await new Promise<void>(resolve => server.close(() => resolve()))
+      await Promise.allSettled(active)
+    },
+  }
 }

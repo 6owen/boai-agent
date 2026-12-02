@@ -28,6 +28,7 @@ export interface PaseoDaemonInput {
 }
 interface SessionControls { modeId?: string; thinkingOptionId?: string; modelId?: string }
 export interface PaseoDaemonLease {
+  isAlive(): boolean
   publish(): Promise<void>
   client: PaseoApi
   providerId: string
@@ -38,6 +39,7 @@ export interface PaseoDaemonLease {
   followUpPi(agentId: string, expectedTurnId: string, text: string): Promise<void>
   verifyPiGateway(agentId: string, source: { providerId: string; modelId: string; baseUrl: string }): Promise<void>
   verifyAcpModel(agentId: string, modelId: string): Promise<void>
+  updateClaudeCliEnvironment(agentId: string, env: NodeJS.ProcessEnv): Promise<void>
   stop(agentId: string): Promise<void>
   close(): Promise<void>
 }
@@ -143,6 +145,7 @@ export async function openPaseoDaemon(input: PaseoDaemonInput): Promise<PaseoDae
       })
     }
     return {
+      isAlive: () => !closing && child.connected && child.exitCode === null && child.signalCode === null,
       client: api, providerId, close, publish: () => control({ kind: 'publish-topic' }),
       async createDefaultSession(cwd, controls) {
         const config = { provider: providerId, cwd, modeId: controls?.modeId,
@@ -157,6 +160,14 @@ export async function openPaseoDaemon(input: PaseoDaemonInput): Promise<PaseoDae
       followUpPi: (agentId, expectedTurnId, text) => control({ kind: 'pi-follow-up', agentId, expectedTurnId, text }),
       verifyPiGateway: (agentId, source) => control({ kind: 'pi-verify-gateway', agentId, source }),
       verifyAcpModel: (agentId, modelId) => control({ kind: 'acp-verify-model', agentId, modelId }),
+      updateClaudeCliEnvironment(agentId, env) {
+        // Only the scoped employee transport changes between turns. Send empty values to clear an absent grant.
+        return control({ kind: 'claude-cli-environment', agentId, env: {
+          BOAI_CLI_EMPLOYEE_RUN: env.BOAI_CLI_EMPLOYEE_RUN || 'unavailable',
+          BOAI_CLI_NODE: env.BOAI_CLI_NODE ?? '', BOAI_CLI_TOOL_CLIENT: env.BOAI_CLI_TOOL_CLIENT ?? '',
+          BOAI_SERVER_URL: env.BOAI_SERVER_URL ?? '', BOAI_SERVER_TOKEN: env.BOAI_SERVER_TOKEN ?? '',
+        } })
+      },
       async stop(id) { await raw.cancelAgent(id) },
     }
   } catch (error) {

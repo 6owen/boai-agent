@@ -347,6 +347,7 @@ export function createPaseoSessionDriver(services: RuntimeServices, options: Pas
       services.signal.throwIfAborted()
       if (interrupted) throw new Error('Paseo 执行已取消')
       const text = options.provider === 'acp' ? instructions + '\n\n' + input.text : input.text
+      bridge?.beginTurn(input.requestId)
       await handle.send(text, { messageId: input.requestId, images, activeTurnBehavior: 'queue' })
       const answered = new Set<string>()
       for (;;) {
@@ -382,10 +383,21 @@ export function createPaseoSessionDriver(services: RuntimeServices, options: Pas
         return { text: response, ...(options.provider === 'claude' && typeof runtimeModel === 'string'
           ? { reportedModelId: runtimeModel } : {}) }
       }
-    } finally { running = false; activeTurnId = undefined; await timeline.close() }
+    } finally {
+      bridge?.endTurn()
+      running = false
+      activeTurnId = undefined
+      await timeline.close()
+    }
   }
 
   return { openSession, submit, closeSession,
+    readyToReuse() { return !running && !interrupted && lease?.isAlive() === true },
+    async finishTurn() { await bridge?.drain() },
+    async updateCliEnvironment(env: NodeJS.ProcessEnv) {
+      if (options.provider !== 'claude' || running || !lease || !agent) throw new Error('Claude 会话尚未就绪')
+      await lease.updateClaudeCliEnvironment(agent.id, env)
+    },
     async sendInput(input) {
       if (!running || interrupted || !activeTurnId || !lease || !agent) throw new Error('Paseo 原活动轮次未确认')
       if (input.images.length) throw new Error('Paseo 原轮补充只支持文本')
@@ -399,5 +411,5 @@ export function createPaseoSessionDriver(services: RuntimeServices, options: Pas
       const status = agent ? (await agent.refresh())?.agent.status : undefined
       return { state: status === 'running' ? 'running' : status === 'idle' ? 'idle' : 'unknown' }
     },
-  } satisfies Omit<RuntimeProvider, 'probe'>
+  } satisfies Omit<RuntimeProvider, 'probe'> & { readyToReuse(): boolean; finishTurn(): Promise<void>; updateCliEnvironment(env: NodeJS.ProcessEnv): Promise<void> }
 }

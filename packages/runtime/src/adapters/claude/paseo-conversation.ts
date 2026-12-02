@@ -1,10 +1,12 @@
 /*
  * [INPUT]: Verified Claude launch, employee permissions, scoped tools and topic.
- * [OUTPUT]: BOAI event projection and durable reference to the official Paseo Claude session.
+ * [OUTPUT]: One submitted turn, its scoped tools and receipts, and the durable reference to a reusable Paseo Claude session.
  * [POS]: Normal Claude employee conversation. The daemon owns the CLI and turn lifecycle.
  */
 import { mkdir } from 'node:fs/promises'
-import { createPaseoSessionDriver } from '@boai/runtime-plugins/paseo'
+import type { PaseoSessionOptions } from '@boai/runtime-plugins/paseo'
+import { jsonSha256 } from '../../json-digest'
+import { ClaudeLiveTopics } from './live-topics'
 import type { RuntimeEvent, RuntimeServices } from '@boai/runtime-plugin-sdk'
 import { employeeEnvironment } from '@boai/shared/cli/employee-environment'
 import { assertClaudeGatewayVersion, claudeProvider } from '@boai/shared/domain/claude-provider'
@@ -20,7 +22,7 @@ import { claudeGatewayEnvironment, claudeLoopbackEnvironment } from './gateway-s
 import { assertClaudeNativeSource } from './native-source'
 import { CLAUDE_PROGRAM_LIMIT } from './policy'
 
-export async function runPaseoClaudeConversation(context: EngineContext, input: NativeConversationInput) {
+export async function runPaseoClaudeConversation(context: EngineContext, input: NativeConversationInput, topics?: ClaudeLiveTopics) {
   const profile = context.runtimeProfile, directory = context.runtimeDirectory
   if (!profile?.verified || !directory) throw new Error('请先核对本机 Claude 程序')
   const program = inspectProgram(profile.executable, CLAUDE_PROGRAM_LIMIT)
@@ -82,31 +84,38 @@ export async function runPaseoClaudeConversation(context: EngineContext, input: 
     },
   }
   const cli = await context.acquireCliEnvironment?.()
-  const driver = createPaseoSessionDriver(services, {
-    provider: 'claude', bundleRoot: runtimeBundleRoot(), env: employeeEnvironment(env, cli?.env),
-    modeId: options?.claudePermissionMode, useNativePermissions: options?.useNativePermissions, thinkingOptionId: options?.effort, modelId,
-  })
   try {
+    const launchOptions: PaseoSessionOptions = {
+      provider: 'claude', bundleRoot: runtimeBundleRoot(), env: employeeEnvironment(env, cli?.env),
+      modeId: options?.claudePermissionMode, useNativePermissions: options?.useNativePermissions, thinkingOptionId: options?.effort, modelId,
+    }
+    const sessionInput = { resumeRef: input.threadId, ephemeral: input.ephemeral, instructions: input.instructions,
+      tools: input.tools.map(({ name, description, inputSchema }) => ({ name, description, inputSchema })) }
+    const signature = jsonSha256([program.hash, services.launch, { ...launchOptions, env: employeeEnvironment(env) },
+      context.agent.executionPermission, context.nativeSourceFingerprint, sessionInput.instructions, sessionInput.tools])
     await assertClaudeNativeSource(context)
-    const opened = await driver.openSession({ resumeRef: input.threadId, ephemeral: input.ephemeral, instructions: input.instructions,
-      tools: input.tools.map(({ name, description, inputSchema }) => ({ name, description, inputSchema })) })
-    sessionId = opened.sessionId
-    await input.onSession(sessionId, { resumeRef: opened.resumeRef ?? null })
-    await context.onNativeExecution?.({ sessionId, ...(modelId ? { selectedModelId: modelId } : {}),
-      ...(connection?.gateway && modelId ? { modelSource: { mode: 'boai-connection', connectionId: connection.id, connectionRevision: connection.revision ?? 1, protocol: 'messages', selectedModelId: modelId } } : {}) })
-    await assertClaudeNativeSource(context)
-    signal.throwIfAborted()
-    const answer = await driver.submit({ requestId: context.runId, text: input.prompt, images: input.images })
-    await updates
-    if (answer.reportedModelId) await context.onNativeExecution?.({ modelId: answer.reportedModelId, modelIdSource: 'native-init' })
-    await context.onDelta(answer.text)
-    return answer
+    return await (topics ?? new ClaudeLiveTopics()).use({
+      employeeId: context.agent.id, conversationId: context.conversation?.id, signature,
+      options: launchOptions, input: sessionInput, retain: !!topics && !input.ephemeral,
+    }, { services, abort: reason => { controller.abort(reason); input.cancelProducts?.() } }, async (driver, opened) => {
+      sessionId = opened.sessionId
+      await input.onSession(sessionId, { resumeRef: opened.resumeRef ?? null })
+      await context.onNativeExecution?.({ sessionId, ...(modelId ? { selectedModelId: modelId } : {}),
+        ...(connection?.gateway && modelId ? { modelSource: { mode: 'boai-connection', connectionId: connection.id, connectionRevision: connection.revision ?? 1, protocol: 'messages', selectedModelId: modelId } } : {}) })
+      await assertClaudeNativeSource(context)
+      signal.throwIfAborted()
+      const answer = await driver.submit({ requestId: context.runId, text: input.prompt, images: input.images })
+      await updates
+      if (answer.reportedModelId) await context.onNativeExecution?.({ modelId: answer.reportedModelId, modelIdSource: 'native-init' })
+      await context.onDelta(answer.text)
+      return answer
+    })
   } catch (error) {
     controller.abort(error)
     input.cancelProducts?.()
     throw error
   } finally {
-    try { await driver.closeSession() }
-    finally { cli?.release(); await updates }
+    cli?.release()
+    await updates
   }
 }
