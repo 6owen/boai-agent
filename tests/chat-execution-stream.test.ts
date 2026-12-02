@@ -464,7 +464,12 @@ test('keeps Claude public text and tools in provider order after completion and 
   await render()
   expect(host.querySelector('.message-bubble')).toBe(bubble)
   for (const phase of ['warm', 'reopen']) {
-    if (phase === 'reopen') { await act(async () => root.render(null)); await render() }
+    if (phase === 'reopen') {
+      await act(async () => root.render(null))
+      // Existing conversations can predate the hint for skipping single-block history.
+      setClaudeView({ ...current, status: 'completed', hasPublicExecutionSteps: undefined }, '文件已读取。')
+      await render()
+    }
     const shown = host.querySelector('.message-bubble')!
     expect(shown.textContent?.match(/文件已读取。/g)).toHaveLength(1)
     expect(shown.textContent).toMatch(/我先看一下文件。.*cat readme.md.*文件已读取。/s)
