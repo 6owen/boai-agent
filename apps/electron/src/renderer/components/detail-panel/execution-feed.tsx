@@ -1,4 +1,5 @@
 /*
+ * [OUTPUT]: Claude 消息气泡按原顺序展示公开正文及可展开工具，同一收尾答复只显示一次。
  * [OUTPUT]: 聊天收起过程仍展示最新思考两行预览，点击按原证据读取全文；完整工具过程沿展开视图。
  * [OUTPUT]: 内部思考/工具组接受调用方默认展开值；聊天传false，详情保留原默认值与用户手动展开缓存。
  * [OUTPUT]: 历史Run无步骤但有失败原因时直接展开原原因，不将没有工具/思考事件说成没有执行记录。
@@ -11,7 +12,7 @@
  * [POS]: 执行内容接线，外观统一使用BOAI现有组件；不处理模型权限或重新调度。
  * [PROTOCOL]: 一旦本文件变化，必须同步更新Header，并上浮检查所属目录.folder.md。
  */
-import { useEffect, useMemo, useState, useRef, useContext } from 'react'
+import { useEffect, useMemo, useState, useRef, useContext, type ReactNode } from 'react'
 import type { DesktopApi } from '@boai/shared/ipc'
 import type { AgentRun } from '@boai/shared/domain'
 import type { ExecutionEvidence, NativeAction } from '@boai/shared/domain/execution'
@@ -98,12 +99,13 @@ function ReasoningRow({ api, run, event, working, active, defaultExpanded, previ
   </ThinkingState></div>
 }
 
-function EvidenceRow({ api, event, events, run, active, working, read, defaultExpanded, preview = false }: { preview?: boolean; api: DesktopApi; event: ExecutionEvidence; events: ExecutionEvidence[]; run: AgentRun; active: boolean; working: boolean; read(event: ExecutionEvidence): Promise<void>; defaultExpanded: boolean }) {
+function EvidenceRow({ api, event, events, run, active, working, read, defaultExpanded, preview = false, messageBubble = false, publishedTexts }: { messageBubble?: boolean; publishedTexts?: readonly string[]; preview?: boolean; api: DesktopApi; event: ExecutionEvidence; events: ExecutionEvidence[]; run: AgentRun; active: boolean; working: boolean; read(event: ExecutionEvidence): Promise<void>; defaultExpanded: boolean }) {
   const [retry, setRetry] = useState(0)
   const [expanded, setExpanded] = useExecutionRetainedState(`event:${run.id}:${event.id}`, false)
   useEffect(() => { if (event.deferred && !['agent.text.block', 'agent.reasoning.block'].includes(event.eventType)) void read(event) }, [event.id, event.revision, event.deferred, retry])
   if (event.eventType === 'agent.reasoning.block') return <ReasoningRow api={api} run={run} event={event} working={working} active={active} defaultExpanded={defaultExpanded} preview={preview} />
-  if (event.deferred && event.eventType === 'agent.text.block') return <ExecutionNarration api={api} run={run} evidence={event} preview="" />
+  if ((messageBubble || event.deferred) && event.eventType === 'agent.text.block') return <ExecutionNarration api={api} run={run} evidence={event}
+    preview={String(object(event.payload).text ?? '')} publishedTexts={publishedTexts} messageBubble={messageBubble} />
   if (event.deferred) return <Button variant="ghost" size="sm" onClick={() => setRetry(value => value + 1)}>读取完整执行内容 · {Math.ceil(event.contentLength / 1024)} KB</Button>
   const progress = groupConsecutiveToolItems(buildLiveExecutionProgress([event], run.id, { textMode: 'complete', includePublicResults: true }).items)
   const parent = event.parentId ? events.find(value => value.canonical?.operationId === event.parentId) : undefined
@@ -136,32 +138,43 @@ function NativeRequest({ action, api, run, view }: { action: NativeAction; api: 
 
 export type ExecutionView = 'rendered' | 'raw'
 
-export function ExecutionFeed({ api, run, active, cache, view = 'rendered', presentation = 'detail', defaultExpanded = true, compact = false }: { compact?: boolean; api: DesktopApi; run: AgentRun; active: boolean; cache: ExecutionContentCache; view?: ExecutionView; presentation?: 'detail' | 'chat'; defaultExpanded?: boolean }) {
+export function ExecutionFeed({ api, run, active, cache, view = 'rendered', presentation = 'detail', defaultExpanded = true, compact = false, empty, publishedTexts }: { compact?: boolean; api: DesktopApi; run: AgentRun; active: boolean; cache: ExecutionContentCache; view?: ExecutionView; presentation?: 'detail' | 'chat' | 'reply'; defaultExpanded?: boolean; empty?: ReactNode; publishedTexts?: readonly string[] }) {
   const [events, setEvents] = useState<ExecutionEvidence[]>([]), [actions, setActions] = useState<NativeAction[]>([]), [error, setError] = useState(''), [revision, changed] = useState(0)
-  const window = useExecutionWindow(executionWindowClient(api), active, run.conversationId, { id: run.id, executionEpoch: 1, updatedAt: run.finishedAt ?? run.createdAt, executionEvidenceChangeSequence: revision, status: run.status === 'completed' ? 'succeeded' : run.status === 'waiting_approval' ? 'waiting' : run.status === 'interrupted' ? 'cancelled' : run.status }, revision, events)
+  const window = useExecutionWindow(executionWindowClient(api), active, run.conversationId, { id: run.id, executionEpoch: 1, updatedAt: run.finishedAt ?? run.createdAt, executionEvidenceChangeSequence: revision, status: run.status === 'completed' ? 'succeeded' : run.status === 'waiting_approval' ? 'waiting' : run.status === 'interrupted' ? 'cancelled' : run.status }, revision, events, presentation === 'reply' ? 0 : 300)
   useEffect(() => {
     if (active && !window.loading) setEvents((window.evidence as unknown as ExecutionEvidence[]).map(event => cache.get<ExecutionEvidence>(`${event.id}:${event.revision}`) ?? event))
   }, [window.evidence, window.loading, active, cache])
+  const listen = presentation !== 'reply' || ['queued', 'running', 'waiting_approval'].includes(run.status)
   useEffect(() => {
-    if (!active) return
+    if (!active || !listen) return
     let disposed = false, timer: ReturnType<typeof setTimeout> | undefined
     const load = async () => {
       try { const requests = await api.request('listNativeActions', { conversationId: run.conversationId, runId: run.id }); if (!disposed) setActions(requests.filter(action => action.status === 'pending')) }
       catch (error) { if (!disposed) setError(errorText(error)) }
     }
-    void load()
+    if (presentation !== 'reply') void load()
     const unsubscribe = api.subscribe(event => {
       if ((event.type === 'conversation:cleared' || event.type === 'conversation:deleted') && event.conversationId === run.conversationId) { disposed = true; setEvents([]); setActions([]); return }
-      if (event.type === 'changed' && event.conversationId === run.conversationId && !timer) timer = setTimeout(() => { timer = undefined; if (!disposed) { changed(value => value + 1); void load() } }, 150)
+      if (event.type === 'changed' && event.conversationId === run.conversationId && !timer) timer = setTimeout(() => { timer = undefined; if (!disposed) { changed(value => value + 1); if (presentation !== 'reply') void load() } }, 150)
     })
     return () => { disposed = true; unsubscribe(); clearTimeout(timer) }
-  }, [api, run.id, active, cache])
-  const processEvents = useMemo(() => events.filter(event => !connectionEvent(event)), [events])
+  }, [api, run.conversationId, run.id, active, listen, presentation])
+  const processEvents = useMemo(() => events.filter(event => {
+    if (presentation === 'reply') return event.eventType === 'agent.text.block' || event.eventType.startsWith('activity.')
+    if (presentation === 'chat' && run.backend?.kind === 'claude-local' && event.eventType === 'agent.reasoning.block') return false
+    return !connectionEvent(event)
+  }), [events, presentation, run.backend?.kind])
+  const latestText = presentation === 'reply' && !window.hasNewer ? [...processEvents].reverse().find(event => event.eventType === 'agent.text.block') : undefined
   const progress = useMemo(() => {
     const result: (GroupedExecutionProgressItem | { key: string; kind: 'evidence'; evidence: ExecutionEvidence })[] = []
     let pending: Parameters<typeof groupConsecutiveToolItems>[0] = []
-    const flush = () => { result.push(...groupConsecutiveToolItems(pending)); pending = [] }
+    const flush = () => { result.push(...(presentation === 'reply' ? pending : groupConsecutiveToolItems(pending))); pending = [] }
     for (const event of processEvents) {
+      if (presentation === 'reply' && event.eventType === 'agent.text.block') {
+        flush()
+        result.push({ key: `evidence:${event.id}`, kind: 'evidence', evidence: event })
+        continue
+      }
       if (presentation === 'chat' && !event.deferred && event.eventType !== 'agent.reasoning.block' && !buildLiveExecutionProgress([event], run.id, { textMode: 'complete', includePublicResults: true }).items.length) continue
       const items = event.deferred ? [] : buildLiveExecutionProgress([event], run.id, { textMode: 'complete', includePublicResults: true }).items
       if (!items.length || event.parentId) {
@@ -182,10 +195,13 @@ export function ExecutionFeed({ api, run, active, cache, view = 'rendered', pres
     {window.error && <><Banner>{window.error}</Banner><Button variant="link" size="sm" onClick={() => void window.move('retry')}>重试</Button></>}
     {error && <Banner>{error}</Banner>}
     {presentation === 'detail' && actions.map(action => action.kind === 'input' && !action.questions?.some(question => question.isSecret) ? <p key={action.id} className="m-0 text-sm text-muted-foreground">等待你的回复，可直接在聊天中回答。</p> : <NativeRequest key={action.id} action={action} api={api} run={run} view={view} />)}
+    {presentation === 'reply' && window.hasEarlier && <Button variant="link" size="sm" onClick={() => void window.move('earlier')}>查看更早步骤</Button>}
+    {presentation === 'reply' && !visibleProgress.length && empty}
     {view === 'raw' ? <ExecutionVirtualList key="raw" items={rawRecords} enabled={active} gap={8}>{item => <div key={item.key} data-execution-item-key={item.key}><ExecutionRawRecord event={item.evidence} read={read} /></div>}</ExecutionVirtualList>
     : <ExecutionVirtualList key="rendered" items={visibleProgress} enabled={active} gap={8}>{item => <div key={item.key} data-execution-item-key={item.key}>{item.kind === 'evidence'
-      ? <EvidenceRow api={api} event={item.evidence} events={events} run={run} active={active} working={run.status === 'running' && processEvents.at(-1)?.id === item.evidence.id} read={read} defaultExpanded={defaultExpanded} preview={presentation === 'chat'} />
+      ? <EvidenceRow messageBubble={presentation === 'reply'} publishedTexts={item.evidence.id === latestText?.id ? publishedTexts : undefined} api={api} event={item.evidence} events={events} run={run} active={active} working={run.status === 'running' && processEvents.at(-1)?.id === item.evidence.id} read={read} defaultExpanded={defaultExpanded} preview={presentation === 'chat'} />
       : <ExecutionItem item={item} evidence={events} run={run} defaultExpanded={defaultExpanded} />}</div>}</ExecutionVirtualList>}
+    {presentation === 'reply' && window.hasNewer && <Button variant="link" size="sm" onClick={() => void window.move('newer')}>查看后续步骤</Button>}
     {presentation === 'detail' && !events.length && !error && !run.error && <p className="m-0 text-sm text-muted-foreground">{run.status === 'queued' ? '等待其他任务释放执行资源…' : run.status === 'running' ? '等待员工输出…' : '本次运行未记录工具或思考步骤。'}</p>}
     {run.error && <details open={presentation === 'detail' && !events.length ? true : undefined} className="text-xs text-muted-foreground"><summary>错误详情</summary><pre className="whitespace-pre-wrap break-words">{run.error}</pre></details>}
   </div></ExecutionContentContext>

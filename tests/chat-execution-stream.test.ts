@@ -1,5 +1,6 @@
 // @vitest-environment jsdom
 /*
+ * [OUTPUT]: Claude 首段到终稿沿用同一气泡，工具跨步骤和历史读取，显式消息仅一份。
  * [OUTPUT]: 流式正文沿用最终消息卡节点；执行阶段可停止和等待批准，回复正文阶段无额外状态行。
  * [OUTPUT]: 聊天折叠仍可读两行真实思考，展开状态与证据节点保持。
  * [OUTPUT]: 临时卡及内部思考/工具组默认收起，当前动作随原Run更新；手动展开选择跨正文/工具增量保持。
@@ -48,7 +49,7 @@ beforeEach(() => {
   Element.prototype.getAnimations = () => []
   const noop = () => {}
   props = {
-    api: { request: async () => [], subscribe: () => () => {} }, pageActive: true,
+    api: { request: async (method: string) => method === 'listConversationQueue' ? { items: [] } : [], subscribe: () => () => {} }, pageActive: true,
     detail: { conversation: { id: 'chat', kind: 'direct', title: '员工', agentIds: ['employee'] }, messages: [], messagePage: { items: [] }, runs: [run], turns: [], workItems: [], artifacts: [], materials: [] },
     snapshot: { conversations: [], resources: [], agents: [{ id: 'employee', name: '员工', skillIds: [], knowledgeIds: [] }], approvals: [], connections: [], userProfile: defaultUserProfile },
     draft: { text: '', mentionIds: [] }, questionReplies: { values: {} }, artifactActions: { values: {} },
@@ -409,4 +410,108 @@ test.each([false, true])('uses the same interactive employee avatar for executio
   expect(popover.textContent).toContain('技能')
   await act(async () => [...popover.querySelectorAll('button')].find(button => button.textContent === '配置 Agent')!.click())
   expect(configure).toHaveBeenCalledWith(props.snapshot.agents[0])
+})
+
+const claude: AgentRun = { ...run, responseKind: 'chat', hasPublicExecutionSteps: false, backend: { kind: 'claude-local', profileId: 'claude', profileRevision: 1, externalInvocations: 1, sessionPolicy: 'scoped', toolControl: 'host-bridge' } }
+
+function setClaudeView(current: AgentRun, content?: string, publishedId = current.messageId) {
+  const messages = content ? [{ id: publishedId, senderType: 'agent' as const, senderId: current.agentId, senderName: current.agentName, runId: current.id,
+    conversationId: current.conversationId, content, sequence: 2, status: 'completed' as const, createdAt: current.createdAt }] : []
+  props = { ...props, detail: { ...props.detail, runs: [current], messages, messagePage: { ...props.detail.messagePage,
+    items: messages.map(message => ({ messageId: message.id, sequence: message.sequence, status: 'available', message })) } } }
+}
+
+test('renders Claude public text in the final message bubble from the first delta, including before a message exists', async () => {
+  setClaudeView(claude)
+  fixture.evidence = [{ ...textEvent('内部思考', 1), eventType: 'agent.reasoning.block' }]
+  await render()
+  const bubble = host.querySelector('.message-bubble')!
+  expect(bubble.textContent).not.toContain('内部思考')
+  expect(bubble.querySelector('[aria-label="停止本次执行"]')).not.toBeNull()
+  fixture.evidence = [...fixture.evidence, { ...textEvent('你', 1), id: 'word' }]
+  await render()
+  expect(bubble.textContent).toBe('你')
+  expect(bubble.querySelector('[aria-label="停止本次执行"]')).not.toBeNull()
+  fixture.evidence = [{ ...textEvent('你好！', 2), id: 'word' }]
+  await render()
+  expect(bubble.textContent).toBe('你好！')
+  setClaudeView({ ...claude, status: 'completed' }, '你好！')
+  await render()
+  expect(host.querySelector('.message-bubble')).toBe(bubble)
+  expect(bubble.textContent).toBe('你好！')
+  expect(host.querySelectorAll('[data-reading-message-id="answer"]')).toHaveLength(1)
+})
+
+test('keeps Claude public text and tools in provider order after completion and when opening history', async () => {
+  const current = { ...claude, workId: 'native-tool-work', hasPublicExecutionSteps: true }
+  setClaudeView(current)
+  const note = textEvent('我先看一下文件。', 1)
+  const tool = { ...textEvent('', 1), ...nativeActivity('tool', { type: 'commandExecution', name: 'Bash', command: 'cat readme.md', status: 'inProgress' }, false), sequence: 2 } as ExecutionEvidence
+  fixture.evidence = [note, tool]
+  await render()
+  const bubble = host.querySelector('.message-bubble')!
+  const order = () => Array.from(bubble.querySelectorAll('[data-execution-item-key]')).map(el => el.textContent)
+  expect(order()[0]).toBe('我先看一下文件。')
+  expect(order()[1]).toContain('cat readme.md')
+  props = { ...props, detail: { ...props.detail, runs: [{ ...current, status: 'waiting_approval' }] } }
+  await render()
+  expect(bubble.textContent).toContain('等待批准')
+  setClaudeView(current)
+  fixture.evidence = [note, { ...tool, ...nativeActivity('tool', { type: 'commandExecution', name: 'Bash', command: 'cat readme.md', status: 'completed' }, true) }, { ...textEvent('文件已读取。', 1), id: 'final', sequence: 3 }]
+  await render()
+  expect(order()[2]).toBe('文件已读取。')
+  setClaudeView({ ...current, status: 'completed' }, '文件已读取。')
+  await render()
+  expect(host.querySelector('.message-bubble')).toBe(bubble)
+  for (const phase of ['warm', 'reopen']) {
+    if (phase === 'reopen') {
+      await act(async () => root.render(null))
+      // Existing conversations can predate the hint for skipping single-block history.
+      setClaudeView({ ...current, status: 'completed', hasPublicExecutionSteps: undefined }, '文件已读取。')
+      await render()
+    }
+    const shown = host.querySelector('.message-bubble')!
+    expect(shown.textContent?.match(/文件已读取。/g)).toHaveLength(1)
+    expect(shown.textContent).toMatch(/我先看一下文件。.*cat readme.md.*文件已读取。/s)
+    expect(shown.querySelector('[aria-expanded="false"]')).not.toBeNull()
+  }
+})
+
+test('renders an explicit Claude send_message once when the last public block repeats it', async () => {
+  const current = { ...claude, hasPublicExecutionSteps: true }
+  setClaudeView(current, '已经发送', 'native-message-id')
+  fixture.evidence = [{ ...textEvent('已经发送', 1), id: 'final' }]
+  await render()
+  expect(host.textContent?.match(/已经发送/g)).toHaveLength(1)
+  setClaudeView({ ...current, messageId: 'native-message-id', status: 'completed' }, '已经发送')
+  await render()
+  expect(host.textContent?.match(/已经发送/g)).toHaveLength(1)
+})
+
+test('renders each Claude tool status independently while the model continues and after failure', async () => {
+  const current = { ...claude, hasPublicExecutionSteps: true }
+  setClaudeView(current)
+  const activity = (id: string, status: 'completed' | 'inProgress' | 'failed'): ExecutionEvidence => ({
+    ...textEvent('', 1), ...nativeActivity(id, { type: 'commandExecution', name: 'Bash', command: id, status }, status !== 'inProgress'),
+  }) as ExecutionEvidence
+  fixture.evidence = [textEvent('检查三个文件', 1), activity('first', 'completed'), activity('second', 'inProgress'), activity('third', 'failed')]
+  await render()
+  const status = (label: string) => host.querySelectorAll(`[role="img"][aria-label="${label}"]`).length
+  expect([status('已完成'), status('执行中'), status('失败')]).toEqual([1, 1, 1])
+  props = { ...props, detail: { ...props.detail, runs: [{ ...current, status: 'failed', error: '连接已中断' }] } }
+  await render()
+  expect(host.textContent).toContain('处理失败')
+  expect(host.textContent).toContain('检查三个文件')
+  expect([status('已完成'), status('已停止'), status('失败')]).toEqual([1, 1, 1])
+})
+
+test.each(['task', 'employee-task', 'automation'])('keeps %s execution on its original publication path', async kind => {
+  setClaudeView({ ...claude, responseKind: kind === 'task' ? 'task' : 'chat' })
+  if (kind !== 'task') props = { ...props, detail: { ...props.detail, conversation: { ...props.detail.conversation,
+    ...(kind === 'employee-task' ? { employeeTaskId: 'task' } : { purpose: 'automation' }) } } }
+  fixture.evidence = [textEvent('任务草稿', 1)]
+  await render()
+  expect(host.querySelector('.message-bubble')).toBeNull()
+  expect(host.querySelector('[data-chat-execution-run]')).not.toBeNull()
+  expect(host.textContent).not.toContain('任务草稿')
 })
