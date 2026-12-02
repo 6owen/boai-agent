@@ -138,7 +138,7 @@ class TurnTimeline {
   get nativeAccepted() { return this.accepted }
 
   constructor(private agent: PaseoAgentHandle, private services: RuntimeServices, private requestId: string,
-    private onTurn: (id: string) => void) {}
+    private provider: PaseoSessionOptions['provider'], private onTurn: (id: string) => void) {}
 
   accept() {
     if (this.accepted) return
@@ -175,6 +175,11 @@ class TurnTimeline {
       this.accept()
       this.kind = item.type
       this.blockChunks = []
+      // A successful BOAI publication already delivered the reply. Earlier prose
+      // stays in the execution timeline and cannot become a second chat message.
+      if (this.provider === 'claude' && item.name === 'mcp__boai__send_message' && item.status === 'completed') {
+        this.assistantChunks.length = 0
+      }
       const ending = item.status !== 'running'
       this.services.emit({ type: ending ? 'tool.completed' : this.tools.has(item.callId) ? 'tool.updated' : 'tool.started',
         id: item.callId, name: item.name, input: item.detail,
@@ -335,7 +340,7 @@ export function createPaseoSessionDriver(services: RuntimeServices, options: Pas
   async function submit(input: RuntimeSubmission) {
     if (!agent || running) throw new Error('Paseo 会话未就绪或正在执行')
     const handle = agent, images = imagesForTurn(input.images)
-    const timeline = new TurnTimeline(handle, services, input.requestId, id => { activeTurnId = id })
+    const timeline = new TurnTimeline(handle, services, input.requestId, options.provider, id => { activeTurnId = id })
     running = true
     try {
       await timeline.listen()
