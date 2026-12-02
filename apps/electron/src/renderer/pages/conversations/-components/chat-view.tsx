@@ -1,4 +1,5 @@
 /*
+ * [OUTPUT]: Claude 每轮沿原消息身份显示公开正文及工具步骤，结束后同一气泡接持久回复。
  * [OUTPUT]: 会话状态动画集中在聊天标题左侧，消息和执行卡的员工头像始终使用封面。
  * [OUTPUT]: 回复正文在普通消息卡内逐步增长，沿原消息标识接收最终发布；停止入口在执行卡显示。
  * [OUTPUT]: 隐藏期间解除内容尺寸监听，恢复会话时沿用原阅读锚点或贴底意图。
@@ -127,7 +128,7 @@ import { FileEditNote } from './file-edit-note'
 import { SelectField } from '@/components/ui/select-field'
 import type { ArtifactRevisionInput } from '@boai/shared/domain/artifacts'
 import { MessageCard } from './message-card'
-import { ChatExecutionCard, MessageReceipt } from './execution-progress'
+import { ChatExecutionCard, ClaudeReplySteps, MessageReceipt, isClaudeChatReply } from './execution-progress'
 import { AgentInfoPopover } from './agent-info-popover'
 import { draftContent } from '../inline-mentions'
 import { MaterialDraftBar, SentMaterialList, type MaterialDraftItem } from './material-list'
@@ -255,6 +256,9 @@ function ChatHistory({ historyHeader, api, onTasks, onEmployeeTask, onCreateTask
   const mirroredMessageIds = new Set(mirrors.map(mirror => mirror.messageId))
   const previewsByMessage = new Map(visibleRuns.flatMap(run => {
     const text = detail.replyPreviews?.[run.id]
+    if (run.messageId && isClaudeChatReply(run, conversation) && ['running', 'waiting_approval'].includes(run.status)) {
+      return [[run.messageId, { run, text: '' }] as const]
+    }
     return run.status === 'running' && run.messageId && text?.trim() ? [[run.messageId, { run, text }] as const] : []
   }))
   const messageRows = detail.messagePage.items.filter(item => !queuedIds.has(item.messageId)).map(item => {
@@ -271,11 +275,26 @@ function ChatHistory({ historyHeader, api, onTasks, onEmployeeTask, onCreateTask
     const message: Message = { id: messageId, conversationId: run.conversationId, runId: run.id, turnId: run.turnId, senderType: 'agent', senderId: run.agentId, senderName: run.agentName, content: text, status: 'streaming', sequence, createdAt: run.createdAt, origin: run.origin }
     messageRows.push({ item: { messageId, sequence, status: 'available' }, message, preview: true })
   }
+  const claudeChatRuns = detail.runs.filter(run => isClaudeChatReply(run, conversation))
+  const claudeReplies = new Map(claudeChatRuns.filter(run => previewsByMessage.has(run.messageId)
+    || run.status === 'completed' && run.hasPublicExecutionSteps !== false).map(run => [run.messageId, run]))
+  const renderedClaudeRuns = new Set(messageRows.flatMap(({ message }) => {
+    const run = message?.senderType === 'agent' && claudeReplies.get(message.id)
+    return run && run.id === message.runId ? [run.id] : []
+  }))
+  const claudeRunIds = new Set(claudeChatRuns.map(run => run.id))
+  const publishedByRun = new Map<string, string[]>()
+  for (const message of detail.messages) {
+    if (!message.runId || !claudeRunIds.has(message.runId) || message.senderType !== 'agent' || !message.content.trim()) continue
+    const texts = publishedByRun.get(message.runId) ?? []
+    texts.push(message.content.trim())
+    publishedByRun.set(message.runId, texts)
+  }
   const visibleReplies = new Set(messageRows.flatMap(({ message }) =>
     message?.senderType === 'agent' && message.content.trim() && (message.status === 'streaming' || message.status === 'completed') ? [message.id] : [],
   ))
   const executionRuns = visibleRuns.filter(run =>
-    (run.status !== 'running' && run.status !== 'queued') || !visibleReplies.has(run.messageId),
+    !renderedClaudeRuns.has(run.id) && ((run.status !== 'running' && run.status !== 'queued') || !visibleReplies.has(run.messageId)),
   )
   const executionRunIds = new Set(executionRuns.map(run => run.id))
   const processMirrors = mirrors.filter(mirror =>
@@ -286,7 +305,7 @@ function ChatHistory({ historyHeader, api, onTasks, onEmployeeTask, onCreateTask
     return <article key={run.id} className="message-row agent">
       <div className="message-avatar">{agent ? <AgentInfoPopover agent={agent} resources={snapshot.resources} onConfigure={() => onConfigureAgent(agent)} /> : <Avatar name={run.agentName} seed={run.agentId} />}</div>
       <div className="message-main min-w-0">{group && <div className="message-meta"><strong>{run.agentName}</strong></div>}
-        <ChatExecutionCard api={api} run={run} active={pageActive} />
+        <ChatExecutionCard api={api} run={run} active={pageActive} publishedTexts={publishedByRun.get(run.id)} publicSteps={claudeRunIds.has(run.id) && ['failed', 'cancelled', 'interrupted'].includes(run.status)} />
       </div>
     </article>
   }
@@ -467,9 +486,10 @@ function ChatHistory({ historyHeader, api, onTasks, onEmployeeTask, onCreateTask
         const hasFile = attachedMaterials.some(material => material.format !== 'image')
         const showBubble = !hasFile || message.content || message.browserReference || (group && mentioned.length > 0) || message.status === 'streaming'
         const attachments = attachedMaterials.length > 0 && <SentMaterialList api={api} pageActive={pageActive} materials={attachedMaterials} onPreview={onPreviewMaterial} />
+        const claudeRun = message.runId && renderedClaudeRuns.has(message.runId) ? claudeReplies.get(message.id) : undefined
         const body = <>
             {message.replyToMessageId && <div className="quoted-message">{quoted ? <><strong>回复 {messageDisplayName(quoted, snapshot.userProfile)}：</strong><span>{quoted.content.trim().split('\n')[0].slice(0, 120)}</span></> : '原消息已不可用'}</div>}
-            {showBubble && <div className="message-bubble markdown">{message.browserReference && <div className="mb-2 min-w-0 text-sm" aria-label="消息引用网页"><div>{message.browserReference.title}</div><div className="truncate text-xs text-muted-foreground" title={message.browserReference.url}>{message.browserReference.url}</div></div>}{group && !!mentioned.length && <span className="message-mentions">{mentioned.map(member => <button type="button" className="message-mention" key={member.id} onClick={() => mention(member.id)}>@{member.name}</button>)}</span>}{message.content ? <MaterialMarkdown message={message} detail={detail} onPreview={onPreviewMaterial} onKnowledgePreview={onKnowledgePreview} /> : message.status === 'streaming' ? <span className="typing-indicator"><i /><i /><i /></span> : !message.materialIds?.length && !message.channelPublication?.artifacts.length && <span className="muted">暂无公开内容</span>}</div>}
+            {showBubble && <div className="message-bubble markdown">{message.browserReference && <div className="mb-2 min-w-0 text-sm" aria-label="消息引用网页"><div>{message.browserReference.title}</div><div className="truncate text-xs text-muted-foreground" title={message.browserReference.url}>{message.browserReference.url}</div></div>}{group && !!mentioned.length && <span className="message-mentions">{mentioned.map(member => <button type="button" className="message-mention" key={member.id} onClick={() => mention(member.id)}>@{member.name}</button>)}</span>}{claudeRun && <ClaudeReplySteps api={api} run={claudeRun} active={pageActive} publishedTexts={publishedByRun.get(claudeRun.id) ?? []} />}{message.content ? <MaterialMarkdown message={message} detail={detail} onPreview={onPreviewMaterial} onKnowledgePreview={onKnowledgePreview} /> : claudeRun ? null : message.status === 'streaming' ? <span className="typing-indicator"><i /><i /><i /></span> : !message.materialIds?.length && !message.channelPublication?.artifacts.length && <span className="muted">暂无公开内容</span>}</div>}
             {!hasFile && attachments}
             {materialIds.some(id => !attachedMaterials.some(material => material.id === id)) && <p role="status" className="field-hint">部分材料已清理或不可用。</p>}
             {files.get(message.id)?.map(artifact => <ChatArtifactCard key={artifact.id ?? artifact.path} artifact={artifact} onOpenPath={onOpenPath} onPreview={onPreviewArtifact} />)}

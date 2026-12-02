@@ -1,4 +1,5 @@
 /*
+ * [OUTPUT]: 历史聊天步骤进入会话视口时才读取执行窗口。
  * [INPUT]: Rovai useExecutionWindow.ts @ f9acc2395283d49f0ce247dc0af2207c155f6eb6 (MIT)。
  * [OUTPUT]: 执行窗口/游标/阅读锚点绑定各卡片viewport；滚轮/键盘/触摸双向边界加载，无分页按钮，BOAI只接typed IPC。
  * [POS]: 执行面板窗口，许可见shared/rovai/LICENSE。
@@ -24,7 +25,7 @@ function hasRecentExecutionReadingIntent(host: HTMLElement): boolean {
     && performance.now() - markedAt <= EXECUTION_READING_INTENT_MAX_AGE_MS
 }
 
-export function useExecutionWindow(client: ExecutionWindowClient, enabled: boolean, threadId: string, run: Pick<AgentRunView, 'id' | 'executionEpoch' | 'updatedAt' | 'executionEvidenceChangeSequence' | 'status'>, liveRevision: unknown, contentRevision: unknown) {
+export function useExecutionWindow(client: ExecutionWindowClient, enabled: boolean, threadId: string, run: Pick<AgentRunView, 'id' | 'executionEpoch' | 'updatedAt' | 'executionEvidenceChangeSequence' | 'status'>, liveRevision: unknown, contentRevision: unknown, refreshDelayMs = 300) {
   const root = useRef<HTMLDivElement>(null)
   const store = useRef<ExecutionWindow | null>(null)
   const [revision, changed] = useState(0)
@@ -99,13 +100,14 @@ export function useExecutionWindow(client: ExecutionWindowClient, enabled: boole
       void current.latest().then(() => { if (wasLoaded) void current.refresh() })
     }
     const frame = requestAnimationFrame(() => {
-      if (!host || !root.current) { readLatest(); return }
+      const viewport = host ?? (run.status === 'succeeded' ? root.current?.closest<HTMLElement>('.messages') : undefined)
+      if (!viewport || !root.current || typeof IntersectionObserver === 'undefined') { readLatest(); return }
       observer = new IntersectionObserver(entries => {
         if (entries.some(entry => entry.isIntersecting)) {
           observer?.disconnect()
           readLatest()
         }
-      }, { root: host, rootMargin: '80px 0px' })
+      }, { root: viewport, rootMargin: '80px 0px' })
       observer.observe(root.current)
     })
     return () => {
@@ -140,11 +142,14 @@ export function useExecutionWindow(client: ExecutionWindowClient, enabled: boole
     if (initialInvalidation.current) { initialInvalidation.current = false; return }
     pendingRefresh.current = window.setTimeout(() => {
       pendingRefresh.current = null
-      const following = (): boolean => !readingHistory.current && scrollHost()?.dataset.followingLatest === 'true' && scrollHost()?.dataset.latestExecutionRun === run.id
+      const following = (): boolean => {
+        const host = scrollHost()
+        return !readingHistory.current && (!host || host.dataset.followingLatest === 'true' && host.dataset.latestExecutionRun === run.id)
+      }
       if (following()) followAfterLoad.current = 'live'
       void store.current?.refresh(following)
-    }, 300)
-  }, [enabled, run.updatedAt, run.executionEvidenceChangeSequence, run.status, liveRevision])
+    }, refreshDelayMs)
+  }, [enabled, refreshDelayMs, run.updatedAt, run.executionEvidenceChangeSequence, run.status, liveRevision])
 
   useLayoutEffect(() => {
     const current = store.current
