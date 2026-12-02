@@ -1,6 +1,6 @@
 /*
  * [INPUT]: One BOAI-owned launch received over private parent IPC.
- * [OUTPUT]: An authenticated loopback Paseo endpoint backed by the original provider.
+ * [OUTPUT]: Authenticated local Paseo endpoint with run-scoped Claude CLI grants.
  * [POS]: Isolated worker running the pinned upstream server with its public bootstrap API.
  * [PROTOCOL]: Update the runtime-plugins map when the integration changes.
  */
@@ -80,6 +80,17 @@ async function control(manager, providerId, request) {
   if (request.kind === 'acp-verify-model' && providerId === 'boai-acp') {
     const { verifyAcpModel } = await import('./acp-controls.mjs')
     return verifyAcpModel(manager, request.agentId, request.modelId)
+  }
+  if (request.kind === 'claude-cli-environment' && providerId === 'claude') {
+    const agent = manager.getAgent(request.agentId)
+    const session = agent?.session?.[Symbol.for('boai.paseo.native-session')]
+    if (!session || agent.activeForegroundTurnId || agent.activeTurnId) throw new Error('Claude CLI 凭据只能在原会话空闲时更新')
+    // Paseo keeps its SDK Query alive and reuses harnessEnvironment if the CLI relaunches.
+    Object.assign(session.harnessEnvironment, request.env)
+    const query = await session.ensureQuery()
+    try { await query.applyFlagSettings({ env: request.env }) }
+    catch { throw new Error('Claude 未确认新一轮的员工 CLI 凭据') }
+    return
   }
   if (request.kind !== 'steer') throw new Error('当前会话不支持此操作')
 
