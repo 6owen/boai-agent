@@ -1,6 +1,6 @@
 /*
  * [INPUT]: Verified Claude launch, employee permissions, scoped tools and topic.
- * [OUTPUT]: BOAI event projection and durable reference to the official Paseo Claude session.
+ * [OUTPUT]: One submitted turn, its scoped tools and receipts, and the durable reference to a reusable Paseo Claude session.
  * [POS]: Normal Claude employee conversation. The daemon owns the CLI and turn lifecycle.
  */
 import { mkdir } from 'node:fs/promises'
