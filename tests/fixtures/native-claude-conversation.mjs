@@ -1,5 +1,6 @@
 #!/usr/bin/env node
 /*
+ * [OUTPUT]: Models the SDK in-memory settings overlay for subsequent employee shell tools.
  * [OUTPUT]: 兼容 Claude SDK 的内联 MCP 配置、原生会话 ID、最终 assistant 消息及标准错误结果。
  * [OUTPUT]: 协议夹具支持仅第二员工提问延迟1200ms，真实提问/回答协议保持；不认证模型或生产延迟。
  * [OUTPUT]: 执行未完成时的正文/思考增量回归，最终答复与私有协议字段保持分离。
@@ -54,6 +55,11 @@ createInterface({input:process.stdin}).on('line',async line=>{
  const frame=JSON.parse(line)
  if(frame.type==='control_response'){callbacks.get(frame.response.request_id)?.(frame.response.response);callbacks.delete(frame.response.request_id);return}
  if(frame.type==='control_request'){
+  if(frame.request.subtype==='apply_flag_settings' && frame.request.settings?.env) {
+   Object.assign(process.env,frame.request.settings.env)
+   emit({type:'control_response',response:{subtype:'success',request_id:frame.request_id,response:{}}})
+   return
+  }
   emit({type:'control_response',response:{subtype:'success',request_id:frame.request_id,response:arg('--model')==='missing-meta-fixture'?{}:{models:[{value:'alias-fixture',displayName:'fixture-main[1m]',description:'Public native model'}],commands:[{name:'native-command',description:'Public command'}],agents:[{name:'native-worker',description:'Public agent'}],account:{token:'PRIVATE_ACCOUNT_TOKEN'},pid:process.pid}}});return
  }
  if(frame.type!=='user')return
