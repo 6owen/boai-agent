@@ -1,4 +1,5 @@
 /*
+ * [OUTPUT]: Claude 历史标记区分首段公开文字和后续独立正文。
  * [OUTPUT]: Paseo Claude 的启动参数、模型别名和本机默认权限沿实际 SDK 回执核对。
  * [OUTPUT]: 内置浏览器命令沿 browser 模块的实现与类型，桌面、本机和 API 共用原合同。
  * [OUTPUT]: Codex明确最终答复在原生活动轮次即时预览，沿同一标识正式发布。
@@ -218,7 +219,7 @@ it('uses the BOAI browser from a scheduled native topic with its session lease',
  expect(actions.every(action => action.lease.runId === run.id && action.lease.conversationId === occurrence.conversationId)).toBe(true)
 })
 
-it('exposes narration and reasoning while execution is still running, without publishing a final answer', async () => {
+it('exposes narration and reasoning while execution is still running, before publishing the final answer', async () => {
  const f = await setup(), message = await f.send('NATIVE_WAIT')
  let page: ExecutionEvidencePage | undefined
  await expect.poll(async () => {
@@ -228,10 +229,17 @@ it('exposes narration and reasoning while execution is still running, without pu
   return page.items.some(event => event.eventType === 'agent.reasoning.block' && (event.payload as {text?:string}).text === '先检查输入')
  }, { timeout: 4000, interval: 50 }).toBe(true)
  const live = await f.detail()
- expect(live.runs.find(run => run.triggerMessageId === message.id)?.status).toBe('running')
+ const run = live.runs.find(run => run.triggerMessageId === message.id)!
+ expect(run.status).toBe('running')
+ expect(run.hasPublicExecutionSteps).toBe(runtime === 'claude' ? false : undefined)
  expect(live.messages.filter(message => message.senderType === 'agent')).toHaveLength(0)
  expect(page!.items.some(event => event.eventType === 'agent.text.block' && (event.payload as {text?:string}).text === '正在处理原生请求。')).toBe(true)
  expect(JSON.stringify(page)).not.toContain('private-reasoning')
+ if (runtime === 'claude') {
+  const finished = await f.wait(message)
+  expect(finished.runs.find(current => current.id === run.id)?.hasPublicExecutionSteps).toBe(true)
+  expect(finished.messages.filter(item => item.senderType === 'agent').map(item => item.content)).toEqual(['普通回复'])
+ }
 })
 
 it.runIf(runtime === 'codex')('previews the declared final answer before publishing the same message', async () => {

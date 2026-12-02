@@ -1,4 +1,5 @@
 /*
+ * [OUTPUT]: Claude 执行可标记存在聊天中可展示的中间步骤。
  * [OUTPUT]: 2026-11-24 第三阶段：AgentRun 增加官方 Controller 当前轮补充能力的展示元信息。
  * [OUTPUT]: 会话视图可标记当前确有标题生成活动。
  * [OUTPUT]: 新话题保留待自动命名的首条消息身份。
@@ -319,6 +320,8 @@ export interface AgentRun {
   createdAt: string
   finishedAt?: string
   toolEvents: ToolEvent[]
+  /** Claude history can skip its execution timeline when the public output was one reply. */
+  hasPublicExecutionSteps?: boolean
 }
 export interface Approval {
   id: string

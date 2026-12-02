@@ -1,4 +1,5 @@
 /*
+ * [OUTPUT]: Claude 的工具和独立正文块标记在原运行上，供历史聊天按需读取同一执行时间线。
  * [OUTPUT]: Claude 话题热会话在话题清理、员工撤权及宿主退出时释放。
  * [OUTPUT]: 会话窗口携带正输出推理的活动运行标识，标题可随推理、回复和工具事件切换头像。
  * [OUTPUT]: 日期与时区计算沿 shared/domain/calendar。
@@ -5857,9 +5858,14 @@ export class AppService {
         this.emit({ type: 'changed', conversationId: conversation.id })
       }
       const recordExecution = context.onExecutionEvent
-      let hasStreamedText = false
+      if (run.backend?.kind === 'claude-local') run.hasPublicExecutionSteps = false
+      let firstTextId: string | undefined
       context.onExecutionEvent = async event => {
-        if (event.eventType === 'agent.text.block') hasStreamedText = true
+        if (run.hasPublicExecutionSteps === false && (event.eventType.startsWith('activity.')
+          || (event.eventType === 'agent.text.block' && firstTextId !== undefined && firstTextId !== event.id))) {
+          run.hasPublicExecutionSteps = true
+        }
+        if (event.eventType === 'agent.text.block') firstTextId ??= event.id
         if (event.eventType === 'agent.reasoning.block') this.thinkingRuns.add(run)
         else if (event.eventType === 'agent.text.block' || event.eventType.startsWith('activity.')) this.thinkingRuns.delete(run)
         await recordExecution?.(event)
@@ -5875,7 +5881,7 @@ export class AppService {
         }
         message.content += delta
         if (native) this.messages.set(message.id, message)
-        if (!native && !hasStreamedText) await recordExecution?.({ id: `text:${run.id}`, eventType: 'agent.text.block', payload: { text: '' }, appendText: delta })
+        if (!native && firstTextId === undefined) await recordExecution?.({ id: `text:${run.id}`, eventType: 'agent.text.block', payload: { text: '' }, appendText: delta })
         if (run.responseKind === 'chat') { await this.store.write([record('messages', message)]); if (alive()) this.emit({ type: 'message', message }) }
         else {
           run.draft = { text: message.content, observedThroughSequence: decision.observedThroughSequence, revisions: 0, status: 'private' }
@@ -5885,7 +5891,7 @@ export class AppService {
       context.onTool = async event => {
         if (!alive()) return
         this.thinkingRuns.delete(run)
-        if (!native && !(hasStreamedText && event.name === 'task_step')) await context.onExecutionEvent?.(nativeActivity(event.id, { type: 'tool', name: event.name, ...(event.status === 'running' ? { arguments: event.detail } : { result: event.detail }), status: event.status }, event.status !== 'running'))
+        if (!native && !(firstTextId !== undefined && event.name === 'task_step')) await context.onExecutionEvent?.(nativeActivity(event.id, { type: 'tool', name: event.name, ...(event.status === 'running' ? { arguments: event.detail } : { result: event.detail }), status: event.status }, event.status !== 'running'))
         const index = run.toolEvents.findIndex(tool => tool.id === event.id), previous = run.toolEvents[index]
         const safe = { ...event, detail: this.redact(event.detail, key), input: previous?.input ?? (event.status === 'running' ? this.redact(event.detail, key) : event.input ? this.redact(event.input, key) : undefined) }
         if (index < 0) run.toolEvents.push(safe); else run.toolEvents[index] = safe
