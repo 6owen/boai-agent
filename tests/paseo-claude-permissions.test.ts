@@ -46,6 +46,7 @@ beforeEach(async () => {
         approval = (await services.action({ id: 'permission', kind: 'approval', title: 'Write', detail: {}, options: [{ id: 'allow', label: '允许' }] })).option
         return { text: 'done' }
       },
+      readyToReuse: () => true, finishTurn: vi.fn(), updateCliEnvironment: vi.fn(),
       sendInput: vi.fn(), interrupt: vi.fn(), inspect: vi.fn(), closeSession: vi.fn(),
     }
   })
