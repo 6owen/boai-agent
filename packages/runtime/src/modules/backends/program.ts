@@ -1,11 +1,12 @@
 /*
+ * [OUTPUT]: 已核对的原生程序可按文件身份复用有界摘要，扫描及显式测试仍重新读取。
  * [INPUT]: ACP 命令或绝对路径、PATH/标准安装目录及本机程序文件。
  * [OUTPUT]: 不执行程序的命令查找与身份核验；发现/绝对路径均使用调用方明确上限，默认200MiB保持。
  * [POS]: runtime/modules/backends 的程序解析边界，供宿主扫描及启动项仓储复用。
  * [PROTOCOL]: 一旦本文件变化，必须同步更新 Header，并上浮检查所属目录 .folder.md。
  */
 import { createHash } from 'node:crypto'
-import { accessSync, constants, readFileSync, readdirSync, realpathSync, statSync } from 'node:fs'
+import { accessSync, closeSync, constants, fstatSync, openSync, readFileSync, readdirSync, realpathSync, statSync, type BigIntStats } from 'node:fs'
 import { homedir } from 'node:os'
 import { basename, delimiter, isAbsolute, join } from 'node:path'
 
@@ -22,15 +23,41 @@ export function programSearchPaths() {
   return [...new Set(paths.filter(isAbsolute))]
 }
 
-export function inspectProgram(path: string, maxBytes = 200 * 1024 * 1024) {
+type ProgramIdentity = { path: string; hash: string; runtime?: 'node' }
+const recentPrograms = new Map<string, { stamp: string; identity: ProgramIdentity }>()
+const maxRecentPrograms = 16
+
+function fileStamp(info: BigIntStats) {
+  return [info.dev, info.ino, info.size, info.mode, info.mtimeNs, info.ctimeNs].join(':')
+}
+
+export function inspectProgram(path: string, maxBytes = 200 * 1024 * 1024, reuse?: 'unchanged'): ProgramIdentity {
   if (!isAbsolute(path)) throw new Error('程序路径必须是绝对路径。')
-  const target = realpathSync(path), info = statSync(target)
+  const target = realpathSync(path), info = statSync(target, { bigint: true })
   if (shells.has(basename(path).toLowerCase()) || shells.has(basename(target).toLowerCase())) throw new Error('请填写 ACP 程序，不支持 shell 启动命令。')
   if (!Number.isSafeInteger(maxBytes) || maxBytes <= 0 || !info.isFile() || info.size > maxBytes) throw new Error('程序不可用或超过大小限制')
   accessSync(target, constants.X_OK)
-  const content = readFileSync(target)
-  const node = /^#![^\r\n]*(?:\/|\s)node(?:\s|$)/.test(content.subarray(0, 512).toString().split('\n')[0])
-  return { path: target, hash: createHash('sha256').update(content).digest('hex'), ...(node ? { runtime: 'node' as const } : {}) }
+  const stamp = fileStamp(info)
+
+  // Read the same file we inspected and accept its digest only if the descriptor
+  // and the original path still identify that version after hashing.
+  const fd = openSync(target, constants.O_RDONLY | constants.O_NONBLOCK)
+  try {
+    if (fileStamp(fstatSync(fd, { bigint: true })) !== stamp) throw new Error('核对期间程序已变化，请重试')
+    const cached = reuse && recentPrograms.get(target)
+    if (cached && cached.stamp === stamp) return { ...cached.identity }
+    const content = readFileSync(fd)
+    const node = /^#![^\r\n]*(?:\/|\s)node(?:\s|$)/.test(content.subarray(0, 512).toString().split('\n')[0])
+    const identity: ProgramIdentity = { path: target, hash: createHash('sha256').update(content).digest('hex'), ...(node ? { runtime: 'node' } : {}) }
+    if (fileStamp(fstatSync(fd, { bigint: true })) !== stamp || realpathSync(path) !== target
+      || fileStamp(statSync(target, { bigint: true })) !== stamp) throw new Error('核对期间程序已变化，请重试')
+    if (reuse) {
+      recentPrograms.delete(target)
+      recentPrograms.set(target, { stamp, identity: { ...identity } })
+      if (recentPrograms.size > maxRecentPrograms) recentPrograms.delete(recentPrograms.keys().next().value!)
+    }
+    return identity
+  } finally { closeSync(fd) }
 }
 
 export function resolveProgram(command: string, paths = programSearchPaths(), maxBytes?: number) {

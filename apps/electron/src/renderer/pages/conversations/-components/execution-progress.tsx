@@ -1,4 +1,5 @@
 /*
+ * [OUTPUT]: Claude 会话提交回执可在员工首次输出前显示。
  * [OUTPUT]: Claude 回复气泡直接消费同一次执行的公开步骤，等待和批准沿原 Run 状态及停止入口。
  * [OUTPUT]: 在原执行操作区使用共享 ElapsedTime，保留停止后的结束时间。
  * [OUTPUT]: 收起处理过程保留两行思考预览，完整工具明细按需展开，最终回复替换沿原消息逻辑。
@@ -34,9 +35,11 @@ import { ExecutionStopButton } from '@/components/detail-panel/execution-stop-bu
 
 export function MessageReceipt({ runs, steering }: { runs: AgentRun[]; steering?: import('@boai/shared/domain/execution').NativeSteeringReceipt }) {
   const received = steering ? steering.delivery === 'submitted' : runs.some(run => ['codex-local', 'claude-local', 'runtime-plugin'].includes(run.backend?.kind ?? '') ? run.backend?.inputAccepted || run.backend?.turnId : run.progress?.some(event => event.id === 'stage:employee_start'))
-  const label = steering ? steering.delivery === 'submitted' ? '原生当前轮次已接收补充' : steering.delivery === 'unknown' ? '补充接收结果未确认，没有自动重发' : '补充已保存，等待原生接收确认' : received ? '员工已接收这条消息' : runs.length && runs.every(run => !['queued', 'running', 'waiting_approval'].includes(run.status)) ? '已发送，接收回执未记录' : '已发送，等待员工处理'
-  return <Tooltip><TooltipTrigger render={<span className={`message-receipt${received ? ' is-received' : ''}`} tabIndex={0} aria-label={label} />}>
-    {received ? <Icon name="CircleCheck" /> : <Clock />}
+  const submittedToClaude = !steering && runs.some(run => run.backend?.kind === 'claude-local' && run.backend.sessionInputSubmitted)
+  const delivered = received || submittedToClaude
+  const label = steering ? steering.delivery === 'submitted' ? '原生当前轮次已接收补充' : steering.delivery === 'unknown' ? '补充接收结果未确认，没有自动重发' : '补充已保存，等待原生接收确认' : received ? '员工已接收这条消息' : submittedToClaude ? '已提交到 Claude 会话' : runs.length && runs.every(run => !['queued', 'running', 'waiting_approval'].includes(run.status)) ? '已发送，接收回执未记录' : '已发送，等待员工处理'
+  return <Tooltip><TooltipTrigger render={<span className={`message-receipt${delivered ? ' is-received' : ''}`} tabIndex={0} aria-label={label} />}>
+    {delivered ? <Icon name="CircleCheck" /> : <Clock />}
   </TooltipTrigger><TooltipContent>{label}</TooltipContent></Tooltip>
 }
 

@@ -1,6 +1,6 @@
 /*
  * [INPUT]: An explicitly selected Claude Code CLI and two gated Anthropic Messages responses on loopback.
- * [OUTPUT]: Public text observed before a text block closes, one real Read between replies, and one persisted final answer.
+ * [OUTPUT]: Claude session submission before model output, live text around a real Read, and a single final answer.
  * [POS]: Claude employee streaming integration at the AppService boundary used by the chat renderer.
  */
 import { randomUUID } from 'node:crypto'
@@ -51,7 +51,7 @@ it.skipIf(!executable)('exposes unfinished text in native tool and plain-chat tu
   const root = await realpath(await mkdtemp(join(tmpdir(), 'boai-claude-stream-')))
   const config = join(root, 'claude-config'), project = join(root, 'project'), file = join(project, 'sample.txt')
   const fileValue = 'owned-fixture-file-' + randomUUID()
-  const beforeTool = gate(), beforeFinish = gate(), beforePlainFinish = gate()
+  const beforeTool = gate(), beforeFinish = gate(), beforePlainOutput = gate(), beforePlainFinish = gate()
   let taskRequests = 0
   const toolResults: string[] = []
   const readCallId = 'toolu_read_local_file'
@@ -71,8 +71,9 @@ it.skipIf(!executable)('exposes unfinished text in native tool and plain-chat tu
       }
       const lastInput = body.messages.at(-1)?.content
       if (taskRequests === 2 && JSON.stringify(lastInput).includes(plainQuestion)) {
-        startText(res, plainPrefix)
         taskRequests++
+        await beforePlainOutput.promise
+        startText(res, plainPrefix)
         await beforePlainFinish.promise
         addText(res, plainReply.slice(plainPrefix.length))
         event(res, 'content_block_stop', { index: 0 })
@@ -157,6 +158,10 @@ it.skipIf(!executable)('exposes unfinished text in native tool and plain-chat tu
     const plain = await send(plainQuestion)
     await expect.poll(() => taskRequests, { timeout: 30000 }).toBe(3)
     const plainRunId = (await currentRun(plain)).id
+    await expect.poll(async () => (await currentRun(plain)).backend?.sessionInputSubmitted, { timeout: 7000 }).toBe(true)
+    expect((await currentRun(plain)).backend?.inputAccepted).not.toBe(true)
+    expect(await publicBlocks(plainRunId)).toEqual([])
+    beforePlainOutput.release()
     await expect.poll(() => publicBlocks(plainRunId), { interval: 40, timeout: 7000 }).toMatchObject([{ text: plainPrefix }])
     expect((await currentRun(plain)).status).toBe('running')
     beforePlainFinish.release()
@@ -165,6 +170,7 @@ it.skipIf(!executable)('exposes unfinished text in native tool and plain-chat tu
     expect(plainCompleted.runs.find(run => run.id === plainRunId)?.hasPublicExecutionSteps).toBe(false)
     expect(plainCompleted.messages.filter(message => message.runId === plainRunId && message.senderType === 'agent').map(message => message.content)).toEqual([plainReply])
   } finally {
+    beforePlainOutput.release()
     beforePlainFinish.release()
     beforeTool.release()
     beforeFinish.release()
