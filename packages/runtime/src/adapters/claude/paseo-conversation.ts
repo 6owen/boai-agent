@@ -1,4 +1,6 @@
 /*
+ * [OUTPUT]: Paseo session delivery and native acceptance are distinct receipts for the same run.
+ * [OUTPUT]: Unchanged verified Claude executables reuse the digest checked during runtime binding.
  * [INPUT]: Verified Claude launch, employee permissions, scoped tools and topic.
  * [OUTPUT]: One submitted turn, its scoped tools and receipts, and the durable reference to a reusable Paseo Claude session.
  * [POS]: Normal Claude employee conversation. The daemon owns the CLI and turn lifecycle.
@@ -25,7 +27,7 @@ import { CLAUDE_PROGRAM_LIMIT } from './policy'
 export async function runPaseoClaudeConversation(context: EngineContext, input: NativeConversationInput, topics?: ClaudeLiveTopics) {
   const profile = context.runtimeProfile, directory = context.runtimeDirectory
   if (!profile?.verified || !directory) throw new Error('请先核对本机 Claude 程序')
-  const program = inspectProgram(profile.executable, CLAUDE_PROGRAM_LIMIT)
+  const program = inspectProgram(profile.executable, CLAUDE_PROGRAM_LIMIT, 'unchanged')
   if (program.path !== profile.executable || program.hash !== profile.executableHash) throw new Error('Claude 程序已变化，请重新测试连接')
 
   const connection = profile.useExistingLogin ? undefined : context.connection
@@ -104,7 +106,10 @@ export async function runPaseoClaudeConversation(context: EngineContext, input: 
         ...(connection?.gateway && modelId ? { modelSource: { mode: 'boai-connection', connectionId: connection.id, connectionRevision: connection.revision ?? 1, protocol: 'messages', selectedModelId: modelId } } : {}) })
       await assertClaudeNativeSource(context)
       signal.throwIfAborted()
-      const answer = await driver.submit({ requestId: context.runId, text: input.prompt, images: input.images })
+      const answer = await driver.submit({ requestId: context.runId, text: input.prompt, images: input.images }, async () => {
+        signal.throwIfAborted()
+        await context.onNativeExecution?.({ sessionId, sessionInputSubmitted: true })
+      })
       await updates
       if (answer.reportedModelId) await context.onNativeExecution?.({ modelId: answer.reportedModelId, modelIdSource: 'native-init' })
       await context.onDelta(answer.text)
