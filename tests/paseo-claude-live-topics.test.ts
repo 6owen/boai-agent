@@ -78,3 +78,21 @@ it('recovers a lost idle Query before sending the new message exactly once', asy
   expect(submit).toHaveBeenCalledOnce()
   await topics.close()
 })
+
+it('closing an employee topic aborts its active turn and releases its process', async () => {
+  const { topics, request, drivers, turn } = setup()
+  const pending = turn()
+  let entered!: () => void
+  const started = new Promise<void>(resolve => { entered = resolve })
+  const running = topics.use(request, pending, async () => {
+    entered()
+    return new Promise<never>((_, reject) => {
+      pending.services.signal.addEventListener('abort', () => reject(pending.services.signal.reason), { once: true })
+    })
+  })
+  const cancelled = expect(running).rejects.toThrow('话题已关闭')
+  await started
+  await topics.closeEmployee('employee', 'topic')
+  await cancelled
+  expect(drivers.mock.results[0].value.closeSession).toHaveBeenCalledOnce()
+})
