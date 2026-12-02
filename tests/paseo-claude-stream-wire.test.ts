@@ -152,6 +152,7 @@ it.skipIf(!executable)('exposes unfinished text in native tool and plain-chat tu
     beforeFinish.release()
     await expect.poll(async () => (await currentRun()).status, { timeout: 30000 }).toBe('completed')
     const completed = await view()
+    expect(completed.runs.find(run => run.id === runId)?.hasPublicExecutionSteps).toBe(true)
     expect(completed.messages.filter(message => message.runId === runId && message.senderType === 'agent').map(message => message.content)).toEqual([finalReply])
     const plain = await send(plainQuestion)
     await expect.poll(() => taskRequests, { timeout: 30000 }).toBe(3)
@@ -160,7 +161,9 @@ it.skipIf(!executable)('exposes unfinished text in native tool and plain-chat tu
     expect((await currentRun(plain)).status).toBe('running')
     beforePlainFinish.release()
     await expect.poll(async () => (await currentRun(plain)).status, { timeout: 30000 }).toBe('completed')
-    expect((await view()).messages.filter(message => message.runId === plainRunId && message.senderType === 'agent').map(message => message.content)).toEqual([plainReply])
+    const plainCompleted = await view()
+    expect(plainCompleted.runs.find(run => run.id === plainRunId)?.hasPublicExecutionSteps).toBe(false)
+    expect(plainCompleted.messages.filter(message => message.runId === plainRunId && message.senderType === 'agent').map(message => message.content)).toEqual([plainReply])
   } finally {
     beforePlainFinish.release()
     beforeTool.release()
