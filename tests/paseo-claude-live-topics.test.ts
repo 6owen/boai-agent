@@ -18,7 +18,7 @@ function setup() {
   drivers.mockReset()
   drivers.mockImplementation(() => ({
     openSession: vi.fn(async () => ({ sessionId: 'agent', resumeRef: 'durable-ref' })), closeSession: vi.fn(async () => {}),
-    readyToReuse: () => true, finishTurn: async () => {}, updateCliEnvironment: async () => {},
+    readyToReuse: () => true, finishTurn: async () => {}, updateCliEnvironment: vi.fn(async () => {}),
     submit: vi.fn(async () => ({ text: 'done' })), inspect: vi.fn(), interrupt: vi.fn(), sendInput: vi.fn(),
   }))
   const turn = () => {
@@ -63,4 +63,18 @@ it('closes stale configuration before opening, and drops the failed handle witho
   expect(drivers).toHaveBeenCalledTimes(3)
   await topics.close()
   await expect(topics.use(changed, turn(), vi.fn())).rejects.toThrow('已关闭')
+})
+
+it('recovers a lost idle Query before sending the new message exactly once', async () => {
+  const { topics, request, drivers, turn } = setup()
+  await topics.use(request, turn(), async () => ({ text: 'first' }))
+  const stale = drivers.mock.results[0].value
+  stale.updateCliEnvironment.mockRejectedValueOnce(new Error('query no longer attached'))
+  const submit = vi.fn(async () => ({ text: 'second' }))
+  await topics.use(request, turn(), submit)
+  expect(drivers).toHaveBeenCalledTimes(2)
+  expect(stale.closeSession).toHaveBeenCalledOnce()
+  expect(drivers.mock.results[1].value.openSession).toHaveBeenCalledWith(request.input)
+  expect(submit).toHaveBeenCalledOnce()
+  await topics.close()
 })

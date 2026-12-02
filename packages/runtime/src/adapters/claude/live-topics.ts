@@ -62,7 +62,8 @@ export class ClaudeLiveTopics {
     if (previous?.turn) throw new Error('Claude 原话题仍有活动运行')
     const reuse = previous && input.resumeRef && previous.opened?.resumeRef === input.resumeRef
       && previous.signature === signature && !previous.controller.signal.aborted && previous.driver.readyToReuse()
-    const topic = reuse ? previous : new LiveTopic(employeeId, conversationId, signature, turn.services.launch, options)
+    const createTopic = () => new LiveTopic(employeeId, conversationId, signature, turn.services.launch, options)
+    let topic = reuse ? previous : createTopic()
     // Reserve synchronously so concurrent cold starts cannot open two providers for a topic.
     this.topics.set(key, topic)
     topic.turn = turn
@@ -72,8 +73,21 @@ export class ClaudeLiveTopics {
     try {
       if (previous && previous !== topic) await previous.close()
       topic.controller.signal.throwIfAborted()
-      if (!topic.opened) topic.opened = await topic.driver.openSession(input)
-      else await topic.driver.updateCliEnvironment(options.env ?? {})
+      if (topic.opened) {
+        try { await topic.driver.updateCliEnvironment(options.env ?? {}) }
+        catch {
+          // The idle provider may have lost its live Query. No user input has been sent yet.
+          topic.controller.signal.throwIfAborted()
+          const stale = topic
+          stale.turn = undefined
+          topic = createTopic()
+          topic.turn = turn
+          this.topics.set(key, topic)
+          await stale.close()
+          topic.controller.signal.throwIfAborted()
+        }
+      }
+      topic.opened ??= await topic.driver.openSession(input)
       const answer = await run(topic.driver, topic.opened)
       await topic.driver.finishTurn?.()
       topic.controller.signal.throwIfAborted()
