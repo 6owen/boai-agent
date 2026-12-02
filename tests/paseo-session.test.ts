@@ -1,4 +1,5 @@
 /*
+ * [OUTPUT]: Claude sessions acknowledge only this request’s dispatched user row, independently of native output.
  * [INPUT]: Scripted Paseo receipts, native timeline rows and private daemon leases.
  * [OUTPUT]: Regression coverage for at-most-once sending, cursor recovery, scope identity and permissions.
  * [POS]: Session boundary tests complement real process tests in runtime-plugin-conversation.
@@ -17,11 +18,11 @@ const sessionId = '4869caab-0455-4dd1-818a-f3d2d678c756'
 const input = { requestId: 'message-id', text: 'current', images: [] }
 const instructions = { instructions: 'staff role', tools: [] }
 
-function setup() {
+function setup(provider: 'acp' | 'claude' = 'acp') {
   let listener: ((event: PaseoAgentTimelineEvent) => void) | undefined
   const release = vi.fn()
-  const snapshot = { id: sessionId, provider: 'boai-acp', cwd: '/work', status: 'idle', pendingPermissions: [], runtimeInfo: { model: 'verified' } }
-  const rows: { seqStart: number; seqEnd: number; item: { type: string; text: string } }[] = []
+  const snapshot = { id: sessionId, provider: 'boai-' + provider, cwd: '/work', status: 'idle', pendingPermissions: [], runtimeInfo: { model: 'verified' } }
+  const rows: { seqStart: number; seqEnd: number; turnId?: string; item: { type: string; text: string; clientMessageId?: string; messageId?: string } }[] = []
   const timeline = {
     subscribe: vi.fn(subscriber => {
       listener = subscriber
@@ -44,7 +45,7 @@ function setup() {
     reload: vi.fn(async () => ({ agent: snapshot })), send: vi.fn(async () => {}), respondToPermission: vi.fn(async () => {}),
     waitForFinish: vi.fn(async (): Promise<unknown> => ({ status: 'idle', lastMessage: 'old assistant message' })),
   }
-  const lease = { client: { agents: { ref: vi.fn(() => handle), create: vi.fn(async () => handle) } }, providerId: 'boai-acp',
+  const lease = { client: { agents: { ref: vi.fn(() => handle), create: vi.fn(async () => handle) } }, providerId: snapshot.provider,
     createDefaultSession: vi.fn(async () => sessionId), importSession: vi.fn(async () => sessionId),
     verifyAcpModel: vi.fn(async (_id, model) => { if (model !== 'verified') throw new Error('ACP未确认所选网关模型') }),
     publish: vi.fn(), stop: vi.fn(), close: vi.fn(), steer: vi.fn() }
@@ -53,11 +54,58 @@ function setup() {
     launch: { executable: 'agent', args: [], cwd: '/work', privateHome: '/private', config: {} },
     signal: new AbortController().signal, emit: vi.fn(), tool: vi.fn(), action: vi.fn(async () => ({ option: 'native-deny' })),
   }
-  const driver = createPaseoSessionDriver(services, { provider: 'acp' })
-  return { driver, services, handle, lease, stream, release, deliver: (event: PaseoAgentTimelineEvent) => listener!(event) }
+  const driver = createPaseoSessionDriver(services, { provider, ...(provider === 'claude' ? { modelId: 'fixture' } : {}) })
+  const user = (clientMessageId: string, turnId?: string, live = true, messageId = clientMessageId) => {
+    const seq = rows.length + 1
+    const item = { type: 'user_message' as const, text: input.text, clientMessageId, messageId }
+    rows.push({ seqStart: seq, seqEnd: seq, item, turnId })
+    if (live) listener!({ seq, epoch, timestamp: '', agentId: sessionId, event: { type: 'timeline', provider: 'claude', item, turnId } })
+  }
+  return { driver, services, handle, lease, stream, release, user, deliver: (event: PaseoAgentTimelineEvent) => listener!(event) }
 }
 
 beforeEach(() => openDaemon.mockReset())
+
+test.each(['live', 'reconnected'])('reports Claude session submission from the exact dispatched prompt (%s)', async mode => {
+  const { driver, services, handle, user, deliver } = setup('claude')
+  const submitted = vi.fn(async () => {})
+  await driver.openSession(instructions)
+  handle.send.mockImplementation(async () => {
+    user('other-request', 'older-turn')
+    user(input.requestId) // Rejected attempts can also appear in the official history.
+    deliver({ agentId: sessionId, timestamp: '', event: { type: 'turn_started', provider: 'claude', turnId: 'this-turn' } })
+    user(input.requestId, 'this-turn', mode === 'live')
+    deliver({ agentId: sessionId, subscriptionId: 'current', event: { type: 'subscription_restored' } })
+  })
+  try {
+    // No assistant frame/permission/terminal event: a committed prompt alone must not acknowledge native execution.
+    await expect(driver.submit(input, submitted)).rejects.toThrow('缺少本轮原生受理证据')
+    expect(submitted).toHaveBeenCalledOnce()
+    expect(services.emit).not.toHaveBeenCalled()
+    expect(handle.send).toHaveBeenCalledOnce()
+  } finally { await driver.closeSession() }
+})
+
+test.each(['rejected', 'cancelled'])('does not promote stale, turnless or %s Claude input into a session receipt', async end => {
+  const { driver, services, handle, user, deliver } = setup('claude')
+  const submitted = vi.fn(async () => {})
+  await driver.openSession(instructions)
+  handle.send.mockImplementation(async () => {
+    deliver({ agentId: sessionId, timestamp: '', event: { type: 'turn_started', provider: 'claude', turnId: 'another-turn' } })
+    user('previous-message', 'another-turn')
+    user(input.requestId, 'another-turn', true, 'other-message')
+    user(input.requestId)
+    if (end === 'cancelled') {
+      deliver({ agentId: sessionId, timestamp: '', event: { type: 'turn_canceled', provider: 'claude', reason: '取消' } })
+      user(input.requestId, 'late-turn')
+    }
+  })
+  try {
+    await expect(driver.submit(input, submitted)).rejects.toThrow(end === 'cancelled' ? '取消' : '缺少本轮原生受理证据')
+    expect(submitted).not.toHaveBeenCalled()
+    expect(services.emit).not.toHaveBeenCalled()
+  } finally { await driver.closeSession() }
+})
 
 test('restored subscriptions fill cursor gaps, stream each row once and send exactly one message', async () => {
   const { driver, services, handle, stream, release, deliver } = setup()

@@ -1,4 +1,5 @@
 /*
+ * [OUTPUT]: Claude 会话可在原生回复前独立确认本轮输入提交。
  * [OUTPUT]: 工具观察保存首次started/terminal时刻；旧记录不推算，重复terminal不延长已闭合区间。
  * [OUTPUT]: 当前轮次纯文本补充固定run/turn，原消息保存接受、原生确认与未知投递。
  * [OUTPUT]: 2026-10-19本机目录限制按用户要求退役；原生配置/工具保持，显式权限可返回本机配置；API目录授权及产品资源核验保持。
@@ -73,6 +74,8 @@ export type NativeExecutionReceipt = {
   canSteer?: boolean
   modelSource?: { mode: 'boai-connection'; connectionId: string; connectionRevision: number; protocol: import('./model-gateway').ModelProtocol; selectedModelId: string }
   modelId?: string; selectedModelId?: string; reportedModelId?: string; modelIdSource?: 'native-init' | 'api-event'
+  /** Paseo assigned this specific input to a Claude session turn. */
+  sessionInputSubmitted?: true
   sessionId?: string; turnId?: string; inputAccepted?: boolean
   contextUsedTokens?: number; contextWindowTokens?: number; totalCostUsd?: number
   contextWindowSource?: { modelId: string; event: 'result.modelUsage'; sessionId: string; runId: string }

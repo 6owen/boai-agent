@@ -1,4 +1,5 @@
 /*
+ * [OUTPUT]: A matching Claude session prompt can acknowledge submission before the first provider output.
  * [INPUT]: RuntimeServices, one verified launch, and its privately leased Paseo daemon.
  * [OUTPUT]: Claude employee sessions use the selected local program, model, mode and run-scoped tools.
  * [OUTPUT]: A new durable scope is retained only after opening and native source verification succeed.
@@ -135,10 +136,12 @@ class TurnTimeline {
   readonly assistantChunks: string[] = []
 
   private accepted = false
+  private submitted = false
   get nativeAccepted() { return this.accepted }
 
   constructor(private agent: PaseoAgentHandle, private services: RuntimeServices, private requestId: string,
-    private provider: PaseoSessionOptions['provider'], private onTurn: (id: string) => void) {}
+    private provider: PaseoSessionOptions['provider'], private onTurn: (id: string) => void,
+    private onSessionInputSubmitted?: () => Promise<void>) {}
 
   accept() {
     if (this.accepted) return
@@ -157,7 +160,13 @@ class TurnTimeline {
     this.cursor = { epoch: page.epoch, seq: page.window.nextSeq - 1 }
   }
 
-  private emitRow(item: TimelineRow['item'], seq: number) {
+  private emitRow(item: TimelineRow['item'], seq: number, turnId?: string) {
+    // Paseo also records rejected prompts. Only a dispatched prompt has a turn ID.
+    if (this.provider === 'claude' && item.type === 'user_message' && item.clientMessageId === this.requestId
+      && item.messageId === this.requestId && turnId?.trim() && !this.submitted && !this.services.signal.aborted) {
+      this.submitted = true
+      return this.onSessionInputSubmitted?.()
+    }
     if (item.type === 'assistant_message' || item.type === 'reasoning') {
       this.accept()
       if (item.type === 'assistant_message') this.assistantChunks.push(item.text)
@@ -208,9 +217,9 @@ class TurnTimeline {
           if (this.kind !== item.type || this.textStart !== row.seqStart || !item.text.startsWith(prefix)
             || (item.type === 'assistant_message' && this.messageId !== item.messageId)) throw new Error('Paseo 时间线缺少原事件')
           const suffix = item.text.slice(prefix.length)
-          if (suffix) this.emitRow({ ...item, text: suffix }, row.seqStart)
+          if (suffix) await this.emitRow({ ...item, text: suffix }, row.seqStart, row.turnId)
         } else {
-          this.emitRow(item, row.seqStart)
+          await this.emitRow(item, row.seqStart, row.turnId)
         }
         this.cursor.seq = row.seqEnd
       }
@@ -237,7 +246,7 @@ class TurnTimeline {
     if (update.epoch !== this.cursor.epoch || update.seq > this.cursor.seq + 1) await this.readMissing()
     if (update.seq <= this.cursor.seq) return
     if (update.epoch !== this.cursor.epoch || update.seq !== this.cursor.seq + 1) throw new Error('Paseo 事件游标不连续')
-    this.emitRow(event.item, update.seq)
+    await this.emitRow(event.item, update.seq, event.turnId)
     this.cursor.seq = update.seq
   }
 
@@ -337,10 +346,10 @@ export function createPaseoSessionDriver(services: RuntimeServices, options: Pas
     } catch (error) { await release(); throw error }
   }
 
-  async function submit(input: RuntimeSubmission) {
+  async function submit(input: RuntimeSubmission, onSessionInputSubmitted?: () => Promise<void>) {
     if (!agent || running) throw new Error('Paseo 会话未就绪或正在执行')
     const handle = agent, images = imagesForTurn(input.images)
-    const timeline = new TurnTimeline(handle, services, input.requestId, options.provider, id => { activeTurnId = id })
+    const timeline = new TurnTimeline(handle, services, input.requestId, options.provider, id => { activeTurnId = id }, onSessionInputSubmitted)
     running = true
     try {
       await timeline.listen()

@@ -1,5 +1,6 @@
 // @vitest-environment jsdom
 /*
+ * [OUTPUT]: 普通 Claude 会话的投递确认先于原生接收回执，不依赖助手正文。
  * [OUTPUT]: Claude 首段到终稿沿用同一气泡，工具跨步骤和历史读取，显式消息仅一份。
  * [OUTPUT]: 流式正文沿用最终消息卡节点；执行阶段可停止和等待批准，回复正文阶段无额外状态行。
  * [OUTPUT]: 聊天折叠仍可读两行真实思考，展开状态与证据节点保持。
@@ -420,6 +421,24 @@ function setClaudeView(current: AgentRun, content?: string, publishedId = curren
   props = { ...props, detail: { ...props.detail, runs: [current], messages, messagePage: { ...props.detail.messagePage,
     items: messages.map(message => ({ messageId: message.id, sequence: message.sequence, status: 'available', message })) } } }
 }
+
+test('shows the Claude session delivery receipt before native output and upgrades it on native acceptance', async () => {
+  const question = { id: claude.triggerMessageId, conversationId: claude.conversationId, senderType: 'user' as const, senderId: 'user', senderName: '我',
+    content: 'hi', sequence: 1, status: 'completed' as const, createdAt: claude.createdAt }
+  props = { ...props, detail: { ...props.detail, messages: [question], runs: [claude], messagePage: { ...props.detail.messagePage,
+    items: [{ messageId: question.id, sequence: 1, status: 'available', message: question }] } } }
+  await render()
+  const receipt = () => host.querySelector('.message-receipt')?.getAttribute('aria-label')
+  expect(receipt()).toBe('已发送，等待员工处理')
+  const backend = { ...claude.backend!, sessionInputSubmitted: true as const }
+  props = { ...props, detail: { ...props.detail, runs: [{ ...claude, backend }] } }
+  await render()
+  expect(receipt()).toBe('已提交到 Claude 会话')
+  expect(host.querySelector('.message-receipt.is-received')).not.toBeNull()
+  props = { ...props, detail: { ...props.detail, runs: [{ ...claude, backend: { ...backend, inputAccepted: true } }] } }
+  await render()
+  expect(receipt()).toBe('员工已接收这条消息')
+})
 
 test('renders Claude public text in the final message bubble from the first delta, including before a message exists', async () => {
   setClaudeView(claude)
