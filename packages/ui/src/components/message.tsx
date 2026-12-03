@@ -1,4 +1,5 @@
 /*
+ * [OUTPUT]: 行容器可使用原生 article 保留聊天记录的阅读语义。
  * [OUTPUT]: 字号和默认行高使用同一工具类，宿主字号覆盖时保持原cn合并语义。
  * [INPUT]: React、shadcn Base UI 原语与全局语义样式。
  * [OUTPUT]: message 基础组件及其可组合的样式/变体。
@@ -21,10 +22,11 @@ function MessageGroup({ className, ...props }: React.ComponentProps<"div">) {
 function Message({
   className,
   align = "start",
+  as: Element = "div",
   ...props
-}: React.ComponentProps<"div"> & { align?: "start" | "end" }) {
+}: React.ComponentProps<"div"> & { align?: "start" | "end"; as?: "div" | "article" }) {
   return (
-    <div
+    <Element
       data-slot="message"
       data-align={align}
       className={cn(
