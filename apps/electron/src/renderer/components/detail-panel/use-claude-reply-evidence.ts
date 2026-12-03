@@ -1,6 +1,6 @@
 /*
  * [INPUT]: One Claude chat run, scoped change notifications and revision-paged public evidence.
- * [OUTPUT]: Ordered public text and tool summaries, including steps preceding the latest window.
+ * [OUTPUT]: Ordered public steps and the last inline text while a larger revision is fetched.
  * [POS]: Renderer subscription for the Claude message and its expandable process summary.
  */
 import { useEffect, useRef, useState } from 'react'
@@ -39,7 +39,20 @@ export function useClaudeReplyEvidence(api: DesktopApi, run: AgentRun, active: b
           if (page.next <= (afterRevision ?? 0)) throw new Error('执行步骤分页没有前进')
           afterRevision = page.next
         }
-        for (const event of updates) byId.set(event.id, event)
+        for (const event of updates) {
+          // Long chat blocks move to paged storage. Keep the last visible prefix for this same block
+          // so both its bubble and a concurrently published final reply can still identify it.
+          const previous = byId.get(event.id)
+          if (event.deferred && event.eventType === 'agent.text.block' && previous?.eventType === event.eventType) {
+            const text = (previous.payload as { text?: string } | null)?.text
+            const payload = event.payload as { text?: string } | null
+            if (text && !payload?.text) {
+              byId.set(event.id, { ...event, payload: { ...payload, text } })
+              continue
+            }
+          }
+          byId.set(event.id, event)
+        }
         if (updates.length || first) setResult({ runId: run.id, events: [...byId.values()].sort((a, b) => a.sequence - b.sequence), error: '' })
         else setResult(previous => previous.error ? { ...previous, error: '' } : previous)
       } catch (cause) {
@@ -73,6 +86,7 @@ export function useClaudeReplyEvidence(api: DesktopApi, run: AgentRun, active: b
     }) : undefined
     return () => { disposed = true; refresh.current = () => {}; clearTimeout(timer); observer?.disconnect(); unsubscribe?.() }
   }, [api, enabled, live, run.id, run.conversationId])
-  const current = result.runId === run.id && enabled
-  return { root, events: current ? result.events : [], error: current ? result.error : '', retry: () => refresh.current() }
+  // Keep already rendered blocks during the handoff to the saved reply. A plain completed run needs no new reads.
+  const current = active && result.runId === run.id
+  return { root, events: current ? result.events : [], error: current && enabled ? result.error : '', retry: () => refresh.current() }
 }

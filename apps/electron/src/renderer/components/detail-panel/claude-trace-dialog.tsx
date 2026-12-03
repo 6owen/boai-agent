@@ -1,7 +1,7 @@
 /*
  * [INPUT]: One Claude run and its ordered public tool observations.
  * [OUTPUT]: A per-turn waterfall with recorded timing and tool details loaded on selection.
- * [POS]: Chat trace dialog sharing the conversation trace tree and execution content reader.
+ * [POS]: Chat trace dialog using the assistant-ui TraceWaterfall element and the BOAI execution content reader.
  */
 import { useContext, useEffect, useState, type RefObject } from 'react'
 import type { AgentRun } from '@boai/shared/domain'
@@ -10,7 +10,8 @@ import type { DesktopApi } from '@boai/shared/ipc'
 import { Button } from '@/components/ui/button'
 import { Dialog, DialogContent, DialogTitle } from '@/components/ui/dialog'
 import { X } from '@/components/icons'
-import { TraceTimeline, type TimelineNode } from '@/pages/conversations/-components/trace-detail'
+import { TraceWaterfall, type TraceSpan } from '@/components/ui/trace-waterfall'
+import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover'
 import { ExecutionContentContext } from './ExecutionVirtualList'
 import { readExecutionEvidence } from './execution-content'
 import { claudeToolItem, claudeToolLabel, claudeToolStatus } from './claude-tool-label'
@@ -56,43 +57,80 @@ export function ClaudeTraceDialog({ api, run, tools, open, onOpenChange, trigger
   onOpenChange(open: boolean): void; triggerRef?: RefObject<HTMLButtonElement | null>
 }) {
   return <Dialog open={open} onOpenChange={onOpenChange}>
-    <DialogContent data-slot="claude-trace-dialog" data-run-id={run.id} finalFocus={triggerRef} className="max-h-[85vh] overflow-y-auto sm:max-w-3xl">
-      <DialogTitle>执行轨迹</DialogTitle>
+    <DialogContent data-slot="claude-trace-dialog" data-run-id={run.id} finalFocus={triggerRef} className="max-h-[85vh] overflow-y-auto p-0 sm:max-w-xl">
       <ClaudeTraceTimeline key={run.id} api={api} run={run} tools={tools} />
     </DialogContent>
   </Dialog>
 }
 
 function ClaudeTraceTimeline({ api, run, tools }: { api: DesktopApi; run: AgentRun; tools: ExecutionEvidence[] }) {
-  const root = `run:${run.id}`, at = Date.parse(run.createdAt)
-  const nodes: TimelineNode[] = [{
-    id: root, name: run.agentName, kind: '本次执行', at,
+  const [selectedId, setSelectedId] = useState<string>()
+  const [collapsed, setCollapsed] = useState<Set<string>>(() => new Set())
+  const rootId = `run:${run.id}`, start = Date.parse(run.createdAt)
+  const finish = Date.parse(run.finishedAt ?? '')
+  const duration = Number.isFinite(finish) && finish >= start ? finish - start : undefined
+  const spanByOperation = new Map<string, TraceSpan>()
+  const parents = new Set<string>(), hidden = new Set<string>()
+  const evidenceById = new Map<string, ExecutionEvidence>()
+  const spans: TraceSpan[] = [{
+    id: rootId, name: run.agentName, depth: 0, startMs: 0, durationMs: duration,
     status: run.status === 'completed' ? 'completed' : run.status === 'failed' ? 'failed' : 'stopped',
-    durationMs: run.finishedAt ? Date.parse(run.finishedAt) - at : undefined,
-    details: close => <section className="trace-span-detail">
-      <div className="trace-span-heading"><strong>{run.agentName}</strong><Button variant="ghost" size="icon-sm" aria-label="关闭节点详情" onClick={close}><X /></Button></div>
-      <DetailField label="开始" value={new Date(run.createdAt).toLocaleString('zh-CN')} />
-      <DetailField label="结束" value={run.finishedAt && new Date(run.finishedAt).toLocaleString('zh-CN')} />
-      <DetailField label="错误" value={run.error} />
-    </section>,
   }]
-  const operations = new Map(tools.map(event => [event.canonical?.operationId ?? event.id, event]))
+  let totalMs = duration ?? 0
+  // Evidence is in first-observed order. Only explicit start/end observations give a duration.
   for (const event of tools) {
-    const parent = event.parentId ? operations.get(event.parentId) : undefined
-    const item = claudeToolItem(event)
-    const name = event.canonical?.toolName || String(item.name ?? '工具')
-    const status = claudeToolStatus(event)
     const timing = event.observedTiming
     const at = Date.parse(timing?.startedAt ?? timing?.finishedAt ?? event.createdAt)
-    nodes.push({
-      id: event.id, parentId: parent && parent.sequence < event.sequence ? parent.id : root,
-      name, label: claudeToolLabel(event), kind: name, status: status === 'running' ? 'stopped' : status, at,
-      durationMs: timing?.startedAt && timing.finishedAt ? Date.parse(timing.finishedAt) - at : undefined,
-      details: close => <section className="trace-span-detail">
-        <div className="trace-span-heading"><strong>{name}</strong><Button variant="ghost" size="icon-sm" aria-label="关闭节点详情" onClick={close}><X /></Button></div>
-        <ToolDetails key={event.id + ':' + event.revision} api={api} run={run} event={event} />
-      </section>,
-    })
+    const end = Date.parse(timing?.finishedAt ?? '')
+    const status = claudeToolStatus(event)
+    const parent = event.parentId ? spanByOperation.get(event.parentId) : undefined
+    const span: TraceSpan = {
+      id: event.id, name: claudeToolLabel(event), depth: (parent?.depth ?? 0) + 1,
+      startMs: Number.isFinite(at - start) ? Math.max(0, at - start) : 0,
+      durationMs: timing?.startedAt && end >= at ? end - at : undefined,
+      status: status === 'running' ? 'stopped' : status,
+    }
+    const parentId = parent?.id ?? rootId
+    parents.add(parentId)
+    if (collapsed.has(parentId) || hidden.has(parentId)) hidden.add(span.id)
+    totalMs = Math.max(totalMs, span.startMs + (span.durationMs ?? 0))
+    spanByOperation.set(event.canonical?.operationId ?? event.id, span)
+    evidenceById.set(event.id, event)
+    if (!hidden.has(span.id)) spans.push(span)
   }
-  return <TraceTimeline nodes={nodes} />
+  return <TraceWaterfall spans={spans} totalMs={totalMs} visibleCount={spans.length} className="max-w-none border-0 bg-transparent"
+    heading={<DialogTitle className="text-sm">执行轨迹</DialogTitle>}
+    renderRow={(span, row) => {
+      const event = evidenceById.get(span.id)
+      const name = event ? (event.canonical?.toolName || String(claudeToolItem(event).name ?? span.name)) : span.name
+      const selected = selectedId === span.id
+      return <Popover open={selected} onOpenChange={open => setSelectedId(previous => open ? span.id : previous === span.id ? undefined : previous)}>
+        <PopoverTrigger nativeButton={false} render={row} aria-label={`查看节点 ${name}`} aria-description={`${span.name} · ${statusLabels[span.status]}`}
+          className="cursor-pointer rounded-sm hover:bg-muted/50 focus-visible:outline-ring" />
+        <PopoverContent side="bottom" align="start" sideOffset={4} className="trace-span-popover" style={{ width: 'min(480px, calc(100vw - 32px))', maxHeight: 'min(60vh, 480px)' }} aria-label="节点详情">
+          {selected && <section className="trace-span-detail">
+            <div className="trace-span-heading"><strong>{name}</strong><Button variant="ghost" size="icon-sm" aria-label="关闭节点详情" onClick={() => setSelectedId(undefined)}><X /></Button></div>
+            <p className="field-hint">{statusLabels[span.status]}</p>
+            {parents.has(span.id) && <Button variant="link" size="sm" aria-expanded={!collapsed.has(span.id)} onClick={() => {
+              setCollapsed(previous => {
+                const next = new Set(previous)
+                if (next.has(span.id)) next.delete(span.id)
+                else next.add(span.id)
+                return next
+              })
+              setSelectedId(undefined)
+            }}>{collapsed.has(span.id) ? '展开子步骤' : '收起子步骤'}</Button>}
+            {event ? <ToolDetails key={event.id + ':' + event.revision} api={api} run={run} event={event} /> : <>
+              <DetailField label="开始" value={new Date(run.createdAt).toLocaleString('zh-CN')} />
+              <DetailField label="结束" value={run.finishedAt && new Date(run.finishedAt).toLocaleString('zh-CN')} />
+              <DetailField label="错误" value={run.error} />
+            </>}
+          </section>}
+        </PopoverContent>
+      </Popover>
+    }} />
+}
+
+const statusLabels: Record<TraceSpan['status'], string> = {
+  completed: '已完成', failed: '失败', running: '执行中', stopped: '已停止', skipped: '已跳过', recorded: '已记录',
 }
