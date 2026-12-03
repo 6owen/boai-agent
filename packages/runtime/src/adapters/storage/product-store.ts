@@ -1,5 +1,5 @@
 /*
- * [OUTPUT]: 聊天步骤投影按修订分页，工具详情按需读取。
+ * [OUTPUT]: 聊天步骤投影按修订分页，动作摘要读取简单命令的程序名和 Paseo 的 filePath，工具详情按需读取。
  * [OUTPUT]: 独立任务队列按任务和会话读取原派发；历史通知按文本记录身份与既有顺序关联。
  * [OUTPUT]: 日志清理可按主键读完整或指定 ID 集，不反序列化员工和回执正文。
  * [OUTPUT]: 启动恢复按清理日志排序，实时读取所属讨论和浏览器屏障，不展开无关会话。
@@ -325,7 +325,7 @@ export class ProductStore {
     return this.enqueue(async () => {
       // Keep tool arguments, results and diffs out of collapsed chat. The few
       // display fields also occur under input.input in Paseo's tool detail.
-      const inputField = (field: 'file_path' | 'skill') => {
+      const inputField = (field: 'file_path' | 'filePath' | 'skill') => {
         const paths = ['input', 'input.input', 'arguments', 'arguments.input'].map(prefix => {
           const path = `'$.payload.item.${prefix}.${field}'`
           return `CASE WHEN json_type(value,${path})='text' THEN substr(json_extract(value,${path}),1,1024) END`
@@ -333,14 +333,17 @@ export class ProductStore {
         return `coalesce(${paths.join(',')})`
       }
       const name = "coalesce(json_extract(value,'$.canonical.toolName'),json_extract(value,'$.payload.item.name'))"
-      const browserCommand = "trim(json_extract(value,'$.payload.item.input.command'))"
-      const verb = `substr(${browserCommand},1,instr(${browserCommand} || ' ',' ')-1)`
+      const command = "trim(json_extract(value,'$.payload.item.input.command'))"
+      const verb = `substr(${command},1,instr(${command} || ' ',' ')-1)`
       const action = `CASE WHEN ${name} IN ('browser_tool','mcp__boai__browser_tool') AND
         ${verb} IN ('open','navigate','snapshot','screenshot','click','fill','scroll','back','forward','search') THEN ${verb} END`
+      // A simple executable name is enough for the activity line. Shell expressions stay in the trace.
+      const program = `CASE WHEN lower(${name})='bash' AND length(${verb}) BETWEEN 1 AND 32
+        AND ${verb} GLOB '[a-z]*' AND ${verb} NOT GLOB '*[^a-z0-9_+.-]*' THEN ${verb} END`
       const tool = `json_object('item',json_object(
         'name',${name},'type',json_extract(value,'$.payload.item.type'),
         'status',json_extract(value,'$.payload.item.status'),'input',json_object(
-          'file_path',${inputField('file_path')},'skill',${inputField('skill')},'action',${action})))`
+          'file_path',coalesce(${inputField('filePath')},${inputField('file_path')}),'skill',${inputField('skill')},'action',${action},'program',${program})))`
       const sql = `SELECT CASE WHEN json_extract(value,'$.eventType')='agent.text.block' THEN
           CASE WHEN length(value)>24000 THEN json_set(value,'$.payload',json('{}'),'$.deferred',json('true')) ELSE value END
         ELSE json_set(json_remove(value,'$.canonical.diffProjection'),'$.payload',${tool},'$.deferred',json('true')) END AS value

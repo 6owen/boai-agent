@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 /*
- * [OUTPUT]: Claude 当前轮获得流式输出空间，短答完成时保持，重开历史恢复自然高度。
+ * [OUTPUT]: Claude 动作行按内容占高，流式正文至完成沿用同一气泡，重开历史显示最终回复。
  * [OUTPUT]: 时间排在步骤左侧，同一条流式消息在终稿先到或切换分页时保留气泡节点。
  * [OUTPUT]: Claude 运行时展开实时步骤，结束后从底部摘要或消息工具栏打开同一轮轨迹，关闭后焦点回到原按钮。
  * [OUTPUT]: Claude 公开说明和终稿分泡，当前活动与历史步骤默认收起，可回看工具状态与耗时。
@@ -475,8 +475,9 @@ test('streams a plain Claude answer in one stable bubble and keeps the stop cont
   await render()
   const [bubble] = publicBubbles()
   const row = bubble.closest('article[data-slot="message"]')!
-  const turn = row.closest('[data-slot="message-group"][data-stream-space]')!
-  expect(turn).not.toBeNull()
+  expect(row.closest('[data-stream-space]')).toBeNull()
+  expect(row.querySelector('.message-steps[data-speaking]')).not.toBeNull()
+  expect(row.querySelector('.message-activity')?.textContent).not.toContain('正在处理')
   expect(row.querySelector('[data-slot="message-avatar"]')).not.toBeNull()
   expect(row.querySelector('[data-slot="message-content"]')).not.toBeNull()
   expect(bubble.textContent).toBe('你')
@@ -492,7 +493,7 @@ test('streams a plain Claude answer in one stable bubble and keeps the stop cont
   expect(stepToggle()).toBeNull()
   expect(host.querySelector('[aria-label="停止本次执行"]')).toBeNull()
   expect(host.querySelectorAll('[data-reading-message-id="answer"]')).toHaveLength(1)
-  expect(bubble.closest('[data-stream-space]')).toBe(turn)
+  expect(bubble.closest('article')).toBe(row)
   await act(async () => root.render(null))
   await render()
   expect(host.querySelector('[data-stream-space]')).toBeNull()
@@ -598,7 +599,15 @@ test('keeps commentary and final text in chat and moves live steps into a turn-s
   await render()
   expect(publicBubbles().map(el => el.textContent)).toEqual([note])
   expect(stepToggle()?.getAttribute('aria-expanded')).toBe('false')
-  expect(stepToggle()?.textContent).toContain('正在运行命令')
+  expect(stepToggle()?.textContent).toBe('正在运行命令…')
+  const activity = stepToggle()?.closest('.message-activity')
+  expect(activity?.firstElementChild?.className).toBe('message-activity-avatar')
+  expect(activity?.querySelector('time')).toBeNull()
+  expect(activity?.closest('[data-stream-space]')).toBeNull()
+  const shell = fixture.evidence.at(-1)!
+  fixture.evidence = [...fixture.evidence.slice(0, -1), { ...shell, deferred: true, payload: { item: { name: 'Bash', input: { program: 'curl' } } } }]
+  await render()
+  expect(stepToggle()?.textContent).toBe('正在运行 curl…')
   expect(host.textContent).not.toContain('step-0')
   await toggleSteps()
   expect(host.textContent).toContain('step-0')

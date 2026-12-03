@@ -55,6 +55,22 @@ test('reads all public chat blocks and later changes without loading raw tool re
     expect(actions.items[0]?.payload).toMatchObject({ item: { input: { action: 'navigate' } } })
     expect(actions.items[1]?.payload).toMatchObject({ item: { input: { action: null } } })
     expect(JSON.stringify(actions.items)).not.toContain('private.example')
+
+    await store.write([row(111, 'activity.started', { item: { name: 'Read', input: {
+      type: 'read', filePath: '/workspace/SKILL.md', content: 'private contents',
+    } } }), clock(111)])
+    const read = await store.queryChatExecutionEvidence('run', actions.revision)
+    expect(read.items[0]?.payload).toMatchObject({ item: { name: 'Read', input: { file_path: '/workspace/SKILL.md' } } })
+    expect(JSON.stringify(read.items)).not.toContain('private contents')
+
+    const shell = (sequence: number, command: string) => row(sequence, 'activity.started', {
+      item: { name: 'Bash', input: { type: 'shell', command } },
+    })
+    await store.write([shell(112, 'curl https://private.example/'), shell(113, 'KEY=private-value python3 script.py'), clock(113)])
+    const commands = await store.queryChatExecutionEvidence('run', read.revision)
+    expect(commands.items[0]?.payload).toMatchObject({ item: { input: { program: 'curl' } } })
+    expect(commands.items[1]?.payload).toMatchObject({ item: { input: { program: null } } })
+    expect(JSON.stringify(commands.items)).not.toMatch(/private|script.py/)
   } finally {
     await store.close()
     await rm(directory, { recursive: true, force: true })
