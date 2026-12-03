@@ -650,15 +650,6 @@
 .trace-payload { padding-top:12px;margin-top:12px }
 .trace-payload summary,.trace-run-summary>summary { cursor:pointer;color:var(--muted-foreground);font-size:var(--text-ui-secondary) }
 .trace-payload pre { max-height:360px;overflow:auto;white-space:pre-wrap;overflow-wrap:anywhere;font-size:var(--text-ui-caption);line-height:1.6;margin:10px 0 }
-[data-slot="claude-trace-dialog"] .trace-axis {
-  display:flex;justify-content:space-between;margin:0 72px 0 calc(50% - 16px);padding-bottom:4px;
-  color:var(--muted-foreground);font-size:var(--text-ui-tiny);font-variant-numeric:tabular-nums
-}
-[data-slot="claude-trace-dialog"] .trace-node { display:grid;grid-template-columns:minmax(0,1fr) minmax(32px,1fr) 60px;width:100% }
-[data-slot="claude-trace-dialog"] .trace-node-name { text-align:left }
-[data-slot="claude-trace-dialog"] .trace-bar-track { height:7px }
-[data-slot="claude-trace-dialog"] .trace-bar[data-point] { background:var(--muted-foreground) }
-[data-slot="claude-trace-dialog"] .trace-bar.is-error { background:var(--destructive) }
 .trace-run-summary { margin-top:24px;padding-top:16px }
 .trace-run-summary>.activity-round { margin-top:18px }
 .message-meta .trace-action { width:24px;height:24px;color:var(--muted-foreground) }

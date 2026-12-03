@@ -1,4 +1,5 @@
 /*
+ * [OUTPUT]: 正文块按原始 ID 原位更新，发布回执与仍在路上的增量共用一个气泡。时间位于底部信息行最左侧。
  * [OUTPUT]: 运行中的动作在消息下方展开；结束后的步数、失败数与耗时打开同一轮的执行轨迹。
  * [INPUT]: Claude 的公开文本块、工具活动与已发布的聊天消息。
  * [OUTPUT]: 逐块显示消息，默认收起工具，并在同一入口呈现当前动作或完成时的步数与时长。
@@ -114,20 +115,19 @@ export function ClaudeReplyFeed({ api, run, active, cache, stop, finalReply, pub
   // An explicit send_message can publish its block before Claude continues speaking.
   const matchesPublished = (event: ExecutionEvidence) => published && (preview(event).trim() === published
     || (longMatch?.id === event.id && longMatch.revision === event.revision && longMatch.text === published))
-  const earlierPublished = finalReply && !(latest && matchesPublished(latest))
-    ? [...texts.slice(0, -1)].reverse().find(matchesPublished)?.id : undefined
-  const latestReply = earlierPublished ? undefined : finalReply
+  // The message snapshot and evidence subscription can deliver the same final block in either order.
+  const exactMatch = published ? [...texts].reverse().find(matchesPublished) : undefined
+  const tail = preview(latest).trim()
+  const lastIsGrowingReply = latest && published && tail && published.startsWith(tail)
+    && latest.sequence >= (tools.at(-1)?.sequence ?? 0)
+  const publishedBlock = exactMatch || (lastIsGrowingReply ? latest : undefined)
   const bubbles = <div className="flex min-w-0 max-w-full flex-col items-start gap-2">
-    {texts.slice(0, -1).map(event => <ExecutionNarration key={event.id} api={api} run={run} evidence={event}
-      preview={preview(event)} onBodyReady={matchBody} renderText={text => event.id === earlierPublished
-        ? <Bubble published>{finalReply}</Bubble> : showText(text) ? <Bubble><Markdown>{text}</Markdown></Bubble> : null} />)}
-    <ExecutionNarration key="latest" api={api} run={run} evidence={latest} preview={preview(latest)} onBodyReady={matchBody} renderText={text => {
-      const show = showText(text)
-      return <>
-        {show && latestReply && <Bubble key="commentary"><Markdown>{text}</Markdown></Bubble>}
-        {(latestReply || show) && <Bubble key="reply" published={Boolean(latestReply)}>{latestReply || <Markdown>{text}</Markdown>}</Bubble>}
-      </>
-    }} />
+    {texts.map(event => <ExecutionNarration key={event.id} api={api} run={run} evidence={event}
+      preview={preview(event)} onBodyReady={matchBody} renderText={text => {
+        if (event === publishedBlock) return <Bubble published>{finalReply}</Bubble>
+        return showText(text) ? <Bubble><Markdown>{text}</Markdown></Bubble> : null
+      }} />)}
+    {finalReply && !publishedBlock && <Bubble published>{finalReply}</Bubble>}
   </div>
   return <ExecutionContentContext value={cache}><div ref={root} className="min-w-0">
     {renderMessage ? renderMessage(bubbles, !live && tools.length > 0 ? openTrace : undefined) : <div className="message-content">{bubbles}</div>}
@@ -135,6 +135,7 @@ export function ClaudeReplyFeed({ api, run, active, cache, stop, finalReply, pub
     {run.error && <details className="text-xs text-muted-foreground"><summary>错误详情</summary><pre className="whitespace-pre-wrap break-words">{run.error}</pre></details>}
     <div className="message-steps" data-live={live || undefined}>
       {(timestamp || hasStatus) && <div className="message-meta message-meta-bottom" data-slot={hasStatus ? 'claude-steps-status' : undefined}>
+        {timestamp}
         {live && activityAvatar && <span className="message-activity-avatar">{activityAvatar}</span>}
         {tools.length > 0 ? <button type="button"
           aria-haspopup={live ? undefined : 'dialog'} aria-expanded={live ? expanded : undefined}
@@ -149,7 +150,6 @@ export function ClaudeReplyFeed({ api, run, active, cache, stop, finalReply, pub
           <ChevronRight aria-hidden="true" className={expanded ? 'size-3 shrink-0 rotate-90' : 'size-3 shrink-0'} />
         </button> : state && <span role="status">{state}</span>}
         {stop}
-        {timestamp}
       </div>}
       {expanded && <LiveSteps id={listId} api={api} run={run} tools={tools} />}
       {!live && trace?.runId === run.id && <ClaudeTraceDialog api={api} run={run} tools={tools} open={trace.open && active}

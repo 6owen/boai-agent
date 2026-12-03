@@ -1,5 +1,6 @@
 // @vitest-environment jsdom
 /*
+ * [OUTPUT]: 时间排在步骤左侧，同一条流式消息在终稿先到或切换分页时保留气泡节点。
  * [OUTPUT]: Claude 运行时展开实时步骤，结束后从底部摘要或消息工具栏打开同一轮轨迹，关闭后焦点回到原按钮。
  * [OUTPUT]: Claude 公开说明和终稿分泡，当前活动与历史步骤默认收起，可回看工具状态与耗时。
  * [OUTPUT]: 普通 Claude 会话的投递确认先于原生接收回执，不依赖助手正文。
@@ -27,6 +28,7 @@
 import { act, createElement, useRef, type ComponentProps } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
 import { beforeEach, afterEach, expect, test, vi } from 'vitest'
+import { useClaudeReplyEvidence } from '../apps/electron/src/renderer/components/detail-panel/use-claude-reply-evidence'
 import { ChatView } from '../apps/electron/src/renderer/pages/conversations/-components/chat-view'
 import type { ExecutionEvidence } from '../packages/shared/src/domain/execution'
 import type { AgentRun } from '../packages/shared/src/domain'
@@ -42,7 +44,7 @@ vi.mock('../apps/electron/src/renderer/components/detail-panel/useExecutionWindo
 }))
 
 vi.mock('../apps/electron/src/renderer/components/detail-panel/use-claude-reply-evidence', () => ({
-  useClaudeReplyEvidence: () => ({ root: useRef(null), events: fixture.evidence, loading: false, error: '', retry: () => {} }),
+  useClaudeReplyEvidence: vi.fn(() => ({ root: useRef(null), events: fixture.evidence, error: '', retry: () => {} })),
 }))
 
 const run: AgentRun = { id: 'run', agentId: 'employee', agentName: '员工', phase: 'execution', responseKind: 'task', conversationId: 'chat', triggerMessageId: 'question', messageId: 'answer', status: 'running', createdAt: '2026-10-16T00:00:00Z', toolEvents: [] }
@@ -486,6 +488,82 @@ test('streams a plain Claude answer in one stable bubble and keeps the stop cont
   expect(host.querySelectorAll('[data-reading-message-id="answer"]')).toHaveLength(1)
 })
 
+test('keeps both streamed bubbles in place when the published reply arrives before the final evidence update', async () => {
+  const current = { ...claude, hasPublicExecutionSteps: true }
+  setClaudeView(current)
+  const note = { ...textEvent('我先查一下。', 1), id: 'note' }
+  const partial = { ...textEvent('今天南京', 3), id: 'final', sequence: 3 }
+  const complete = '今天南京多云。'
+  fixture.evidence = [note, toolActivity('open-weather', 'completed', 2)]
+  await render()
+  const [firstBubble] = publicBubbles()
+  fixture.evidence = [...fixture.evidence, partial]
+  await render()
+  const [, lastBubble] = publicBubbles()
+  expect(publicBubbles()[0]).toBe(firstBubble)
+  setClaudeView({ ...current, status: 'completed' }, complete)
+  await render()
+  for (const phase of ['publication', 'final evidence']) {
+    if (phase === 'final evidence') {
+      fixture.evidence = [note, fixture.evidence[1], { ...partial, payload: { text: complete }, revision: 4 }]
+      await render()
+    }
+    const bubbles = publicBubbles()
+    expect(bubbles.map(el => el.textContent)).toEqual(['我先查一下。', complete])
+    expect(bubbles[0]).toBe(firstBubble)
+    expect(bubbles[1]).toBe(lastBubble)
+  }
+})
+
+test('keeps the visible inline reply while its next revision is being read from paged evidence', async () => {
+  const actual = await vi.importActual<typeof import('../apps/electron/src/renderer/components/detail-panel/use-claude-reply-evidence')>('../apps/electron/src/renderer/components/detail-panel/use-claude-reply-evidence')
+  const hook = vi.mocked(useClaudeReplyEvidence)
+  const original = hook.getMockImplementation()!
+  hook.mockImplementation(actual.useClaudeReplyEvidence)
+  try {
+    const inline = textEvent('已经显示的段落。', 1)
+    const text = '已经显示的段落。新段落。'
+    const full = textEvent(text, 2)
+    let record = inline
+    let notify: Parameters<LoadedChatProps['api']['subscribe']>[0] | undefined
+    let finishRead!: (value: { content: string; revision: number }) => void
+    const pendingPage = new Promise(resolve => { finishRead = resolve })
+    const request = vi.fn(async (method: string) => {
+      if (method === 'getExecutionContent') return pendingPage
+      if (method === 'listExecutionEvidence') return { items: [record], revision: record.revision }
+      return []
+    })
+    props = { ...props, api: { ...props.api, request: request as typeof props.api.request, subscribe: listener => {
+      notify = listener
+      return () => {}
+    } } }
+    setClaudeView(claude)
+    await render()
+    const [bubble] = publicBubbles()
+    expect(bubble.textContent).toBe('已经显示的段落。')
+    record = { ...full, deferred: true, payload: {} }
+    vi.useFakeTimers()
+    try {
+      await act(async () => {
+        notify?.({ type: 'changed', conversationId: claude.conversationId })
+        await vi.advanceTimersByTimeAsync(101)
+      })
+    } finally { vi.useRealTimers() }
+    expect(request).toHaveBeenCalledWith('getExecutionContent', expect.objectContaining({ evidenceId: full.id }))
+    expect(publicBubbles()[0]).toBe(bubble)
+    expect(bubble.textContent).toBe('已经显示的段落。')
+    setClaudeView({ ...claude, status: 'completed' }, text)
+    await render()
+    expect(publicBubbles()).toHaveLength(1)
+    expect(publicBubbles()[0]).toBe(bubble)
+    expect(bubble.textContent).toBe(text)
+    await act(async () => finishRead({ content: JSON.stringify(full), revision: 2 }))
+    expect(publicBubbles()).toHaveLength(1)
+    expect(publicBubbles()[0]).toBe(bubble)
+    expect(bubble.textContent).toBe(text)
+  } finally { hook.mockImplementation(original) }
+})
+
 const traceDialog = () => document.querySelector<HTMLElement>('[data-slot="claude-trace-dialog"][role="dialog"]')
 const pressEscape = async (element: Element) => {
   await act(async () => element.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true })))
@@ -540,6 +618,7 @@ test('keeps commentary and final text in chat and moves live steps into a turn-s
     const footer = stepToggle()!
     const meta = footer.closest('.message-meta')
     expect(meta).toBe(footer.closest('[data-slot="claude-steps-status"]'))
+    expect(meta?.firstElementChild?.tagName).toBe('TIME')
     expect(meta?.querySelector('time')?.dateTime).toBe(completed.createdAt)
     expect(meta?.closest('.message-card')).toBeNull()
     expect(host.querySelector('[data-slot="claude-steps-list"]')).toBeNull()
@@ -555,19 +634,22 @@ test('keeps commentary and final text in chat and moves live steps into a turn-s
     const dialog = traceDialog()!
     expect(dialog.getAttribute('data-run-id')).toBe(current.id)
     const toolIds = [...firstTools.map(event => event.id), 'open-weather', 'read-weather']
-    const rows = [...dialog.querySelectorAll<HTMLElement>('.trace-row[data-node-id]')]
+    const waterfall = dialog.querySelector('[data-slot="trace-waterfall"]')!
+    expect(waterfall.textContent).toContain('32000ms')
+    const rows = [...waterfall.querySelectorAll<HTMLElement>('[data-node-id]')]
     const toolRows = rows.filter(row => toolIds.includes(row.dataset.nodeId ?? ''))
     expect(toolRows.map(row => row.dataset.nodeId)).toEqual(toolIds)
     expect(toolRows.filter(row => row.dataset.status === 'completed')).toHaveLength(6)
-    expect(toolRows[0].querySelector('.trace-duration')?.textContent).toBe('500 ms')
-    expect(toolRows[1].querySelector('.trace-duration')?.textContent).toBe('—')
+    expect(toolRows[0].querySelector('[data-slot="trace-duration"]')?.textContent).toBe('500')
+    expect(toolRows[1].querySelector('[data-slot="trace-duration"]')?.textContent).toBe('—')
     const failed = toolRows.find(row => row.dataset.status === 'failed')!
     expect(failed.dataset.nodeId).toBe(fullFailure.id)
     expect(document.body.textContent).not.toContain('私有模型思考')
     expect(host.textContent?.match(new RegExp(answer, 'g'))).toHaveLength(1)
     if (phase === 'completed') {
       expect(fetchContent.mock.calls.filter(([method]) => method === 'getExecutionContent')).toHaveLength(0)
-      await act(async () => failed.querySelector<HTMLButtonElement>('button[aria-label^="查看节点"]')!.click())
+      expect(failed.getAttribute('role')).toBe('button')
+      await act(async () => failed.click())
       expect(fetchContent).toHaveBeenCalledWith('getExecutionContent', {
         conversationId: current.conversationId, runId: current.id, evidenceId: fullFailure.id, offset: 0,
       })
@@ -575,6 +657,13 @@ test('keeps commentary and final text in chat and moves live steps into a turn-s
       expect(detail.textContent).toContain('weather endpoint unavailable')
       await pressEscape(detail)
       expect(traceDialog()).toBe(dialog)
+      const rootRow = rows[0]
+      for (const label of ['收起子步骤', '展开子步骤']) {
+        await act(async () => rootRow.click())
+        const toggle = [...document.querySelectorAll<HTMLButtonElement>('[aria-label="节点详情"] button')].find(button => button.textContent === label)!
+        await act(async () => toggle.click())
+        expect(waterfall.querySelectorAll('[data-node-id]')).toHaveLength(label === '收起子步骤' ? 1 : rows.length)
+      }
     }
     await pressEscape(dialog)
     // The shared dialog retains the closing portal through its exit transition.
@@ -616,7 +705,7 @@ test.each(['failed', 'cancelled', 'interrupted'] as const)('retains public comme
   await toggleSteps()
   const dialog = traceDialog()!
   for (const [id, outcome] of [['first', 'completed'], ['second', 'stopped'], ['third', 'failed']]) {
-    expect(dialog.querySelector(`.trace-row[data-node-id="${id}"]`)?.getAttribute('data-status')).toBe(outcome)
+    expect(dialog.querySelector(`[data-slot="trace-waterfall"] [data-node-id="${id}"]`)?.getAttribute('data-status')).toBe(outcome)
   }
 })
 
