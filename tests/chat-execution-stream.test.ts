@@ -1,5 +1,6 @@
 // @vitest-environment jsdom
 /*
+ * [OUTPUT]: Claude 当前轮获得流式输出空间，短答完成时保持，重开历史恢复自然高度。
  * [OUTPUT]: 时间排在步骤左侧，同一条流式消息在终稿先到或切换分页时保留气泡节点。
  * [OUTPUT]: Claude 运行时展开实时步骤，结束后从底部摘要或消息工具栏打开同一轮轨迹，关闭后焦点回到原按钮。
  * [OUTPUT]: Claude 公开说明和终稿分泡，当前活动与历史步骤默认收起，可回看工具状态与耗时。
@@ -473,6 +474,11 @@ test('streams a plain Claude answer in one stable bubble and keeps the stop cont
   fixture.evidence = [...fixture.evidence, { ...textEvent('你', 1), id: 'word' }]
   await render()
   const [bubble] = publicBubbles()
+  const row = bubble.closest('article[data-slot="message"]')!
+  const turn = row.closest('[data-slot="message-group"][data-stream-space]')!
+  expect(turn).not.toBeNull()
+  expect(row.querySelector('[data-slot="message-avatar"]')).not.toBeNull()
+  expect(row.querySelector('[data-slot="message-content"]')).not.toBeNull()
   expect(bubble.textContent).toBe('你')
   expect(host.querySelector('[aria-label="停止本次执行"]')).not.toBeNull()
   fixture.evidence = [{ ...textEvent('你好！', 2), id: 'word' }]
@@ -486,6 +492,11 @@ test('streams a plain Claude answer in one stable bubble and keeps the stop cont
   expect(stepToggle()).toBeNull()
   expect(host.querySelector('[aria-label="停止本次执行"]')).toBeNull()
   expect(host.querySelectorAll('[data-reading-message-id="answer"]')).toHaveLength(1)
+  expect(bubble.closest('[data-stream-space]')).toBe(turn)
+  await act(async () => root.render(null))
+  await render()
+  expect(host.querySelector('[data-stream-space]')).toBeNull()
+  expect(publicBubbles()[0].textContent).toBe('你好！')
 })
 
 test('keeps both streamed bubbles in place when the published reply arrives before the final evidence update', async () => {

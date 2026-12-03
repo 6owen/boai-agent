@@ -1,4 +1,5 @@
 /*
+ * [OUTPUT]: 当前 Claude 回复留出向下增长的空间，头像和工具栏跟随实际正文高度。
  * [OUTPUT]: 实时动作常显；完成的执行轨迹入口随鼠标或键盘焦点出现，触屏常显。
  * [OUTPUT]: 消息头像底对齐；Claude 步骤使用气泡下方的绝对定位元信息。
  * [OUTPUT]: 分段 Claude 回复的消息操作栏对齐已发布正文，查看过程说明或步骤时收起。
@@ -31,7 +32,10 @@
 .chat-panel .chat-title { font-size:var(--text-ui-emphasis);font-weight:600 }
 /* Keep the shared 16px overlap so messages fade beneath the floating heading. */
 .messages-scroll-area { flex:1;min-width:0;min-height:0;margin-top:36px;overflow:hidden }
-.chat-panel .messages { margin-top:0;padding:40px 28px 16px }
+/* Reserve the visible content area for the newest turn. Text, hover targets and
+   reading anchors keep their natural height as the reply fills the space. */
+.chat-stream-turn { min-block-size:max(0px,calc(100cqh - 2rem)) }
+.chat-panel .messages { container:chat-transcript / size;margin-top:0;padding:40px 28px 16px }
 .chat-panel .message-row { max-width:var(--content-width);--message-avatar-gap:12px;gap:var(--message-avatar-gap);margin-bottom:24px;justify-content:flex-start }
 .chat-panel .message-row .message-avatar { display:block;flex:none;margin-top:auto;padding-top:0 }
 .chat-panel .message-row .avatar { width:32px;height:32px;border-radius:var(--radius-md);box-shadow:none }
@@ -85,7 +89,8 @@
 .chat-panel .message-bubble :is(p,ul,ol) { margin-top:0;margin-bottom:10px }
 .chat-panel .message-bubble>:last-child { margin-bottom:0 }
 .chat-panel .message-bubble :is(h1,h2,h3) { margin:14px 0 6px;font-size:var(--text-content-lead);line-height:1.6 }
-.chat-panel .message-row:has(+ .message-continuation) { margin-bottom:8px }
+.chat-panel .message-row:has(+ .message-continuation),
+.chat-panel [data-slot="message-group"]:has(+ [data-slot="message-group"] > .message-continuation:first-child) > .message-row:last-child { margin-bottom:8px }
 .chat-panel .message-continuation .message-avatar { visibility:hidden }
 .chat-panel .message-continuation .message-meta { height:0;min-height:0;margin:0;position:relative;overflow:visible }
 .chat-panel .message-continuation .message-meta>:is(strong,.message-author,time) { display:none }
@@ -102,7 +107,6 @@
   }
 }
 .chat-panel .message-row.message-continuation .message-meta-bottom time { display:inline }
-.chat-panel .message-avatar[data-live-placeholder] { width:32px }
 .chat-panel .message-activity-avatar { position:absolute;inset-inline-end:calc(100% + var(--message-avatar-gap));top:50%;transform:translateY(-50%) }
 .chat-panel .message-steps[data-live] { margin-top:8px;min-height:32px }
 .chat-panel .message-steps:has([data-slot="claude-steps-list"]) { padding-top:calc(var(--steps-line) + 4px) }

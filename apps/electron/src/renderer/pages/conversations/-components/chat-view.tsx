@@ -1,4 +1,5 @@
 /*
+ * [OUTPUT]: 聊天行使用共享 shadcn Message，Claude 流式回复先向下填充本轮留白，超出后跟随输出。
  * [OUTPUT]: Claude 执行期间头像跟随实时动作，结束后与最终气泡底部对齐。
  * [OUTPUT]: Claude 私聊的时间和步骤共用气泡下方的消息元信息行。
  * [OUTPUT]: Claude 执行中分别展示每次公开说明，沿最后一个气泡接收带引用的持久回复。
@@ -96,6 +97,8 @@
  * [PROTOCOL]: 一旦本文件变化，必须同步更新 Header，并上浮检查所属目录 .folder.md。
  */
 import { useStickToBottom } from 'use-stick-to-bottom'
+import { useReducedMotion } from 'motion/react'
+import { Message as ChatMessage, MessageAvatar, MessageContent, MessageGroup } from '@/components/ui/message'
 import { channelDeliveryDescription, useChannelDeliveries } from './channel-message-status'
 import { IllustratedEmpty } from '@/components/common/illustrated-empty'
 import { UserInfoPopover } from './user-info-popover'
@@ -234,7 +237,10 @@ function ChatHistory({ historyHeader, api, onTasks, onEmployeeTask, onCreateTask
   const latestPage = useRef(!restoreAnchor && !focusMessage), beforeLatestPage = useRef(false), lastScrollTop = useRef(0), pageRequests = useRef({ before: '', after: '' }), touchY = useRef<number | undefined>(undefined)
   const followRequest = useRef(0), pendingLatest = useRef(false), activeRef = useRef(pageActive)
   const visualAnchor = useRef<{ attribute: string; id: string; offset: number } | undefined>(undefined)
-  const { scrollRef: stickyScrollRef, contentRef, scrollToBottom, stopScroll, state: stickyState, isAtBottom, escapedFromLock } = useStickToBottom({ initial: !restoreAnchor && !focusMessage ? 'instant' : false, resize: 'instant' })
+  const reducedMotion = useReducedMotion()
+  const activeRuns = detail.runs.filter(run => ['queued','running','waiting_approval'].includes(run.status))
+  const streamingClaude = !group && activeRuns.some(run => isClaudeChatReply(run, conversation))
+  const { scrollRef: stickyScrollRef, contentRef, scrollToBottom, stopScroll, state: stickyState, isAtBottom, escapedFromLock } = useStickToBottom({ initial: !restoreAnchor && !focusMessage ? 'instant' : false, resize: streamingClaude && !reducedMotion ? 'smooth' : 'instant' })
   const setScrollRef = useCallback((element: HTMLDivElement | null) => { scrollRef.current = element; stickyScrollRef(element) }, [stickyScrollRef])
   following.current = pageActive && latestPage.current && stickyState.isAtBottom
   activeRef.current = pageActive
@@ -246,7 +252,6 @@ function ChatHistory({ historyHeader, api, onTasks, onEmployeeTask, onCreateTask
   const reading = useConversationReading({ api, active: pageActive, view: detail, root: scrollRef, following, onReading, onLocation })
   const approvals = snapshot.approvals.filter(a => a.conversationId === conversation.id)
   const displayedLiveRuns = useRef(new Set<string>())
-  const activeRuns = detail.runs.filter(run => ['queued','running','waiting_approval'].includes(run.status))
   for (const run of activeRuns) displayedLiveRuns.current.add(run.id)
   const failedRuns = detail.runs.filter(run => run.phase === 'execution' && ['failed', 'cancelled', 'interrupted'].includes(run.status))
   const failedAnchor = (run: typeof failedRuns[number]) => detail.messages.some(message => message.id === run.triggerMessageId) ? run.triggerMessageId : run.messageId
@@ -281,6 +286,28 @@ function ChatHistory({ historyHeader, api, onTasks, onEmployeeTask, onCreateTask
   const claudeChatRuns = detail.runs.filter(run => isClaudeChatReply(run, conversation))
   const claudeReplies = new Map(claudeChatRuns.filter(run => previewsByMessage.has(run.messageId)
     || run.status === 'completed').map(run => [run.messageId, run]))
+  function groupTurns(rows: ReactNode[]) {
+    if (group || channel || conversation.employeeTaskId || conversation.purpose === 'automation') return rows
+    const turns: { id: string; content: ReactNode[] }[] = []
+    for (const [index, row] of messageRows.entries()) {
+      let turn = turns.at(-1)
+      if (!turn || row.message?.senderType === 'user') {
+        // A paged window can start in the middle of a Claude turn.
+        const id = claudeReplies.get(row.item.messageId)?.triggerMessageId ?? row.item.messageId
+        turn = { id, content: [] }
+        turns.push(turn)
+      }
+      turn.content.push(rows[index])
+    }
+    const tail = messageRows.at(-1)?.message
+    const seenClaude = tail?.senderType === 'user'
+      ? claudeChatRuns.some(run => displayedLiveRuns.current.has(run.id))
+      : !!tail?.runId && claudeReplies.has(tail.id) && displayedLiveRuns.current.has(tail.runId)
+    return turns.map((turn, index) => {
+      const reserve = index === turns.length - 1 && seenClaude && (latestPage.current || !pageEdges.after)
+      return <MessageGroup key={turn.id} data-stream-space={reserve || undefined} className={reserve ? 'chat-stream-turn flow-root' : 'contents'}>{turn.content}</MessageGroup>
+    })
+  }
   const renderedClaudeRuns = new Set(messageRows.flatMap(({ message }) => {
     const run = message?.senderType === 'agent' && claudeReplies.get(message.id)
     return run && run.id === message.runId ? [run.id] : []
@@ -448,7 +475,8 @@ function ChatHistory({ historyHeader, api, onTasks, onEmployeeTask, onCreateTask
         if (el.scrollTop > READING_UI_LIMITS.historyPrefetchDistance) pageRequests.current.before = ''
         if (bottom > READING_UI_LIMITS.historyPrefetchDistance) pageRequests.current.after = ''
         following.current = latestPage.current && stickyState.isAtBottom
-        onScrollPosition(el.scrollTop); captureAnchor(el)
+        onScrollPosition(el.scrollTop)
+        if (!following.current) captureAnchor(el)
         onLocation(localAnchor.current?.messageId, following.current, localAnchor.current?.offset)
         if (!following.current && delta < 0) loadAtEdge('before')
         else if (!following.current && delta > 0) loadAtEdge('after')
@@ -461,7 +489,7 @@ function ChatHistory({ historyHeader, api, onTasks, onEmployeeTask, onCreateTask
       {reading.error && <><Banner>{reading.error}</Banner><Button variant="link" size="sm" onClick={() => void reading.check()}>核对阅读状态</Button></>}
       {historyHeader}
       {!historyHeader && !messageRows.length && !executionRuns.length && !mirrors.length && (channel ? <IllustratedEmpty kind="conversations" title="暂无渠道消息" /> : <div className="chat-empty"><div className="avatar-stack">{members.map(a => <Avatar key={a.id} name={a.name} seed={a.id} avatar={a.avatar} color={a.color} />)}</div><h2>{conversation.kind === 'group' ? '同事们已在这里' : `与${members[0]?.name ?? '数字员工'}聊一聊`}</h2><p>{conversation.kind === 'group' ? '直接开始交流。每位员工会根据自己的角色判断是否回应。' : '从日常交流到具体工作，都可以直接提出。'}</p></div>)}
-      {messageRows.map(({ item, message, preview }, index) => {
+      {groupTurns(messageRows.map(({ item, message, preview }, index) => {
         if (!message) return <article key={item.messageId} id={`message-${item.messageId}`} data-reading-message-id={item.messageId} className={focusMessage?.id === item.messageId ? 'message-target' : undefined} tabIndex={-1}>
           <Banner>{item.reason ?? '这条内容已被清理或不可用。'}</Banner>
           {(detail.materials ?? []).filter(material => material.messageId === item.messageId && ['ready', 'unavailable'].includes(material.status)).map(material => <Button key={material.id} variant="link" size="sm" aria-label={`核对材料 ${materialDisplayName(material.name)}`} onClick={() => onPreviewMaterial(material)}>核对材料：{materialDisplayName(material.name)}</Button>)}
@@ -519,9 +547,10 @@ function ChatHistory({ historyHeader, api, onTasks, onEmployeeTask, onCreateTask
           </>
           return useCard ? <MessageCard message={message} provisional={preview} separateBubbles={Boolean(claudeRun)} attachments={hasFile && attachments} separateAttachments={Boolean(showBubble || message.replyToMessageId)} profile={snapshot.userProfile} receipt={!group && isPersonalMessage(message) ? <MessageReceipt runs={sourceRuns} steering={message.nativeSteering} /> : undefined} onReply={() => quote(message.id)} onTrace={openTrace ?? (() => onTrace(message))} onCreateTask={onCreateTask && message.senderType === 'user' && !message.employeeTaskId && !message.automationPublication && !message.origin ? () => onCreateTask(message) : undefined} onTask={message.employeeTaskId && onEmployeeTask ? () => onEmployeeTask(message.employeeTaskId!) : onTasks && (message.automationPublication || message.origin?.kind === 'automation') ? () => onTasks(message.automationPublication?.occurrenceId ?? (message.origin?.kind === 'automation' ? message.origin.occurrenceId : undefined)) : undefined} onPublish={channel && !historicalChannel && message.senderType === 'agent' && message.status === 'completed' && onPublish ? () => onPublish(message) : undefined} publishDisabled={busy || receipts.some(delivery => ['sent', 'sending'].includes(delivery.status))} publishDescription={channelDeliveryDescription(receipts)}>{body}</MessageCard> : <>{body}{hasFile && attachments}</>
         }
-        return <Fragment key={message.id}><article className={`message-row ${message.senderType}${continued ? ' message-continuation' : ''}${focusMessage?.id === message.id ? ' message-target' : ''}`} aria-label={`${sender} ${timeText(message.createdAt)}`} tabIndex={-1} key={message.id} id={preview ? undefined : `message-${message.id}`} data-reading-message-id={preview ? undefined : message.id}>
-          <div className="message-avatar" data-live-placeholder={liveClaude || undefined}>{!liveClaude && avatar}</div>
-          <div className="message-main">
+        return <Fragment key={message.id}><ChatMessage as="article" align={message.senderType === 'user' ? 'end' : 'start'}
+          className={`message-row gap-[var(--message-avatar-gap)] ${message.senderType}${continued ? ' message-continuation' : ''}${focusMessage?.id === message.id ? ' message-target' : ''}`} aria-label={`${sender} ${timeText(message.createdAt)}`} tabIndex={-1} key={message.id} id={preview ? undefined : `message-${message.id}`} data-reading-message-id={preview ? undefined : message.id}>
+          <MessageAvatar className="message-avatar w-[32px] min-w-0 overflow-visible rounded-none bg-transparent" data-live-placeholder={liveClaude || undefined}>{!liveClaude && avatar}</MessageAvatar>
+          <MessageContent className="message-main block w-auto">
             {(group || !claudeRun) && <div className={`message-meta${!group ? ' message-meta-direct' : ''}`}>
               {group && <>
               {canMention ? <Button variant="ghost" size="content" className="message-author" aria-label={`提及 ${sender}`} onClick={() => mention(agent!.id)}><span className="message-author-at" aria-hidden="true">@</span><strong>{sender}</strong></Button> : <strong>{sender}</strong>}
@@ -536,13 +565,13 @@ function ChatHistory({ historyHeader, api, onTasks, onEmployeeTask, onCreateTask
             {interruptedTurn && <div role="status" className="field-hint" data-interrupted-turn-id={interruptedTurn.id}><span>该轮处理已中断，已有回复和成果保留；未自动重新执行。</span><Button variant="link" size="sm" onClick={() => onTrace(message)}>查看执行过程</Button></div>}
             {!interruptedTurn && message.senderType === 'user' && detail.runs.filter(run => run.triggerMessageId === message.id && run.phase === 'decision' && ['failed', 'interrupted'].includes(run.status) && !detail.runs.some(next => next.triggerMessageId === message.id && next.agentId === run.agentId && next.phase === run.phase && next.createdAt > run.createdAt)).map(run => <div key={run.id} role="status" className="field-hint"><span>{run.agentName}：{run.error ? failureSummary(run.error) : '处理已中断，请查看执行过程。'}</span></div>)}
             {attachedApprovals.map(approval => <ApprovalCard key={approval.id} approval={approval} busy={busy || !pageActive} onApprove={onApprove} />)}
-          </div>
-        </article>
+          </MessageContent>
+        </ChatMessage>
         {failedRunsFor(message.id).map(run => executionCard(run))}
         {attachedMirrors.map(mirror => executionCard(mirror.run))}
         {onOpenCatalog && catalogByMessage.has(message.id) && <CatalogResults items={catalogByMessage.get(message.id)!} agent={snapshot.agents.find(isCoreAgent)} onOpen={onOpenCatalog} />}
         </Fragment>
-      })}
+      }))}
       {isCoreConversation(conversation) && <CoreTeamResults api={api} detail={detail} snapshot={snapshot} active={pageActive} busy={busy} onGroup={onTeamGroup} />}
       {isCoreConversation(conversation) && <CoreCollaborationResults api={api} conversationId={conversation.id} snapshot={snapshot} active={pageActive} busy={busy} onGroup={onTeamGroup} onAgent={onConfigureAgent} />}
       {executionRuns.map(run => executionCard(run))}
