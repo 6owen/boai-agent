@@ -1,4 +1,5 @@
 /*
+ * [OUTPUT]: Claude 的步骤和消息时间显示在同一元信息行。
  * [OUTPUT]: Claude 的公开回复与执行步骤共用一处实时状态、展开和停止入口。
  * [OUTPUT]: Claude 会话提交回执可在员工首次输出前显示。
  * [OUTPUT]: Claude 回复气泡直接消费同一次执行的公开步骤，等待和批准沿原 Run 状态及停止入口。
@@ -74,18 +75,20 @@ export function isClaudeChatReply(run: AgentRun, conversation: Conversation) {
 }
 
 /** The provider owns the ordered public blocks. The message owns its final content. */
-export function ClaudeReplySteps({ api, run, active, publishedTexts, publishedReplyText, finalReply }: {
+export function ClaudeReplySteps({ api, run, active, publishedTexts, publishedReplyText, finalReply, timestamp, renderMessage }: {
   api: DesktopApi
   run: AgentRun
   active: boolean
   publishedTexts?: string[]
   publishedReplyText?: string
   finalReply?: ReactNode
+  timestamp?: ReactNode
+  renderMessage?(bubbles: ReactNode): ReactNode
 }) {
   const [cache] = useState(() => new ExecutionContentCache())
   const live = run.status === 'running' || run.status === 'waiting_approval'
   return <ClaudeReplyFeed api={api} run={run} active={active} cache={cache}
-    publishedTexts={publishedTexts} publishedReplyText={publishedReplyText} finalReply={finalReply}
+    publishedTexts={publishedTexts} publishedReplyText={publishedReplyText} finalReply={finalReply} timestamp={timestamp} renderMessage={renderMessage}
     stop={live && <ExecutionStopButton api={api} run={run} active={active} compact />} />
 }
 

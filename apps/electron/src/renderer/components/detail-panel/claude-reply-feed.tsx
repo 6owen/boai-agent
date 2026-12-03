@@ -1,4 +1,5 @@
 /*
+ * [OUTPUT]: 步骤入口和时间位于消息底部元信息中，展开详情随文排版。
  * [INPUT]: Claude 的公开文本块、工具活动与已发布的聊天消息。
  * [OUTPUT]: 逐块显示消息，默认收起工具，并在同一入口呈现当前动作或完成时的步数与时长。
  * [POS]: 普通 Claude 私聊的正文与执行过程。
@@ -77,8 +78,9 @@ function elapsed(run: AgentRun) {
   return Number.isFinite(duration) && duration >= 0 ? ` · ${Math.round(duration / 1000)} 秒` : ''
 }
 
-export function ClaudeReplyFeed({ api, run, active, cache, stop, finalReply, publishedReplyText, publishedTexts }: {
+export function ClaudeReplyFeed({ api, run, active, cache, stop, finalReply, publishedReplyText, publishedTexts, timestamp, renderMessage }: {
   api: DesktopApi; run: AgentRun; active: boolean; cache: ExecutionContentCache
+  timestamp?: ReactNode; renderMessage?(bubbles: ReactNode): ReactNode
   stop?: ReactNode; finalReply?: ReactNode; publishedReplyText?: string; publishedTexts?: string[]
 }) {
   const { root, events, error, retry } = useClaudeReplyEvidence(api, run, active)
@@ -101,6 +103,7 @@ export function ClaudeReplyFeed({ api, run, active, cache, stop, finalReply, pub
     : run.status === 'failed' ? '处理失败' : ['cancelled', 'interrupted'].includes(run.status) ? '已停止'
     : live ? (current ? `正在${toolLabel(current)}` : '正在处理') : undefined
   const summary = [state, tools.length ? `${tools.length} 个步骤${live ? '' : elapsed(run)}` : undefined].filter(Boolean).join(' · ')
+  const hasStatus = tools.length > 0 || Boolean(state)
   const canExpand = tools.length > 0 || live
   const latest = texts.at(-1)
   const preview = (event?: ExecutionEvidence) => String(record(event?.payload).text ?? '')
@@ -118,7 +121,7 @@ export function ClaudeReplyFeed({ api, run, active, cache, stop, finalReply, pub
   const earlierPublished = finalReply && !(latest && matchesPublished(latest))
     ? [...texts.slice(0, -1)].reverse().find(matchesPublished)?.id : undefined
   const latestReply = earlierPublished ? undefined : finalReply
-  return <ExecutionContentContext value={cache}><div ref={root} className="flex min-w-0 max-w-full flex-col items-start gap-2">
+  const bubbles = <div className="flex min-w-0 max-w-full flex-col items-start gap-2">
     {texts.slice(0, -1).map(event => <ExecutionNarration key={event.id} api={api} run={run} evidence={event}
       preview={preview(event)} onBodyReady={matchBody} renderText={text => event.id === earlierPublished
         ? <Bubble published>{finalReply}</Bubble> : showText(text) ? <Bubble><Markdown>{text}</Markdown></Bubble> : null} />)}
@@ -129,20 +132,26 @@ export function ClaudeReplyFeed({ api, run, active, cache, stop, finalReply, pub
         {(latestReply || show) && <Bubble key="reply" published={Boolean(latestReply)}>{latestReply || <Markdown>{text}</Markdown>}</Bubble>}
       </>
     }} />
-    {(tools.length > 0 || state) && <div className="flex min-w-0 max-w-full items-center gap-1 text-xs text-muted-foreground" data-slot="claude-steps-status">
-      {canExpand ? <button type="button" aria-expanded={expanded} aria-describedby={listId + "-summary"} aria-controls={expanded ? listId : undefined} aria-label={expanded ? '收起执行步骤' : '查看执行步骤'}
-        data-slot="claude-steps-toggle" onClick={() => setExpanded(value => !value)}
-        className="inline-flex min-w-0 items-center gap-1.5 rounded-md px-1 py-1 text-left text-muted-foreground hover:bg-accent hover:text-foreground focus-visible:outline-ring">
-        {live && run.status !== 'waiting_approval' && <LoaderCircle aria-hidden="true" className="size-3 shrink-0 motion-safe:animate-spin" />}
-        <span id={listId + "-summary"} className="truncate">{summary}</span><ChevronRight aria-hidden="true" className={expanded ? 'size-3 shrink-0 rotate-90' : 'size-3 shrink-0'} />
-      </button> : <span>{state}</span>}
-      {stop}
-    </div>}
-    {expanded && canExpand && <div id={listId} data-slot="claude-steps-list" role="region" aria-label="执行步骤" className="flex w-full min-w-0 flex-col gap-2 border-l border-border pl-3">
-      {tools.length === 0 && <span className="text-xs leading-relaxed text-muted-foreground">本次执行创建于 <time dateTime={run.createdAt}>{new Date(run.createdAt).toLocaleTimeString('zh-CN', { hour12: false })}</time></span>}
-      {tools.map(event => <ToolRow key={event.id} api={api} run={run} step={stepFor(event, run.id)} evidence={[event]} />)}
-    </div>}
+  </div>
+  return <ExecutionContentContext value={cache}><div ref={root} className="min-w-0">
+    {renderMessage ? renderMessage(bubbles) : <div className="message-content">{bubbles}</div>}
     {error && <Button variant="link" size="sm" title={error} onClick={retry}>步骤读取失败，重试</Button>}
     {run.error && <details className="text-xs text-muted-foreground"><summary>错误详情</summary><pre className="whitespace-pre-wrap break-words">{run.error}</pre></details>}
+    <div className="message-steps">
+      {(timestamp || hasStatus) && <div className="message-meta message-meta-bottom" data-slot={hasStatus ? 'claude-steps-status' : undefined}>
+        {canExpand ? <button type="button" aria-expanded={expanded} aria-describedby={listId + "-summary"} aria-controls={expanded ? listId : undefined} aria-label={expanded ? '收起执行步骤' : '查看执行步骤'}
+          data-slot="claude-steps-toggle" onClick={() => setExpanded(value => !value)}
+          className="inline-flex min-w-0 items-center gap-1 text-left hover:text-foreground focus-visible:outline-ring">
+          {live && run.status !== 'waiting_approval' && <LoaderCircle aria-hidden="true" className="size-3 shrink-0 motion-safe:animate-spin" />}
+          <span id={listId + "-summary"} className="truncate">{summary}</span><ChevronRight aria-hidden="true" className={expanded ? 'size-3 shrink-0 rotate-90' : 'size-3 shrink-0'} />
+        </button> : state && <span>{state}</span>}
+        {stop}
+        {timestamp}
+      </div>}
+      {expanded && canExpand && <div id={listId} data-slot="claude-steps-list" role="region" aria-label="执行步骤" className="message-content flex flex-col gap-2 border-l border-border pl-3">
+        {tools.length === 0 && <span className="text-xs leading-relaxed text-muted-foreground">本次执行创建于 <time dateTime={run.createdAt}>{new Date(run.createdAt).toLocaleTimeString('zh-CN', { hour12: false })}</time></span>}
+        {tools.map(event => <ToolRow key={event.id} api={api} run={run} step={stepFor(event, run.id)} evidence={[event]} />)}
+      </div>}
+    </div>
   </div></ExecutionContentContext>
 }
