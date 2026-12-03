@@ -1,4 +1,5 @@
 /*
+ * [OUTPUT]: 分段 Claude 回复的消息操作栏对齐已发布正文，查看过程说明或步骤时收起。
  * [OUTPUT]: 聊天状态头像在标题左侧居中，长标题保留截断，消息区沿用渐隐间距。
  * [OUTPUT]: 普通收发消息按内容适宽，宽面板上限80%，聊天面板至480px时上限90%。
  * [OUTPUT]: 带文件的消息分行排列，独立文件行与侧边操作栏顶对齐。
@@ -115,6 +116,17 @@
 .chat-panel .message-row:not(:has(.message-parts)):hover .message-tools,
 .chat-panel .message-parts > .message-content-space:hover .message-tools,
 .chat-panel .message-parts .message-tools:has(:focus-visible) { opacity:1;pointer-events:auto }
+/* Grouped replies keep one toolbar for the published message. */
+.chat-panel .message-content:has([data-published-reply]) { anchor-scope:--published-reply }
+.chat-panel [data-published-reply] { anchor-name:--published-reply }
+.chat-panel .message-content:has([data-published-reply])>.message-tools {
+  position-anchor:--published-reply;top:anchor(top);left:calc(anchor(right) + 8px)
+}
+.chat-panel .message-content[data-toolbar-placement=corner]:has([data-published-reply])>.message-tools { left:auto;right:anchor(right) }
+.chat-panel .message-content:has([data-published-reply]):has(.message-card:not([data-published-reply]):hover,[data-slot="claude-steps-status"]:hover,[data-slot="claude-steps-list"]:hover)>.message-tools:not(:focus-within) {
+  opacity:0;pointer-events:none
+}
+.chat-panel .message-content:has([data-published-reply])>.message-tools:focus-within { opacity:1;pointer-events:auto }
 .chat-panel .message-mention { display:inline;padding:1px 5px;border:0;border-radius:var(--radius-pill);background:var(--primary);color:var(--primary-foreground);font:inherit;white-space:nowrap;cursor:pointer }
 .chat-panel .message-reference-tag { vertical-align:baseline;margin:0 2px;cursor:text;user-select:text;box-decoration-break:clone }
 .chat-panel .message-mentions { margin-right:6px }

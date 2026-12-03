@@ -1,4 +1,5 @@
 /*
+ * [OUTPUT]: 分段公开回复可各自使用消息气泡，整条回复共用持久消息操作和表情。
  * [OUTPUT]: 回复预览复用正文卡布局，发布后开放消息工具条。
  * [OUTPUT]: 正文与文件分别按自身宽度定位操作栏，共用消息身份，回执和表情汇总显示一次。
  * [OUTPUT]: 消息工具栏提供设为员工任务或查看关联任务，原执行过程按钮保持。
@@ -47,6 +48,7 @@ type MessageCardProps = {
   children?: ReactNode
   attachments?: ReactNode
   receipt?: ReactNode
+  separateBubbles?: boolean
   provisional?: boolean
   onReply(): void
   onTrace(): void
@@ -65,7 +67,7 @@ export function MessageCard({ separateAttachments, children, attachments, receip
   </div>
 }
 
-function MessageCardPart({ message, provisional, profile = defaultUserProfile, children, attachments, receipt, showReactions = true, onReply, onTrace, onTask, onCreateTask, onPublish, publishDisabled, publishDescription }: MessageCardProps & { showReactions?: boolean }) {
+function MessageCardPart({ message, separateBubbles, provisional, profile = defaultUserProfile, children, attachments, receipt, showReactions = true, onReply, onTrace, onTask, onCreateTask, onPublish, publishDisabled, publishDescription }: MessageCardProps & { showReactions?: boolean }) {
   const sender = messageDisplayName(message, profile)
   const space = useRef<HTMLDivElement>(null), content = useRef<HTMLDivElement>(null), toolbar = useRef<HTMLDivElement>(null)
   const reactionTrigger = useRef<HTMLButtonElement>(null)
@@ -116,7 +118,7 @@ function MessageCardPart({ message, provisional, profile = defaultUserProfile, c
   const reactionsBar = showReactions && !!groups.length && <div className="message-reactions" aria-label="消息表情回应" aria-busy={busy}>{groups.map(({ emoji, label, names, selected }) => <Button variant="ghost" size="content" className="message-reaction" key={emoji} aria-label={`${selected ? '取消' : '添加'}${label}回应，${names}`} aria-pressed={selected} disabled={busy} focusableWhenDisabled onClick={() => react(emoji)}><span className="reaction-emoji" aria-hidden="true">{emoji}</span><span className="reaction-people">{names}</span></Button>)}</div>
   return <div className="message-content-space" ref={space}>
     <div className="message-content" ref={content} data-toolbar-placement={placement} data-with-files={attachments ? true : undefined}>
-      {children && <div className="message-card soft-card">
+      {children && <div className={separateBubbles ? "flex min-w-0 flex-col gap-2" : "message-card soft-card"}>
         {children}
         {!attachments && reactionsBar}
       </div>}

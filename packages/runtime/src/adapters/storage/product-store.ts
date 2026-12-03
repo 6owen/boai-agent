@@ -1,4 +1,5 @@
 /*
+ * [OUTPUT]: 聊天步骤投影按修订分页，工具详情按需读取。
  * [OUTPUT]: 独立任务队列按任务和会话读取原派发；历史通知按文本记录身份与既有顺序关联。
  * [OUTPUT]: 日志清理可按主键读完整或指定 ID 集，不反序列化员工和回执正文。
  * [OUTPUT]: 启动恢复按清理日志排序，实时读取所属讨论和浏览器屏障，不展开无关会话。
@@ -59,6 +60,7 @@ import { SEARCH_INDEX_CLOCK_COLLECTION, SEARCH_INDEX_CLOCK_ID, SEARCH_INDEX_COLL
 import { advanceWorkViewClock, conversationFilesSql, conversationFileQuerySchema, readWorkViewCursor, workViewQuerySchema, workViewsSql, workViewCursor, workViewTargetSql } from '../../modules/collaboration/work-view-sql'
 import { WORK_VIEW_LIMITS, type WorkViewQuery, type WorkViewPage, type WorkViewItem, type ConversationFileQuery, type ConversationFilePage, type ConversationFileItem } from '@boai/shared/domain/work-views'
 import type { WorkBudget, WorkItem, WorkWake } from '@boai/shared/domain/work'
+import type { ExecutionEvidence, ExecutionEvidencePage } from '@boai/shared/domain/execution'
 import type { EmployeeExecutionQuery, EmployeeExecutionSummary, ExecutionConfiguration } from '@boai/shared/domain/employee-executions'
 import { EMPLOYEE_EXECUTION_LIMITS } from '@boai/shared/domain/employee-executions'
 import type { AgentRun } from '@boai/shared/domain'
@@ -187,6 +189,7 @@ export class ProductStore {
       { sql: "CREATE INDEX IF NOT EXISTS automation_notice_occurrence ON records(CAST(json_extract(value,'$.occurrenceId') AS TEXT),id) WHERE collection='automationNotices'", args: [] },
       { sql: "CREATE INDEX IF NOT EXISTS agent_task_page ON records(json_extract(value,'$.updatedAt') DESC,id DESC) WHERE collection='agentTasks'", args: [] },
       { sql: "CREATE INDEX IF NOT EXISTS agent_task_owner_page ON records(json_extract(value,'$.agentId'),json_extract(value,'$.updatedAt') DESC,id DESC) WHERE collection='agentTasks'", args: [] },
+      { sql: "CREATE INDEX IF NOT EXISTS execution_evidence_run_revision ON records(json_extract(value,'$.runId'),json_extract(value,'$.revision')) WHERE collection='executionEvidence'", args: [] },
       { sql: "CREATE INDEX IF NOT EXISTS employee_execution_scope ON records(json_extract(value,'$.agentId'),json_extract(value,'$.createdAt') DESC,id DESC) WHERE collection='runs'", args: [] },
       { sql: "CREATE INDEX IF NOT EXISTS execution_publication_source ON records(json_extract(value,'$.automationPublication.sourceConversationId'),json_extract(value,'$.automationPublication.sourceMessageId'),json_extract(value,'$.conversationId')) WHERE collection='messages'", args: [] },
       { sql: "CREATE INDEX IF NOT EXISTS trace_cleanup_conversation ON records(json_extract(value,'$.conversationId'),id) WHERE collection='traceSpans'", args: [] },
@@ -316,6 +319,41 @@ export class ProductStore {
     return this.enqueue(async () => {
       const result = await this.client.execute({ sql: `SELECT CASE WHEN length(value)>24000 THEN json_set(json_remove(value,'$.canonical.diffProjection'),'$.payload',json_object('deferred',json('true')),'$.deferred',json('true')) ELSE value END AS value FROM records WHERE collection='executionEvidence' AND json_extract(value,'$.runId')=? AND json_extract(value,'$.sequence')>? ORDER BY json_extract(value,'$.sequence') LIMIT 101`, args: [runId, after] })
       return result.rows.map(row => JSON.parse(String(row.value)) as import('@boai/shared/domain/execution').ExecutionEvidence)
+    })
+  }
+  queryChatExecutionEvidence(runId: string, afterRevision = 0): Promise<ExecutionEvidencePage> {
+    return this.enqueue(async () => {
+      // Keep tool arguments, results and diffs out of collapsed chat. The few
+      // display fields also occur under input.input in Paseo's tool detail.
+      const inputField = (field: 'file_path' | 'skill') => {
+        const paths = ['input', 'input.input', 'arguments', 'arguments.input'].map(prefix => {
+          const path = `'$.payload.item.${prefix}.${field}'`
+          return `CASE WHEN json_type(value,${path})='text' THEN substr(json_extract(value,${path}),1,1024) END`
+        })
+        return `coalesce(${paths.join(',')})`
+      }
+      const name = "coalesce(json_extract(value,'$.canonical.toolName'),json_extract(value,'$.payload.item.name'))"
+      const browserCommand = "trim(json_extract(value,'$.payload.item.input.command'))"
+      const verb = `substr(${browserCommand},1,instr(${browserCommand} || ' ',' ')-1)`
+      const action = `CASE WHEN ${name} IN ('browser_tool','mcp__boai__browser_tool') AND
+        ${verb} IN ('open','navigate','snapshot','screenshot','click','fill','scroll','back','forward','search') THEN ${verb} END`
+      const tool = `json_object('item',json_object(
+        'name',${name},'type',json_extract(value,'$.payload.item.type'),
+        'status',json_extract(value,'$.payload.item.status'),'input',json_object(
+          'file_path',${inputField('file_path')},'skill',${inputField('skill')},'action',${action})))`
+      const sql = `SELECT CASE WHEN json_extract(value,'$.eventType')='agent.text.block' THEN
+          CASE WHEN length(value)>24000 THEN json_set(value,'$.payload',json('{}'),'$.deferred',json('true')) ELSE value END
+        ELSE json_set(json_remove(value,'$.canonical.diffProjection'),'$.payload',${tool},'$.deferred',json('true')) END AS value
+        FROM records WHERE collection='executionEvidence' AND json_extract(value,'$.runId')=?
+          AND json_extract(value,'$.revision')>?
+          AND (json_extract(value,'$.eventType')='agent.text.block' OR json_extract(value,'$.eventType') GLOB 'activity.*')
+        ORDER BY json_extract(value,'$.revision') LIMIT 101`
+      const [page, clock] = await this.client.batch([
+        { sql, args: [runId, afterRevision] },
+        { sql: "SELECT json_extract(value,'$.revision') AS revision FROM records WHERE collection='executionClocks' AND id=?", args: [runId] },
+      ], 'read')
+      const rows = recordValues<ExecutionEvidence>(page)
+      return { items: rows.slice(0, 100), ...(rows.length > 100 ? { next: rows[99]!.revision! } : {}), revision: Number(clock.rows[0]?.revision ?? 0) }
     })
   }
   queryExecutionWindow(query: import('@boai/shared/domain/execution').ExecutionWindowQuery) {

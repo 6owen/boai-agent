@@ -1,4 +1,5 @@
 /*
+ * [OUTPUT]: 折叠步骤截图目标使用七个工具步骤的已完成 Claude 单聊。
  * [INPUT]: 隔离桌面与 CI 选定的导航、悬停及可见元素。
  * [OUTPUT]: 会话置顶目标使用已有隔离员工和群聊，预置头像展示。
  * [OUTPUT]: 截取目标状态和独立主界面各一张 PNG。
@@ -11,6 +12,7 @@ import { createBdd } from 'playwright-bdd'
 import { test } from '../support/test'
 import { prepareGroupChat } from '../support/group-chat'
 import type { Conversation } from '@boai/shared/domain'
+import { seedClaudeChatPreview } from '../support/claude-chat-preview'
 import { seedScheduleUi } from '../support/schedule-ui'
 
 const { Then } = createBdd(test)
@@ -41,6 +43,7 @@ Then('打开本次 PR 的目标并保存一张截图', async ({ runtime }) => {
         })))
       }
       await seedScheduleUi(store, setup.direct.id)
+      if (target.visible === '.message-row:has([data-slot="claude-steps-toggle"])') await seedClaudeChatPreview(store, setup.direct.id)
     },
   })
   for (const selector of target.clicks) await runtime.page.locator(selector).click()
