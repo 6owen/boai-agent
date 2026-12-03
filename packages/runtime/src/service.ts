@@ -1,4 +1,5 @@
 /*
+ * [OUTPUT]: 聊天步骤沿原运行权限读取公开证据摘要与变更游标。
  * [OUTPUT]: Claude 的工具和独立正文块标记在原运行上，供历史聊天按需读取同一执行时间线。
  * [OUTPUT]: Claude 话题热会话在话题清理、员工撤权及宿主退出时释放。
  * [OUTPUT]: 会话窗口携带正输出推理的活动运行标识，标题可随推理、回复和工具事件切换头像。
@@ -1890,8 +1891,14 @@ export class AppService {
           return { items, ...(rows.length > 20 && last ? { next: { createdAt: last.run.createdAt, id: last.run.id } } : {}) }
         }
         case 'listExecutionEvidence': {
-          const query = z.object({ conversationId: id, runId: id, after: z.number().int().nonnegative().optional() }).strict().parse(input)
+          const scope = z.object({ conversationId: id, runId: id })
+          const cursor = z.number().int().nonnegative().optional()
+          const query = z.union([
+            scope.extend({ projection: z.literal('chat'), afterRevision: cursor }).strict(),
+            scope.extend({ after: cursor }).strict(),
+          ]).parse(input)
           this.executionScope(query.conversationId, query.runId)
+          if ('projection' in query) return this.store.queryChatExecutionEvidence(query.runId, query.afterRevision)
           const rows = await this.store.queryExecutionEvidence(query.runId, query.after), clock = await this.store.get<{ revision: number }>('executionClocks', query.runId)
           return { items: rows.slice(0, 100), ...(rows.length > 100 ? { next: rows[99]!.sequence } : {}), revision: clock?.revision ?? 0 }
         }

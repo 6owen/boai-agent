@@ -1,3 +1,4 @@
+<!-- [OUTPUT]: Claude 聊天步骤目标预置已完成的单聊与七条工具记录。 -->
 <!-- [OUTPUT]: 本地按 Git 变更选测、默认 PR 交付与自动合并、优先截图确认和完整发布检查。 -->
 # BOAI 开发与 CI
 
@@ -24,6 +25,12 @@ CI 从 PR 获取改动文件。资源库目录自动打开资源库，已识别�
 
 ```html
 <!-- boai-screenshot {"clicks":["role=button[name=\"资源库\"]","role=button[name=\"显示资源库分类\"]"],"visible":"role=menuitemcheckbox[name=\"技能\"]"} -->
+```
+
+Claude 聊天步骤的截图使用研究员单聊，预置一次天气查询及七个工具步骤。使用以下定位截取收起状态。
+
+```html
+<!-- boai-screenshot {"clicks":["role=button[name=\"与研究员对话\"]"],"visible":".message-row:has([data-slot=\"claude-steps-toggle\"])"} -->
 ```
 
 `clicks` 是打开目标的点击序列，`hover` 可指定点击之后需要悬停的元素，`visible` 指定截图时必须出现在窗口里的元素。截图覆盖应用窗口，每个 UI PR 各拍一张目标状态和全局主界面。目标无法打开或没有出现在窗口内时，预览报告失败。Agent 递交截图时核对实际图片。仅编辑 PR 正文不会触发截图，需要补拍时由 Agent 运行 `gh workflow run ui-preview.yml --ref main -f pr=<编号>`。保存正文时保留自动预览区块。

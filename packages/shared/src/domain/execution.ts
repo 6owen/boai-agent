@@ -1,4 +1,5 @@
 /*
+ * [OUTPUT]: 聊天可按修订分页取得公开正文与工具摘要，保留原序号。
  * [OUTPUT]: Claude 会话可在原生回复前独立确认本轮输入提交。
  * [OUTPUT]: 工具观察保存首次started/terminal时刻；旧记录不推算，重复terminal不延长已闭合区间。
  * [OUTPUT]: 当前轮次纯文本补充固定run/turn，原消息保存接受、原生确认与未知投递。
@@ -42,7 +43,10 @@ export type ExecutionHistoryPage = {
   items: { run: AgentRun; trigger: string }[]
   next?: { createdAt: string; id: string }
 }
-export type ExecutionEvidenceQuery = { conversationId: string; runId: string; after?: number }
+export type ExecutionEvidenceQuery = { conversationId: string; runId: string } & (
+  | { projection?: undefined; after?: number }
+  | { projection: 'chat'; afterRevision?: number }
+)
 export type ExecutionEvidencePage = { items: ExecutionEvidence[]; next?: number; revision: number }
 export type ExecutionWindowQuery = { conversationId: string; runId: string; beforeSequence?: number | null; afterSequence?: number; afterChangeSequence?: number; limit: number }
 export type NativeActionOption = { id: string; label: string }

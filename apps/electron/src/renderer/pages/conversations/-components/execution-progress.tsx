@@ -1,4 +1,5 @@
 /*
+ * [OUTPUT]: Claude 的公开回复与执行步骤共用一处实时状态、展开和停止入口。
  * [OUTPUT]: Claude 会话提交回执可在员工首次输出前显示。
  * [OUTPUT]: Claude 回复气泡直接消费同一次执行的公开步骤，等待和批准沿原 Run 状态及停止入口。
  * [OUTPUT]: 在原执行操作区使用共享 ElapsedTime，保留停止后的结束时间。
@@ -25,10 +26,11 @@ import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip
 import { Icon, Clock } from '@/components/icons'
 import { ElapsedTime, LoadingState } from '@/components/ui/loading-state'
 import { Button } from '@/components/ui/button'
-import { useId, useState } from 'react'
+import { useId, useState, type ReactNode } from 'react'
 import { motion, useReducedMotion } from 'motion/react'
 import type { DesktopApi } from '@boai/shared/ipc'
 import { failureSummary } from '../presentation'
+import { ClaudeReplyFeed } from '@/components/detail-panel/claude-reply-feed'
 import { ExecutionFeed } from '@/components/detail-panel/execution-feed'
 import { ExecutionContentCache } from '@/components/detail-panel/execution-content-cache'
 import { ExecutionStopButton } from '@/components/detail-panel/execution-stop-button'
@@ -72,22 +74,23 @@ export function isClaudeChatReply(run: AgentRun, conversation: Conversation) {
 }
 
 /** The provider owns the ordered public blocks. The message owns its final content. */
-export function ClaudeReplySteps({ api, run, active, publishedTexts }: { api: DesktopApi; run: AgentRun; active: boolean; publishedTexts: string[] }) {
+export function ClaudeReplySteps({ api, run, active, publishedTexts, publishedReplyText, finalReply }: {
+  api: DesktopApi
+  run: AgentRun
+  active: boolean
+  publishedTexts?: string[]
+  publishedReplyText?: string
+  finalReply?: ReactNode
+}) {
   const [cache] = useState(() => new ExecutionContentCache())
   const live = run.status === 'running' || run.status === 'waiting_approval'
-  const waiting = <LoadingState label={currentAction(run)} active={active} working={run.status === 'running'} />
-  return <div className="flex items-start justify-between gap-2">
-    <div className="min-w-0">
-      <ExecutionFeed api={api} run={run} active={active} cache={cache} presentation="reply" defaultExpanded={false} publishedTexts={publishedTexts}
-        empty={run.status === 'running' && !publishedTexts.length ? waiting : undefined} />
-      {run.status === 'waiting_approval' && waiting}
-    </div>
-    {live && <ExecutionStopButton api={api} run={run} active={active} compact />}
-  </div>
+  return <ClaudeReplyFeed api={api} run={run} active={active} cache={cache}
+    publishedTexts={publishedTexts} publishedReplyText={publishedReplyText} finalReply={finalReply}
+    stop={live && <ExecutionStopButton api={api} run={run} active={active} compact />} />
 }
 
 /** A live view of the run, never a new message in model/channel history. */
-export function ChatExecutionCard({ api, run, active, publishedTexts, publicSteps = false }: { api: DesktopApi; run: AgentRun; active: boolean; publishedTexts?: string[]; publicSteps?: boolean }) {
+export function ChatExecutionCard({ api, run, active }: { api: DesktopApi; run: AgentRun; active: boolean }) {
   const [cache] = useState(() => new ExecutionContentCache())
   const [expanded, setExpanded] = useState(false)
   const contentId = useId()
@@ -101,15 +104,15 @@ export function ChatExecutionCard({ api, run, active, publishedTexts, publicStep
         <div className="flex shrink-0 items-center gap-1" data-slot="execution-header-actions">
           <ElapsedTime data-slot="execution-elapsed" className="mr-1 shrink-0 font-mono text-[length:var(--text-ui-caption)] text-muted-foreground/70 tabular-nums" startedAt={run.createdAt} finishedAt={run.finishedAt} active={active && live} />
           <ExecutionStopButton key={run.id} api={api} run={run} active={active} compact />
-          {!publicSteps && <Button type="button" variant="ghost" size="icon-xs" title={expanded ? '收起处理过程' : '展开处理过程'} aria-label={expanded ? '收起处理过程' : '展开处理过程'} aria-controls={contentId} aria-expanded={expanded} onClick={() => setExpanded(value => !value)}>
+          <Button type="button" variant="ghost" size="icon-xs" title={expanded ? '收起处理过程' : '展开处理过程'} aria-label={expanded ? '收起处理过程' : '展开处理过程'} aria-controls={contentId} aria-expanded={expanded} onClick={() => setExpanded(value => !value)}>
             <Icon name={expanded ? 'ChevronUp' : 'ChevronDown'} />
-          </Button>}
+          </Button>
         </div>
       </header>
       <motion.div id={contentId} data-slot="chat-execution-viewport" data-collapsed={collapsed} initial={false} animate={{ height: 'auto' }} transition={{ duration: reducedMotion ? 0 : 0.24, ease: [0.25, 0.1, 0.25, 1] }} className="min-w-0 overflow-hidden text-[length:var(--text-ui-control)] leading-relaxed">
         <div className="pt-2">
           {!collapsed && !live && run.error && <div className="mb-2"><MarkdownContent size="compact">{failureSummary(run.error)}</MarkdownContent></div>}
-          <ExecutionFeed api={api} run={run} active={active} cache={cache} presentation={publicSteps ? 'reply' : 'chat'} publishedTexts={publishedTexts} defaultExpanded={false} compact={!publicSteps && collapsed} />
+          <ExecutionFeed api={api} run={run} active={active} cache={cache} presentation="chat" defaultExpanded={false} compact={collapsed} />
         </div>
       </motion.div>
     </div>
