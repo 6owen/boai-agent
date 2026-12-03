@@ -1,53 +1,24 @@
 /*
- * [OUTPUT]: 步骤入口和时间位于消息底部元信息中，展开详情随文排版。
+ * [OUTPUT]: 运行中的动作在消息下方展开；结束后的步数、失败数与耗时打开同一轮的执行轨迹。
  * [INPUT]: Claude 的公开文本块、工具活动与已发布的聊天消息。
  * [OUTPUT]: 逐块显示消息，默认收起工具，并在同一入口呈现当前动作或完成时的步数与时长。
  * [POS]: 普通 Claude 私聊的正文与执行过程。
  */
-import { useCallback, useId, useMemo, useState, type ReactNode } from 'react'
+import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import type { AgentRun } from '@boai/shared/domain'
 import type { ExecutionEvidence } from '@boai/shared/domain/execution'
 import type { DesktopApi } from '@boai/shared/ipc'
 import { buildLiveExecutionProgress, type ExecutionStep } from '@boai/shared/rovai'
 import { Markdown } from '@/components/common/markdown'
-import { ChevronRight, LoaderCircle } from '@/components/icons'
+import { ChevronRight } from '@/components/icons'
 import { Button } from '@/components/ui/button'
 import { ExecutionNarration } from './ExecutionNarration'
 import { ExecutionContentContext } from './ExecutionVirtualList'
 import type { ExecutionContentCache } from './execution-content-cache'
 import { ToolRow } from './execution-feed'
+import { claudeToolItem, claudeToolLabel, claudeToolStatus } from './claude-tool-label'
+import { ClaudeTraceDialog } from './claude-trace-dialog'
 import { useClaudeReplyEvidence } from './use-claude-reply-evidence'
-
-function record(value: unknown): Record<string, unknown> {
-  return value !== null && typeof value === 'object' ? value as Record<string, unknown> : {}
-}
-
-function toolLabel(event: ExecutionEvidence) {
-  const item = record(record(event.payload).item)
-  const input = record(item.input)
-  const name = event.canonical?.toolName || String(item.name ?? '')
-  const filename = typeof input.file_path === 'string' ? input.file_path.split(/[\\/]/).at(-1) : undefined
-  switch (name.toLowerCase()) {
-    case 'read': return filename ? `读取 ${filename}` : '读取文件'
-    case 'write': case 'edit': case 'multiedit': return filename ? `编辑 ${filename}` : '编辑文件'
-    case 'skill': return typeof input.skill === 'string' && input.skill ? `使用技能 ${input.skill}` : '使用技能'
-    case 'toolsearch': return '查找工具'
-    case 'grep': case 'glob': return '查找文件'
-    case 'bash': return '运行命令'
-    case 'webfetch': return '读取网页'
-    case 'websearch': return '搜索网页'
-    case 'mcp__boai__browser_tool':
-      switch (input.action) {
-        case 'navigate': case 'open': return '打开网页'
-        case 'snapshot': return '读取网页'
-        case 'screenshot': return '截取网页画面'
-        case 'search': return '搜索网页'
-        case 'click': return '点击网页元素'
-        default: return '使用浏览器'
-      }
-    default: return name ? `使用 ${name}` : '执行工具'
-  }
-}
 
 function stepFor(event: ExecutionEvidence, runId: string): ExecutionStep {
   if (!event.deferred) {
@@ -55,13 +26,9 @@ function stepFor(event: ExecutionEvidence, runId: string): ExecutionStep {
     if (original) return original.step
   }
   const canonical = event.canonical
-  const outcome = canonical?.outcome
-  const outcomes = { succeeded: 'completed', failed: 'failed', cancelled: 'stopped', denied: 'skipped', not_executed: 'skipped' } as const
-  const state = outcome && outcome in outcomes ? outcomes[outcome as keyof typeof outcomes]
-    : event.eventType === 'activity.started' ? 'running' : 'recorded'
   const domain = canonical?.activityDomain ?? 'tool'
   return {
-    id: canonical?.operationId ?? event.id, title: toolLabel(event), status: state, activityDomain: domain,
+    id: canonical?.operationId ?? event.id, title: claudeToolLabel(event), status: claudeToolStatus(event), activityDomain: domain,
     iconKind: domain === 'shell' ? 'terminal' : domain === 'file' ? 'file' : domain === 'web' ? 'web' : 'tool',
     toolName: canonical?.toolName ?? null, credibility: canonical?.credibility ?? 'unknown',
     publicCommand: null, publicResult: null, detail: '',
@@ -73,25 +40,46 @@ function Bubble({ children, published }: { children: ReactNode; published?: bool
 }
 
 function elapsed(run: AgentRun) {
-  if (!run.finishedAt) return ''
+  if (!run.finishedAt) return undefined
   const duration = Date.parse(run.finishedAt) - Date.parse(run.createdAt)
-  return Number.isFinite(duration) && duration >= 0 ? ` · ${Math.round(duration / 1000)} 秒` : ''
+  return Number.isFinite(duration) && duration >= 0 ? `${Math.round(duration / 1000)} 秒` : undefined
 }
 
-export function ClaudeReplyFeed({ api, run, active, cache, stop, finalReply, publishedReplyText, publishedTexts, timestamp, renderMessage }: {
+function LiveSteps({ id, api, run, tools }: { id: string; api: DesktopApi; run: AgentRun; tools: ExecutionEvidence[] }) {
+  const list = useRef<HTMLOListElement>(null)
+  const following = useRef(true)
+  useLayoutEffect(() => {
+    if (following.current && list.current) list.current.scrollTop = list.current.scrollHeight
+  }, [tools])
+  return <ol id={id} ref={list} data-slot="claude-steps-list" aria-label="实时执行步骤" tabIndex={0}
+    className="m-0 max-h-40 list-none overflow-y-auto overscroll-contain border-l border-border py-0 pl-2"
+    onScroll={event => {
+      const { scrollHeight, scrollTop, clientHeight } = event.currentTarget
+      following.current = scrollHeight - scrollTop - clientHeight < 4
+    }}>
+    {tools.map(event => <li key={event.id}><ToolRow api={api} run={run} step={stepFor(event, run.id)} evidence={[event]} /></li>)}
+  </ol>
+}
+
+export function ClaudeReplyFeed({ api, run, active, cache, stop, finalReply, publishedReplyText, publishedTexts, timestamp, activityAvatar, renderMessage }: {
   api: DesktopApi; run: AgentRun; active: boolean; cache: ExecutionContentCache
-  timestamp?: ReactNode; renderMessage?(bubbles: ReactNode): ReactNode
+  timestamp?: ReactNode; activityAvatar?: ReactNode; renderMessage?(bubbles: ReactNode, openTrace?: (trigger: HTMLButtonElement) => void): ReactNode
   stop?: ReactNode; finalReply?: ReactNode; publishedReplyText?: string; publishedTexts?: string[]
 }) {
   const { root, events, error, retry } = useClaudeReplyEvidence(api, run, active)
-  const [expanded, setExpanded] = useState(false)
+  const [expandedRun, setExpandedRun] = useState<string>()
+  const [trace, setTrace] = useState<{ runId: string; open: boolean }>()
+  useEffect(() => {
+    if (!active) setTrace(undefined)
+  }, [active])
+  const traceTrigger = useRef<HTMLButtonElement>(null)
   const listId = useId()
   const { texts, tools } = useMemo(() => {
     const texts: ExecutionEvidence[] = [], operations = new Map<string, ExecutionEvidence>()
     for (const event of events) {
       if (event.eventType === 'agent.text.block') texts.push(event)
       else if (event.eventType.startsWith('activity.')) {
-        const type = record(record(event.payload).item).type
+        const type = claudeToolItem(event).type
         if (!['reasoning', 'agentMessage', 'userMessage', 'plan'].includes(String(type))) operations.set(event.canonical?.operationId ?? event.id, event)
       }
     }
@@ -101,12 +89,20 @@ export function ClaudeReplyFeed({ api, run, active, cache, stop, finalReply, pub
   const current = [...tools].reverse().find(event => event.canonical ? event.canonical.phase !== 'terminal' : event.eventType === 'activity.started')
   const state = run.status === 'waiting_approval' ? '等待批准' : run.status === 'queued' ? '等待执行资源'
     : run.status === 'failed' ? '处理失败' : ['cancelled', 'interrupted'].includes(run.status) ? '已停止'
-    : live ? (current ? `正在${toolLabel(current)}` : '正在处理') : undefined
-  const summary = [state, tools.length ? `${tools.length} 个步骤${live ? '' : elapsed(run)}` : undefined].filter(Boolean).join(' · ')
-  const hasStatus = tools.length > 0 || Boolean(state)
-  const canExpand = tools.length > 0 || live
+    : live ? (current ? `正在${claudeToolLabel(current)}` : '正在处理') : undefined
+  const expanded = live && expandedRun === run.id
+  const failures = tools.filter(tool => claudeToolStatus(tool) === 'failed').length
+  const summary = live ? state : [
+    state, tools.length ? `${tools.length} 个步骤` : undefined,
+    failures ? `${failures} 个失败` : undefined, tools.length ? elapsed(run) : undefined,
+  ].filter(Boolean).join(' · ')
+  const openTrace = (trigger: HTMLButtonElement) => {
+    traceTrigger.current = trigger
+    setTrace({ runId: run.id, open: true })
+  }
+  const hasStatus = Boolean(summary)
   const latest = texts.at(-1)
-  const preview = (event?: ExecutionEvidence) => String(record(event?.payload).text ?? '')
+  const preview = (event?: ExecutionEvidence) => String((event?.payload as { text?: string } | null)?.text ?? '')
   const showText = (text: string) => Boolean(text.trim()) && !publishedTexts?.includes(text.trim())
   const published = finalReply ? publishedReplyText?.trim() : undefined
   const [longMatch, setLongMatch] = useState<{ id: string; revision: ExecutionEvidence['revision']; text: string }>()
@@ -134,24 +130,30 @@ export function ClaudeReplyFeed({ api, run, active, cache, stop, finalReply, pub
     }} />
   </div>
   return <ExecutionContentContext value={cache}><div ref={root} className="min-w-0">
-    {renderMessage ? renderMessage(bubbles) : <div className="message-content">{bubbles}</div>}
+    {renderMessage ? renderMessage(bubbles, !live && tools.length > 0 ? openTrace : undefined) : <div className="message-content">{bubbles}</div>}
     {error && <Button variant="link" size="sm" title={error} onClick={retry}>步骤读取失败，重试</Button>}
     {run.error && <details className="text-xs text-muted-foreground"><summary>错误详情</summary><pre className="whitespace-pre-wrap break-words">{run.error}</pre></details>}
-    <div className="message-steps">
+    <div className="message-steps" data-live={live || undefined}>
       {(timestamp || hasStatus) && <div className="message-meta message-meta-bottom" data-slot={hasStatus ? 'claude-steps-status' : undefined}>
-        {canExpand ? <button type="button" aria-expanded={expanded} aria-describedby={listId + "-summary"} aria-controls={expanded ? listId : undefined} aria-label={expanded ? '收起执行步骤' : '查看执行步骤'}
-          data-slot="claude-steps-toggle" onClick={() => setExpanded(value => !value)}
-          className="inline-flex min-w-0 items-center gap-1 text-left hover:text-foreground focus-visible:outline-ring">
-          {live && run.status !== 'waiting_approval' && <LoaderCircle aria-hidden="true" className="size-3 shrink-0 motion-safe:animate-spin" />}
-          <span id={listId + "-summary"} className="truncate">{summary}</span><ChevronRight aria-hidden="true" className={expanded ? 'size-3 shrink-0 rotate-90' : 'size-3 shrink-0'} />
-        </button> : state && <span>{state}</span>}
+        {live && activityAvatar && <span className="message-activity-avatar">{activityAvatar}</span>}
+        {tools.length > 0 ? <button type="button"
+          aria-haspopup={live ? undefined : 'dialog'} aria-expanded={live ? expanded : undefined}
+          aria-controls={expanded ? listId : undefined} aria-describedby={listId + '-summary'}
+          aria-label={live ? (expanded ? '收起执行步骤' : '查看执行步骤') : '查看执行轨迹'}
+          data-slot="claude-steps-toggle" onClick={event => {
+            if (live) setExpandedRun(expanded ? undefined : run.id)
+            else openTrace(event.currentTarget)
+          }}
+          className="inline-flex min-w-0 items-center gap-1 text-left font-normal hover:text-foreground focus-visible:outline-ring">
+          <span id={listId + '-summary'} className="truncate">{summary}</span>
+          <ChevronRight aria-hidden="true" className={expanded ? 'size-3 shrink-0 rotate-90' : 'size-3 shrink-0'} />
+        </button> : state && <span role="status">{state}</span>}
         {stop}
         {timestamp}
       </div>}
-      {expanded && canExpand && <div id={listId} data-slot="claude-steps-list" role="region" aria-label="执行步骤" className="message-content flex flex-col gap-2 border-l border-border pl-3">
-        {tools.length === 0 && <span className="text-xs leading-relaxed text-muted-foreground">本次执行创建于 <time dateTime={run.createdAt}>{new Date(run.createdAt).toLocaleTimeString('zh-CN', { hour12: false })}</time></span>}
-        {tools.map(event => <ToolRow key={event.id} api={api} run={run} step={stepFor(event, run.id)} evidence={[event]} />)}
-      </div>}
+      {expanded && <LiveSteps id={listId} api={api} run={run} tools={tools} />}
+      {!live && trace?.runId === run.id && <ClaudeTraceDialog api={api} run={run} tools={tools} open={trace.open && active}
+        onOpenChange={open => setTrace({ runId: run.id, open })} triggerRef={traceTrigger} />}
     </div>
   </div></ExecutionContentContext>
 }
