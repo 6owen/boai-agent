@@ -1,5 +1,6 @@
 // @vitest-environment jsdom
 /*
+ * [OUTPUT]: Claude 步骤与时间共用气泡外的消息元信息。
  * [OUTPUT]: Claude 公开说明和终稿分泡，当前活动与历史步骤默认收起，可回看工具状态与耗时。
  * [OUTPUT]: 普通 Claude 会话的投递确认先于原生接收回执，不依赖助手正文。
  * [OUTPUT]: Claude 首段到终稿沿用同一气泡，工具跨步骤和历史读取，显式消息仅一份。
@@ -523,6 +524,10 @@ test('separates commentary and final text from a single collapsible tool history
     expect(host.querySelectorAll('[data-reading-message-id="answer"]')).toHaveLength(1)
     expect(host.textContent).not.toContain('step-0')
     const footer = stepToggle()!
+    const meta = footer.closest('.message-meta')
+    expect(meta).toBe(footer.closest('[data-slot="claude-steps-status"]'))
+    expect(meta?.querySelector('time')?.dateTime).toBe(completed.createdAt)
+    expect(meta?.closest('.message-card')).toBeNull()
     expect(footer.getAttribute('aria-expanded')).toBe('false')
     expect(footer.textContent).toMatch(/7 个步骤.*32 秒/)
     expect(bubbles[1].compareDocumentPosition(footer) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
