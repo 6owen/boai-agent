@@ -1,7 +1,7 @@
 /*
  * [INPUT]: CI 截图使用的隔离单聊与已有消息。
- * [OUTPUT]: 一轮已完成的 Claude 天气查询、两段公开正文及七个可回看的工具步骤。
- * [POS]: 仅用于折叠步骤的 PR 截图。
+ * [OUTPUT]: 一轮已完成的 Claude 天气查询、两段公开正文及七个带有模拟起止时间的工具步骤。
+ * [POS]: PR 截图的 Claude 私聊步骤摘要和执行轨迹弹窗。
  * [PROTOCOL]: 变化同步 Header 和所属 .folder.md。
  */
 import type { AgentRun, Message } from '../../../packages/shared/src/domain'
@@ -29,10 +29,34 @@ export async function seedClaudeChatPreview(store: ProductStore, conversationId:
     runId: run.id, content: answer, sequence: lastSequence + 2, status: 'completed', createdAt: finishedAt }
   await store.write([{ collection: 'runs', id: run.id, value: run }, ...[question, reply].map(value => ({ collection: 'messages', id: value.id, value }))])
   const evidence = new ExecutionRepository(store, () => {})
-  const steps = ['Skill', 'ToolSearch', 'WebSearch', 'WebFetch', 'ToolSearch', 'WebFetch', 'Read']
-  for (const [index, name] of steps.entries()) {
+  const steps = [
+    { name: 'Skill', start: 300, end: 900 },
+    { name: 'ToolSearch', start: 1_200, end: 2_000 },
+    { name: 'WebSearch', start: 2_500, end: 6_800 },
+    { name: 'WebFetch', start: 7_100, end: 10_200 },
+    { name: 'ToolSearch', start: 12_500, end: 13_300 },
+    { name: 'WebFetch', start: 15_000, end: 23_900 },
+    { name: 'Read', start: 24_200, end: 28_500 },
+  ]
+  const timing = new Map<string, { startedAt: string; finishedAt: string }>()
+  const at = (offset: number) => new Date(Date.parse(createdAt) + offset).toISOString()
+  for (const [index, { name, start, end }] of steps.entries()) {
     if (index === 4) await evidence.append(run, { id: 'note', eventType: 'agent.text.block', payload: { text: note } })
-    await evidence.append(run, nativeActivity(`weather-tool-${index}`, { type: 'tool_use', name, status: index === 3 ? 'failed' : 'completed' }, true))
+    const operationId = `weather-tool-${index}`
+    const failed = index === 3
+    timing.set(operationId, { startedAt: at(start), finishedAt: at(end) })
+    await evidence.append(run, nativeActivity(operationId, { type: 'tool_use', name, status: failed ? 'failed' : 'completed',
+      result: failed ? '页面读取失败' : '已完成', isError: failed }, true))
   }
   await evidence.append(run, { id: 'answer', eventType: 'agent.text.block', payload: { text: answer } })
+
+  // The screenshot replays a 32-second run without waiting for wall time.
+  const records = await store.queryExecutionEvidence(run.id)
+  await store.write(records.map(event => {
+    const span = event.canonical && timing.get(event.canonical.operationId)
+    const timestamp = (event.payload as { text?: string }).text === note ? at(11_000) : finishedAt
+    const value = span ? { ...event, createdAt: span.startedAt, updatedAt: span.finishedAt, observedTiming: span }
+      : { ...event, createdAt: timestamp, updatedAt: timestamp }
+    return { collection: 'executionEvidence', id: event.id, value }
+  }))
 }

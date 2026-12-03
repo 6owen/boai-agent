@@ -1,4 +1,5 @@
 /*
+ * [OUTPUT]: Claude 执行期间头像跟随实时动作，结束后与最终气泡底部对齐。
  * [OUTPUT]: Claude 私聊的时间和步骤共用气泡下方的消息元信息行。
  * [OUTPUT]: Claude 执行中分别展示每次公开说明，沿最后一个气泡接收带引用的持久回复。
  * [OUTPUT]: Claude 每轮沿原消息身份显示公开正文及工具步骤，结束后同一气泡接持久回复。
@@ -493,6 +494,8 @@ function ChatHistory({ historyHeader, api, onTasks, onEmployeeTask, onCreateTask
         const showBubble = !hasFile || message.content || message.browserReference || (group && mentioned.length > 0) || message.status === 'streaming'
         const attachments = attachedMaterials.length > 0 && <SentMaterialList api={api} pageActive={pageActive} materials={attachedMaterials} onPreview={onPreviewMaterial} />
         const claudeRun = message.runId && renderedClaudeRuns.has(message.runId) ? claudeReplies.get(message.id) : undefined
+        const liveClaude = claudeRun && ['queued', 'running', 'waiting_approval'].includes(claudeRun.status)
+        const avatar = showUserAvatar ? <UserInfoPopover profile={snapshot.userProfile} onProfile={onProfile} /> : message.channel ? <Avatar name={message.senderName} seed={message.senderId} /> : message.senderType === 'system' ? <span className="avatar system-avatar" aria-hidden="true">·</span> : agent ? <AgentInfoPopover agent={agent} resources={snapshot.resources} onConfigure={() => onConfigureAgent(agent)} /> : <Avatar name={message.senderName || '系统'} seed={message.senderId} />
         const replyContent = (message.content || message.browserReference || (group && mentioned.length > 0)) ? <>
           {message.browserReference && <div className="mb-2 min-w-0 text-sm" aria-label="消息引用网页">
             <div>{message.browserReference.title}</div>
@@ -502,7 +505,7 @@ function ChatHistory({ historyHeader, api, onTasks, onEmployeeTask, onCreateTask
           {message.content && <MaterialMarkdown message={message} detail={detail} onPreview={onPreviewMaterial} onKnowledgePreview={onKnowledgePreview} />}
         </> : undefined
         const timestamp = <time dateTime={message.createdAt}>{timeText(message.createdAt)}</time>
-        const renderMessage = (claudeBubbles?: ReactNode) => {
+        const renderMessage = (claudeBubbles?: ReactNode, openTrace?: (trigger: HTMLButtonElement) => void) => {
           const body = <>
             {message.replyToMessageId && <div className="quoted-message">{quoted ? <><strong>回复 {messageDisplayName(quoted, snapshot.userProfile)}：</strong><span>{quoted.content.trim().split('\n')[0].slice(0, 120)}</span></> : '原消息已不可用'}</div>}
             {claudeRun ? claudeBubbles : showBubble && <div className="message-bubble markdown">{replyContent}{!message.content && (message.status === 'streaming' ? <span className="typing-indicator"><i /><i /><i /></span> : !message.materialIds?.length && !message.channelPublication?.artifacts.length && <span className="muted">暂无公开内容</span>)}</div>}
@@ -514,10 +517,10 @@ function ChatHistory({ historyHeader, api, onTasks, onEmployeeTask, onCreateTask
             {message.status === 'completed' && message.runId && detail.runs.find(run => run.id === message.runId)?.backend?.kind === 'acp-local' && <ExternalFiles runId={message.runId} />}
             {message.status !== 'streaming' && message.status !== 'completed' && <small className={`message-status ${message.status}`}>{message.status === 'cancelled' ? '已取消 · 已有内容保留' : message.status === 'interrupted' ? '执行中断，可在执行过程中查看' : '回复失败，请查看执行过程'}</small>}
           </>
-          return useCard ? <MessageCard message={message} provisional={preview} separateBubbles={Boolean(claudeRun)} attachments={hasFile && attachments} separateAttachments={Boolean(showBubble || message.replyToMessageId)} profile={snapshot.userProfile} receipt={!group && isPersonalMessage(message) ? <MessageReceipt runs={sourceRuns} steering={message.nativeSteering} /> : undefined} onReply={() => quote(message.id)} onTrace={() => onTrace(message)} onCreateTask={onCreateTask && message.senderType === 'user' && !message.employeeTaskId && !message.automationPublication && !message.origin ? () => onCreateTask(message) : undefined} onTask={message.employeeTaskId && onEmployeeTask ? () => onEmployeeTask(message.employeeTaskId!) : onTasks && (message.automationPublication || message.origin?.kind === 'automation') ? () => onTasks(message.automationPublication?.occurrenceId ?? (message.origin?.kind === 'automation' ? message.origin.occurrenceId : undefined)) : undefined} onPublish={channel && !historicalChannel && message.senderType === 'agent' && message.status === 'completed' && onPublish ? () => onPublish(message) : undefined} publishDisabled={busy || receipts.some(delivery => ['sent', 'sending'].includes(delivery.status))} publishDescription={channelDeliveryDescription(receipts)}>{body}</MessageCard> : <>{body}{hasFile && attachments}</>
+          return useCard ? <MessageCard message={message} provisional={preview} separateBubbles={Boolean(claudeRun)} attachments={hasFile && attachments} separateAttachments={Boolean(showBubble || message.replyToMessageId)} profile={snapshot.userProfile} receipt={!group && isPersonalMessage(message) ? <MessageReceipt runs={sourceRuns} steering={message.nativeSteering} /> : undefined} onReply={() => quote(message.id)} onTrace={openTrace ?? (() => onTrace(message))} onCreateTask={onCreateTask && message.senderType === 'user' && !message.employeeTaskId && !message.automationPublication && !message.origin ? () => onCreateTask(message) : undefined} onTask={message.employeeTaskId && onEmployeeTask ? () => onEmployeeTask(message.employeeTaskId!) : onTasks && (message.automationPublication || message.origin?.kind === 'automation') ? () => onTasks(message.automationPublication?.occurrenceId ?? (message.origin?.kind === 'automation' ? message.origin.occurrenceId : undefined)) : undefined} onPublish={channel && !historicalChannel && message.senderType === 'agent' && message.status === 'completed' && onPublish ? () => onPublish(message) : undefined} publishDisabled={busy || receipts.some(delivery => ['sent', 'sending'].includes(delivery.status))} publishDescription={channelDeliveryDescription(receipts)}>{body}</MessageCard> : <>{body}{hasFile && attachments}</>
         }
         return <Fragment key={message.id}><article className={`message-row ${message.senderType}${continued ? ' message-continuation' : ''}${focusMessage?.id === message.id ? ' message-target' : ''}`} aria-label={`${sender} ${timeText(message.createdAt)}`} tabIndex={-1} key={message.id} id={preview ? undefined : `message-${message.id}`} data-reading-message-id={preview ? undefined : message.id}>
-          <div className="message-avatar">{showUserAvatar ? <UserInfoPopover profile={snapshot.userProfile} onProfile={onProfile} /> : message.channel ? <Avatar name={message.senderName} seed={message.senderId} /> : message.senderType === 'system' ? <span className="avatar system-avatar" aria-hidden="true">·</span> : agent ? <AgentInfoPopover agent={agent} resources={snapshot.resources} onConfigure={() => onConfigureAgent(agent)} /> : <Avatar name={message.senderName || '系统'} seed={message.senderId} />}</div>
+          <div className="message-avatar" data-live-placeholder={liveClaude || undefined}>{!liveClaude && avatar}</div>
           <div className="message-main">
             {(group || !claudeRun) && <div className={`message-meta${!group ? ' message-meta-direct' : ''}`}>
               {group && <>
@@ -527,7 +530,7 @@ function ChatHistory({ historyHeader, api, onTasks, onEmployeeTask, onCreateTask
               {!useCard && <Button variant="ghost" size="icon-sm" className="reply-action" aria-label={`引用 ${messageDisplayName(message, snapshot.userProfile)} 的消息`} disabled={sendingLocked} onClick={() => quote(message.id)}><Reply size={14} /></Button>}
             </div>}
             {claudeRun ? <ClaudeReplySteps api={api} run={claudeRun} active={pageActive} publishedTexts={publishedByRun.get(claudeRun.id)}
-              publishedReplyText={message.content} finalReply={replyContent} timestamp={group ? undefined : timestamp} renderMessage={renderMessage} />
+              activityAvatar={liveClaude ? avatar : undefined} publishedReplyText={message.content} finalReply={replyContent} timestamp={group ? undefined : timestamp} renderMessage={renderMessage} />
               : renderMessage()}
 
             {interruptedTurn && <div role="status" className="field-hint" data-interrupted-turn-id={interruptedTurn.id}><span>该轮处理已中断，已有回复和成果保留；未自动重新执行。</span><Button variant="link" size="sm" onClick={() => onTrace(message)}>查看执行过程</Button></div>}

@@ -1,4 +1,5 @@
 /*
+ * [OUTPUT]: 执行过程入口传回当前按钮，供单轮轨迹关闭后还原焦点。
  * [OUTPUT]: 分段公开回复可各自使用消息气泡，整条回复共用持久消息操作和表情。
  * [OUTPUT]: 回复预览复用正文卡布局，发布后开放消息工具条。
  * [OUTPUT]: 正文与文件分别按自身宽度定位操作栏，共用消息身份，回执和表情汇总显示一次。
@@ -51,7 +52,7 @@ type MessageCardProps = {
   separateBubbles?: boolean
   provisional?: boolean
   onReply(): void
-  onTrace(): void
+  onTrace(trigger: HTMLButtonElement): void
   onTask?(): void
   onCreateTask?(): void
   onPublish?(): void
@@ -139,7 +140,7 @@ function MessageCardPart({ message, separateBubbles, provisional, profile = defa
         {onPublish && <Tooltip><TooltipTrigger render={<Button variant="ghost" size="icon-sm" aria-label="发送到渠道" disabled={publishDisabled} focusableWhenDisabled onClick={onPublish} />}><Share /></TooltipTrigger><TooltipContent className="whitespace-pre-wrap">{publishDescription ?? '发送到渠道'}</TooltipContent></Tooltip>}
         {onCreateTask && <Button variant="ghost" size="icon-sm" aria-label="设为员工任务" title="设为员工任务" onClick={onCreateTask}><Clock /></Button>}
         {onTask && <Button variant="ghost" size="icon-sm" aria-label="查看关联任务" title="查看关联任务" onClick={onTask}><Clock /></Button>}
-        {message.senderType === 'agent' && <Button variant="ghost" size="icon-sm" className="trace-action" aria-label={`查看 ${sender} 的执行过程`} title="查看执行过程" onClick={onTrace}><Workflow /></Button>}
+        {message.senderType === 'agent' && <Button variant="ghost" size="icon-sm" className="trace-action" aria-label={`查看 ${sender} 的执行过程`} title="查看执行过程" onClick={event => onTrace(event.currentTarget)}><Workflow /></Button>}
       </div>}
     </div>
   </div>

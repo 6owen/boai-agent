@@ -1,4 +1,5 @@
 /*
+ * [OUTPUT]: 实时动作常显；完成的执行轨迹入口随鼠标或键盘焦点出现，触屏常显。
  * [OUTPUT]: 消息头像底对齐；Claude 步骤使用气泡下方的绝对定位元信息。
  * [OUTPUT]: 分段 Claude 回复的消息操作栏对齐已发布正文，查看过程说明或步骤时收起。
  * [OUTPUT]: 聊天状态头像在标题左侧居中，长标题保留截断，消息区沿用渐隐间距。
@@ -31,7 +32,7 @@
 /* Keep the shared 16px overlap so messages fade beneath the floating heading. */
 .messages-scroll-area { flex:1;min-width:0;min-height:0;margin-top:36px;overflow:hidden }
 .chat-panel .messages { margin-top:0;padding:40px 28px 16px }
-.chat-panel .message-row { max-width:var(--content-width);gap:12px;margin-bottom:24px;justify-content:flex-start }
+.chat-panel .message-row { max-width:var(--content-width);--message-avatar-gap:12px;gap:var(--message-avatar-gap);margin-bottom:24px;justify-content:flex-start }
 .chat-panel .message-row .message-avatar { display:block;flex:none;margin-top:auto;padding-top:0 }
 .chat-panel .message-row .avatar { width:32px;height:32px;border-radius:var(--radius-md);box-shadow:none }
 .chat-panel .system-avatar { background:var(--muted);color:var(--muted-foreground) }
@@ -89,15 +90,25 @@
 .chat-panel .message-continuation .message-meta { height:0;min-height:0;margin:0;position:relative;overflow:visible }
 .chat-panel .message-continuation .message-meta>:is(strong,.message-author,time) { display:none }
 .chat-panel .message-continuation .message-meta :is(.trace-action,.reply-action) { position:absolute;top:-4px;right:0;background:var(--surface-content) }
-/* Keep the caption outside the bubble. Expanded details keep their place below the control. */
+/* The status line sits below the bubble. Its padding bridges the hover target to the message. */
 .chat-panel .message-steps { position:relative;--steps-line:max(24px,1.5em) }
 .chat-panel .message-row .message-meta-bottom {
-  position:absolute;inset:2px 0 auto;height:auto;min-height:0;margin:0;flex-wrap:nowrap;
+  position:absolute;inset:0 0 auto;padding-top:2px;height:auto;min-height:0;margin:0;flex-wrap:nowrap;
   color:var(--muted-foreground);font-size:var(--text-ui-caption);line-height:var(--leading-ui-body)
 }
+@media (hover:hover) and (pointer:fine) {
+  .chat-panel .message-row:not(:hover,:focus-within) .message-steps:not([data-live]) [aria-haspopup="dialog"] {
+    opacity:0;pointer-events:none
+  }
+}
 .chat-panel .message-row.message-continuation .message-meta-bottom time { display:inline }
+.chat-panel .message-avatar[data-live-placeholder] { width:32px }
+.chat-panel .message-activity-avatar { position:absolute;inset-inline-end:calc(100% + var(--message-avatar-gap));top:50%;transform:translateY(-50%) }
+.chat-panel .message-steps[data-live] { margin-top:8px;min-height:32px }
 .chat-panel .message-steps:has([data-slot="claude-steps-list"]) { padding-top:calc(var(--steps-line) + 4px) }
-.chat-panel .message-row [data-slot="claude-steps-list"] { width:100% }
+.chat-panel .message-row [data-slot="claude-steps-list"] { width:fit-content;max-width:100% }
+/* The shared ToolChip applies its Badge color and padding in the higher utilities layer. */
+.chat-panel [data-slot="claude-steps-list"] [data-slot="badge"] { background:transparent !important;padding-inline:0 !important }
 .chat-panel .message-row:has([data-slot="claude-steps-status"]):not(:has([data-slot="claude-steps-list"])) { margin-bottom:max(32px,2em) }
 .chat-panel .message-row:has(.message-meta-bottom):has(+ .message-row:not(.user)) { margin-bottom:max(44px,2.75em) }
 .chat-panel .message-main:has(.message-steps)>.approval-card { margin-top:32px }
@@ -220,7 +231,7 @@
 @container (max-width:480px) {
   .chat-panel .chat-header { padding:0 16px }
   .chat-panel .messages { padding:36px 16px 12px }
-  .chat-panel .message-row { gap:10px }
+  .chat-panel .message-row { --message-avatar-gap:10px }
   .chat-panel .message-meta { position:relative }
   .chat-panel .message-meta :is(.trace-action,.reply-action) { position:absolute;top:0;right:0;background:var(--surface-content) }
   .chat-panel .message-meta .trace-action { right:26px }
