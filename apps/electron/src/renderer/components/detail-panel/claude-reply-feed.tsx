@@ -1,6 +1,6 @@
 /*
  * [OUTPUT]: 正文块按原始 ID 原位更新，发布回执与仍在路上的增量共用一个气泡。时间位于底部信息行最左侧。
- * [OUTPUT]: 运行中的动作在消息下方展开；结束后的步数、失败数与耗时打开同一轮的执行轨迹。
+ * [OUTPUT]: 运行中的具体动作紧邻员工头像，正文输出时收起通用提示；结束后的步数、失败数与耗时打开同一轮的执行轨迹。
  * [INPUT]: Claude 的公开文本块、工具活动与已发布的聊天消息。
  * [OUTPUT]: 逐块显示消息，默认收起工具，并在同一入口呈现当前动作或完成时的步数与时长。
  * [POS]: 普通 Claude 私聊的正文与执行过程。
@@ -88,23 +88,25 @@ export function ClaudeReplyFeed({ api, run, active, cache, stop, finalReply, pub
   }, [events])
   const live = ['queued', 'running', 'waiting_approval'].includes(run.status)
   const current = [...tools].reverse().find(event => event.canonical ? event.canonical.phase !== 'terminal' : event.eventType === 'activity.started')
+  const preview = (event?: ExecutionEvidence) => String((event?.payload as { text?: string } | null)?.text ?? '')
+  const showText = (text: string) => Boolean(text.trim()) && !publishedTexts?.includes(text.trim())
+  const hasOutput = Boolean(finalReply || texts.some(event => showText(preview(event))))
+  const speaking = run.status === 'running' && !current && hasOutput
   const state = run.status === 'waiting_approval' ? '等待批准' : run.status === 'queued' ? '等待执行资源'
     : run.status === 'failed' ? '处理失败' : ['cancelled', 'interrupted'].includes(run.status) ? '已停止'
-    : live ? (current ? `正在${claudeToolLabel(current)}` : '正在处理') : undefined
+    : current && live ? `正在${claudeToolLabel(current)}…` : live && !speaking ? '正在处理…' : undefined
   const expanded = live && expandedRun === run.id
   const failures = tools.filter(tool => claudeToolStatus(tool) === 'failed').length
-  const summary = live ? state : [
+  const summary = live ? state ?? (tools.length ? `${tools.length} 个步骤` : undefined) : [
     state, tools.length ? `${tools.length} 个步骤` : undefined,
     failures ? `${failures} 个失败` : undefined, tools.length ? elapsed(run) : undefined,
   ].filter(Boolean).join(' · ')
+  const labelStyle = run.status === 'running' && !speaking ? 'truncate shimmer' : 'truncate'
   const openTrace = (trigger: HTMLButtonElement) => {
     traceTrigger.current = trigger
     setTrace({ runId: run.id, open: true })
   }
-  const hasStatus = Boolean(summary)
   const latest = texts.at(-1)
-  const preview = (event?: ExecutionEvidence) => String((event?.payload as { text?: string } | null)?.text ?? '')
-  const showText = (text: string) => Boolean(text.trim()) && !publishedTexts?.includes(text.trim())
   const published = finalReply ? publishedReplyText?.trim() : undefined
   const [longMatch, setLongMatch] = useState<{ id: string; revision: ExecutionEvidence['revision']; text: string }>()
   const matchBody = useCallback((event: ExecutionEvidence, text: string) => {
@@ -133,9 +135,9 @@ export function ClaudeReplyFeed({ api, run, active, cache, stop, finalReply, pub
     {renderMessage ? renderMessage(bubbles, !live && tools.length > 0 ? openTrace : undefined) : <div className="message-content">{bubbles}</div>}
     {error && <Button variant="link" size="sm" title={error} onClick={retry}>步骤读取失败，重试</Button>}
     {run.error && <details className="text-xs text-muted-foreground"><summary>错误详情</summary><pre className="whitespace-pre-wrap break-words">{run.error}</pre></details>}
-    <div className="message-steps" data-live={live || undefined}>
-      {(timestamp || hasStatus) && <div className="message-meta message-meta-bottom" data-slot={hasStatus ? 'claude-steps-status' : undefined}>
-        {timestamp}
+    <div className="message-steps" data-live={live || undefined} data-speaking={speaking || undefined}>
+      {(live || timestamp || summary) && <div className={live ? 'message-activity' : 'message-meta message-meta-bottom'} data-slot={summary ? 'claude-steps-status' : undefined}>
+        {!live && timestamp}
         {live && activityAvatar && <span className="message-activity-avatar">{activityAvatar}</span>}
         {tools.length > 0 ? <button type="button"
           aria-haspopup={live ? undefined : 'dialog'} aria-expanded={live ? expanded : undefined}
@@ -146,9 +148,9 @@ export function ClaudeReplyFeed({ api, run, active, cache, stop, finalReply, pub
             else openTrace(event.currentTarget)
           }}
           className="inline-flex min-w-0 items-center gap-1 text-left font-normal hover:text-foreground focus-visible:outline-ring">
-          <span id={listId + '-summary'} className="truncate">{summary}</span>
+          <span id={listId + '-summary'} className={labelStyle}>{summary}</span>
           <ChevronRight aria-hidden="true" className={expanded ? 'size-3 shrink-0 rotate-90' : 'size-3 shrink-0'} />
-        </button> : state && <span role="status">{state}</span>}
+        </button> : state && <span role="status" className={labelStyle}>{state}</span>}
         {stop}
       </div>}
       {expanded && <LiveSteps id={listId} api={api} run={run} tools={tools} />}

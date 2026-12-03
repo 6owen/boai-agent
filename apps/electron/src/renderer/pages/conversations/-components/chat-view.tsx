@@ -1,10 +1,10 @@
 /*
- * [OUTPUT]: 聊天行使用共享 shadcn Message，Claude 流式回复先向下填充本轮留白，超出后跟随输出。
+ * [OUTPUT]: 聊天行使用共享 shadcn Message，Claude 回复按实际内容增长，跟随最新消息时平滑滚动。
  * [OUTPUT]: Claude 执行期间头像跟随实时动作，结束后与最终气泡底部对齐。
  * [OUTPUT]: Claude 私聊的时间和步骤共用气泡下方的消息元信息行。
  * [OUTPUT]: Claude 执行中分别展示每次公开说明，沿最后一个气泡接收带引用的持久回复。
  * [OUTPUT]: Claude 每轮沿原消息身份显示公开正文及工具步骤，结束后同一气泡接持久回复。
- * [OUTPUT]: 会话状态动画集中在聊天标题左侧，消息和执行卡的员工头像始终使用封面。
+ * [OUTPUT]: 会话状态动画集中在聊天标题左侧与实时动作行，历史消息头像使用封面。
  * [OUTPUT]: 回复正文在普通消息卡内逐步增长，沿原消息标识接收最终发布；停止入口在执行卡显示。
  * [OUTPUT]: 隐藏期间解除内容尺寸监听，恢复会话时沿用原阅读锚点或贴底意图。
  * [OUTPUT]: 会话仅在有待发送材料时向 Composer 提供附件区。
@@ -98,7 +98,7 @@
  */
 import { useStickToBottom } from 'use-stick-to-bottom'
 import { useReducedMotion } from 'motion/react'
-import { Message as ChatMessage, MessageAvatar, MessageContent, MessageGroup } from '@/components/ui/message'
+import { Message as ChatMessage, MessageAvatar, MessageContent } from '@/components/ui/message'
 import { channelDeliveryDescription, useChannelDeliveries } from './channel-message-status'
 import { IllustratedEmpty } from '@/components/common/illustrated-empty'
 import { UserInfoPopover } from './user-info-popover'
@@ -134,6 +134,7 @@ import { FileEditNote } from './file-edit-note'
 import { SelectField } from '@/components/ui/select-field'
 import type { ArtifactRevisionInput } from '@boai/shared/domain/artifacts'
 import { MessageCard } from './message-card'
+import { runAvatarActivity } from './conversation-avatar'
 import { ChatExecutionCard, ClaudeReplySteps, MessageReceipt, isClaudeChatReply } from './execution-progress'
 import { AgentInfoPopover } from './agent-info-popover'
 import { draftContent } from '../inline-mentions'
@@ -286,28 +287,6 @@ function ChatHistory({ historyHeader, api, onTasks, onEmployeeTask, onCreateTask
   const claudeChatRuns = detail.runs.filter(run => isClaudeChatReply(run, conversation))
   const claudeReplies = new Map(claudeChatRuns.filter(run => previewsByMessage.has(run.messageId)
     || run.status === 'completed').map(run => [run.messageId, run]))
-  function groupTurns(rows: ReactNode[]) {
-    if (group || channel || conversation.employeeTaskId || conversation.purpose === 'automation') return rows
-    const turns: { id: string; content: ReactNode[] }[] = []
-    for (const [index, row] of messageRows.entries()) {
-      let turn = turns.at(-1)
-      if (!turn || row.message?.senderType === 'user') {
-        // A paged window can start in the middle of a Claude turn.
-        const id = claudeReplies.get(row.item.messageId)?.triggerMessageId ?? row.item.messageId
-        turn = { id, content: [] }
-        turns.push(turn)
-      }
-      turn.content.push(rows[index])
-    }
-    const tail = messageRows.at(-1)?.message
-    const seenClaude = tail?.senderType === 'user'
-      ? claudeChatRuns.some(run => displayedLiveRuns.current.has(run.id))
-      : !!tail?.runId && claudeReplies.has(tail.id) && displayedLiveRuns.current.has(tail.runId)
-    return turns.map((turn, index) => {
-      const reserve = index === turns.length - 1 && seenClaude && (latestPage.current || !pageEdges.after)
-      return <MessageGroup key={turn.id} data-stream-space={reserve || undefined} className={reserve ? 'chat-stream-turn flow-root' : 'contents'}>{turn.content}</MessageGroup>
-    })
-  }
   const renderedClaudeRuns = new Set(messageRows.flatMap(({ message }) => {
     const run = message?.senderType === 'agent' && claudeReplies.get(message.id)
     return run && run.id === message.runId ? [run.id] : []
@@ -489,7 +468,7 @@ function ChatHistory({ historyHeader, api, onTasks, onEmployeeTask, onCreateTask
       {reading.error && <><Banner>{reading.error}</Banner><Button variant="link" size="sm" onClick={() => void reading.check()}>核对阅读状态</Button></>}
       {historyHeader}
       {!historyHeader && !messageRows.length && !executionRuns.length && !mirrors.length && (channel ? <IllustratedEmpty kind="conversations" title="暂无渠道消息" /> : <div className="chat-empty"><div className="avatar-stack">{members.map(a => <Avatar key={a.id} name={a.name} seed={a.id} avatar={a.avatar} color={a.color} />)}</div><h2>{conversation.kind === 'group' ? '同事们已在这里' : `与${members[0]?.name ?? '数字员工'}聊一聊`}</h2><p>{conversation.kind === 'group' ? '直接开始交流。每位员工会根据自己的角色判断是否回应。' : '从日常交流到具体工作，都可以直接提出。'}</p></div>)}
-      {groupTurns(messageRows.map(({ item, message, preview }, index) => {
+      {messageRows.map(({ item, message, preview }, index) => {
         if (!message) return <article key={item.messageId} id={`message-${item.messageId}`} data-reading-message-id={item.messageId} className={focusMessage?.id === item.messageId ? 'message-target' : undefined} tabIndex={-1}>
           <Banner>{item.reason ?? '这条内容已被清理或不可用。'}</Banner>
           {(detail.materials ?? []).filter(material => material.messageId === item.messageId && ['ready', 'unavailable'].includes(material.status)).map(material => <Button key={material.id} variant="link" size="sm" aria-label={`核对材料 ${materialDisplayName(material.name)}`} onClick={() => onPreviewMaterial(material)}>核对材料：{materialDisplayName(material.name)}</Button>)}
@@ -523,7 +502,7 @@ function ChatHistory({ historyHeader, api, onTasks, onEmployeeTask, onCreateTask
         const attachments = attachedMaterials.length > 0 && <SentMaterialList api={api} pageActive={pageActive} materials={attachedMaterials} onPreview={onPreviewMaterial} />
         const claudeRun = message.runId && renderedClaudeRuns.has(message.runId) ? claudeReplies.get(message.id) : undefined
         const liveClaude = claudeRun && ['queued', 'running', 'waiting_approval'].includes(claudeRun.status)
-        const avatar = showUserAvatar ? <UserInfoPopover profile={snapshot.userProfile} onProfile={onProfile} /> : message.channel ? <Avatar name={message.senderName} seed={message.senderId} /> : message.senderType === 'system' ? <span className="avatar system-avatar" aria-hidden="true">·</span> : agent ? <AgentInfoPopover agent={agent} resources={snapshot.resources} onConfigure={() => onConfigureAgent(agent)} /> : <Avatar name={message.senderName || '系统'} seed={message.senderId} />
+        const avatar = showUserAvatar ? <UserInfoPopover profile={snapshot.userProfile} onProfile={onProfile} /> : message.channel ? <Avatar name={message.senderName} seed={message.senderId} /> : message.senderType === 'system' ? <span className="avatar system-avatar" aria-hidden="true">·</span> : agent ? <AgentInfoPopover agent={agent} activity={liveClaude && pageActive ? runAvatarActivity(claudeRun) : undefined} resources={snapshot.resources} onConfigure={() => onConfigureAgent(agent)} /> : <Avatar name={message.senderName || '系统'} seed={message.senderId} />
         const replyContent = (message.content || message.browserReference || (group && mentioned.length > 0)) ? <>
           {message.browserReference && <div className="mb-2 min-w-0 text-sm" aria-label="消息引用网页">
             <div>{message.browserReference.title}</div>
@@ -571,7 +550,7 @@ function ChatHistory({ historyHeader, api, onTasks, onEmployeeTask, onCreateTask
         {attachedMirrors.map(mirror => executionCard(mirror.run))}
         {onOpenCatalog && catalogByMessage.has(message.id) && <CatalogResults items={catalogByMessage.get(message.id)!} agent={snapshot.agents.find(isCoreAgent)} onOpen={onOpenCatalog} />}
         </Fragment>
-      }))}
+      })}
       {isCoreConversation(conversation) && <CoreTeamResults api={api} detail={detail} snapshot={snapshot} active={pageActive} busy={busy} onGroup={onTeamGroup} />}
       {isCoreConversation(conversation) && <CoreCollaborationResults api={api} conversationId={conversation.id} snapshot={snapshot} active={pageActive} busy={busy} onGroup={onTeamGroup} onAgent={onConfigureAgent} />}
       {executionRuns.map(run => executionCard(run))}

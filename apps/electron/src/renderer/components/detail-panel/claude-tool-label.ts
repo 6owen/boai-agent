@@ -1,6 +1,6 @@
 /*
  * [INPUT]: Claude 工具活动的公开投影。
- * [OUTPUT]: 聊天实时动作、失败计数与轨迹节点共用工具名称和状态。
+ * [OUTPUT]: 聊天实时动作、失败计数与轨迹节点共用工具名称、可用的程序名及状态。
  */
 import type { ExecutionEvidence } from '@boai/shared/domain/execution'
 
@@ -42,7 +42,7 @@ export function claudeToolLabel(event: ExecutionEvidence) {
     case 'skill': return typeof input.skill === 'string' && input.skill ? `使用技能 ${input.skill}` : '使用技能'
     case 'toolsearch': return '查找工具'
     case 'grep': case 'glob': return '查找文件'
-    case 'bash': return '运行命令'
+    case 'bash': return typeof input.program === 'string' && input.program ? `运行 ${input.program}` : '运行命令'
     case 'webfetch': return '读取网页'
     case 'websearch': return '搜索网页'
     case 'browser_tool': case 'mcp__boai__browser_tool':
