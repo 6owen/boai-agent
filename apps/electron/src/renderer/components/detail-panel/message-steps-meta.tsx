@@ -1,8 +1,8 @@
 /*
  * [INPUT]: A chat turn and its observed reasoning and tool activity.
- * [OUTPUT]: One message footer with time, current activity, expandable live steps and the finished trace.
+ * [OUTPUT]: A stable live activity summary and flat step list, with timing in the finished trace.
  */
-import { useEffect, useId, useState, type ReactNode } from 'react'
+import { useId, type ReactNode } from 'react'
 import type { AgentRun } from '@boai/shared/domain'
 import type { ExecutionEvidence } from '@boai/shared/domain/execution'
 import type { DesktopApi } from '@boai/shared/ipc'
@@ -47,13 +47,7 @@ export function MessageStepsMeta({ api, run, steps, live, active, thinking, repl
   const showingThought = thinking || Boolean(last && isThinkingStep(last) && !replying)
   const hasSteps = steps.length > 0
   const startedAt = Date.parse(run.createdAt)
-  const [now, setNow] = useState(Date.now)
-  useEffect(() => {
-    if (!active || !live || !hasSteps) return
-    setNow(Date.now())
-    const clock = setInterval(() => setNow(Date.now()), 1000)
-    return () => clearInterval(clock)
-  }, [active, live, hasSteps])
+  const showList = live && expanded && hasSteps
   let activity = state
   if (live && !activity) {
     if (current) activity = `正在${messageToolLabel(current)}…`
@@ -62,35 +56,32 @@ export function MessageStepsMeta({ api, run, steps, live, active, thinking, repl
     else if (last) activity = `${messageToolLabel(last)} · 等待继续`
     else activity = '等待员工响应…'
   }
-  const duration = seconds(startedAt, live ? now : Date.parse(run.finishedAt ?? ''))
-  const activityLabel = activity && <span className={active && live ? 'truncate shimmer' : 'truncate'} role={live || !hasSteps ? 'status' : undefined}>{activity}{!live && !hasSteps && duration && ` · ${duration}`}</span>
+  const duration = !live && seconds(startedAt, Date.parse(run.finishedAt ?? ''))
+  const shimmer = active && live ? 'shimmer' : ''
+  const activityLabel = activity && <span className={`message-step-activity truncate ${shimmer}`} role={live || !hasSteps ? 'status' : undefined}>{activity}{!live && !hasSteps && duration && ` · ${duration}`}</span>
   const summary = <>
     {activityLabel}
-    {live && searches > 1 && <span>搜索 {searches} 次</span>}
-    {steps.length > 0 && <span>{steps.length} 个步骤</span>}
-    {failed > 0 && <span className="text-destructive">{failed} 个失败</span>}
+    {steps.length > 0 && <span className={`message-step-count ${shimmer}`}>{steps.length} 个步骤</span>}
+    {failed > 0 && <span className={`message-step-failures text-destructive ${shimmer}`}>{failed} 个失败</span>}
+    {live && searches > 1 && <span className={`message-step-searches ${shimmer}`}>搜索 {searches} 次</span>}
     {(steps.length > 0 || !live && state) && duration && <span className="tabular-nums">{duration}</span>}
   </>
-  const showList = live && expanded && steps.length > 0
   return <div className="message-steps" data-live={live || undefined} data-unsuccessful={!live && state ? true : undefined}>
     <div className="message-meta message-meta-bottom" data-slot="message-steps-status">
-      {timestamp}
+      {!live && timestamp}
       {steps.length > 0 ? <button type="button" data-slot="message-steps-toggle" className="message-step-toggle"
         aria-label={live ? `${expanded ? '收起' : '展开'}执行步骤：${activity}` : '查看执行轨迹'}
         aria-expanded={live ? expanded : undefined} aria-controls={showList ? listId : undefined} aria-haspopup={live ? undefined : 'dialog'}
         onClick={event => live ? setExpanded(!expanded) : openTrace(event.currentTarget)}>
-        {summary}<ChevronRight aria-hidden="true" className={showList ? 'size-3 shrink-0 rotate-90' : 'size-3 shrink-0'} />
+        {summary}<ChevronRight aria-hidden="true" className={`message-step-chevron size-3 shrink-0 ${showList ? 'rotate-90' : ''}`} />
       </button> : activityLabel}
-      {stop}
+      {live && <span className="message-step-stop">{stop}</span>}
     </div>
-    {showList && <ol id={listId} data-slot="message-steps-list" aria-label="执行步骤明细" className="message-step-tree">
+    {showList && <ol id={listId} data-slot="message-steps-list" aria-label="执行步骤明细" className="message-step-list">
       {steps.map(event => {
-        const timer = event.observedTiming
         const activeStep = isThinkingStep(event) ? showingThought && event === last : live && messageToolStatus(event) === 'running'
-        const duration = seconds(Date.parse(timer?.startedAt ?? ''), activeStep ? now : Date.parse(timer?.finishedAt ?? ''))
         return <li key={event.canonical?.operationId ?? event.id}>
           {isThinkingStep(event) ? <ReasoningRow api={api} run={run} event={event} working={activeStep} active={live} defaultExpanded={false} /> : <ToolRow api={api} run={run} step={stepFor(event, run.id)} evidence={[event]} />}
-          {duration && <span className="shrink-0 tabular-nums">{duration}</span>}
         </li>
       })}
     </ol>}

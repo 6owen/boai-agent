@@ -1,4 +1,5 @@
 /*
+ * [OUTPUT]: 回复期间保留输入草稿，回车发送由当前会话状态决定。
  * [OUTPUT]: 首发和既有会话使用共享单行 Composer，按正文折行、附件及语音预览切换布局。
  * [OUTPUT]: 加号子菜单与键入候选共用技能、提示词、命令和原草稿插入动作。
  * [OUTPUT]: 拖入文件时整个输入器覆盖模糊层，提示居中且不占布局空间。
@@ -46,10 +47,10 @@ interface Props {
   ref?: Ref<PromptBarHandle>; api?: DesktopApi; resources?: Resource[]; conversationId?: string
   draft: ChatDraft; setDraft(value: ChatDraft): void; members: DigitalAgent[]; group: boolean; external: boolean; placeholder: string
   draggingFiles?: boolean; pageActive?: boolean; conversationReady?: boolean; mentionsAllowed?: boolean; disabled?: boolean
-  onSend(): void; onActivity(): void; onOpenWorkspace(): void; onPasteMaterials?(files?: File[]): void
+  submitOnEnter?: boolean; onSend(): void; onActivity(): void; onOpenWorkspace(): void; onPasteMaterials?(files?: File[]): void
   attachments?: ReactNode; children(choices: ComposerMenuChoices, voice: { controls: ReactNode; onSend(): void; cancel(): void }): ReactNode
 }
-export function PromptBar({ ref, api, resources = [], conversationId, draft, setDraft, members, group, external, placeholder, draggingFiles = false, pageActive = true, conversationReady = true, mentionsAllowed = true, disabled = false, onSend: submit, onActivity, onOpenWorkspace, onPasteMaterials, attachments, children }: Props) {
+export function PromptBar({ ref, api, resources = [], conversationId, draft, setDraft, members, group, external, placeholder, draggingFiles = false, pageActive = true, conversationReady = true, mentionsAllowed = true, disabled = false, submitOnEnter = true, onSend: submit, onActivity, onOpenWorkspace, onPasteMaterials, attachments, children }: Props) {
   const anchor = useRef<HTMLDivElement>(null), list = useRef<HTMLDivElement>(null), richInput = useRef<MentionInputHandle>(null)
   const listId = useId(), primary = members.length === 1 ? members[0] : undefined
   const scope = `${conversationId ?? 'new'}:${primary?.id ?? 'group'}`
@@ -193,7 +194,7 @@ export function PromptBar({ ref, api, resources = [], conversationId, draft, set
       if (event.key === 'ArrowDown' || event.key === 'ArrowUp') { event.preventDefault(); if (rows.length) setActive((selected + (event.key === 'ArrowDown' ? 1 : -1) + rows.length) % rows.length); return }
       if ((event.key === 'Enter' || event.key === 'Tab') && !event.shiftKey) { if (event.key === 'Enter' || rows.length) event.preventDefault(); if (rows[selected]) void pick(rows[selected].id); else if (event.key === 'Tab') close(); return }
     }
-    if (!external && event.key === 'Enter' && !event.shiftKey) { event.preventDefault(); onSend() }
+    if (!external && event.key === 'Enter' && !event.shiftKey) { event.preventDefault(); if (submitOnEnter) onSend() }
   }
   const paste = (event: ClipboardEvent) => {
     const data = event.clipboardData

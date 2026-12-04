@@ -480,7 +480,7 @@ test.each(['claude-local', 'codex-local'] as const)('keeps %s text and its singl
   expect(row.closest('[data-stream-space]')).toBeNull()
   expect(row.querySelector('.message-steps[data-live] .message-meta-bottom')?.textContent).toContain('正在回复')
   const meta = row.querySelector('.message-meta-bottom')!
-  expect(meta.firstElementChild?.tagName).toBe('TIME')
+  expect(meta.querySelector('time')).toBeNull()
   expect(row.querySelectorAll('.message-meta')).toHaveLength(1)
   expect(bubble.compareDocumentPosition(meta) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
   expect(row.querySelector('[class*="claude-"],[data-slot^="claude-"]')).toBeNull()
@@ -518,7 +518,7 @@ test('shows the same footer for API employees and uses their public reply previe
   fixture.evidence = [textEvent('仅在执行详情可见的草稿', 1), toolActivity('check', 'inProgress', 2)]
   await render()
   expect(publicBubbles().map(bubble => bubble.textContent)).toEqual(['已公开的回复。'])
-  expect(stepToggle()?.closest('.message-meta-bottom')?.firstElementChild?.tagName).toBe('TIME')
+  expect(stepToggle()?.closest('.message-meta-bottom')?.querySelector('time')).toBeNull()
   expect(stepToggle()?.textContent).toContain('正在运行命令')
 })
 
@@ -578,7 +578,7 @@ test('keeps all steps under the latest public text, with one stable expanded foo
   fixture.evidence = [reason, first, second]
   await render()
   const group = stepToggle()!
-  expect(group.textContent).toMatch(/正在搜索网页 · 南京天气.*搜索 2 次.*3 个步骤/)
+  expect(group.textContent).toMatch(/正在搜索网页 · 南京天气.*3 个步骤.*搜索 2 次/)
   await toggleSteps()
   const list = host.querySelector('[data-slot="message-steps-list"]')!
   expect([...list.querySelectorAll('li')].map(row => row.textContent)).toEqual([
@@ -718,7 +718,10 @@ test('keeps commentary and final text in chat and moves live steps into a turn-s
   expect(stepToggle()?.getAttribute('aria-expanded')).toBe('false')
   expect(stepToggle()?.textContent).toContain('正在运行命令…')
   const activity = stepToggle()?.closest('.message-meta-bottom')
-  expect(activity?.firstElementChild?.tagName).toBe('TIME')
+  expect(activity?.querySelector('time')).toBeNull()
+  expect(activity?.textContent).not.toContain('秒')
+  expect(activity?.querySelector('.message-step-count.shimmer')).not.toBeNull()
+  expect(activity?.querySelector('.message-step-failures.shimmer')).not.toBeNull()
   expect(activity?.closest('.message-row')?.querySelectorAll('.message-avatar-trigger')).toHaveLength(1)
   expect(activity?.closest('[data-stream-space]')).toBeNull()
   const shell = fixture.evidence.at(-1)!

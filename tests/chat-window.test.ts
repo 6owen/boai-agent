@@ -9,7 +9,7 @@
  * [OUTPUT]: 恢复任务按钮仅请求右侧导航，主聊天编辑器/消息DOM与草稿保持。
  * [OUTPUT]: 聊天/任务切换共用主区并保留编辑器/草稿/消息DOM；无任务能力的会话没有员工Tabs。
  * [OUTPUT]: 任务标题/要求位于原消息ScrollArea内，不重建输入框或另一套会话滚动区。
- * [OUTPUT]: 当前轮次补充固定run/turn且不改变Enter发送；跨聊天/多人/材料/失效目标不提供补充入口。
+ * [OUTPUT]: 当前轮次补充固定run/turn；普通聊天回复期间保留草稿、任务会话沿用排队。跨聊天/多人/材料/失效目标不提供补充入口。
  * [OUTPUT]: 补内容缩短不误翻页、拖动滚动条仍预取及StrictMode初始跟随回归。
  * [OUTPUT]: 使用真实use-stick-to-bottom；模拟浏览器ResizeObserver/rAF交付，覆盖流式阅读、双向滚动及同窗口刷新不重放旧锚点。
  * [OUTPUT]: 补发送后贴底/内容增长/手动滚动/跨会话迟到发送及渠道旧分页竞态回归；组件用例待运行，不代表Electron或E2E验证。
@@ -33,7 +33,6 @@ import { MentionInput, type MentionInputHandle } from '../apps/electron/src/rend
 import type { ChatDraft } from '../apps/electron/src/renderer/pages/conversations/presentation'
 import { ChannelsTab, type ChannelChatWindow } from '../apps/electron/src/renderer/components/detail-panel/channels-tab'
 
-vi.mock('../apps/electron/src/renderer/pages/conversations/-components/composer-toolbar', () => ({ ComposerToolbar: ({ onSteer }: { onSteer?: () => void }) => onSteer ? h('button', { onClick: onSteer, 'data-test-steer': true }, '补充到当前执行') : null }))
 const mediaQuery = (matches = false) => ({ matches, addEventListener: vi.fn(), removeEventListener: vi.fn() })
 let host: HTMLDivElement, root: Root, props: ChatViewProps
 const resizeObservers = new Set<{ targets: Set<Element>; callback: ResizeObserverCallback }>()
@@ -190,7 +189,7 @@ it.each([false, true])('shows queued turns as received IM messages only outside 
     expect(queue?.querySelector('[aria-label="立即发送"]')).not.toBeNull()
   }
   await act(async () => enter())
-  expect(props.onSend).toHaveBeenCalledOnce()
+  expect(props.onSend).toHaveBeenCalledTimes(task ? 1 : 0)
 })
 it('opens employee tasks from the header menu without replacing the main chat or draft', async () => {
   props.onTasks = vi.fn()
@@ -547,15 +546,15 @@ it('follows the initial latest window under the development StrictMode lifecycle
 })
 
 
-it('submits explicit steering to the current native turn while Enter keeps ordinary send semantics', async () => {
+it('submits explicit steering to the current native turn and preserves the draft when Enter is pressed during a reply', async () => {
   const onSend = vi.fn()
   const run = { id: 'native-run', agentId: 'employee', status: 'running', backend: { kind: 'codex-local', canSteer: true, turnId: 'native-turn' } } as ConversationView['runs'][number]
   props = { ...props, onSend, detail: { ...view('A'), runs: [run] } }
   await render()
-  await act(async () => host.querySelector<HTMLButtonElement>('[data-test-steer]')!.click())
+  await act(async () => host.querySelector<HTMLButtonElement>('[aria-label="补充到当前执行"]')!.click())
   expect(onSend).toHaveBeenLastCalledWith(expect.any(Function), { runId: run.id, turnId: run.backend!.turnId })
   await act(async () => enter())
-  expect(onSend.mock.calls.at(-1)).toHaveLength(1)
+  expect(onSend).toHaveBeenCalledTimes(1)
   const base = props
   const variants: Partial<ChatViewProps>[] = [
     { detail: { ...view('A'), runs: [{ ...run, status: 'completed' }] } },
@@ -567,5 +566,62 @@ it('submits explicit steering to the current native turn while Enter keeps ordin
     { draft: { ...base.draft, materials: [{ id: 'upload', requestId: 'upload-request', status: 'preparing', name: 'file.txt' }] as ChatDraft['materials'] } },
     { conversation: room('B'), detail: view('B') },
   ]
-  for (const variant of variants) { props = { ...base, ...variant }; await render(); expect(host.querySelector('[data-test-steer]')).toBeNull() }
+  for (const variant of variants) { props = { ...base, ...variant }; await render(); expect(host.querySelector('[aria-label="补充到当前执行"]')).toBeNull() }
+})
+
+it.each([false, true])('keeps the composer and individual stops in sync (group=%s)', async group => {
+  const conversation = { ...room('A'), kind: group ? 'group' as const : 'direct' as const, agentIds: group ? ['employee', 'other'] : ['employee'] }
+  const detail = { ...view('A'), conversation }
+  const runs = conversation.agentIds.map((id, i) => ({
+    id: `run-${id}`, agentId: id, agentName: id, conversationId: 'A', triggerMessageId: 'A-1', messageId: `reply-${i}`,
+    phase: 'execution' as const, responseKind: 'chat' as const, status: 'running' as const, createdAt: detail.messages[0].createdAt, toolEvents: [],
+  }))
+  let release!: () => void
+  const request = vi.fn(async (method: string) => {
+    if (method === 'cancelRun' || method === 'cancelRunExecution') await new Promise<void>(resolve => { release = resolve })
+    if (method === 'listExecutionEvidence') return { items: [], revision: 0 }
+    return []
+  })
+  const stopLabel = group ? '停止全部回复' : '停止回复'
+  const button = (label: string) => host.querySelector<HTMLButtonElement>(`button[aria-label="${label}"]`)
+  props = { ...props, api: { ...props.api, request: request as DesktopApi['request'] }, conversation, detail: { ...detail, runs } }
+  await render()
+  expect(button('发送消息')).toBeNull()
+  const card = button('停止本次执行')!
+  await act(async () => card.click())
+  expect(request).toHaveBeenCalledWith('cancelRunExecution', { conversationId: 'A', runId: runs[0].id })
+  expect(button(stopLabel)!.disabled).toBe(!group)
+  await act(async () => release())
+  if (group) {
+    props.detail = { ...detail, runs: [{ ...runs[0], status: 'cancelled' }, runs[1]] }
+    await render()
+    expect(button(stopLabel)!.disabled).toBe(false)
+    await act(async () => { button(stopLabel)!.click(); button(stopLabel)!.click() })
+    expect(request.mock.calls.filter(([method]) => method === 'cancelRun')).toHaveLength(1)
+    expect(request).toHaveBeenCalledWith('cancelRun', { conversationId: 'A' })
+    expect(button('停止本次执行')!.disabled).toBe(true)
+    await act(async () => release())
+  } else {
+    await act(async () => button(stopLabel)!.click())
+    expect(card.disabled).toBe(true)
+    expect(request.mock.calls.filter(([method]) => method === 'cancelRunExecution')).toHaveLength(2)
+    await act(async () => release())
+  }
+  props.detail = { ...detail, runs: runs.map(run => ({ ...run, status: 'cancelled' })) }
+  await render()
+  expect(button(stopLabel)).toBeNull()
+  expect(button('发送消息')!.disabled).toBe(false)
+})
+
+it('can stop group scheduling before an employee run exists and restores Send after the host stops the turn', async () => {
+  const conversation = { ...room('A'), kind: 'group' as const }
+  const detail = { ...view('A'), conversation }
+  const turn = { id: 'group-turn', conversationId: 'A', triggerMessageId: 'A-1', status: 'evaluating' as const, generation: 0, createdAt: conversation.createdAt, modelCalls: 0, publicMessages: 0 }
+  props = { ...props, conversation, detail: { ...detail, turns: [turn] } }
+  await render()
+  await act(async () => host.querySelector<HTMLButtonElement>('[aria-label="停止全部回复"]')!.click())
+  expect(props.api.request).toHaveBeenCalledWith('cancelRun', { conversationId: 'A' })
+  props.detail = { ...detail, turns: [{ ...turn, status: 'cancelled' }] }
+  await render()
+  expect(host.querySelector('[aria-label="发送消息"]')).not.toBeNull()
 })
