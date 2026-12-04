@@ -1,4 +1,5 @@
 /*
+ * [OUTPUT]: 资源库左栏沿全局顶栏按钮和侧栏快捷键收起或展开。
  * [OUTPUT]: 资源库标题显示菜单持久保存分类显隐，同步下方分组/搜索；当前分类隐藏沿草稿守卫切换，外部技能详情仍可打开。
  * [OUTPUT]: 提示词后增加应用/助手，目录复用原Source投影与普通员工创建；不新增实例状态。
  * [OUTPUT]: 侧栏分组复用skills-list-group的flow-root布局，阻止折叠内容卸载时标题外边距合并造成末帧跳位。
@@ -22,6 +23,7 @@ import type { DataSource } from '@boai/shared/domain/sources'
 import type { LocalSkillCatalog } from '@boai/shared/domain/skills'
 import type { PromptTemplate } from '@boai/shared/domain/prompt-templates'
 import { Banner, errorText, GuardContext } from '@/components/common'
+import { PanelResize } from '@/components/common/panel-resize'
 import { Button } from '@/components/ui/button'
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '@/components/ui/collapsible'
 import { InputGroup, InputGroupAddon, InputGroupInput } from '@/components/ui/input-group'
@@ -34,7 +36,7 @@ import { SkillsWorkspace } from './skills-workspace'
 import { useLocalSkills } from './use-local-skills'
 import { SourceIcon, SourcesView } from '../sources/sources-view'
 
-type Props = ComponentProps<typeof SkillsWorkspace> & { snapshot: Snapshot; onEmployeeCreated(conversation: Conversation): Promise<void>; focusSource?: { id: string; requestId: string }; selectedSource?: string; onOpenSource(source: { id: string; name: string }): void; onRemoveSource(id: string): void; selectedPrompt?: string; onOpenPrompt(prompt: { id: string; name: string }): void; onCreatePrompt(): void; onRemovePrompt(id: string): void }
+type Props = ComponentProps<typeof SkillsWorkspace> & { sidebarShown: boolean; snapshot: Snapshot; onEmployeeCreated(conversation: Conversation): Promise<void>; focusSource?: { id: string; requestId: string }; selectedSource?: string; onOpenSource(source: { id: string; name: string }): void; onRemoveSource(id: string): void; selectedPrompt?: string; onOpenPrompt(prompt: { id: string; name: string }): void; onCreatePrompt(): void; onRemovePrompt(id: string): void }
 export function CustomizationWorkspace(props: Props) {
   const { api, divider, focusSkill, revision } = props
   const [hiddenCategories, setHiddenCategories] = useState(readHiddenLibraryCategories)
@@ -89,6 +91,7 @@ export function CustomizationWorkspace(props: Props) {
   ].filter(item => item.name.toLowerCase().includes(query.trim().toLowerCase())).sort((a, b) => a.name.localeCompare(b.name)), [sources, catalog, updatedCatalog, prompts, query, hiddenCategories])
   const [collapsed, setCollapsed] = useState<string[]>(['skills', 'mcp', 'api', 'local', 'prompts'])
   return <div className="conversation-layout customization-workspace">
+    <PanelResize open={props.sidebarShown} side="left" divider={divider}>
     <aside className="conversation-list-container custom-sidebar" aria-label="资源库导航"><div className="conversation-list-panel custom-sidebar-heading"><div className="list-heading"><h2>资源库</h2><LibraryDisplayMenu hidden={hiddenCategories} onChange={changeVisibility} /></div></div>
       <div className="custom-categories">{visibleCategories.map(item => <Button key={item.id} variant="ghost" size="content" aria-current={category === item.id ? 'page' : undefined} onClick={() => guard.navigate(() => { setCategory(item.id); if (item.id === 'skills') { setSkillFocus(undefined); setCatalogKey(key => key + 1) } })}><item.icon />{item.label}</Button>)}</div>
       {resourceCategories.length > 0 && <div className="custom-installed-search"><InputGroup><InputGroupAddon><Search /></InputGroupAddon><InputGroupInput aria-label={`搜索${installedLabel}`} placeholder="搜索资源" value={query} onChange={event => { setQuery(event.target.value); scroll.current?.scrollTo(0, 0) }} /></InputGroup></div>}
@@ -102,7 +105,9 @@ export function CustomizationWorkspace(props: Props) {
           <CollapsibleContent><InstalledItems rows={members} scroll={scroll} selected={category === 'sources' ? sourceId : category === 'prompts' ? props.selectedPrompt : undefined} onSelect={row => row.kind === 'skill' ? openSkill(row.id) : row.kind === 'prompt' ? guard.navigate(() => { setCategory('prompts'); props.onOpenPrompt(row) }) : guard.navigate(() => { setCategory('sources'); props.onOpenSource(row) })} /></CollapsibleContent>
         </Collapsible>
       })}</div>{!rows.length && <p className="field-hint">{query ? '没有匹配的项目' : '添加资源后，会显示在这里。'}</p>}</div>}
-    </aside>{divider}<main className="conversation-stage custom-content" aria-label="资源库内容">
+    </aside>
+    </PanelResize>
+    <main className="conversation-stage custom-content" aria-label="资源库内容">
       {category === 'applications' ? <ApplicationsView api={api} sources={sources} onOpenSource={props.onOpenSource} onChanged={source => void reload(source)} /> : category === 'assistants' ? <AssistantsView api={api} snapshot={props.snapshot} onCreated={props.onEmployeeCreated} /> : category === 'skills' ? <SkillsWorkspace {...props} key={catalogKey} divider={null} embedded focusSkill={skillFocus} onCatalogChange={setUpdatedCatalog} /> : category === 'prompts' ? <PromptTemplatesView api={api} prompts={prompts} loaded={promptsReady} onReload={() => { void reload() }} selected={props.selectedPrompt} onOpen={props.onOpenPrompt} onCreate={props.onCreatePrompt} onRemoved={id => { setPrompts(items => items.filter(item => item.id !== id)); props.onRemovePrompt(id); void reload() }} /> : <SourcesView api={api} onManage={() => props.onManage?.('sources')} sources={sources} selected={sourceId} onSelect={props.onOpenSource} onChanged={source => void reload(source)} onRemoved={id => { setSources(items => items.filter(item => item.id !== id)); props.onRemoveSource(id); void reload() }} />}
     </main>
   </div>
