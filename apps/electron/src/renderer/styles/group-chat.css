@@ -1,4 +1,5 @@
 /*
+ * [OUTPUT]: 执行中的步骤摘要固定列宽、停止靠右，展开显示平铺明细。
  * [OUTPUT]: 流式回复头像随正文底边平滑移动；已结束回复的步骤行随悬停或键盘焦点显示。
  * [OUTPUT]: 员工回复将思考、工具活动和整轮轨迹收进正文下方的 message-meta。
  * [OUTPUT]: 实时动作常显；完成的执行轨迹入口随鼠标或键盘焦点出现，触屏常显。
@@ -118,14 +119,23 @@
 }
 .chat-panel .message-step-toggle { display:inline-flex;align-items:center;gap:6px;min-width:0;max-width:100%;text-align:start;font-weight:normal }
 .chat-panel .message-step-toggle>span:not(.truncate) { flex:none }
+.chat-panel .message-steps[data-live] .message-step-toggle {
+  display:grid;grid-template-columns:minmax(0,1fr) 4.5em 4em 4.75em auto;
+  width:min(26em,100%);white-space:nowrap;font-variant-numeric:tabular-nums
+}
+.chat-panel .message-step-activity { grid-column:1 }
+.chat-panel .message-step-searches { grid-column:4 }
+.chat-panel .message-step-count { grid-column:2 }
+.chat-panel .message-step-failures { grid-column:3 }
+.chat-panel .message-steps[data-live] .message-step-chevron { grid-column:5 }
+.chat-panel .message-step-stop { display:inline-flex;flex:none;margin-inline-start:auto }
 .chat-panel .message-step-toggle:is(:hover,:focus-visible) { color:var(--foreground) }
 .chat-panel .message-steps:has(ol) { padding-top:24px }
 .chat-panel .message-main:not(:has(.message-bubble,.message-card)) .message-steps { padding-top:0 }
-.chat-panel .message-step-tree { list-style:none;margin:2px 0 4px 4px;padding:0 0 0 12px;border-inline-start:1px solid var(--border) }
-.chat-panel .message-step-tree>li { position:relative;display:flex;align-items:baseline;gap:6px;min-width:0;padding:2px 0 }
-.chat-panel .message-step-tree>li::before { content:"";position:absolute;inset-inline-start:-12px;top:0;height:12px;width:8px;border:solid var(--border);border-width:0 0 1px 1px;border-end-start-radius:5px }
-.chat-panel .message-step-tree>li>:first-child { min-width:0 }
-.chat-panel .message-step-tree .execution-thinking-trigger { white-space:nowrap }
+.chat-panel .message-step-list { list-style:none;margin:2px 0 4px;padding:0;font-size:var(--text-ui-caption);color:var(--muted-foreground) }
+.chat-panel .message-step-list>li { display:flex;align-items:baseline;gap:6px;min-width:0;padding:2px 0 }
+.chat-panel .message-step-list>li>:first-child { min-width:0 }
+.chat-panel .message-step-list .execution-thinking-trigger { white-space:nowrap }
 /* The shared ToolChip applies its Badge color and padding in the higher utilities layer. */
 .chat-panel [data-slot="message-steps-list"] [data-slot="badge"] { background:transparent !important;padding-inline:0 !important }
 .chat-panel .message-row:has(.message-meta-bottom [data-slot="message-steps-toggle"]) { margin-bottom:max(32px,2em) }

@@ -1,4 +1,5 @@
 /*
+ * [OUTPUT]: 输入框主按钮按会话状态切换发送和停止回复。
  * [OUTPUT]: 项目目录统一在员工配置维护，输入框不提供目录切换入口。
  * [OUTPUT]: 加号菜单提供附件和四个带滚动渐隐的纯文字子菜单，发送按钮使用主题主色。
  * [OUTPUT]: 当前执行补充使用独立图标Tooltip，沿当前输入草稿并保留普通发送。
@@ -51,6 +52,7 @@ function ComposerChoiceMenu({ label, icon: Icon, items, empty, onOpenChange, onC
 }
 
 interface Props {
+  primaryAction?: ReactNode
   onSteer?(): void
   voice?: ReactNode
   api: DesktopApi; members: DigitalAgent[]; snapshot: Snapshot; group: boolean; external: boolean; runs?: AgentRun[]
@@ -114,7 +116,7 @@ export function ComposerToolbar(props: Props) {
       </Tooltip>}
       {props.voice}
       {!group && primary && <ComposerModelMenu key={primary.id} api={props.api} agent={primary} snapshot={snapshot} runs={props.runs} locked={Boolean(busy || active || configurationLocked || !primary.active || running)} onSave={props.onChangeAgent} onConfigure={props.onConfigureAgent} />}
-      <Button variant={external ? 'ink' : 'default'} size={external ? 'sm' : 'icon-sm'} round={!external} aria-label={external ? '执行外部任务' : '发送消息'} disabled={busy || !props.canSend} onClick={() => props.onSend()}>{busy ? <LoaderCircle className="spinner" /> : external ? '执行外部任务' : <ArrowUp />}</Button>
+      {props.primaryAction || <Button variant={external ? 'ink' : 'default'} size={external ? 'sm' : 'icon-sm'} round={!external} aria-label={external ? '执行外部任务' : '发送消息'} disabled={busy || !props.canSend} onClick={() => props.onSend()}>{busy ? <LoaderCircle className="spinner" /> : external ? '执行外部任务' : <ArrowUp />}</Button>}
     </ChatComposerActions>
   </ChatComposerFooter>
 }

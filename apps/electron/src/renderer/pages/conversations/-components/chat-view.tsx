@@ -1,4 +1,5 @@
 /*
+ * [OUTPUT]: 输入框跟随本会话的运行与调度状态，支持停止当前员工或全群；任务排队、补充与人工答复沿用各自入口。
  * [OUTPUT]: 普通员工回复沿用共享 Message 和消息头像。公开正文结束处显示同一轮的底部元信息。
  * [OUTPUT]: 会话状态动画集中在聊天标题左侧与实时动作行，历史消息头像使用封面。
  * [OUTPUT]: 回复正文在普通消息卡内逐步增长，沿原消息标识接收最终发布；停止入口在执行卡显示。
@@ -108,6 +109,7 @@ import { CoreCollaborationResults } from './core-collaboration-results'
 
 import { Button } from '@/components/ui/button'
 import { ScrollArea } from '@/components/ui/scroll-area'
+import { ChatStopScope, ExecutionStopButton } from '@/components/detail-panel/execution-stop-button'
 import { PromptBar, type PromptBarHandle } from './prompt-bar'
 import { ExternalFiles } from './external-files'
 import { ConversationQueue } from './conversation-queue'
@@ -149,7 +151,7 @@ export function ChatView(props: ChatViewProps) {
   const { detail, conversation: selectedConversation } = props
   const conversation = selectedConversation ?? detail?.conversation
   if (!conversation) return null
-  return <ChatLayout {...props} detail={detail?.conversation.id === conversation.id ? detail : null} conversation={conversation} />
+  return <ChatStopScope><ChatLayout {...props} detail={detail?.conversation.id === conversation.id ? detail : null} conversation={conversation} /></ChatStopScope>
 }
 
 function ChatLayout(props: ChatViewProps & { conversation: Conversation }) {
@@ -178,7 +180,13 @@ function ChatLayout(props: ChatViewProps & { conversation: Conversation }) {
       if (referenceState.current.id === id && referenceState.current.pageActive) historyRef.current?.followLatest()
     })
   }
-  const active = Boolean(detail?.runs.some(run => ['queued','running','waiting_approval'].includes(run.status)) || detail?.turns?.some(turn => liveTurn(turn.status)))
+  const liveRuns = detail?.runs.filter(run => ['queued', 'running', 'waiting_approval'].includes(run.status)) ?? []
+  const liveTurns = detail?.turns?.filter(turn => liveTurn(turn.status)) ?? []
+  const active = liveRuns.length > 0 || liveTurns.length > 0
+  const replyRuns = liveRuns.filter(run => run.phase !== 'memory')
+  const showStop = !replyMode && (replyRuns.length > 0 || liveTurns.some(turn => !(conversation.employeeTaskId && turn.status === 'queued')))
+  const stopButton = showStop && <ExecutionStopButton api={api} active={pageActive} composerLabel={group ? '停止全部回复' : '停止回复'}
+    {...(!group && replyRuns.length === 1 ? { run: replyRuns[0] } : { conversationId: conversation.id })} />
   const steeringRuns = detail?.runs.filter(run => run.status === 'running' && (run.controller?.canSteer || run.backend?.kind === 'codex-local' && run.backend.canSteer && run.backend.turnId) && !run.origin && draft.mentionIds.every(id => id === run.agentId)) ?? []
   const canSteer = !channel && !replyMode && !draft.replyId && !draft.browserReference && !draft.channelReference && !draft.mentions?.length && !materialDrafts.length && !sendingLocked && steeringRuns.length === 1 && Boolean(draftContent(draft))
   const steer = canSteer ? () => onSend(() => historyRef.current?.followLatest(), { runId: steeringRuns[0].id, turnId: steeringRuns[0].controller?.turnId ?? steeringRuns[0].backend!.turnId! }) : undefined
@@ -201,8 +209,8 @@ function ChatLayout(props: ChatViewProps & { conversation: Conversation }) {
       {(draft.artifactRevision || draft.materialEdit) && <FileEditNote annotation={(draft.artifactRevision ?? draft.materialEdit)?.annotation} disabled={sendingLocked} onChange={annotation => setDraft(draft.artifactRevision ? { ...draft, artifactRevision: { ...draft.artifactRevision, annotation } } : { ...draft, materialEdit: { ...draft.materialEdit!, annotation } })} />}
       {(draft.questionReply || draft.artifactRevision || draft.materialEdit) && Boolean(materialDrafts.length || draft.mentionIds.length) && <Banner>请先移除材料或成员点名，再发送这条明确回复；也可以取消关联后作为普通消息发送。</Banner>}
       {draft.browserReference && <div className="flex min-w-0 items-center gap-2 px-3 py-2 text-sm" aria-label="已引用网页"><div className="min-w-0 flex-1"><div className="truncate">{draft.browserReference.title || '网页'}</div><div className="truncate text-xs text-muted-foreground">{draft.browserReference.url}</div></div><Button variant="ghost" size="icon-sm" disabled={sendingLocked} aria-label="移除网页引用" onClick={()=>setDraft({...draft,browserReference:undefined})}><X /></Button></div>}
-      <PromptBar draggingFiles={draggingFiles && materialsAllowed && pageActive && !sendingLocked} pageActive={pageActive} api={api} resources={snapshot.resources} conversationId={conversation.id} ref={composerRef} attachments={materialDrafts.length > 0 && <MaterialDraftBar api={api} pageActive={pageActive} items={materialDrafts} disabled={busy || questionPending || Boolean(draft.submission)} onRemove={onRemoveMaterial} onRetry={onRetryMaterial} onPreview={onPreviewMaterial} />} onPasteMaterials={materialsAllowed ? files => { if (pageActive && !busy && !draft.submission) onPasteMaterials(files) } : undefined} draft={draft} setDraft={setDraft} members={members} group={group} external={external} mentionsAllowed={!replyMode} disabled={!detail || historicalChannel || questionPending || artifactRevisionPending} placeholder={historicalChannel ? '旧渠道会话仅保留历史' : draft.artifactRevision || draft.materialEdit ? '告诉这位员工，需要怎样修改这份文件…' : draft.questionReply ? '补充这个原问题，接续同一件事…' : channel ? '继续这条会话，消息仅保留在 BOAI…' : group ? `发消息给 ${conversation.title}，@ 提及 · / 命令` : external ? '描述明确任务，然后点击执行外部任务…' : '说说你想完成什么，/ 查看命令…'} onSend={sendFromComposer} onActivity={() => onFiles?.()} onOpenWorkspace={() => onOpenPath(conversation.workspacePath)}>
-        {(choices, voice) => <ComposerToolbar choices={choices} key={conversation.id} onSteer={steer ? () => { voice.cancel(); steer() } : undefined} voice={voice.controls} pageActive={pageActive} sourcesDisabled={sendingLocked || historicalChannel} runs={detail?.runs ?? []} api={api} members={members} snapshot={snapshot} group={group} external={external} busy={busy || questionReplies.busy} active={active} canSend={canSend} configurationLocked={configurationLocked} onAddMaterial={materialsAllowed ? onAddMaterial : undefined} materialsDisabled={Boolean(draft.submission) || materialDrafts.length >= MATERIAL_LIMITS.perMessage} onSettings={onSettings} onConfigureAgent={onManageModels} onChangeAgent={onChangeAgent} onSend={voice.onSend} />}
+      <PromptBar submitOnEnter={!showStop || Boolean(conversation.employeeTaskId)} draggingFiles={draggingFiles && materialsAllowed && pageActive && !sendingLocked} pageActive={pageActive} api={api} resources={snapshot.resources} conversationId={conversation.id} ref={composerRef} attachments={materialDrafts.length > 0 && <MaterialDraftBar api={api} pageActive={pageActive} items={materialDrafts} disabled={busy || questionPending || Boolean(draft.submission)} onRemove={onRemoveMaterial} onRetry={onRetryMaterial} onPreview={onPreviewMaterial} />} onPasteMaterials={materialsAllowed ? files => { if (pageActive && !busy && !draft.submission) onPasteMaterials(files) } : undefined} draft={draft} setDraft={setDraft} members={members} group={group} external={external} mentionsAllowed={!replyMode} disabled={!detail || historicalChannel || questionPending || artifactRevisionPending} placeholder={historicalChannel ? '旧渠道会话仅保留历史' : draft.artifactRevision || draft.materialEdit ? '告诉这位员工，需要怎样修改这份文件…' : draft.questionReply ? '补充这个原问题，接续同一件事…' : channel ? '继续这条会话，消息仅保留在 BOAI…' : group ? `发消息给 ${conversation.title}，@ 提及 · / 命令` : external ? '描述明确任务，然后点击执行外部任务…' : '说说你想完成什么，/ 查看命令…'} onSend={sendFromComposer} onActivity={() => onFiles?.()} onOpenWorkspace={() => onOpenPath(conversation.workspacePath)}>
+        {(choices, voice) => <ComposerToolbar primaryAction={stopButton} choices={choices} key={conversation.id} onSteer={steer ? () => { voice.cancel(); steer() } : undefined} voice={voice.controls} pageActive={pageActive} sourcesDisabled={sendingLocked || historicalChannel} runs={detail?.runs ?? []} api={api} members={members} snapshot={snapshot} group={group} external={external} busy={busy || questionReplies.busy} active={active} canSend={canSend} configurationLocked={configurationLocked} onAddMaterial={materialsAllowed ? onAddMaterial : undefined} materialsDisabled={Boolean(draft.submission) || materialDrafts.length >= MATERIAL_LIMITS.perMessage} onSettings={onSettings} onConfigureAgent={onManageModels} onChangeAgent={onChangeAgent} onSend={voice.onSend} />}
       </PromptBar>
     </div>
     </div>
