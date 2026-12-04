@@ -1,4 +1,5 @@
 /*
+ * [OUTPUT]: 流式回复头像随正文底边平滑移动；已结束回复的步骤行随悬停或键盘焦点显示。
  * [OUTPUT]: 员工回复将思考、工具活动和整轮轨迹收进正文下方的 message-meta。
  * [OUTPUT]: 实时动作常显；完成的执行轨迹入口随鼠标或键盘焦点出现，触屏常显。
  * [OUTPUT]: 消息头像底对齐；Claude 已完成的步骤使用气泡下方的元信息。
@@ -91,12 +92,25 @@
 .chat-panel .message-continuation .message-meta { height:0;min-height:0;margin:0;position:relative;overflow:visible }
 .chat-panel .message-continuation .message-meta>:is(strong,.message-author,time) { display:none }
 .chat-panel .message-continuation .message-meta :is(.trace-action,.reply-action) { position:absolute;top:-4px;right:0;background:var(--surface-content) }
+.chat-panel .message-row:has(.employee-reply-body) { padding-inline-start:calc(32px + var(--message-avatar-gap));min-height:32px }
+.employee-reply-body { position:relative }
+.chat-panel .employee-reply-body>.message-avatar {
+  position:absolute;inset-inline-end:calc(100% + var(--message-avatar-gap));top:max(32px,var(--reply-body-height,100%));translate:0 -100%
+}
+@media (prefers-reduced-motion:no-preference) {
+  .chat-panel .employee-reply-body>.message-avatar { transition:top 160ms ease-out }
+}
+.chat-panel:not(.group-chat) .message-row.agent:has(+ .message-row.agent.message-continuation) .message-avatar { visibility:hidden }
+.chat-panel:not(.group-chat) .message-row.agent.message-continuation:not(:has(+ .message-row.agent.message-continuation)) .message-avatar { visibility:visible }
 /* One caption below the reply, independent of the employee's execution backend. */
 .chat-panel .message-steps { position:relative }
 .chat-panel .message-row .message-meta-bottom {
   position:absolute;inset:0 0 auto;display:flex;align-items:center;gap:6px;min-width:0;
   padding-top:2px;height:auto;min-height:0;margin:0;flex-wrap:nowrap;
   color:var(--muted-foreground);font-size:var(--text-ui-caption);line-height:var(--leading-ui-body)
+}
+@media (hover:hover) {
+  .chat-panel .message-row:not(:hover,:focus-within) .message-steps:not([data-live]) .message-meta-bottom { opacity:0;pointer-events:none }
 }
 .chat-panel .message-row .message-meta-bottom time { display:inline;flex:none;opacity:1 }
 .chat-panel .message-main:not(:has(.message-bubble,.message-card)) .message-meta-bottom {

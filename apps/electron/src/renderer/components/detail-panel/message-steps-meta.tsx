@@ -63,8 +63,9 @@ export function MessageStepsMeta({ api, run, steps, live, active, thinking, repl
     else activity = '等待员工响应…'
   }
   const duration = seconds(startedAt, live ? now : Date.parse(run.finishedAt ?? ''))
+  const activityLabel = activity && <span className={active && live ? 'truncate shimmer' : 'truncate'} role={live || !hasSteps ? 'status' : undefined}>{activity}{!live && !hasSteps && duration && ` · ${duration}`}</span>
   const summary = <>
-    {activity && <span className="truncate" role={live ? 'status' : undefined}>{activity}</span>}
+    {activityLabel}
     {live && searches > 1 && <span>搜索 {searches} 次</span>}
     {steps.length > 0 && <span>{steps.length} 个步骤</span>}
     {failed > 0 && <span className="text-destructive">{failed} 个失败</span>}
@@ -79,7 +80,7 @@ export function MessageStepsMeta({ api, run, steps, live, active, thinking, repl
         aria-expanded={live ? expanded : undefined} aria-controls={showList ? listId : undefined} aria-haspopup={live ? undefined : 'dialog'}
         onClick={event => live ? setExpanded(!expanded) : openTrace(event.currentTarget)}>
         {summary}<ChevronRight aria-hidden="true" className={showList ? 'size-3 shrink-0 rotate-90' : 'size-3 shrink-0'} />
-      </button> : activity && <span role="status" className="truncate">{activity}{!live && duration && ` · ${duration}`}</span>}
+      </button> : activityLabel}
       {stop}
     </div>
     {showList && <ol id={listId} data-slot="message-steps-list" aria-label="执行步骤明细" className="message-step-tree">

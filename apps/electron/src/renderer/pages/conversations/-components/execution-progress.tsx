@@ -76,7 +76,7 @@ export function isEmployeeChatReply(run: AgentRun, conversation: Conversation) {
 }
 
 /** The provider owns the ordered public blocks. The message owns its final content. */
-export function EmployeeReplySteps({ api, run, active, thinking, publishedTexts, publishedReplyText, finalReply, timestamp, renderMessage }: {
+export function EmployeeReplySteps({ api, run, active, thinking, publishedTexts, publishedReplyText, finalReply, timestamp, avatar, renderMessage }: {
   api: DesktopApi
   run: AgentRun
   active: boolean
@@ -85,11 +85,12 @@ export function EmployeeReplySteps({ api, run, active, thinking, publishedTexts,
   publishedReplyText?: string
   finalReply?: ReactNode
   timestamp?: ReactNode
+  avatar?: ReactNode
   renderMessage?(bubbles: ReactNode, openTrace?: (trigger: HTMLButtonElement) => void): ReactNode
 }) {
   const [cache] = useState(() => new ExecutionContentCache())
   return <EmployeeReplyFeed api={api} run={run} active={active} thinking={thinking} cache={cache}
-    publishedTexts={publishedTexts} publishedReplyText={publishedReplyText} finalReply={finalReply} timestamp={timestamp} renderMessage={renderMessage}
+    publishedTexts={publishedTexts} publishedReplyText={publishedReplyText} finalReply={finalReply} timestamp={timestamp} avatar={avatar} renderMessage={renderMessage}
     stop={<ExecutionStopButton api={api} run={run} active={active} compact />} />
 }
 
