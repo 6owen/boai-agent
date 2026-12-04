@@ -128,6 +128,8 @@ it.skipIf(!executable)('exposes unfinished text in native tool and plain-chat tu
       color: '#00AABB', connectionId: '', modelId: '', skillIds: [], knowledgeIds: [], allowCommands: true, active: true,
       executionBackend: { kind: 'claude-local', profileId: profile.id }, executionPermission: 'full-access', defaultProjectDirectory: project }) as DigitalAgent
     const chat = await service.handle('createConversation', { kind: 'direct', title: 'Claude', agentIds: [agent.id] }) as Conversation
+    await service.handle('prepareClaudeChat', { employeeId: agent.id, conversationId: chat.id })
+    expect(taskRequests).toBe(0)
     const send = (content: string) => service!.handle('sendMessage', { conversationId: chat.id, content, mentionIds: [], requestId: randomUUID() }) as Promise<Message>
     const sent = await send('Read sample.txt and tell me what it contains.')
     const view = () => service!.handle('getConversationView', { conversationId: chat.id }) as Promise<ConversationView>

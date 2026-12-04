@@ -160,6 +160,13 @@ it.skipIf(!executable)('reuses the live Paseo worker and Claude process, publish
       expect(record.persistence.sessionId).toBeTruthy()
       return record.persistence.sessionId
     }
+    // Opening even an unsaved draft only prepares one child. No native input or employee grant exists yet.
+    vi.stubEnv('NODE_OPTIONS', undefined)
+    await service.handle('prepareClaudeChat', { employeeId: agent.id })
+    await service.handle('prepareClaudeChat', { employeeId: agent.id, conversationId: chat.id })
+    await expect.poll(() => workers.length).toBe(1)
+    expect(grants).toHaveLength(0)
+    expect(taskInputs).toHaveLength(0)
     const initial = await send(`Publish ${filename}. Request ${first}.`)
     const artifact = initial.detail.artifacts.find(item => item.name === filename)
     expect(artifact?.runId).toBe(initial.runId)
@@ -168,6 +175,7 @@ it.skipIf(!executable)('reuses the live Paseo worker and Claude process, publish
     expect(Boolean(firstGrant)).toBe(true)
     await expect(service.runCliAccess({ kind: 'authenticate', token: firstGrant!.token })).rejects.toMatchObject({ code: 'AUTH_FAILED' })
     const nativeId = await nativeSession(initial.id)
+    await service.handle('prepareClaudeChat', { employeeId: agent.id, conversationId: chat.id })
     const next = await send(`Continue. Request ${second}.`)
     expect(next.id).toBe(initial.id)
     expect(await nativeSession(next.id)).toBe(nativeId)
@@ -209,6 +217,8 @@ it.skipIf(!executable)('reuses the live Paseo worker and Claude process, publish
     await expect.poll(async () => (await heldRun())?.status, { timeout: 20000 }).toBe('cancelled')
     expect(await startsRecorded()).toHaveLength(2)
     expect(workers).toHaveLength(2)
+    await service.handle('prepareClaudeChat', { employeeId: agent.id })
+    await expect.poll(() => workers.length).toBe(3)
     await desktop.close()
     desktop = undefined
     await service.close()

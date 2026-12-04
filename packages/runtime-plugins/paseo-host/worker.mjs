@@ -4,10 +4,15 @@
  * [POS]: Isolated worker running the pinned upstream server with its public bootstrap API.
  * [PROTOCOL]: Update the runtime-plugins map when the integration changes.
  */
+import { randomBytes } from 'node:crypto'
 import { fileURLToPath } from 'node:url'
 import { acquireTopicHome } from './topic-home.mjs'
 import { setEnvironmentData } from 'node:worker_threads'
 import { BUILTIN_PROVIDER_IDS, createPaseoDaemon, createRootLogger, hashDaemonPassword, loadConfig } from '@getpaseo/server'
+
+// Each child serves one private daemon. Prepare its credential while the composer is open.
+const password = randomBytes(32).toString('hex')
+const passwordHash = hashDaemonPassword(password)
 
 let daemon, topic, startup
 async function shutdown() {
@@ -30,7 +35,13 @@ process.once('message', input => {
   })
 })
 
-async function start({ home, temporaryRoot, unpublished, provider, providerId, command, password, sessionOpen }) {
+async function start({ home, temporaryRoot, unpublished, provider, providerId, command, sessionOpen, launchContext }) {
+  // A preloaded child has only OS defaults. Bind the verified turn before opening any topic or provider.
+  if (launchContext) {
+    process.chdir(launchContext.cwd)
+    for (const key of Object.keys(process.env)) if (!(key in launchContext.env)) delete process.env[key]
+    Object.assign(process.env, launchContext.env)
+  }
   topic = acquireTopicHome({ home, temporaryRoot, unpublished })
   home = topic.home
   if (topic.temporary) {
@@ -47,7 +58,7 @@ async function start({ home, temporaryRoot, unpublished, provider, providerId, c
   setEnvironmentData('boai.paseo.session-open', context)
   const config = {
     ...loadConfig(home, { env: { PASEO_DICTATION_ENABLED: 'false', PASEO_VOICE_MODE_ENABLED: 'false' }, cli: { listen: '127.0.0.1:0', relayEnabled: false, webUiEnabled: false, mcpEnabled: false, mcpInjectIntoAgents: false } }),
-    auth: { password: hashDaemonPassword(password) }, usageEnabled: false, browserToolsEnabled: false,
+    auth: { password: passwordHash }, usageEnabled: false, browserToolsEnabled: false,
     resumeOnStartup: false, relayEnabledMutable: false, configReload: undefined, metadataGeneration: { providers: [] },
     pluginsEnabled: false, plugins: {},
     agentProviderSettings: { [providerId]: { command: { mode: 'replace', argv: command } } }, providerOverrides: providers,
@@ -68,7 +79,7 @@ async function start({ home, temporaryRoot, unpublished, provider, providerId, c
       if (process.connected) process.send({ requestId: request.requestId, error: error.message })
     }
   })
-  if (process.connected) process.send({ port: target.port })
+  if (process.connected) process.send({ port: target.port, password })
 }
 
 async function control(manager, providerId, request) {

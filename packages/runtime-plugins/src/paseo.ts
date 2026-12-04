@@ -15,7 +15,9 @@ import { openPaseoDaemon, type PaseoDaemonLease } from './paseo-daemon'
 import { toolServer } from './tool-server'
 import { claudeConfiguredDefaults } from './claude-settings'
 
+export { ClaudeWorkerStandby } from './claude-worker-standby'
 export interface PaseoSessionOptions {
+  standby?: import('./claude-worker-standby').ClaudeWorkerStandby
   provider: 'acp' | 'pi' | 'claude'
   bundleRoot?: string
   modeId?: string
@@ -304,7 +306,7 @@ export function createPaseoSessionDriver(services: RuntimeServices, options: Pas
         ? await claudeConfiguredDefaults(services.launch.cwd, options.env ?? process.env) : undefined
       const modelId = selectedModel ?? defaults?.modelId
       const modeId = options.modeId ?? (inheritMode ? defaults?.modeId ?? 'default' : undefined)
-      lease = await openPaseoDaemon({ provider: options.provider, launch: services.launch, scope, ephemeral: input.ephemeral, unpublished, env: options.env, bundleRoot: options.bundleRoot,
+      lease = await openPaseoDaemon({ standby: options.standby, provider: options.provider, launch: services.launch, scope, ephemeral: input.ephemeral, unpublished, env: options.env, bundleRoot: options.bundleRoot,
         signal: services.signal, sessionOpen: { instructions: options.provider === 'acp' ? '' : instructions, mcpUrl: bridge?.url } })
       const { client, providerId } = lease
       let id = existing?.agentId

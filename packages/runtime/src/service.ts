@@ -1848,6 +1848,15 @@ export class AppService {
         case 'deleteSession': return this.deleteSession(z.object({ conversationId: id, requestId: id }).strict().parse(input))
         case 'getSessionReceipt': { const receipt = await sessionOperation(this.store, z.object({ requestId: id }).strict().parse(input).requestId); return receipt ? publicSessionReceipt(receipt) : null }
         case 'sendEmployeeMessage': return this.sendEmployeeMessage(z.object({ expectedExecutionPermission: executionPermissionSchema.optional(), materialUploads: submittedMaterialsSchema.optional(), apiModel: apiModelOverrideSchema.optional(), expectedProjectRevision: z.number().int().nonnegative().optional(), workingDirectory: directoryGrantSchema.shape.path.optional(), composerReferences: composerReferencesSchema.optional(), materialSelections: z.array(z.object({ id, revision: z.number().int().positive() }).strict()).max(MATERIAL_LIMITS.perMessage).optional(), employeeId: id, content: z.string().trim().max(100000), requestId: id }).strict().parse(input))
+        case 'prepareClaudeChat': {
+          const { employeeId, conversationId } = z.object({ employeeId: id, conversationId: id.optional() }).strict().parse(input)
+          const agent = this.getAgent(employeeId)
+          const backend = agent.executionBackend
+          if (agent.active && backend?.kind === 'claude-local' && this.profiles.get(backend.profileId)?.verified) {
+            this.claudeEngine.prepare(employeeId, conversationId)
+          }
+          return
+        }
         case 'startEmployeeTopic': return this.startEmployeeTopic(z.object({ requestId: id, employeeId: id, content: z.string().trim().min(1).max(100000), composerReferences: composerReferencesSchema.optional() }).strict().parse(input))
         case 'deleteConversation': return this.deleteGroup(lookupSchema.parse(input).id)
         case 'startCoreConversation': return this.startCoreConversation(z.union([

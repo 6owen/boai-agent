@@ -3,7 +3,7 @@
  * [OUTPUT]: Successive submissions to the same open Paseo agent with only the active turn's BOAI services.
  * [POS]: ClaudeEmployeeEngine owns the live handles. Paseo owns the agent, CLI and turn loop.
  */
-import { createPaseoSessionDriver, type PaseoSessionOptions } from '@boai/runtime-plugins/paseo'
+import { ClaudeWorkerStandby, createPaseoSessionDriver, type PaseoSessionOptions } from '@boai/runtime-plugins/paseo'
 import type { RuntimeProvider, RuntimeServices, RuntimeSessionInput } from '@boai/runtime-plugin-sdk'
 
 // Each idle topic retains an entire native CLI and daemon. Eviction preserves its durable resume reference.
@@ -52,6 +52,13 @@ class LiveTopic {
 export class ClaudeLiveTopics {
   private readonly topics = new Map<string, LiveTopic>()
   private closed = false
+  private standby?: ClaudeWorkerStandby
+
+  prepare(employeeId: string, conversationId: string | undefined, bundle: string) {
+    if (this.closed || (conversationId && this.topics.has(JSON.stringify([employeeId, conversationId])))) return
+    this.standby ??= new ClaudeWorkerStandby()
+    this.standby.prepare(bundle)
+  }
 
   async use(request: TopicRequest, turn: Turn, run: (driver: Driver, session: Opened) => Promise<Answer>) {
     if (this.closed) throw new Error('Claude 员工引擎已关闭')
@@ -62,7 +69,7 @@ export class ClaudeLiveTopics {
     if (previous?.turn) throw new Error('Claude 原话题仍有活动运行')
     const reuse = previous && input.resumeRef && previous.opened?.resumeRef === input.resumeRef
       && previous.signature === signature && !previous.controller.signal.aborted && previous.driver.readyToReuse()
-    const createTopic = () => new LiveTopic(employeeId, conversationId, signature, turn.services.launch, options)
+    const createTopic = () => new LiveTopic(employeeId, conversationId, signature, turn.services.launch, retain ? { ...options, standby: this.standby } : options)
     let topic = reuse ? previous : createTopic()
     // Reserve synchronously so concurrent cold starts cannot open two providers for a topic.
     this.topics.set(key, topic)
@@ -121,5 +128,5 @@ export class ClaudeLiveTopics {
   closeEmployee(id: string, conversationId?: string) {
     return this.closeMatching(topic => topic.employeeId === id && (!conversationId || topic.conversationId === conversationId))
   }
-  close() { this.closed = true; return this.closeMatching(() => true) }
+  close() { this.closed = true; this.standby?.close(); return this.closeMatching(() => true) }
 }

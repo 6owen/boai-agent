@@ -72,6 +72,7 @@ const methods = {
   cancelContextHandoff: true,
   updateConversationProject: true,
   sendEmployeeMessage: true,
+  prepareClaudeChat: true,
   startEmployeeTopic: true,
   listGatewayImports: true,
   cancelGatewayImport: true,
