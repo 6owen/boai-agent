@@ -112,15 +112,23 @@
 }
 .chat-panel .message-activity-avatar { flex:none;margin-inline-start:calc(-32px - var(--message-avatar-gap));margin-inline-end:calc(var(--message-avatar-gap) - 6px) }
 .chat-panel .message-main:has(.message-bubble) .message-steps[data-live] { margin-top:6px }
-.chat-panel .message-row [data-slot="claude-steps-list"] { width:fit-content;max-width:100%;margin-block-start:4px }
+.chat-panel .claude-step-group { color:var(--muted-foreground);font-size:var(--text-ui-caption);line-height:var(--leading-ui-body) }
+.chat-panel .claude-step-heading { display:flex;align-items:center;min-height:24px }
+.chat-panel .claude-step-toggle { display:inline-flex;align-items:center;gap:6px;min-width:0;max-width:100%;text-align:start;font-weight:normal }
+.chat-panel .claude-step-toggle:is(:hover,:focus-visible) { color:var(--foreground) }
+.chat-panel .claude-step-tree { list-style:none;margin:2px 0 4px 4px;padding:0 0 0 12px;border-inline-start:1px solid var(--border) }
+.chat-panel .claude-step-tree>li { position:relative;display:flex;align-items:baseline;gap:6px;min-width:0;padding:2px 0 }
+.chat-panel .claude-step-tree>li::before { content:"";position:absolute;inset-inline-start:-12px;top:0;height:12px;width:8px;border:solid var(--border);border-width:0 0 1px 1px;border-end-start-radius:5px }
+.chat-panel .claude-step-tree>li>:first-child { min-width:0 }
+.chat-panel .claude-step-tree .execution-thinking-trigger { white-space:nowrap }
 @media (hover:hover) and (pointer:fine) {
-  .chat-panel .message-activity:not(:hover,:focus-within) :is([aria-busy="false"],[data-slot="claude-steps-toggle"][aria-expanded="false"] > .app-icon) {
+  .chat-panel .message-activity:not(:hover,:focus-within) [aria-busy="false"] {
     opacity:0
   }
 }
 /* The shared ToolChip applies its Badge color and padding in the higher utilities layer. */
 .chat-panel [data-slot="claude-steps-list"] [data-slot="badge"] { background:transparent !important;padding-inline:0 !important }
-.chat-panel .message-row:has(.message-meta-bottom[data-slot="claude-steps-status"]):not(:has([data-slot="claude-steps-list"])) { margin-bottom:max(32px,2em) }
+.chat-panel .message-row:has(.message-meta-bottom[data-slot="claude-steps-status"]) { margin-bottom:max(32px,2em) }
 .chat-panel .message-row:has(.message-meta-bottom):has(+ .message-row:not(.user)) { margin-bottom:max(44px,2.75em) }
 .chat-panel .message-main:has(.message-steps)>.approval-card { margin-top:32px }
 .chat-panel .message-continuation .message-meta .trace-action { right:26px }

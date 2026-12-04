@@ -325,7 +325,7 @@ export class ProductStore {
     return this.enqueue(async () => {
       // Keep tool arguments, results and diffs out of collapsed chat. The few
       // display fields also occur under input.input in Paseo's tool detail.
-      const inputField = (field: 'file_path' | 'filePath' | 'skill') => {
+      const inputField = (field: 'file_path' | 'filePath' | 'skill' | 'query') => {
         const paths = ['input', 'input.input', 'arguments', 'arguments.input'].map(prefix => {
           const path = `'$.payload.item.${prefix}.${field}'`
           return `CASE WHEN json_type(value,${path})='text' THEN substr(json_extract(value,${path}),1,1024) END`
@@ -343,13 +343,16 @@ export class ProductStore {
       const tool = `json_object('item',json_object(
         'name',${name},'type',json_extract(value,'$.payload.item.type'),
         'status',json_extract(value,'$.payload.item.status'),'input',json_object(
-          'file_path',coalesce(${inputField('filePath')},${inputField('file_path')}),'skill',${inputField('skill')},'action',${action},'program',${program})))`
+          'file_path',coalesce(${inputField('filePath')},${inputField('file_path')}),'skill',${inputField('skill')},'action',${action},'program',${program},
+          'query',CASE WHEN lower(${name}) IN ('websearch','web_search') THEN ${inputField('query')} END)))`
       const sql = `SELECT CASE WHEN json_extract(value,'$.eventType')='agent.text.block' THEN
           CASE WHEN length(value)>24000 THEN json_set(value,'$.payload',json('{}'),'$.deferred',json('true')) ELSE value END
+        WHEN json_extract(value,'$.eventType')='agent.reasoning.block' THEN
+          json_set(json_remove(value,'$.canonical'),'$.payload',json('{}'),'$.deferred',json(CASE WHEN length(json_extract(value,'$.payload.text'))>0 THEN 'true' ELSE 'false' END))
         ELSE json_set(json_remove(value,'$.canonical.diffProjection'),'$.payload',${tool},'$.deferred',json('true')) END AS value
         FROM records WHERE collection='executionEvidence' AND json_extract(value,'$.runId')=?
           AND json_extract(value,'$.revision')>?
-          AND (json_extract(value,'$.eventType')='agent.text.block' OR json_extract(value,'$.eventType') GLOB 'activity.*')
+          AND (json_extract(value,'$.eventType') IN ('agent.text.block','agent.reasoning.block') OR json_extract(value,'$.eventType') GLOB 'activity.*')
         ORDER BY json_extract(value,'$.revision') LIMIT 101`
       const [page, clock] = await this.client.batch([
         { sql, args: [runId, afterRevision] },

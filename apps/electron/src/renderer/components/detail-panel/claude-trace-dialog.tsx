@@ -1,5 +1,5 @@
 /*
- * [INPUT]: One Claude run and its ordered public tool observations.
+ * [INPUT]: One Claude run and its ordered thinking phases and tool observations.
  * [OUTPUT]: A per-turn waterfall with recorded timing and tool details loaded on selection.
  * [POS]: Chat trace dialog using the assistant-ui TraceWaterfall element and the BOAI execution content reader.
  */
@@ -14,6 +14,8 @@ import { TraceWaterfall, type TraceSpan } from '@/components/ui/trace-waterfall'
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover'
 import { ExecutionContentContext } from './ExecutionVirtualList'
 import { readExecutionEvidence } from './execution-content'
+import { ReasoningRow } from './execution-feed'
+import { isThinkingStep } from './claude-timeline'
 import { claudeToolItem, claudeToolLabel, claudeToolStatus } from './claude-tool-label'
 
 function record(value: unknown): Record<string, unknown> {
@@ -52,18 +54,18 @@ function ToolDetails({ api, run, event }: { api: DesktopApi; run: AgentRun; even
   </>
 }
 
-export function ClaudeTraceDialog({ api, run, tools, open, onOpenChange, triggerRef }: {
-  api: DesktopApi; run: AgentRun; tools: ExecutionEvidence[]; open: boolean
+export function ClaudeTraceDialog({ api, run, steps, open, onOpenChange, triggerRef }: {
+  api: DesktopApi; run: AgentRun; steps: ExecutionEvidence[]; open: boolean
   onOpenChange(open: boolean): void; triggerRef?: RefObject<HTMLButtonElement | null>
 }) {
   return <Dialog open={open} onOpenChange={onOpenChange}>
     <DialogContent data-slot="claude-trace-dialog" data-run-id={run.id} finalFocus={triggerRef} className="max-h-[85vh] overflow-y-auto p-0 sm:max-w-xl">
-      <ClaudeTraceTimeline key={run.id} api={api} run={run} tools={tools} />
+      <ClaudeTraceTimeline key={run.id} api={api} run={run} steps={steps} />
     </DialogContent>
   </Dialog>
 }
 
-function ClaudeTraceTimeline({ api, run, tools }: { api: DesktopApi; run: AgentRun; tools: ExecutionEvidence[] }) {
+function ClaudeTraceTimeline({ api, run, steps }: { api: DesktopApi; run: AgentRun; steps: ExecutionEvidence[] }) {
   const [selectedId, setSelectedId] = useState<string>()
   const [collapsed, setCollapsed] = useState<Set<string>>(() => new Set())
   const rootId = `run:${run.id}`, start = Date.parse(run.createdAt)
@@ -77,15 +79,15 @@ function ClaudeTraceTimeline({ api, run, tools }: { api: DesktopApi; run: AgentR
     status: run.status === 'completed' ? 'completed' : run.status === 'failed' ? 'failed' : 'stopped',
   }]
   let totalMs = duration ?? 0
-  // Evidence is in first-observed order. Only explicit start/end observations give a duration.
-  for (const event of tools) {
+  // Evidence is in first-observed order. Tools use explicit observations; thinking ends at the next observed phase.
+  for (const event of steps) {
     const timing = event.observedTiming
     const at = Date.parse(timing?.startedAt ?? timing?.finishedAt ?? event.createdAt)
     const end = Date.parse(timing?.finishedAt ?? '')
-    const status = claudeToolStatus(event)
+    const status = isThinkingStep(event) ? 'recorded' : claudeToolStatus(event)
     const parent = event.parentId ? spanByOperation.get(event.parentId) : undefined
     const span: TraceSpan = {
-      id: event.id, name: claudeToolLabel(event), depth: (parent?.depth ?? 0) + 1,
+      id: event.id, name: isThinkingStep(event) ? '思考' : claudeToolLabel(event), depth: (parent?.depth ?? 0) + 1,
       startMs: Number.isFinite(at - start) ? Math.max(0, at - start) : 0,
       durationMs: timing?.startedAt && end >= at ? end - at : undefined,
       status: status === 'running' ? 'stopped' : status,
@@ -120,7 +122,7 @@ function ClaudeTraceTimeline({ api, run, tools }: { api: DesktopApi; run: AgentR
               })
               setSelectedId(undefined)
             }}>{collapsed.has(span.id) ? '展开子步骤' : '收起子步骤'}</Button>}
-            {event ? <ToolDetails key={event.id + ':' + event.revision} api={api} run={run} event={event} /> : <>
+            {event && isThinkingStep(event) ? <ReasoningRow api={api} run={run} event={event} working={false} active={false} defaultExpanded /> : event ? <ToolDetails key={event.id + ':' + event.revision} api={api} run={run} event={event} /> : <>
               <DetailField label="开始" value={new Date(run.createdAt).toLocaleString('zh-CN')} />
               <DetailField label="结束" value={run.finishedAt && new Date(run.finishedAt).toLocaleString('zh-CN')} />
               <DetailField label="错误" value={run.error} />

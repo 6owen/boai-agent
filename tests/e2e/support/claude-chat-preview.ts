@@ -1,6 +1,6 @@
 /*
  * [INPUT]: CI 截图使用的隔离单聊与已有消息。
- * [OUTPUT]: 一轮已完成的 Claude 天气查询、两段公开正文及七个带有模拟起止时间的工具步骤。
+ * [OUTPUT]: 一轮已完成的 Claude 天气查询、一段思考、两段公开正文及七个带有模拟起止时间的工具步骤。
  * [POS]: PR 截图的 Claude 私聊步骤摘要和执行轨迹弹窗。
  * [PROTOCOL]: 变化同步 Header 和所属 .folder.md。
  */
@@ -40,12 +40,15 @@ export async function seedClaudeChatPreview(store: ProductStore, conversationId:
   ]
   const timing = new Map<string, { startedAt: string; finishedAt: string }>()
   const at = (offset: number) => new Date(Date.parse(createdAt) + offset).toISOString()
+  await evidence.append(run, { id: 'thinking', eventType: 'agent.reasoning.block', payload: { text: '先核对预报的发布时间。' } })
   for (const [index, { name, start, end }] of steps.entries()) {
     if (index === 4) await evidence.append(run, { id: 'note', eventType: 'agent.text.block', payload: { text: note } })
     const operationId = `weather-tool-${index}`
     const failed = index === 3
     timing.set(operationId, { startedAt: at(start), finishedAt: at(end) })
-    await evidence.append(run, nativeActivity(operationId, { type: 'tool_use', name, status: failed ? 'failed' : 'completed',
+    await evidence.append(run, nativeActivity(operationId, { type: 'tool_use', name,
+      ...(name === 'WebSearch' ? { input: { query: '南京 今日天气 中央气象台' } } : {}),
+      status: failed ? 'failed' : 'completed',
       result: failed ? '页面读取失败' : '已完成', isError: failed }, true))
   }
   await evidence.append(run, { id: 'answer', eventType: 'agent.text.block', payload: { text: answer } })
@@ -54,7 +57,7 @@ export async function seedClaudeChatPreview(store: ProductStore, conversationId:
   const records = await store.queryExecutionEvidence(run.id)
   await store.write(records.map(event => {
     const span = event.canonical && timing.get(event.canonical.operationId)
-    const timestamp = (event.payload as { text?: string }).text === note ? at(11_000) : finishedAt
+    const timestamp = event.eventType === 'agent.reasoning.block' ? createdAt : (event.payload as { text?: string }).text === note ? at(11_000) : finishedAt
     const value = span ? { ...event, createdAt: span.startedAt, updatedAt: span.finishedAt, observedTiming: span }
       : { ...event, createdAt: timestamp, updatedAt: timestamp }
     return { collection: 'executionEvidence', id: event.id, value }

@@ -46,7 +46,10 @@ export function claudeToolLabel(event: ExecutionEvidence) {
       if (input.program === 'cd') return '使用终端'
       return typeof input.program === 'string' && input.program ? `运行 ${input.program}` : '运行命令'
     case 'webfetch': return '读取网页'
-    case 'websearch': return '搜索网页'
+    case 'websearch': case 'web_search': {
+      const query = input.query ?? record(input.input).query
+      return typeof query === 'string' && query.trim() ? `搜索网页 · ${query.trim()}` : '搜索网页'
+    }
     case 'browser_tool': case 'mcp__boai__browser_tool':
       switch (input.action) {
         case 'navigate': case 'open': return '打开网页'

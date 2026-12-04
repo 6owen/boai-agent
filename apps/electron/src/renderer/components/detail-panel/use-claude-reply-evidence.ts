@@ -15,9 +15,9 @@ export function useClaudeReplyEvidence(api: DesktopApi, run: AgentRun, active: b
   const source = useRef<{ api: DesktopApi; runId: string; cursor?: number; byId: Map<string, ExecutionEvidence> } | null>(null)
   const [result, setResult] = useState<{ runId: string; events: ExecutionEvidence[]; error: string }>({ runId: run.id, events: [], error: '' })
   const live = ['queued', 'running', 'waiting_approval'].includes(run.status)
-  const enabled = active && !(run.status === 'completed' && run.hasPublicExecutionSteps === false)
+  // Older completed runs can contain reasoning even when their tool-presence flag is false.
   useEffect(() => {
-    if (!enabled) return
+    if (!active) return
     let disposed = false, reading = false, pending = false, visible = false
     if (source.current?.api !== api || source.current.runId !== run.id) source.current = { api, runId: run.id, byId: new Map() }
     const snapshot = source.current
@@ -85,8 +85,8 @@ export function useClaudeReplyEvidence(api: DesktopApi, run: AgentRun, active: b
       }
     }) : undefined
     return () => { disposed = true; refresh.current = () => {}; clearTimeout(timer); observer?.disconnect(); unsubscribe?.() }
-  }, [api, enabled, live, run.id, run.conversationId])
-  // Keep already rendered blocks during the handoff to the saved reply. A plain completed run needs no new reads.
+  }, [api, active, live, run.id, run.conversationId])
+  // Keep already rendered blocks during the handoff to the saved reply.
   const current = active && result.runId === run.id
-  return { root, events: current ? result.events : [], error: current && enabled ? result.error : '', retry: () => refresh.current() }
+  return { root, events: current ? result.events : [], error: current ? result.error : '', retry: () => refresh.current() }
 }
