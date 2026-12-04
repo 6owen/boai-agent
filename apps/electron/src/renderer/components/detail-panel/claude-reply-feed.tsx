@@ -1,6 +1,6 @@
 /*
  * [OUTPUT]: 正文块按原始 ID 原位更新，发布回执与仍在路上的增量共用一个气泡。时间位于底部信息行最左侧。
- * [OUTPUT]: 运行中的具体动作紧邻员工头像，正文输出时收起通用提示；结束后的步数、失败数与耗时打开同一轮的执行轨迹。
+ * [OUTPUT]: 运行状态由本轮生命周期决定，公开文本和工具步骤独立显示；终态摘要可打开执行轨迹。
  * [INPUT]: Claude 的公开文本块、工具活动与已发布的聊天消息。
  * [OUTPUT]: 逐块显示消息，默认收起工具，并在同一入口呈现当前动作或完成时的步数与时长。
  * [POS]: 普通 Claude 私聊的正文与执行过程。
@@ -40,6 +40,19 @@ function Bubble({ children, published }: { children: ReactNode; published?: bool
   return <div data-published-reply={published || undefined} className="message-card soft-card w-fit max-w-full self-start"><div className="message-bubble markdown">{children}</div></div>
 }
 
+function activityLabel(status: AgentRun['status'], current: ExecutionEvidence | undefined, thinking: boolean) {
+  switch (status) {
+    case 'queued': return '等待执行资源'
+    case 'waiting_approval': return '等待批准'
+    case 'running':
+      if (current) return `正在${claudeToolLabel(current)}…`
+      return thinking ? '思考中…' : '正在处理…'
+    case 'failed': return '处理失败'
+    case 'cancelled': return '已停止'
+    case 'interrupted': return '已中断'
+  }
+}
+
 function elapsed(run: AgentRun) {
   if (!run.finishedAt) return undefined
   const duration = Date.parse(run.finishedAt) - Date.parse(run.createdAt)
@@ -62,8 +75,8 @@ function LiveSteps({ id, api, run, tools }: { id: string; api: DesktopApi; run: 
   </ol>
 }
 
-export function ClaudeReplyFeed({ api, run, active, cache, stop, finalReply, publishedReplyText, publishedTexts, timestamp, activityAvatar, renderMessage }: {
-  api: DesktopApi; run: AgentRun; active: boolean; cache: ExecutionContentCache
+export function ClaudeReplyFeed({ api, run, active, thinking = false, cache, stop, finalReply, publishedReplyText, publishedTexts, timestamp, activityAvatar, renderMessage }: {
+  api: DesktopApi; run: AgentRun; active: boolean; thinking?: boolean; cache: ExecutionContentCache
   timestamp?: ReactNode; activityAvatar?: ReactNode; renderMessage?(bubbles: ReactNode, openTrace?: (trigger: HTMLButtonElement) => void): ReactNode
   stop?: ReactNode; finalReply?: ReactNode; publishedReplyText?: string; publishedTexts?: string[]
 }) {
@@ -90,18 +103,14 @@ export function ClaudeReplyFeed({ api, run, active, cache, stop, finalReply, pub
   const current = [...tools].reverse().find(event => event.canonical ? event.canonical.phase !== 'terminal' : event.eventType === 'activity.started')
   const preview = (event?: ExecutionEvidence) => String((event?.payload as { text?: string } | null)?.text ?? '')
   const showText = (text: string) => Boolean(text.trim()) && !publishedTexts?.includes(text.trim())
-  const hasOutput = Boolean(finalReply || texts.some(event => showText(preview(event))))
-  const speaking = run.status === 'running' && !current && hasOutput
-  const state = run.status === 'waiting_approval' ? '等待批准' : run.status === 'queued' ? '等待执行资源'
-    : run.status === 'failed' ? '处理失败' : ['cancelled', 'interrupted'].includes(run.status) ? '已停止'
-    : current && live ? `正在${claudeToolLabel(current)}…` : live && !speaking ? '正在处理…' : undefined
+  const state = live && run.cancellation ? '正在停止…' : activityLabel(run.status, current, thinking)
   const expanded = live && expandedRun === run.id
   const failures = tools.filter(tool => claudeToolStatus(tool) === 'failed').length
-  const summary = live ? state ?? (tools.length ? `${tools.length} 个步骤` : undefined) : [
+  const summary = live ? state : [
     state, tools.length ? `${tools.length} 个步骤` : undefined,
-    failures ? `${failures} 个失败` : undefined, tools.length ? elapsed(run) : undefined,
+    failures ? `${failures} 个失败` : undefined, tools.length || state ? elapsed(run) : undefined,
   ].filter(Boolean).join(' · ')
-  const labelStyle = run.status === 'running' && !speaking ? 'truncate shimmer' : 'truncate'
+  const labelStyle = run.status === 'running' && !run.cancellation ? 'truncate shimmer' : 'truncate'
   const openTrace = (trigger: HTMLButtonElement) => {
     traceTrigger.current = trigger
     setTrace({ runId: run.id, open: true })
@@ -135,7 +144,7 @@ export function ClaudeReplyFeed({ api, run, active, cache, stop, finalReply, pub
     {renderMessage ? renderMessage(bubbles, !live && tools.length > 0 ? openTrace : undefined) : <div className="message-content">{bubbles}</div>}
     {error && <Button variant="link" size="sm" title={error} onClick={retry}>步骤读取失败，重试</Button>}
     {run.error && <details className="text-xs text-muted-foreground"><summary>错误详情</summary><pre className="whitespace-pre-wrap break-words">{run.error}</pre></details>}
-    <div className="message-steps" data-live={live || undefined} data-speaking={speaking || undefined}>
+    <div className="message-steps" data-live={live || undefined} data-unsuccessful={!live && state ? true : undefined}>
       {(live || timestamp || summary) && <div className={live ? 'message-activity' : 'message-meta message-meta-bottom'} data-slot={summary ? 'claude-steps-status' : undefined}>
         {!live && timestamp}
         {live && activityAvatar && <span className="message-activity-avatar">{activityAvatar}</span>}
@@ -148,9 +157,9 @@ export function ClaudeReplyFeed({ api, run, active, cache, stop, finalReply, pub
             else openTrace(event.currentTarget)
           }}
           className="inline-flex min-w-0 items-center gap-1 text-left font-normal hover:text-foreground focus-visible:outline-ring">
-          <span id={listId + '-summary'} className={labelStyle}>{summary}</span>
+          <span id={listId + '-summary'} role={live ? 'status' : undefined} className={labelStyle}>{summary}</span>
           <ChevronRight aria-hidden="true" className={expanded ? 'size-3 shrink-0 rotate-90' : 'size-3 shrink-0'} />
-        </button> : state && <span role="status" className={labelStyle}>{state}</span>}
+        </button> : summary && <span role="status" className={labelStyle}>{summary}</span>}
         {stop}
       </div>}
       {expanded && <LiveSteps id={listId} api={api} run={run} tools={tools} />}
