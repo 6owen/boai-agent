@@ -1,5 +1,5 @@
 /*
- * [OUTPUT]: 聊天步骤复用消息头像显示当前动作，并在完成时打开本轮执行轨迹。
+ * [OUTPUT]: 聊天步骤沿当前轮思考状态显示动作，并在完成时打开本轮执行轨迹。
  * [OUTPUT]: Claude 的步骤和消息时间显示在同一元信息行。
  * [OUTPUT]: Claude 的公开回复与执行步骤共用一处实时状态、展开和停止入口。
  * [OUTPUT]: Claude 会话提交回执可在员工首次输出前显示。
@@ -76,10 +76,11 @@ export function isClaudeChatReply(run: AgentRun, conversation: Conversation) {
 }
 
 /** The provider owns the ordered public blocks. The message owns its final content. */
-export function ClaudeReplySteps({ api, run, active, publishedTexts, publishedReplyText, finalReply, timestamp, activityAvatar, renderMessage }: {
+export function ClaudeReplySteps({ api, run, active, thinking, publishedTexts, publishedReplyText, finalReply, timestamp, activityAvatar, renderMessage }: {
   api: DesktopApi
   run: AgentRun
   active: boolean
+  thinking?: boolean
   publishedTexts?: string[]
   publishedReplyText?: string
   finalReply?: ReactNode
@@ -88,10 +89,9 @@ export function ClaudeReplySteps({ api, run, active, publishedTexts, publishedRe
   renderMessage?(bubbles: ReactNode, openTrace?: (trigger: HTMLButtonElement) => void): ReactNode
 }) {
   const [cache] = useState(() => new ExecutionContentCache())
-  const live = run.status === 'running' || run.status === 'waiting_approval'
-  return <ClaudeReplyFeed api={api} run={run} active={active} cache={cache}
+  return <ClaudeReplyFeed api={api} run={run} active={active} thinking={thinking} cache={cache}
     publishedTexts={publishedTexts} publishedReplyText={publishedReplyText} finalReply={finalReply} timestamp={timestamp} activityAvatar={activityAvatar} renderMessage={renderMessage}
-    stop={live && <ExecutionStopButton api={api} run={run} active={active} compact />} />
+    stop={<ExecutionStopButton api={api} run={run} active={active} compact />} />
 }
 
 /** A live view of the run, never a new message in model/channel history. */

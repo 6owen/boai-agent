@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 /*
- * [OUTPUT]: Claude 动作行按内容占高，流式正文至完成沿用同一气泡，重开历史显示最终回复。
+ * [OUTPUT]: Claude 公开说明、原生思考和工具间隙均保留在途动作行，流式正文至完成沿用同一气泡，重开历史显示最终回复。
  * [OUTPUT]: 时间排在步骤左侧，同一条流式消息在终稿先到或切换分页时保留气泡节点。
  * [OUTPUT]: Claude 运行时展开实时步骤，结束后从底部摘要或消息工具栏打开同一轮轨迹，关闭后焦点回到原按钮。
  * [OUTPUT]: Claude 公开说明和终稿分泡，当前活动与历史步骤默认收起，可回看工具状态与耗时。
@@ -476,8 +476,8 @@ test('streams a plain Claude answer in one stable bubble and keeps the stop cont
   const [bubble] = publicBubbles()
   const row = bubble.closest('article[data-slot="message"]')!
   expect(row.closest('[data-stream-space]')).toBeNull()
-  expect(row.querySelector('.message-steps[data-speaking]')).not.toBeNull()
-  expect(row.querySelector('.message-activity')?.textContent).not.toContain('正在处理')
+  expect(row.querySelector('.message-steps[data-live] .message-activity')?.textContent).toContain('正在处理')
+  expect(row.querySelector('.message-meta-bottom')).toBeNull()
   expect(row.querySelector('[data-slot="message-avatar"]')).not.toBeNull()
   expect(row.querySelector('[data-slot="message-content"]')).not.toBeNull()
   expect(bubble.textContent).toBe('你')
@@ -498,6 +498,48 @@ test('streams a plain Claude answer in one stable bubble and keeps the stop cont
   await render()
   expect(host.querySelector('[data-stream-space]')).toBeNull()
   expect(publicBubbles()[0].textContent).toBe('你好！')
+})
+
+test('keeps the same live indicator between public commentary, a finished tool and the next thinking phase', async () => {
+  setClaudeView({ ...claude, hasPublicExecutionSteps: true })
+  const note = textEvent('第一份资料拿到了，我再核对一个来源。', 1)
+  const tool = toolActivity('fetch', 'inProgress', 2)
+  fixture.evidence = [note, { ...tool, deferred: true, payload: { item: { name: 'Bash', input: { program: 'cd' } } } }]
+  await render()
+  const indicator = stepToggle()!
+  const [bubble] = publicBubbles()
+  expect(indicator.textContent).toBe('正在使用终端…')
+  fixture.evidence = [note, toolActivity('fetch', 'completed', 2)]
+  await render()
+  expect(stepToggle()).toBe(indicator)
+  expect(indicator.textContent).toBe('正在处理…')
+  props = { ...props, detail: { ...props.detail, thinkingRunIds: [claude.id] } }
+  await render()
+  expect(indicator.textContent).toBe('思考中…')
+  expect(publicBubbles()[0]).toBe(bubble)
+  await toggleSteps()
+  expect(indicator.getAttribute('aria-expanded')).toBe('true')
+  expect(host.querySelector('[aria-label="停止本次执行"]')).not.toBeNull()
+  setClaudeView({ ...claude, hasPublicExecutionSteps: true, status: 'completed', finishedAt: '2026-10-16T00:00:12.000Z' }, '核对完成。')
+  await render()
+  expect(host.querySelector('.message-activity')).toBeNull()
+  expect(stepToggle()?.textContent).toMatch(/1 个步骤.*12 秒/)
+  expect(publicBubbles().map(el => el.textContent)).toEqual(['第一份资料拿到了，我再核对一个来源。', '核对完成。'])
+})
+
+test('keeps a queued Claude turn visible and shows a timed interruption even without tool steps', async () => {
+  setClaudeView({ ...claude, status: 'queued' })
+  await render()
+  expect(host.querySelector('.message-activity [role="status"]')?.textContent).toBe('等待执行资源')
+  expect(host.querySelector('[aria-label="停止本次执行"]')).not.toBeNull()
+  setClaudeView({ ...claude, status: 'queued', cancellation: { requestedAt: claude.createdAt, runIds: [claude.id], workIds: [], participants: [] } })
+  await render()
+  expect(host.querySelector('.message-activity [role="status"]')?.textContent).toBe('正在停止…')
+  setClaudeView({ ...claude, status: 'interrupted', finishedAt: '2026-10-16T00:00:05.000Z' })
+  await render()
+  expect(host.querySelector('.message-steps[data-unsuccessful] [role="status"]')?.textContent).toBe('已中断 · 5 秒')
+  expect(stepToggle()).toBeNull()
+  expect(host.querySelector('[aria-label="停止本次执行"]')).toBeNull()
 })
 
 test('keeps both streamed bubbles in place when the published reply arrives before the final evidence update', async () => {
@@ -718,7 +760,9 @@ test.each(['failed', 'cancelled', 'interrupted'] as const)('retains public comme
   expect([count('已完成'), count('执行中'), count('失败')]).toEqual([1, 1, 1])
   setClaudeView({ ...current, status, finishedAt: '2026-10-16T00:00:12Z', error: '连接已中断' })
   await render()
-  expect(host.textContent).toContain(status === 'failed' ? '处理失败' : '已停止')
+  const meta = host.querySelector('.message-steps[data-unsuccessful] .message-meta-bottom')
+  expect(meta?.textContent).toContain(({ failed: '处理失败', cancelled: '已停止', interrupted: '已中断' })[status])
+  expect(meta?.textContent).toContain('12 秒')
   expect(host.textContent).toContain('检查三个文件')
   expect(host.querySelector('[data-slot="claude-steps-list"]')).toBeNull()
   expect(stepToggle()?.getAttribute('aria-haspopup')).toBe('dialog')

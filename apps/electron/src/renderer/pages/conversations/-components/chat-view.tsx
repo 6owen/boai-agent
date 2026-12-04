@@ -1,6 +1,6 @@
 /*
  * [OUTPUT]: 聊天行使用共享 shadcn Message，Claude 回复按实际内容增长，跟随最新消息时平滑滚动。
- * [OUTPUT]: Claude 执行期间头像跟随实时动作，结束后与最终气泡底部对齐。
+ * [OUTPUT]: Claude 执行期间沿当前轮的思考标记显示活动，头像跟随实时动作，结束后与最终气泡底部对齐。
  * [OUTPUT]: Claude 私聊的时间和步骤共用气泡下方的消息元信息行。
  * [OUTPUT]: Claude 执行中分别展示每次公开说明，沿最后一个气泡接收带引用的持久回复。
  * [OUTPUT]: Claude 每轮沿原消息身份显示公开正文及工具步骤，结束后同一气泡接持久回复。
@@ -265,7 +265,7 @@ function ChatHistory({ historyHeader, api, onTasks, onEmployeeTask, onCreateTask
   const mirroredMessageIds = new Set(mirrors.map(mirror => mirror.messageId))
   const previewsByMessage = new Map(visibleRuns.flatMap(run => {
     const text = detail.replyPreviews?.[run.id]
-    if (run.messageId && isClaudeChatReply(run, conversation) && ['running', 'waiting_approval'].includes(run.status)) {
+    if (run.messageId && isClaudeChatReply(run, conversation) && ['queued', 'running', 'waiting_approval'].includes(run.status)) {
       return [[run.messageId, { run, text: '' }] as const]
     }
     return run.status === 'running' && run.messageId && text?.trim() ? [[run.messageId, { run, text }] as const] : []
@@ -502,7 +502,9 @@ function ChatHistory({ historyHeader, api, onTasks, onEmployeeTask, onCreateTask
         const attachments = attachedMaterials.length > 0 && <SentMaterialList api={api} pageActive={pageActive} materials={attachedMaterials} onPreview={onPreviewMaterial} />
         const claudeRun = message.runId && renderedClaudeRuns.has(message.runId) ? claudeReplies.get(message.id) : undefined
         const liveClaude = claudeRun && ['queued', 'running', 'waiting_approval'].includes(claudeRun.status)
-        const avatar = showUserAvatar ? <UserInfoPopover profile={snapshot.userProfile} onProfile={onProfile} /> : message.channel ? <Avatar name={message.senderName} seed={message.senderId} /> : message.senderType === 'system' ? <span className="avatar system-avatar" aria-hidden="true">·</span> : agent ? <AgentInfoPopover agent={agent} activity={liveClaude && pageActive ? runAvatarActivity(claudeRun) : undefined} resources={snapshot.resources} onConfigure={() => onConfigureAgent(agent)} /> : <Avatar name={message.senderName || '系统'} seed={message.senderId} />
+        const thinking = claudeRun?.status === 'running' && detail.thinkingRunIds?.includes(claudeRun.id)
+        const avatarActivity = liveClaude && pageActive ? (thinking ? { state: 'thinking' as const } : runAvatarActivity(claudeRun)) : undefined
+        const avatar = showUserAvatar ? <UserInfoPopover profile={snapshot.userProfile} onProfile={onProfile} /> : message.channel ? <Avatar name={message.senderName} seed={message.senderId} /> : message.senderType === 'system' ? <span className="avatar system-avatar" aria-hidden="true">·</span> : agent ? <AgentInfoPopover agent={agent} activity={avatarActivity} resources={snapshot.resources} onConfigure={() => onConfigureAgent(agent)} /> : <Avatar name={message.senderName || '系统'} seed={message.senderId} />
         const replyContent = (message.content || message.browserReference || (group && mentioned.length > 0)) ? <>
           {message.browserReference && <div className="mb-2 min-w-0 text-sm" aria-label="消息引用网页">
             <div>{message.browserReference.title}</div>
@@ -537,7 +539,7 @@ function ChatHistory({ historyHeader, api, onTasks, onEmployeeTask, onCreateTask
               {timestamp}
               {!useCard && <Button variant="ghost" size="icon-sm" className="reply-action" aria-label={`引用 ${messageDisplayName(message, snapshot.userProfile)} 的消息`} disabled={sendingLocked} onClick={() => quote(message.id)}><Reply size={14} /></Button>}
             </div>}
-            {claudeRun ? <ClaudeReplySteps api={api} run={claudeRun} active={pageActive} publishedTexts={publishedByRun.get(claudeRun.id)}
+            {claudeRun ? <ClaudeReplySteps api={api} run={claudeRun} active={pageActive} thinking={thinking} publishedTexts={publishedByRun.get(claudeRun.id)}
               activityAvatar={liveClaude ? avatar : undefined} publishedReplyText={message.content} finalReply={replyContent} timestamp={group ? undefined : timestamp} renderMessage={renderMessage} />
               : renderMessage()}
 
