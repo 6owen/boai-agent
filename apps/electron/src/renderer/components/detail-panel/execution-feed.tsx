@@ -112,7 +112,7 @@ function ExecutionItem({ item, evidence, run, defaultExpanded }: { item: Grouped
   return null
 }
 
-function ReasoningRow({ api, run, event, working, active, defaultExpanded, preview = false }: { api: DesktopApi; run: AgentRun; event: ExecutionEvidence; preview?: boolean; working: boolean; active: boolean; defaultExpanded: boolean }) {
+export function ReasoningRow({ api, run, event, working, active, defaultExpanded, preview = false }: { api: DesktopApi; run: AgentRun; event: ExecutionEvidence; preview?: boolean; working: boolean; active: boolean; defaultExpanded: boolean }) {
   const [open, setOpen] = useExecutionRetainedState(`reasoning:${run.id}:${event.id}`, defaultExpanded)
   return <div>
   {preview && !open && <p data-slot="reasoning-preview" className="m-0 line-clamp-2 whitespace-pre-wrap break-words text-xs text-muted-foreground">{String(object(event.payload).text ?? '')}</p>}
