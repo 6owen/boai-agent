@@ -1,5 +1,5 @@
 /*
- * [INPUT]: One Claude run and its ordered thinking phases and tool observations.
+ * [INPUT]: One employee run and its ordered thinking phases and tool observations.
  * [OUTPUT]: A per-turn waterfall with recorded timing and tool details loaded on selection.
  * [POS]: Chat trace dialog using the assistant-ui TraceWaterfall element and the BOAI execution content reader.
  */
@@ -15,8 +15,8 @@ import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover
 import { ExecutionContentContext } from './ExecutionVirtualList'
 import { readExecutionEvidence } from './execution-content'
 import { ReasoningRow } from './execution-feed'
-import { isThinkingStep } from './claude-timeline'
-import { claudeToolItem, claudeToolLabel, claudeToolStatus } from './claude-tool-label'
+import { isThinkingStep } from './message-timeline'
+import { messageToolItem, messageToolLabel, messageToolStatus } from './message-tool-label'
 
 function record(value: unknown): Record<string, unknown> {
   return value && typeof value === 'object' ? value as Record<string, unknown> : {}
@@ -43,10 +43,10 @@ function ToolDetails({ api, run, event }: { api: DesktopApi; run: AgentRun; even
   }, [api, cache, run.id, event, attempt])
   if (failed) return <Button variant="link" size="sm" onClick={() => { setFailed(false); setAttempt(n => n + 1) }}>工具详情读取失败，重试</Button>
   if (event.deferred && !full) return <div role="status" className="text-xs text-muted-foreground">正在读取工具详情…</div>
-  const source = full ?? event, item = claudeToolItem(source), payload = record(source.payload)
+  const source = full ?? event, item = messageToolItem(source), payload = record(source.payload)
   const result = item.aggregatedOutput ?? item.output ?? item.result ?? payload.result
   const error = item.error ?? payload.error
-  const resultLabel = claudeToolStatus(source) === 'failed' && error === undefined ? '错误' : '结果'
+  const resultLabel = messageToolStatus(source) === 'failed' && error === undefined ? '错误' : '结果'
   return <>
     <DetailField label="参数" value={item.arguments ?? item.input ?? item.command} />
     <DetailField label={resultLabel} value={result} />
@@ -54,18 +54,18 @@ function ToolDetails({ api, run, event }: { api: DesktopApi; run: AgentRun; even
   </>
 }
 
-export function ClaudeTraceDialog({ api, run, steps, open, onOpenChange, triggerRef }: {
+export function MessageTraceDialog({ api, run, steps, open, onOpenChange, triggerRef }: {
   api: DesktopApi; run: AgentRun; steps: ExecutionEvidence[]; open: boolean
   onOpenChange(open: boolean): void; triggerRef?: RefObject<HTMLButtonElement | null>
 }) {
   return <Dialog open={open} onOpenChange={onOpenChange}>
-    <DialogContent data-slot="claude-trace-dialog" data-run-id={run.id} finalFocus={triggerRef} className="max-h-[85vh] overflow-y-auto p-0 sm:max-w-xl">
-      <ClaudeTraceTimeline key={run.id} api={api} run={run} steps={steps} />
+    <DialogContent data-slot="message-trace-dialog" data-run-id={run.id} finalFocus={triggerRef} className="max-h-[85vh] overflow-y-auto p-0 sm:max-w-xl">
+      <MessageTraceTimeline key={run.id} api={api} run={run} steps={steps} />
     </DialogContent>
   </Dialog>
 }
 
-function ClaudeTraceTimeline({ api, run, steps }: { api: DesktopApi; run: AgentRun; steps: ExecutionEvidence[] }) {
+function MessageTraceTimeline({ api, run, steps }: { api: DesktopApi; run: AgentRun; steps: ExecutionEvidence[] }) {
   const [selectedId, setSelectedId] = useState<string>()
   const [collapsed, setCollapsed] = useState<Set<string>>(() => new Set())
   const rootId = `run:${run.id}`, start = Date.parse(run.createdAt)
@@ -84,10 +84,10 @@ function ClaudeTraceTimeline({ api, run, steps }: { api: DesktopApi; run: AgentR
     const timing = event.observedTiming
     const at = Date.parse(timing?.startedAt ?? timing?.finishedAt ?? event.createdAt)
     const end = Date.parse(timing?.finishedAt ?? '')
-    const status = isThinkingStep(event) ? 'recorded' : claudeToolStatus(event)
+    const status = isThinkingStep(event) ? 'recorded' : messageToolStatus(event)
     const parent = event.parentId ? spanByOperation.get(event.parentId) : undefined
     const span: TraceSpan = {
-      id: event.id, name: isThinkingStep(event) ? '思考' : claudeToolLabel(event), depth: (parent?.depth ?? 0) + 1,
+      id: event.id, name: isThinkingStep(event) ? '思考' : messageToolLabel(event), depth: (parent?.depth ?? 0) + 1,
       startMs: Number.isFinite(at - start) ? Math.max(0, at - start) : 0,
       durationMs: timing?.startedAt && end >= at ? end - at : undefined,
       status: status === 'running' ? 'stopped' : status,
@@ -104,7 +104,7 @@ function ClaudeTraceTimeline({ api, run, steps }: { api: DesktopApi; run: AgentR
     heading={<DialogTitle className="text-sm">执行轨迹</DialogTitle>}
     renderRow={(span, row) => {
       const event = evidenceById.get(span.id)
-      const name = event ? (event.canonical?.toolName || String(claudeToolItem(event).name ?? span.name)) : span.name
+      const name = event ? (event.canonical?.toolName || String(messageToolItem(event).name ?? span.name)) : span.name
       const selected = selectedId === span.id
       return <Popover open={selected} onOpenChange={open => setSelectedId(previous => open ? span.id : previous === span.id ? undefined : previous)}>
         <PopoverTrigger nativeButton={false} render={row} aria-label={`查看节点 ${name}`} aria-description={`${span.name} · ${statusLabels[span.status]}`}

@@ -1,23 +1,21 @@
 /*
- * [INPUT]: Claude evidence in first-observed sequence order.
- * [OUTPUT]: Public text interleaved with consecutive thinking and tool steps.
+ * [INPUT]: Employee execution evidence in first-observed sequence order.
+ * [OUTPUT]: Ordered employee text blocks and the steps for the message footer.
  */
 import type { ExecutionEvidence } from '@boai/shared/domain/execution'
-import { claudeToolItem } from './claude-tool-label'
-
-export type ClaudeSection = { kind: 'text'; event: ExecutionEvidence } | { kind: 'steps'; id: string; steps: ExecutionEvidence[] }
+import { messageToolItem } from './message-tool-label'
 
 export function isThinkingStep(event: ExecutionEvidence) {
   return event.eventType === 'agent.reasoning.block'
 }
 
-export function claudeTimeline(events: ExecutionEvidence[], finishedAt?: string) {
+export function messageTimeline(events: ExecutionEvidence[], finishedAt?: string) {
   const ordered: ExecutionEvidence[] = []
   const operations = new Map<string, number>()
   for (const event of events) {
     if (event.eventType === 'agent.text.block' || isThinkingStep(event)) ordered.push(event)
     else if (event.eventType.startsWith('activity.')) {
-      if (['reasoning', 'agentMessage', 'userMessage', 'plan'].includes(String(claudeToolItem(event).type))) continue
+      if (['reasoning', 'agentMessage', 'userMessage', 'plan'].includes(String(messageToolItem(event).type))) continue
       const id = event.canonical?.operationId ?? event.id
       const index = operations.get(id)
       if (index === undefined) {
@@ -25,17 +23,16 @@ export function claudeTimeline(events: ExecutionEvidence[], finishedAt?: string)
         ordered.push(event)
       } else {
         const first = ordered[index]!
-        ordered[index] = { ...event, createdAt: first.createdAt,
+        ordered[index] = { ...event, sequence: first.sequence, createdAt: first.createdAt,
           observedTiming: { ...first.observedTiming, ...event.observedTiming } }
       }
     }
   }
 
-  const sections: ClaudeSection[] = [], texts: ExecutionEvidence[] = [], steps: ExecutionEvidence[] = []
+  const texts: ExecutionEvidence[] = [], steps: ExecutionEvidence[] = []
   for (const [index, event] of ordered.entries()) {
     if (event.eventType === 'agent.text.block') {
-      texts.push(event)
-      sections.push({ kind: 'text', event })
+      if (!event.parentId) texts.push(event)
       continue
     }
     // Older reasoning evidence has only its insertion time and the following phase.
@@ -44,9 +41,6 @@ export function claudeTimeline(events: ExecutionEvidence[], finishedAt?: string)
       finishedAt: event.observedTiming?.finishedAt ?? ordered[index + 1]?.createdAt ?? finishedAt,
     } } : event
     steps.push(step)
-    const previous = sections.at(-1)
-    if (previous?.kind === 'steps') previous.steps.push(step)
-    else sections.push({ kind: 'steps', id: event.canonical?.operationId ?? event.id, steps: [step] })
   }
-  return { sections, texts, steps }
+  return { texts, steps }
 }

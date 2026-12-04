@@ -43,7 +43,7 @@ Then('打开本次 PR 的目标并保存一张截图', async ({ runtime }) => {
         })))
       }
       await seedScheduleUi(store, setup.direct.id)
-      if (['.message-row:has([data-slot="claude-steps-toggle"])', '[data-slot="claude-trace-dialog"]'].includes(target.visible)) await seedClaudeChatPreview(store, setup.direct.id)
+      if (['.message-row:has([data-slot="message-steps-toggle"])', '[data-slot="message-trace-dialog"]'].includes(target.visible)) await seedClaudeChatPreview(store, setup.direct.id)
     },
   })
   for (const selector of target.clicks) await runtime.page.locator(selector).click()

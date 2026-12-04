@@ -1,5 +1,5 @@
 /*
- * [OUTPUT]: Claude 在途动作与完成摘要共用元信息字号，按内容占一行，正文流式增长时沿用聊天的平滑跟随。
+ * [OUTPUT]: 员工回复将思考、工具活动和整轮轨迹收进正文下方的 message-meta。
  * [OUTPUT]: 实时动作常显；完成的执行轨迹入口随鼠标或键盘焦点出现，触屏常显。
  * [OUTPUT]: 消息头像底对齐；Claude 已完成的步骤使用气泡下方的元信息。
  * [OUTPUT]: 分段 Claude 回复的消息操作栏对齐已发布正文，查看过程说明或步骤时收起。
@@ -91,44 +91,30 @@
 .chat-panel .message-continuation .message-meta { height:0;min-height:0;margin:0;position:relative;overflow:visible }
 .chat-panel .message-continuation .message-meta>:is(strong,.message-author,time) { display:none }
 .chat-panel .message-continuation .message-meta :is(.trace-action,.reply-action) { position:absolute;top:-4px;right:0;background:var(--surface-content) }
-/* The status line sits below the bubble. Its padding bridges the hover target to the message. */
+/* One caption below the reply, independent of the employee's execution backend. */
 .chat-panel .message-steps { position:relative }
 .chat-panel .message-row .message-meta-bottom {
-  position:absolute;inset:0 0 auto;padding-top:2px;height:auto;min-height:0;margin:0;flex-wrap:nowrap;
-}
-.chat-panel .message-row .message-meta-bottom,
-.chat-panel .message-activity {
+  position:absolute;inset:0 0 auto;display:flex;align-items:center;gap:6px;min-width:0;
+  padding-top:2px;height:auto;min-height:0;margin:0;flex-wrap:nowrap;
   color:var(--muted-foreground);font-size:var(--text-ui-caption);line-height:var(--leading-ui-body)
 }
-@media (hover:hover) and (pointer:fine) {
-  .chat-panel .message-row:not(:hover,:focus-within) .message-steps:not([data-live],[data-unsuccessful]) [aria-haspopup="dialog"] {
-    opacity:0;pointer-events:none
-  }
+.chat-panel .message-row .message-meta-bottom time { display:inline;flex:none;opacity:1 }
+.chat-panel .message-main:not(:has(.message-bubble,.message-card)) .message-meta-bottom {
+  position:relative;min-height:32px;padding:0
 }
-.chat-panel .message-row.message-continuation .message-meta-bottom time { display:inline }
-.chat-panel .message-activity {
-  display:flex;align-items:center;gap:6px;min-width:0;min-height:32px;
-  --shimmer-color:color-mix(in srgb,var(--muted-foreground) 72%,var(--background))
-}
-.chat-panel .message-activity-avatar { flex:none;margin-inline-start:calc(-32px - var(--message-avatar-gap));margin-inline-end:calc(var(--message-avatar-gap) - 6px) }
-.chat-panel .message-main:has(.message-bubble) .message-steps[data-live] { margin-top:6px }
-.chat-panel .claude-step-group { color:var(--muted-foreground);font-size:var(--text-ui-caption);line-height:var(--leading-ui-body) }
-.chat-panel .claude-step-heading { display:flex;align-items:center;min-height:24px }
-.chat-panel .claude-step-toggle { display:inline-flex;align-items:center;gap:6px;min-width:0;max-width:100%;text-align:start;font-weight:normal }
-.chat-panel .claude-step-toggle:is(:hover,:focus-visible) { color:var(--foreground) }
-.chat-panel .claude-step-tree { list-style:none;margin:2px 0 4px 4px;padding:0 0 0 12px;border-inline-start:1px solid var(--border) }
-.chat-panel .claude-step-tree>li { position:relative;display:flex;align-items:baseline;gap:6px;min-width:0;padding:2px 0 }
-.chat-panel .claude-step-tree>li::before { content:"";position:absolute;inset-inline-start:-12px;top:0;height:12px;width:8px;border:solid var(--border);border-width:0 0 1px 1px;border-end-start-radius:5px }
-.chat-panel .claude-step-tree>li>:first-child { min-width:0 }
-.chat-panel .claude-step-tree .execution-thinking-trigger { white-space:nowrap }
-@media (hover:hover) and (pointer:fine) {
-  .chat-panel .message-activity:not(:hover,:focus-within) [aria-busy="false"] {
-    opacity:0
-  }
-}
+.chat-panel .message-step-toggle { display:inline-flex;align-items:center;gap:6px;min-width:0;max-width:100%;text-align:start;font-weight:normal }
+.chat-panel .message-step-toggle>span:not(.truncate) { flex:none }
+.chat-panel .message-step-toggle:is(:hover,:focus-visible) { color:var(--foreground) }
+.chat-panel .message-steps:has(ol) { padding-top:24px }
+.chat-panel .message-main:not(:has(.message-bubble,.message-card)) .message-steps { padding-top:0 }
+.chat-panel .message-step-tree { list-style:none;margin:2px 0 4px 4px;padding:0 0 0 12px;border-inline-start:1px solid var(--border) }
+.chat-panel .message-step-tree>li { position:relative;display:flex;align-items:baseline;gap:6px;min-width:0;padding:2px 0 }
+.chat-panel .message-step-tree>li::before { content:"";position:absolute;inset-inline-start:-12px;top:0;height:12px;width:8px;border:solid var(--border);border-width:0 0 1px 1px;border-end-start-radius:5px }
+.chat-panel .message-step-tree>li>:first-child { min-width:0 }
+.chat-panel .message-step-tree .execution-thinking-trigger { white-space:nowrap }
 /* The shared ToolChip applies its Badge color and padding in the higher utilities layer. */
-.chat-panel [data-slot="claude-steps-list"] [data-slot="badge"] { background:transparent !important;padding-inline:0 !important }
-.chat-panel .message-row:has(.message-meta-bottom[data-slot="claude-steps-status"]) { margin-bottom:max(32px,2em) }
+.chat-panel [data-slot="message-steps-list"] [data-slot="badge"] { background:transparent !important;padding-inline:0 !important }
+.chat-panel .message-row:has(.message-meta-bottom [data-slot="message-steps-toggle"]) { margin-bottom:max(32px,2em) }
 .chat-panel .message-row:has(.message-meta-bottom):has(+ .message-row:not(.user)) { margin-bottom:max(44px,2.75em) }
 .chat-panel .message-main:has(.message-steps)>.approval-card { margin-top:32px }
 .chat-panel .message-continuation .message-meta .trace-action { right:26px }

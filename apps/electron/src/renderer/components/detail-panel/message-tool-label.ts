@@ -1,5 +1,5 @@
 /*
- * [INPUT]: Claude 工具活动的公开投影。
+ * [INPUT]: 员工工具活动的公开投影。
  * [OUTPUT]: 聊天实时动作、失败计数与轨迹节点共用工具名称、可用的程序名及状态。
  */
 import type { ExecutionEvidence } from '@boai/shared/domain/execution'
@@ -8,18 +8,18 @@ function record(value: unknown): Record<string, unknown> {
   return value !== null && typeof value === 'object' ? value as Record<string, unknown> : {}
 }
 
-export function claudeToolItem(event: ExecutionEvidence) {
+export function messageToolItem(event: ExecutionEvidence) {
   return record(record(event.payload).item)
 }
 
-export function claudeToolStatus(event: ExecutionEvidence) {
+export function messageToolStatus(event: ExecutionEvidence) {
   switch (event.canonical?.outcome) {
     case 'succeeded': return 'completed'
     case 'failed': return 'failed'
     case 'cancelled': return 'stopped'
     case 'denied': case 'not_executed': return 'skipped'
   }
-  const item = claudeToolItem(event)
+  const item = messageToolItem(event)
   if (item.isError === true) return 'failed'
   switch (item.status) {
     case 'error': case 'failed': return 'failed'
@@ -31,8 +31,8 @@ export function claudeToolStatus(event: ExecutionEvidence) {
   return 'running'
 }
 
-export function claudeToolLabel(event: ExecutionEvidence) {
-  const item = claudeToolItem(event)
+export function messageToolLabel(event: ExecutionEvidence) {
+  const item = messageToolItem(event)
   const input = record(item.input)
   const name = event.canonical?.toolName || String(item.name ?? '')
   const filename = typeof input.file_path === 'string' ? input.file_path.split(/[\\/]/).at(-1) : undefined
@@ -42,7 +42,8 @@ export function claudeToolLabel(event: ExecutionEvidence) {
     case 'skill': return typeof input.skill === 'string' && input.skill ? `使用技能 ${input.skill}` : '使用技能'
     case 'toolsearch': return '查找工具'
     case 'grep': case 'glob': return '查找文件'
-    case 'bash':
+    case 'filechange': return '编辑文件'
+    case 'commandexecution': case 'exec_command': case 'bash':
       if (input.program === 'cd') return '使用终端'
       return typeof input.program === 'string' && input.program ? `运行 ${input.program}` : '运行命令'
     case 'webfetch': return '读取网页'

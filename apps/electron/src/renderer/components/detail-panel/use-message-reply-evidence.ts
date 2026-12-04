@@ -1,7 +1,7 @@
 /*
- * [INPUT]: One Claude chat run, scoped change notifications and revision-paged public evidence.
+ * [INPUT]: One employee chat run, scoped change notifications and revision-paged public evidence.
  * [OUTPUT]: Ordered public steps and the last inline text while a larger revision is fetched.
- * [POS]: Renderer subscription for the Claude message and its expandable process summary.
+ * [POS]: Renderer subscription for the employee message and its expandable process summary.
  */
 import { useEffect, useRef, useState } from 'react'
 import type { AgentRun } from '@boai/shared/domain'
@@ -9,7 +9,7 @@ import type { ExecutionEvidence } from '@boai/shared/domain/execution'
 import type { DesktopApi } from '@boai/shared/ipc'
 import { errorText } from '@/components/common'
 
-export function useClaudeReplyEvidence(api: DesktopApi, run: AgentRun, active: boolean) {
+export function useMessageReplyEvidence(api: DesktopApi, run: AgentRun, active: boolean) {
   const root = useRef<HTMLDivElement>(null)
   const refresh = useRef<() => void>(() => {})
   const source = useRef<{ api: DesktopApi; runId: string; cursor?: number; byId: Map<string, ExecutionEvidence> } | null>(null)
