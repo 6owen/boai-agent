@@ -1,5 +1,6 @@
 // @vitest-environment jsdom
 /*
+ * [OUTPUT]: 数字员工运行中与完成后共用消息下方唯一的元信息行，时间在首位，步骤按原顺序展开。
  * [OUTPUT]: Claude 公开说明、原生思考和工具间隙均保留在途动作行，流式正文至完成沿用同一气泡，重开历史显示最终回复。
  * [OUTPUT]: 时间排在步骤左侧，同一条流式消息在终稿先到或切换分页时保留气泡节点。
  * [OUTPUT]: Claude 运行时展开实时步骤，结束后从底部摘要或消息工具栏打开同一轮轨迹，关闭后焦点回到原按钮。
@@ -29,7 +30,7 @@
 import { act, createElement, useRef, type ComponentProps } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
 import { beforeEach, afterEach, expect, test, vi } from 'vitest'
-import { useClaudeReplyEvidence } from '../apps/electron/src/renderer/components/detail-panel/use-claude-reply-evidence'
+import { useMessageReplyEvidence } from '../apps/electron/src/renderer/components/detail-panel/use-message-reply-evidence'
 import { ChatView } from '../apps/electron/src/renderer/pages/conversations/-components/chat-view'
 import type { ExecutionEvidence } from '../packages/shared/src/domain/execution'
 import type { AgentRun } from '../packages/shared/src/domain'
@@ -44,8 +45,8 @@ vi.mock('../apps/electron/src/renderer/components/detail-panel/useExecutionWindo
   useExecutionWindow: (_client: unknown, active: boolean, source: string) => { fixture.active = active; fixture.source = source; return { root: useRef(null), evidence: fixture.evidence, loading: false } },
 }))
 
-vi.mock('../apps/electron/src/renderer/components/detail-panel/use-claude-reply-evidence', () => ({
-  useClaudeReplyEvidence: vi.fn(() => ({ root: useRef(null), events: fixture.evidence, error: '', retry: () => {} })),
+vi.mock('../apps/electron/src/renderer/components/detail-panel/use-message-reply-evidence', () => ({
+  useMessageReplyEvidence: vi.fn(() => ({ root: useRef(null), events: fixture.evidence, error: '', retry: () => {} })),
 }))
 
 const run: AgentRun = { id: 'run', agentId: 'employee', agentName: '员工', phase: 'execution', responseKind: 'task', conversationId: 'chat', triggerMessageId: 'question', messageId: 'answer', status: 'running', createdAt: '2026-10-16T00:00:00Z', toolEvents: [] }
@@ -450,7 +451,7 @@ test('shows the Claude session delivery receipt before native output and upgrade
 })
 
 const publicBubbles = () => Array.from(host.querySelectorAll<HTMLElement>('.message-row.agent .message-bubble'))
-const stepToggle = () => host.querySelector<HTMLButtonElement>('[data-slot="claude-steps-toggle"]')
+const stepToggle = () => host.querySelector<HTMLButtonElement>('[data-slot="message-steps-toggle"]')
 const toggleSteps = async () => {
   const toggle = stepToggle()
   expect(toggle).not.toBeNull()
@@ -462,22 +463,27 @@ const toolActivity = (id: string, status: 'completed' | 'inProgress' | 'failed',
   updatedAt: new Date(Date.parse(claude.createdAt) + sequence * 1000 + (status === 'inProgress' ? 0 : 500)).toISOString(),
 }) as ExecutionEvidence
 
-test('streams a plain Claude answer in one stable bubble and keeps the stop control available until completion', async () => {
-  setClaudeView(claude)
+test.each(['claude-local', 'codex-local'] as const)('keeps %s text and its single time-first activity footer stable through completion', async backend => {
+  const employeeRun = { ...claude, backend: { ...claude.backend!, kind: backend } }
+  setClaudeView(employeeRun)
   fixture.evidence = [{ ...textEvent('内部思考', 1), eventType: 'agent.reasoning.block' }]
   await render()
   expect(host.textContent).not.toContain('内部思考')
   expect(host.querySelector('[aria-label="停止本次执行"]')).not.toBeNull()
   expect(stepToggle()?.getAttribute('aria-expanded')).toBe('false')
-  expect(host.querySelector('[data-slot="claude-steps-status"]')?.textContent).toContain('思考中')
-  expect(host.querySelector('[data-slot="claude-steps-list"]')).toBeNull()
+  expect(host.querySelector('[data-slot="message-steps-status"]')?.textContent).toContain('思考中')
+  expect(host.querySelector('[data-slot="message-steps-list"]')).toBeNull()
   fixture.evidence = [...fixture.evidence, { ...textEvent('你', 1), id: 'word' }]
   await render()
   const [bubble] = publicBubbles()
   const row = bubble.closest('article[data-slot="message"]')!
   expect(row.closest('[data-stream-space]')).toBeNull()
-  expect(row.querySelector('.message-steps[data-live] .message-activity')?.textContent).toContain('正在回复')
-  expect(row.querySelector('.message-meta-bottom')).toBeNull()
+  expect(row.querySelector('.message-steps[data-live] .message-meta-bottom')?.textContent).toContain('正在回复')
+  const meta = row.querySelector('.message-meta-bottom')!
+  expect(meta.firstElementChild?.tagName).toBe('TIME')
+  expect(row.querySelectorAll('.message-meta')).toHaveLength(1)
+  expect(bubble.compareDocumentPosition(meta) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+  expect(row.querySelector('[class*="claude-"],[data-slot^="claude-"]')).toBeNull()
   expect(row.querySelector('[data-slot="message-avatar"]')).not.toBeNull()
   expect(row.querySelector('[data-slot="message-content"]')).not.toBeNull()
   expect(bubble.textContent).toBe('你')
@@ -485,10 +491,11 @@ test('streams a plain Claude answer in one stable bubble and keeps the stop cont
   fixture.evidence = [{ ...textEvent('你好！', 2), id: 'word' }]
   await render()
   expect(bubble.textContent).toBe('你好！')
-  setClaudeView({ ...claude, status: 'completed', hasPublicExecutionSteps: false }, '你好！')
+  setClaudeView({ ...employeeRun, status: 'completed', hasPublicExecutionSteps: false }, '你好！')
   await render()
   expect(publicBubbles()).toHaveLength(1)
   expect(publicBubbles()[0]).toBe(bubble)
+  expect(row.querySelector('.message-meta-bottom')).toBe(meta)
   expect(bubble.textContent).toBe('你好！')
   expect(stepToggle()).toBeNull()
   expect(host.querySelector('[aria-label="停止本次执行"]')).toBeNull()
@@ -498,6 +505,30 @@ test('streams a plain Claude answer in one stable bubble and keeps the stop cont
   await render()
   expect(host.querySelector('[data-stream-space]')).toBeNull()
   expect(publicBubbles()[0].textContent).toBe('你好！')
+})
+
+test('shows the same footer for API employees and uses their public reply preview as the chat body', async () => {
+  const employee = { ...run, responseKind: 'chat' as const }
+  setClaudeView(employee)
+  props = { ...props, detail: { ...props.detail, replyPreviews: { [employee.id]: '已公开的回复。' } } }
+  fixture.evidence = [textEvent('仅在执行详情可见的草稿', 1), toolActivity('check', 'inProgress', 2)]
+  await render()
+  expect(publicBubbles().map(bubble => bubble.textContent)).toEqual(['已公开的回复。'])
+  expect(stepToggle()?.closest('.message-meta-bottom')?.firstElementChild?.tagName).toBe('TIME')
+  expect(stepToggle()?.textContent).toContain('正在运行命令')
+})
+
+test('keeps Codex child output out of the employee reply and retains its tool in the footer', async () => {
+  setClaudeView({ ...claude, backend: { ...claude.backend!, kind: 'codex-local' } })
+  const nested = { ...textEvent('子执行内部消息', 1), parentId: 'worker' }
+  const call = nativeActivity('command', { type: 'commandExecution', command: 'pwd', status: 'inProgress' }, false)
+  fixture.evidence = [nested, { ...toolActivity('command', 'inProgress', 2), ...call }]
+  await render()
+  expect(publicBubbles()).toHaveLength(0)
+  expect(host.textContent).not.toContain('子执行内部消息')
+  expect(stepToggle()?.textContent).toContain('正在运行命令')
+  await toggleSteps()
+  expect(host.querySelectorAll('[data-slot="message-steps-list"] li')).toHaveLength(1)
 })
 
 test('keeps the same live indicator between public commentary, a finished tool and the next thinking phase', async () => {
@@ -512,7 +543,7 @@ test('keeps the same live indicator between public commentary, a finished tool a
   fixture.evidence = [note, toolActivity('fetch', 'completed', 2)]
   await render()
   expect(stepToggle()).toBe(indicator)
-  expect(indicator.textContent).toContain('运行命令 · 等待 Claude 继续')
+  expect(indicator.textContent).toContain('运行命令 · 等待继续')
   props = { ...props, detail: { ...props.detail, thinkingRunIds: [claude.id] } }
   await render()
   expect(indicator.textContent).toContain('思考中…')
@@ -522,12 +553,12 @@ test('keeps the same live indicator between public commentary, a finished tool a
   expect(host.querySelector('[aria-label="停止本次执行"]')).not.toBeNull()
   setClaudeView({ ...claude, hasPublicExecutionSteps: true, status: 'completed', finishedAt: '2026-10-16T00:00:12.000Z' }, '核对完成。')
   await render()
-  expect(host.querySelector('.message-activity')).toBeNull()
+  expect(host.querySelector('.message-steps[data-live]')).toBeNull()
   expect(stepToggle()?.textContent).toMatch(/1 个步骤.*12 秒/)
   expect(publicBubbles().map(el => el.textContent)).toEqual(['第一份资料拿到了，我再核对一个来源。', '核对完成。'])
 })
 
-test('keeps parallel web searches and thinking in their original group while commentary separates the next operation', async () => {
+test('keeps all steps under the latest public text, with one stable expanded footer as new tools start', async () => {
   const current = { ...claude, hasPublicExecutionSteps: true }
   const reason = { ...textEvent('', 1), id: 'thinking', eventType: 'agent.reasoning.block', deferred: true }
   const search = (id: string, query: string, sequence: number, done: boolean) => ({
@@ -545,7 +576,7 @@ test('keeps parallel web searches and thinking in their original group while com
   const group = stepToggle()!
   expect(group.textContent).toMatch(/正在搜索网页 · 南京天气.*搜索 2 次.*3 个步骤/)
   await toggleSteps()
-  const list = host.querySelector('[data-slot="claude-steps-list"]')!
+  const list = host.querySelector('[data-slot="message-steps-list"]')!
   expect([...list.querySelectorAll('li')].map(row => row.textContent)).toEqual([
     expect.stringContaining('思考过程'), expect.stringContaining('AI 行业'), expect.stringContaining('南京天气'),
   ])
@@ -558,10 +589,11 @@ test('keeps parallel web searches and thinking in their original group while com
   fixture.evidence = [reason, first, second, note, lateFirst, toolActivity('next', 'inProgress', 6)]
   await render()
   expect(group.getAttribute('aria-expanded')).toBe('true')
-  expect(group.textContent).toContain('正在搜索网页 · 南京天气')
-  expect(list.querySelectorAll('li')).toHaveLength(3)
+  expect(stepToggle()).toBe(group)
+  expect(list.textContent).toContain('南京天气')
+  expect(list.querySelectorAll('li')).toHaveLength(4)
   expect(list.querySelectorAll('[aria-label="已完成"]')).toHaveLength(1)
-  expect(list.compareDocumentPosition(publicBubbles()[0]) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+  expect(publicBubbles()[0].compareDocumentPosition(list) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
   expect(stepToggle()?.textContent).toContain('正在运行命令')
   expect(host.querySelectorAll('[aria-label="停止本次执行"]')).toHaveLength(1)
 })
@@ -569,11 +601,11 @@ test('keeps parallel web searches and thinking in their original group while com
 test('keeps a queued Claude turn visible and shows a timed interruption even without tool steps', async () => {
   setClaudeView({ ...claude, status: 'queued' })
   await render()
-  expect(host.querySelector('.message-activity [role="status"]')?.textContent).toBe('等待执行资源')
+  expect(host.querySelector('.message-steps[data-live] [role="status"]')?.textContent).toBe('等待执行资源')
   expect(host.querySelector('[aria-label="停止本次执行"]')).not.toBeNull()
   setClaudeView({ ...claude, status: 'queued', cancellation: { requestedAt: claude.createdAt, runIds: [claude.id], workIds: [], participants: [] } })
   await render()
-  expect(host.querySelector('.message-activity [role="status"]')?.textContent).toBe('正在停止…')
+  expect(host.querySelector('.message-steps[data-live] [role="status"]')?.textContent).toBe('正在停止…')
   setClaudeView({ ...claude, status: 'interrupted', finishedAt: '2026-10-16T00:00:05.000Z' })
   await render()
   expect(host.querySelector('.message-steps[data-unsuccessful] [role="status"]')?.textContent).toBe('已中断 · 5 秒')
@@ -609,10 +641,10 @@ test('keeps both streamed bubbles in place when the published reply arrives befo
 })
 
 test('keeps the visible inline reply while its next revision is being read from paged evidence', async () => {
-  const actual = await vi.importActual<typeof import('../apps/electron/src/renderer/components/detail-panel/use-claude-reply-evidence')>('../apps/electron/src/renderer/components/detail-panel/use-claude-reply-evidence')
-  const hook = vi.mocked(useClaudeReplyEvidence)
+  const actual = await vi.importActual<typeof import('../apps/electron/src/renderer/components/detail-panel/use-message-reply-evidence')>('../apps/electron/src/renderer/components/detail-panel/use-message-reply-evidence')
+  const hook = vi.mocked(useMessageReplyEvidence)
   const original = hook.getMockImplementation()!
-  hook.mockImplementation(actual.useClaudeReplyEvidence)
+  hook.mockImplementation(actual.useMessageReplyEvidence)
   try {
     const inline = textEvent('已经显示的段落。', 1)
     const text = '已经显示的段落。新段落。'
@@ -657,7 +689,7 @@ test('keeps the visible inline reply while its next revision is being read from 
   } finally { hook.mockImplementation(original) }
 })
 
-const traceDialog = () => document.querySelector<HTMLElement>('[data-slot="claude-trace-dialog"][role="dialog"]')
+const traceDialog = () => document.querySelector<HTMLElement>('[data-slot="message-trace-dialog"][role="dialog"]')
 const pressEscape = async (element: Element) => {
   await act(async () => element.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true })))
 }
@@ -681,9 +713,9 @@ test('keeps commentary and final text in chat and moves live steps into a turn-s
   expect(publicBubbles().map(el => el.textContent)).toEqual([note])
   expect(stepToggle()?.getAttribute('aria-expanded')).toBe('false')
   expect(stepToggle()?.textContent).toContain('正在运行命令…')
-  const activity = stepToggle()?.closest('.message-activity')
-  expect(activity?.firstElementChild?.className).toBe('message-activity-avatar')
-  expect(activity?.querySelector('time')).toBeNull()
+  const activity = stepToggle()?.closest('.message-meta-bottom')
+  expect(activity?.firstElementChild?.tagName).toBe('TIME')
+  expect(activity?.closest('.message-row')?.querySelectorAll('.message-avatar-trigger')).toHaveLength(1)
   expect(activity?.closest('[data-stream-space]')).toBeNull()
   const shell = fixture.evidence.at(-1)!
   fixture.evidence = [...fixture.evidence.slice(0, -1), { ...shell, deferred: true, payload: { item: { name: 'Bash', input: { program: 'curl' } } } }]
@@ -691,15 +723,11 @@ test('keeps commentary and final text in chat and moves live steps into a turn-s
   expect(stepToggle()?.textContent).toContain('正在运行 curl…')
   expect(host.textContent).not.toContain('step-0')
   await toggleSteps()
-  expect(host.textContent).not.toContain('step-0')
-  const previousGroup = host.querySelector<HTMLButtonElement>('[data-slot="claude-group-toggle"]')!
-  await act(async () => previousGroup.click())
   expect(host.textContent).toContain('step-0')
-  expect(previousGroup.compareDocumentPosition(publicBubbles()[0]) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+  expect(host.querySelectorAll('[data-slot="message-steps-toggle"]')).toHaveLength(1)
   expect(publicBubbles()[0].compareDocumentPosition(stepToggle()!) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
   expect(host.querySelectorAll('[role="img"][aria-label="失败"]')).toHaveLength(1)
   expect(stepToggle()?.getAttribute('aria-expanded')).toBe('true')
-  await act(async () => previousGroup.click())
   await toggleSteps()
   setClaudeView({ ...current, status: 'waiting_approval' })
   await render()
@@ -725,11 +753,11 @@ test('keeps commentary and final text in chat and moves live steps into a turn-s
     expect(host.textContent).not.toContain('step-0')
     const footer = stepToggle()!
     const meta = footer.closest('.message-meta')
-    expect(meta).toBe(footer.closest('[data-slot="claude-steps-status"]'))
+    expect(meta).toBe(footer.closest('[data-slot="message-steps-status"]'))
     expect(meta?.firstElementChild?.tagName).toBe('TIME')
     expect(meta?.querySelector('time')?.dateTime).toBe(completed.createdAt)
     expect(meta?.closest('.message-card')).toBeNull()
-    expect(host.querySelector('[data-slot="claude-steps-list"]')).toBeNull()
+    expect(host.querySelector('[data-slot="message-steps-list"]')).toBeNull()
     expect(traceDialog()).toBeNull()
     expect(footer.getAttribute('aria-haspopup')).toBe('dialog')
     expect(footer.textContent).toMatch(/8 个步骤.*1.*失败.*32 秒/)
@@ -811,15 +839,25 @@ test.each(['failed', 'cancelled', 'interrupted'] as const)('retains public comme
   expect(meta?.textContent).toContain(({ failed: '处理失败', cancelled: '已停止', interrupted: '已中断' })[status])
   expect(meta?.textContent).toContain('12 秒')
   expect(host.textContent).toContain('检查三个文件')
-  const group = host.querySelector<HTMLButtonElement>('[data-slot="claude-group-toggle"]')!
-  if (group.getAttribute('aria-expanded') === 'false') await act(async () => group.click())
-  expect([count('已完成'), count('已停止'), count('失败')]).toEqual([1, 1, 1])
+  expect(meta?.querySelectorAll('[data-slot="message-steps-toggle"]')).toHaveLength(1)
+  expect(host.querySelector('[data-slot="message-steps-list"]')).toBeNull()
   expect(stepToggle()?.getAttribute('aria-haspopup')).toBe('dialog')
   await toggleSteps()
   const dialog = traceDialog()!
   for (const [id, outcome] of [['first', 'completed'], ['second', 'stopped'], ['third', 'failed']]) {
     expect(dialog.querySelector(`[data-slot="trace-waterfall"] [data-node-id="${id}"]`)?.getAttribute('data-status')).toBe(outcome)
   }
+})
+
+test('attaches an interrupted turn to its saved partial reply only once', async () => {
+  const partial = '我已找到第一份资料。'
+  setClaudeView({ ...claude, status: 'interrupted', finishedAt: '2026-10-16T00:00:05Z' }, partial)
+  fixture.evidence = [textEvent(partial, 1), toolActivity('read', 'inProgress', 2)]
+  await render()
+  expect(publicBubbles().map(bubble => bubble.textContent)).toEqual([partial])
+  expect(host.querySelectorAll('.message-meta-bottom')).toHaveLength(1)
+  expect(stepToggle()?.closest('[data-reading-message-id]')?.getAttribute('data-reading-message-id')).toBe('answer')
+  expect(stepToggle()?.textContent).toContain('已中断')
 })
 
 test.each(['task', 'employee-task', 'automation'])('keeps %s execution on its original publication path', async kind => {
@@ -834,7 +872,7 @@ test.each(['task', 'employee-task', 'automation'])('keeps %s execution on its or
 })
 
 test('keeps early Claude steps and applies a late update at the original position across evidence pages', async () => {
-  const { useClaudeReplyEvidence } = await vi.importActual<typeof import('../apps/electron/src/renderer/components/detail-panel/use-claude-reply-evidence')>('../apps/electron/src/renderer/components/detail-panel/use-claude-reply-evidence')
+  const { useMessageReplyEvidence } = await vi.importActual<typeof import('../apps/electron/src/renderer/components/detail-panel/use-message-reply-evidence')>('../apps/electron/src/renderer/components/detail-panel/use-message-reply-evidence')
   const tools = Array.from({ length: 26 }, (_, i) => toolActivity('step-' + i, i === 0 ? 'inProgress' : 'completed', i + 1))
   const finished = { ...toolActivity('step-0', 'completed', 1), revision: 27 }
   let notify: Parameters<LoadedChatProps['api']['subscribe']>[0] | undefined
@@ -850,7 +888,7 @@ test('keeps early Claude steps and applies a late update at the original positio
     return () => { notify = undefined }
   } }
   function View() {
-    const { events, root: target } = useClaudeReplyEvidence(api, claude, true)
+    const { events, root: target } = useMessageReplyEvidence(api, claude, true)
     return createElement('div', { ref: target }, events.map(e => createElement('span', { key: e.id, 'data-event': e.id }, e.eventType)))
   }
   vi.useFakeTimers()
