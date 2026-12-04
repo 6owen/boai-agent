@@ -1,6 +1,6 @@
 /*
  * [INPUT]: An explicitly selected Claude Code CLI and two gated Anthropic Messages responses on loopback.
- * [OUTPUT]: Claude session submission before model output, live text around a real Read, and a single final answer.
+ * [OUTPUT]: Claude session submission and thinking status before public output, live text around a real Read, and a single final answer.
  * [POS]: Claude employee streaming integration at the AppService boundary used by the chat renderer.
  */
 import { randomUUID } from 'node:crypto'
@@ -32,14 +32,17 @@ function gate() {
 function event(res: ServerResponse, type: string, payload: object) {
   res.write(`event: ${type}\ndata: ${JSON.stringify({ type, ...payload })}\n\n`)
 }
-function startText(res: ServerResponse, text: string) {
+function startMessage(res: ServerResponse) {
   res.writeHead(200, { 'Content-Type': 'text/event-stream' })
   event(res, 'message_start', { message: { id: 'msg_' + randomUUID(), type: 'message', role: 'assistant', model: 'claude-sonnet-4-6', content: [], stop_reason: null, stop_sequence: null, usage: { input_tokens: 10, output_tokens: 0 } } })
+}
+function startText(res: ServerResponse, text: string) {
+  startMessage(res)
   event(res, 'content_block_start', { index: 0, content_block: { type: 'text', text: '' } })
   addText(res, text)
 }
-function addText(res: ServerResponse, text: string) {
-  event(res, 'content_block_delta', { index: 0, delta: { type: 'text_delta', text } })
+function addText(res: ServerResponse, text: string, index = 0) {
+  event(res, 'content_block_delta', { index, delta: { type: 'text_delta', text } })
 }
 function finish(res: ServerResponse, stopReason: 'tool_use' | 'end_turn') {
   event(res, 'message_delta', { delta: { stop_reason: stopReason, stop_sequence: null }, usage: { output_tokens: 10 } })
@@ -72,11 +75,16 @@ it.skipIf(!executable)('exposes unfinished text in native tool and plain-chat tu
       const lastInput = body.messages.at(-1)?.content
       if (taskRequests === 2 && JSON.stringify(lastInput).includes(plainQuestion)) {
         taskRequests++
+        startMessage(res)
+        event(res, 'content_block_start', { index: 0, content_block: { type: 'thinking', thinking: '' } })
+        event(res, 'content_block_delta', { index: 0, delta: { type: 'thinking_delta', thinking: 'Synthetic phase for the test.' } })
         await beforePlainOutput.promise
-        startText(res, plainPrefix)
-        await beforePlainFinish.promise
-        addText(res, plainReply.slice(plainPrefix.length))
         event(res, 'content_block_stop', { index: 0 })
+        event(res, 'content_block_start', { index: 1, content_block: { type: 'text', text: '' } })
+        addText(res, plainPrefix, 1)
+        await beforePlainFinish.promise
+        addText(res, plainReply.slice(plainPrefix.length), 1)
+        event(res, 'content_block_stop', { index: 1 })
         finish(res, 'end_turn')
         return
       }
@@ -163,9 +171,17 @@ it.skipIf(!executable)('exposes unfinished text in native tool and plain-chat tu
     await expect.poll(async () => (await currentRun(plain)).backend?.sessionInputSubmitted, { timeout: 7000 }).toBe(true)
     expect((await currentRun(plain)).backend?.inputAccepted).not.toBe(true)
     expect(await publicBlocks(plainRunId)).toEqual([])
+    await expect.poll(async () => (await view()).thinkingRunIds, { interval: 40, timeout: 3000 }).toContain(plainRunId)
+    expect((await evidence(plainRunId)).filter(row => row.eventType === 'agent.reasoning.block')).toEqual([])
+    const releasedAt = Date.now()
     beforePlainOutput.release()
     await expect.poll(() => publicBlocks(plainRunId), { interval: 40, timeout: 7000 }).toMatchObject([{ text: plainPrefix }])
     expect((await currentRun(plain)).status).toBe('running')
+    expect((await view()).thinkingRunIds ?? []).not.toContain(plainRunId)
+    const reasoning = (await evidence(plainRunId)).filter(row => row.eventType === 'agent.reasoning.block')
+    expect(reasoning).toHaveLength(1)
+    expect(Date.parse(reasoning[0].observedTiming!.startedAt!)).toBeLessThanOrEqual(releasedAt)
+    expect(Date.parse(reasoning[0].observedTiming!.finishedAt!)).toBeGreaterThanOrEqual(releasedAt)
     beforePlainFinish.release()
     await expect.poll(async () => (await currentRun(plain)).status, { timeout: 30000 }).toBe('completed')
     const plainCompleted = await view()

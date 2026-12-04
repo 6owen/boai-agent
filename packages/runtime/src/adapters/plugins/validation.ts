@@ -13,6 +13,7 @@ const id = z.string().min(1).max(512)
 const text = z.string().max(32 * 1024 * 1024)
 const content = z.union([z.object({ type: z.literal('text'), text }).strict(), z.object({ type: z.literal('image'), data: text, mimeType: z.string().max(100) }).strict()])
 const event = z.discriminatedUnion('type', [
+  z.object({ type: z.literal('reasoning.started') }).strict(),
   z.object({ type: z.literal('input.accepted'), requestId: id }).strict(),
   z.object({ type: z.literal('action.resumed'), actionId: id }).strict(),
   z.object({ type: z.enum(['message.delta', 'reasoning.delta']), id, delta: text }).strict(),

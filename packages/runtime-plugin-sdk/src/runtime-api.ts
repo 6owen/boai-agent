@@ -1,6 +1,7 @@
 /*
  * [OUTPUT]: 原生来源按有界配置/环境指纹隔离续聊，Runtime API v2可选inspectSource在开会话及提交前复核；不重放旧输入或改变本机预算。
  * [OUTPUT]: Runtime API v2私有模型来源按清单/握手/会话三次核对，Pi与OpenCode明确网关接入；v1原生来源兼容，凭据不进入公共配置或回执。
+ * [OUTPUT]: Providers may announce the start of thinking before classified output.
  * [INPUT]: Trusted runtime packages and serializable native session requests.
  * [OUTPUT]: Runtime API v2 candidate/private model source; no AppService, credential store or business repository access.
  * [POS]: Standalone provider SDK source truth; runtime distribution and local external SDK export share this file.
@@ -25,6 +26,7 @@ export interface RuntimeLaunch { executable: string; runtime?: 'node'; args: str
 export interface RuntimeSessionInput { resumeRef?: string; instructions: string; tools: RuntimeTool[] }
 export interface RuntimeSubmission { requestId: string; text: string; images: string[] }
 export type RuntimeEvent =
+  | { type: 'reasoning.started' }
   | { type: 'input.accepted'; requestId: string }
   | { type: 'action.resumed'; actionId: string }
   | { type: 'message.delta' | 'reasoning.delta'; id: string; delta: string }

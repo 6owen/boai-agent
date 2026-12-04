@@ -12,6 +12,8 @@ This private package contains the Runtime Provider API and the pure manifest/con
 - `@boai/runtime-plugin-sdk/manifest`: manifest/configuration schemas and types.
 - Runtime API is currently v2. The existing probe reply uses `protocolVersion: 1`; the plugin manifest separately uses `apiVersion: 2`.
 
+A provider can emit `reasoning.started` when its native stream opens a thinking block. It carries no text. Emit classified reasoning content through `reasoning.delta`.
+
 Within BOAI, development exports resolve to TypeScript sources. To consume the SDK in an independent project, run `node scripts/runtime-plugin-devkit.mjs sdk` in BOAI and install the resulting `.local/plugin-devkit/*.tgz`. The portable package contains ESM JavaScript, `.d.ts` declarations and `manifest.schema.json`, with the same package version and pinned dependencies as this source package. It does not contain workspace dependencies or require BOAI source files.
 
 `node scripts/runtime-plugin-devkit.mjs create /absolute/new-directory` creates a standalone Text Inspector example with the tarball vendored locally. In that directory, run `pnpm install`, `pnpm typecheck`, `pnpm build` and `pnpm check`. Install the generated `package/` directory using BOAI's existing runtime plugin settings.

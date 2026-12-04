@@ -38,9 +38,10 @@ export function claudeTimeline(events: ExecutionEvidence[], finishedAt?: string)
       sections.push({ kind: 'text', event })
       continue
     }
-    // Thinking blocks have no explicit stop. The next observed phase closes the interval.
+    // Older reasoning evidence has only its insertion time and the following phase.
     const step = isThinkingStep(event) ? { ...event, observedTiming: {
-      startedAt: event.createdAt, finishedAt: ordered[index + 1]?.createdAt ?? finishedAt,
+      startedAt: event.observedTiming?.startedAt ?? event.createdAt,
+      finishedAt: event.observedTiming?.finishedAt ?? ordered[index + 1]?.createdAt ?? finishedAt,
     } } : event
     steps.push(step)
     const previous = sections.at(-1)

@@ -8,7 +8,8 @@ import type { EngineContext } from '../../contracts'
 import { nativeActivity } from '../native-events'
 
 export async function projectRuntimeOutput(context: EngineContext, event: RuntimeEvent) {
-  if (event.type === 'message.delta' || event.type === 'reasoning.delta') await context.onExecutionEvent?.({ id: event.id, eventType: event.type === 'message.delta' ? 'agent.text.block' : 'agent.reasoning.block', payload: { text: '' }, appendText: event.delta })
+  if (event.type === 'reasoning.started') context.onReasoningStarted?.()
+  else if (event.type === 'message.delta' || event.type === 'reasoning.delta') await context.onExecutionEvent?.({ id: event.id, eventType: event.type === 'message.delta' ? 'agent.text.block' : 'agent.reasoning.block', payload: { text: '' }, appendText: event.delta })
   else if (event.type === 'message.completed') await context.onExecutionEvent?.({ id: event.id, eventType: 'agent.text.block', payload: { itemId: event.id, text: event.text } })
   else if (event.type === 'tool.started' || event.type === 'tool.updated' || event.type === 'tool.completed') {
     const completed = event.type === 'tool.completed'

@@ -282,6 +282,7 @@ export interface EngineContext {
   onNativeExecution?(receipt: import('@boai/shared/domain/execution').NativeExecutionReceipt): Promise<void>
   /** A successful transport write is not a native acknowledgement. */
   onNativeActionSubmitted?(nativeId: string): Promise<void>
+  onReasoningStarted?(): void
   onExecutionEvent?(event: import('@boai/shared/domain/execution').ExecutionEvent): Promise<void>
   requestNativeAction?(action: import('@boai/shared/domain/execution').NativeActionInput, signal?: AbortSignal): Promise<import('@boai/shared/domain/execution').NativeActionResponse>
   /** Lazily creates product Work only for explicit collaboration/publication tools. */
