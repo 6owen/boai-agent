@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 /*
  * [INPUT]: Real library navigation/display menu, local preferences and isolated catalog fixtures.
+ * [OUTPUT]: Sidebar collapse preserves navigation and active content.
  * [OUTPUT]: Visibility persistence, category guard and fallback, and external details with an idle skill command fixture.
  * [POS]: Renderer feature regression; no resource or binding mutations, Electron or external services.
  * [PROTOCOL]: Update Header and tests/.folder.md when changed.
@@ -38,6 +39,7 @@ beforeEach(() => {
   Element.prototype.getAnimations = () => []
   Element.prototype.scrollIntoView = () => {}
   props = {
+    sidebarShown: true,
     api: { request: vi.fn(async (method: string) => {
       if (method === 'listDataSources') return [{ id: 'source-mcp', type: 'mcp', name: '数据连接', enabled: true, revision: 1 }]
       if (method === 'listPromptTemplates') return [{ id: 'prompt-example', name: '写作提示词' }]
@@ -62,6 +64,19 @@ it('defaults to all five categories and offers the display menu in the title row
   expect(host.querySelector('[aria-label="已安装的提示词"]')).not.toBeNull()
   await openMenu()
   expect(names.map(name => menuItem(name).getAttribute('aria-checked'))).toEqual(names.map(() => 'true'))
+})
+
+it('keeps the active category and its navigation when collapsing and reopening the sidebar', async () => {
+  await render()
+  await act(async () => nav().find(item => item.textContent === '提示词')!.click())
+  const sidebar = host.querySelector('[aria-label="资源库导航"]')!
+  for (const shown of [false, true]) {
+    props = { ...props, sidebarShown: shown }
+    await render()
+    expect(sidebar.closest('.panel-resize')?.getAttribute('aria-hidden')).toBe(String(!shown))
+    expect(host.querySelector('[aria-label="资源库导航"]')).toBe(sidebar)
+    expect(host.querySelector('[data-view="prompts"]')).not.toBeNull()
+  }
 })
 
 it('keeps only skills/sources, persists across remount and restores hidden resources without mutations', async () => {
