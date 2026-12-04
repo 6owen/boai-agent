@@ -75,3 +75,19 @@ diff --git a/dist/server/server/paseo-env.js b/dist/server/server/paseo-env.js
  }
  export function buildSelfNodeCommand(args, envOverlay) {
      const env = buildExternalProcessEnv(process.env, []);
+diff --git a/dist/server/server/agent/providers/claude/agent.js b/dist/server/server/agent/providers/claude/agent.js
+--- a/dist/server/server/agent/providers/claude/agent.js
++++ b/dist/server/server/agent/providers/claude/agent.js
+@@ -917,6 +917,12 @@
+             return this.finalizeMessage(messageId, runId);
+         }
+         if (eventType === "content_block_start") {
++            // BOAI: announce the native phase without exposing unclassified thinking deltas.
++            if (event.content_block?.type === "thinking") {
++                const id = `${streamEventMessageId ?? runId}:${event.index}`;
++                return [{ type: "plugin", pluginId: "boai-session-context", kind: "thinking-started", version: 1, id, data: null },
++                    ...this.consumeDeltaContent({ content: event.content_block, blockIndex: event.index, runId, messageIdHint: streamEventMessageId })];
++            }
+             return this.consumeDeltaContent({
+                 content: event.content_block,
+                 blockIndex: event.index,

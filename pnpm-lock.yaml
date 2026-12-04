@@ -26,7 +26,7 @@ overrides:
 
 patchedDependencies:
   '@getpaseo/server@0.18.2':
-    hash: df85882d54bae711c9890671ecbd3c74ea78a323bf18b14993aa5fab1d02fb70
+    hash: d5305c643b592d4cb40beffe51229272dc0d521e80b0aba1567a033950e8b017
     path: packages/runtime-plugins/paseo-server.patch
   '@pierre/diffs@1.0.10':
     hash: 389aac33b5e4b5b8ac36ffa7cfa8ed3ba894c8daccc2fc587f6dae5337a56e6c
@@ -107,7 +107,7 @@ importers:
         version: 0.18.2(bufferutil@4.1.0)
       '@getpaseo/server':
         specifier: 0.18.2
-        version: 0.18.2(patch_hash=df85882d54bae711c9890671ecbd3c74ea78a323bf18b14993aa5fab1d02fb70)(@xterm/xterm@5.5.0)(bufferutil@4.1.0)(effect@4.0.0-rc.112)(react@19.3.0)
+        version: 0.18.2(patch_hash=d5305c643b592d4cb40beffe51229272dc0d521e80b0aba1567a033950e8b017)(@xterm/xterm@5.5.0)(bufferutil@4.1.0)(effect@4.0.0-rc.112)(react@19.3.0)
       '@iconify-json/lucide':
         specifier: 1.2.130
         version: 1.2.130
@@ -825,7 +825,7 @@ importers:
         version: 0.18.2(bufferutil@4.1.0)
       '@getpaseo/server':
         specifier: 0.18.2
-        version: 0.18.2(patch_hash=df85882d54bae711c9890671ecbd3c74ea78a323bf18b14993aa5fab1d02fb70)(@xterm/xterm@5.5.0)(bufferutil@4.1.0)(effect@4.0.0-rc.112)(react@19.3.0)
+        version: 0.18.2(patch_hash=d5305c643b592d4cb40beffe51229272dc0d521e80b0aba1567a033950e8b017)(@xterm/xterm@5.5.0)(bufferutil@4.1.0)(effect@4.0.0-rc.112)(react@19.3.0)
     devDependencies:
       '@getpaseo/plugin':
         specifier: 0.18.2
@@ -10304,7 +10304,7 @@ snapshots:
       - bufferutil
       - utf-8-validate
 
-  '@getpaseo/server@0.18.2(patch_hash=df85882d54bae711c9890671ecbd3c74ea78a323bf18b14993aa5fab1d02fb70)(@xterm/xterm@5.5.0)(bufferutil@4.1.0)(effect@4.0.0-rc.112)(react@19.3.0)':
+  '@getpaseo/server@0.18.2(patch_hash=d5305c643b592d4cb40beffe51229272dc0d521e80b0aba1567a033950e8b017)(@xterm/xterm@5.5.0)(bufferutil@4.1.0)(effect@4.0.0-rc.112)(react@19.3.0)':
     dependencies:
       '@agentclientprotocol/sdk': 0.17.1(zod@4.6.5)
       '@anthropic-ai/claude-agent-sdk': 0.3.326(@anthropic-ai/sdk@0.104.2(zod@4.6.5))(@modelcontextprotocol/sdk@1.29.0(zod@4.6.5))(zod@4.6.5)

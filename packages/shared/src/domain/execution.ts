@@ -27,6 +27,8 @@ export type ExecutionOperation = { kind: 'command' | 'file' | 'source' | 'browse
 
 export type ExecutionEvent = Pick<LiveRuntimeEvent, 'eventType' | 'payload' | 'canonical'> & {
   id: string
+  /** Local observation before the provider classified and published the completed reasoning block. */
+  reasoningStartedAt?: string
   /** Delta changes the saved block, preserving its first position. */
   appendText?: string
   appendOutput?: string

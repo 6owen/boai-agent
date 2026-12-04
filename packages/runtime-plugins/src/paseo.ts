@@ -1,4 +1,5 @@
 /*
+ * [OUTPUT]: Native thinking starts update chat activity before Paseo classifies the block.
  * [OUTPUT]: A matching Claude session prompt can acknowledge submission before the first provider output.
  * [INPUT]: RuntimeServices, one verified launch, and its privately leased Paseo daemon.
  * [OUTPUT]: Claude employee sessions use the selected local program, model, mode and run-scoped tools.
@@ -168,6 +169,11 @@ class TurnTimeline {
       && item.messageId === this.requestId && turnId?.trim() && !this.submitted && !this.services.signal.aborted) {
       this.submitted = true
       return this.onSessionInputSubmitted?.()
+    }
+    if (this.provider === 'claude' && item.type === 'plugin' && item.pluginId === 'boai-session-context'
+      && item.kind === 'thinking-started' && item.version === 1) {
+      this.services.emit({ type: 'reasoning.started' })
+      return
     }
     if (item.type === 'assistant_message' || item.type === 'reasoning') {
       this.accept()

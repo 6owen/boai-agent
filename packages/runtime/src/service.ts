@@ -2,7 +2,7 @@
  * [OUTPUT]: 聊天步骤沿原运行权限读取公开证据摘要与变更游标。
  * [OUTPUT]: Claude 的工具和独立正文块标记在原运行上，供历史聊天按需读取同一执行时间线。
  * [OUTPUT]: Claude 话题热会话在话题清理、员工撤权及宿主退出时释放。
- * [OUTPUT]: 会话窗口携带正输出推理的活动运行标识，标题可随推理、回复和工具事件切换头像。
+ * [OUTPUT]: 会话窗口从 Claude 原生思考开始事件更新活动运行标识，标题可随推理、回复和工具事件切换头像。
  * [OUTPUT]: 日期与时区计算沿 shared/domain/calendar。
  * [OUTPUT]: 团队规划接口归宿主合同；普通网关请求身份由共享的模型选择和调用记录生成。
  * [OUTPUT]: 宿主执行与工具批准归 authorization；旧命令授权沿原事务与配置撤销。
@@ -5876,14 +5876,27 @@ export class AppService {
       const recordExecution = context.onExecutionEvent
       if (run.backend?.kind === 'claude-local') run.hasPublicExecutionSteps = false
       let firstTextId: string | undefined
+      let reasoningStartedAt: string | undefined
+      context.onReasoningStarted = () => {
+        if (!alive()) return
+        reasoningStartedAt = now()
+        this.thinkingRuns.add(run)
+        this.emit({ type: 'changed', conversationId: conversation.id })
+      }
       context.onExecutionEvent = async event => {
         if (run.hasPublicExecutionSteps === false && (event.eventType.startsWith('activity.')
           || (event.eventType === 'agent.text.block' && firstTextId !== undefined && firstTextId !== event.id))) {
           run.hasPublicExecutionSteps = true
         }
         if (event.eventType === 'agent.text.block') firstTextId ??= event.id
-        if (event.eventType === 'agent.reasoning.block') this.thinkingRuns.add(run)
-        else if (event.eventType === 'agent.text.block' || event.eventType.startsWith('activity.')) this.thinkingRuns.delete(run)
+        if (event.eventType === 'agent.reasoning.block') {
+          this.thinkingRuns.add(run)
+          if (reasoningStartedAt) event = { ...event, reasoningStartedAt }
+          reasoningStartedAt = undefined
+        } else if (event.eventType === 'agent.text.block' || event.eventType.startsWith('activity.')) {
+          reasoningStartedAt = undefined
+          this.thinkingRuns.delete(run)
+        }
         await recordExecution?.(event)
       }
       context.onDelta = async delta => {
