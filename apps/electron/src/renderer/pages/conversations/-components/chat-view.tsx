@@ -500,6 +500,7 @@ function ChatHistory({ historyHeader, api, onTasks, onEmployeeTask, onCreateTask
         const thinking = replyRun?.status === 'running' && detail.thinkingRunIds?.includes(replyRun.id)
         const avatarActivity = liveReply && pageActive ? (thinking ? { state: 'thinking' as const } : runAvatarActivity(replyRun)) : undefined
         const avatar = showUserAvatar ? <UserInfoPopover profile={snapshot.userProfile} onProfile={onProfile} /> : message.channel ? <Avatar name={message.senderName} seed={message.senderId} /> : message.senderType === 'system' ? <span className="avatar system-avatar" aria-hidden="true">·</span> : agent ? <AgentInfoPopover agent={agent} activity={avatarActivity} resources={snapshot.resources} onConfigure={() => onConfigureAgent(agent)} /> : <Avatar name={message.senderName || '系统'} seed={message.senderId} />
+        const messageAvatar = <MessageAvatar className="message-avatar w-[32px] min-w-0 overflow-visible rounded-none bg-transparent">{avatar}</MessageAvatar>
         const replyContent = (message.content || message.browserReference || (group && mentioned.length > 0)) ? <>
           {message.browserReference && <div className="mb-2 min-w-0 text-sm" aria-label="消息引用网页">
             <div>{message.browserReference.title}</div>
@@ -525,7 +526,7 @@ function ChatHistory({ historyHeader, api, onTasks, onEmployeeTask, onCreateTask
         }
         return <Fragment key={message.id}><ChatMessage as="article" align={message.senderType === 'user' ? 'end' : 'start'}
           className={`message-row gap-[var(--message-avatar-gap)] ${message.senderType}${continued ? ' message-continuation' : ''}${focusMessage?.id === message.id ? ' message-target' : ''}`} aria-label={`${sender} ${timeText(message.createdAt)}`} tabIndex={-1} key={message.id} id={preview ? undefined : `message-${message.id}`} data-reading-message-id={preview ? undefined : message.id}>
-          <MessageAvatar className="message-avatar w-[32px] min-w-0 overflow-visible rounded-none bg-transparent">{avatar}</MessageAvatar>
+          {!replyRun && messageAvatar}
           <MessageContent className="message-main block w-auto">
             {(group || !replyRun) && <div className={`message-meta${!group ? ' message-meta-direct' : ''}`}>
               {group && <>
@@ -535,7 +536,7 @@ function ChatHistory({ historyHeader, api, onTasks, onEmployeeTask, onCreateTask
               {!useCard && <Button variant="ghost" size="icon-sm" className="reply-action" aria-label={`引用 ${messageDisplayName(message, snapshot.userProfile)} 的消息`} disabled={sendingLocked} onClick={() => quote(message.id)}><Reply size={14} /></Button>}
             </div>}
             {replyRun ? <EmployeeReplySteps api={api} run={replyRun} active={pageActive} thinking={thinking} publishedTexts={publishedByRun.get(replyRun.id)}
-              publishedReplyText={message.content} finalReply={replyContent} timestamp={timestamp} renderMessage={renderMessage} />
+              publishedReplyText={message.content} finalReply={replyContent} timestamp={timestamp} avatar={messageAvatar} renderMessage={renderMessage} />
               : renderMessage()}
 
             {interruptedTurn && <div role="status" className="field-hint" data-interrupted-turn-id={interruptedTurn.id}><span>该轮处理已中断，已有回复和成果保留；未自动重新执行。</span><Button variant="link" size="sm" onClick={() => onTrace(message)}>查看执行过程</Button></div>}
