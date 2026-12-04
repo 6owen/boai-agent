@@ -4,9 +4,10 @@
  * [POS]: BOAI's only owner of the Paseo worker process and pinned daemon-only controls.
  * [PROTOCOL]: Update src/.folder.md when changing the contract.
  */
+import type { ClaudeWorkerStandby } from './claude-worker-standby'
 import { fork } from 'node:child_process'
 import { paseoHostWorkerPath } from './paseo-host-path'
-import { createHash, randomBytes, randomUUID } from 'node:crypto'
+import { createHash, randomUUID } from 'node:crypto'
 import { rm } from 'node:fs/promises'
 import { basename, dirname, join, resolve } from 'node:path'
 import { createRequire } from 'node:module'
@@ -22,6 +23,7 @@ export interface PaseoDaemonInput {
   ephemeral?: boolean
   unpublished?: boolean
   bundleRoot?: string
+  standby?: ClaudeWorkerStandby
   sessionOpen: { instructions: string; mcpUrl?: string }
   env?: NodeJS.ProcessEnv
   signal?: AbortSignal
@@ -44,6 +46,15 @@ export interface PaseoDaemonLease {
   close(): Promise<void>
 }
 
+// Resolve from the trusted host, including when a first-party plugin is installed elsewhere.
+export async function loadPaseoClient(worker: string) {
+  const requireFromHost = createRequire(worker)
+  return Promise.all([
+    import(pathToFileURL(requireFromHost.resolve('@getpaseo/client')).href) as Promise<typeof import('@getpaseo/client')>,
+    import(pathToFileURL(requireFromHost.resolve('@getpaseo/client/internal/daemon-client')).href) as Promise<typeof import('@getpaseo/client/internal/daemon-client')>,
+  ] as const)
+}
+
 export async function openPaseoDaemon(input: PaseoDaemonInput): Promise<PaseoDaemonLease> {
   const { launch, signal } = input
   signal?.throwIfAborted()
@@ -58,22 +69,20 @@ export async function openPaseoDaemon(input: PaseoDaemonInput): Promise<PaseoDae
   // Installed extension modules may reside outside the application. Their trusted runner is always in the host bundle.
   const bundle = input.bundleRoot ?? process.env.BOAI_RUNTIME_PLUGIN_BUNDLE ?? dirname(resolve(process.argv[1]))
   const worker = paseoHostWorkerPath(bundle)
-  // All adapters use the SDK shipped alongside this host, including an exported plugin installed elsewhere.
-  const requireFromHost = createRequire(worker)
-  const sdk: typeof import('@getpaseo/client') = await import(pathToFileURL(requireFromHost.resolve('@getpaseo/client')).href)
-  const wire: typeof import('@getpaseo/client/internal/daemon-client') = await import(pathToFileURL(requireFromHost.resolve('@getpaseo/client/internal/daemon-client')).href)
+  const [sdk, wire] = await loadPaseoClient(worker)
   const env = { ...(input.env ?? process.env) }
   for (const key of Object.keys(env)) if (key.startsWith('PASEO_')) delete env[key]
   signal?.throwIfAborted()
-  const child = fork(worker, [], {
+  const launchEnv = { ...env, PASEO_HOME: home, ELECTRON_RUN_AS_NODE: '1' }
+  const prepared = input.standby?.take(worker)
+  const child = prepared ?? fork(worker, [], {
     execArgv: [], cwd: launch.cwd, stdio: ['ignore', 'ignore', 'ignore', 'ipc'],
-    env: { ...env, PASEO_HOME: home, ELECTRON_RUN_AS_NODE: '1' },
+    env: launchEnv,
   })
   const exited = new Promise<void>(resolveExit => {
     child.once('exit', () => resolveExit())
     child.once('error', () => { if (!child.pid) resolveExit() })
   })
-  const password = randomBytes(32).toString('hex')
   let transport: DaemonClient | undefined
   let api: PaseoApi | undefined
   let temporaryHome: string | undefined
@@ -95,11 +104,11 @@ export async function openPaseoDaemon(input: PaseoDaemonInput): Promise<PaseoDae
     })()
   }
   try {
-    const port = await new Promise<number>((resolvePort, reject) => {
+    const { port, password } = await new Promise<{ port: number; password: string }>((resolveEndpoint, reject) => {
       child.once('error', reject)
       child.once('exit', () => reject(new Error('Private Paseo process exited before startup completed')))
       child.on('message', function onStartup(reply) {
-        const result = reply as { error?: string; port?: number; temporaryHome?: string }
+        const result = reply as { error?: string; port?: number; password?: string; temporaryHome?: string }
         if (input.ephemeral && result.temporaryHome) {
           const location = resolve(result.temporaryHome)
           if (dirname(location) === resolve(launch.privateHome) && /^paseo-once-[A-Za-z0-9]{6}$/.test(basename(location))) {
@@ -110,12 +119,12 @@ export async function openPaseoDaemon(input: PaseoDaemonInput): Promise<PaseoDae
           return
         }
         child.off('message', onStartup)
-        if (result.error || !result.port) reject(new Error(result.error || 'Invalid Paseo endpoint'))
-        else resolvePort(result.port)
+        if (result.error || !result.port || !result.password) reject(new Error(result.error || 'Invalid Paseo endpoint'))
+        else resolveEndpoint({ port: result.port, password: result.password })
       })
       signal?.addEventListener('abort', abort, { once: true })
       if (signal?.aborted) abort()
-      else child.send({ home, unpublished: input.unpublished, temporaryRoot: input.ephemeral ? resolve(launch.privateHome) : undefined, provider: input.provider, providerId, command, password, sessionOpen: input.sessionOpen }, error => { if (error) reject(error) })
+      else child.send({ ...(prepared ? { launchContext: { cwd: launch.cwd, env: launchEnv } } : {}), home, unpublished: input.unpublished, temporaryRoot: input.ephemeral ? resolve(launch.privateHome) : undefined, provider: input.provider, providerId, command, sessionOpen: input.sessionOpen }, error => { if (error) reject(error) })
     })
     signal?.throwIfAborted()
     const raw = new wire.DaemonClient({ url: `ws://127.0.0.1:${port}/ws`, password, clientId: randomUUID(), clientType: 'cli', reconnect: { enabled: true, baseDelayMs: 100, maxDelayMs: 1000 } })

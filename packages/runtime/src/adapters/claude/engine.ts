@@ -6,6 +6,7 @@
  * [POS]: Claude 员工引擎持有话题的活 Paseo 会话，员工变更、话题关闭或宿主退出时释放。
  * [PROTOCOL]: 一旦本文件变化，必须同步更新Header，并上浮检查所属目录.folder.md。
  */
+import { runtimeBundleRoot } from '../../modules/backends/runtime-plugins'
 import { ClaudeLiveTopics } from './live-topics'
 import { claudeNativeSourceIdentity } from './native-source'
 import type { EngineContext } from '../../contracts'
@@ -15,6 +16,7 @@ import { runPaseoClaudeConversation } from './paseo-conversation'
 export const CLAUDE_EMPLOYEE_POLICY_VERSION = 12
 export class ClaudeEmployeeEngine extends NativeConversationEngine {
   private readonly topics = new ClaudeLiveTopics()
+  prepare(employeeId: string, conversationId?: string) { this.topics.prepare(employeeId, conversationId, runtimeBundleRoot()) }
   close() { return this.topics.close() }
   closeEmployee(id: string, conversationId?: string) { return this.topics.closeEmployee(id, conversationId) }
   closeConversation(id: string) { return this.topics.closeConversation(id) }
