@@ -3,7 +3,7 @@
  * [OUTPUT]: Successive submissions to the same native agent with only the active turn's BOAI services.
  * [POS]: ClaudeEmployeeEngine owns the live handles. Each driver owns its CLI and turn loop.
  */
-import { createMastraClaudeDriver, isMastraClaudeReference } from './mastra-acp'
+import { createMastraClaudeDriver } from './mastra-acp'
 import { ClaudeWorkerStandby, createPaseoSessionDriver, type PaseoSessionOptions } from '@boai/runtime-plugins/paseo'
 import type { RuntimeProvider, RuntimeServices, RuntimeSessionInput } from '@boai/runtime-plugin-sdk'
 
@@ -57,7 +57,7 @@ export class ClaudeLiveTopics {
   private standby?: ClaudeWorkerStandby
 
   prepare(employeeId: string, conversationId: string | undefined, bundle: string) {
-    if (process.env.BOAI_CLAUDE_DRIVER === 'mastra-acp' || this.closed || (conversationId && this.topics.has(JSON.stringify([employeeId, conversationId])))) return
+    if (process.env.BOAI_CLAUDE_DRIVER !== 'paseo' || this.closed || (conversationId && this.topics.has(JSON.stringify([employeeId, conversationId])))) return
     this.standby ??= new ClaudeWorkerStandby()
     this.standby.prepare(bundle)
   }
@@ -71,7 +71,7 @@ export class ClaudeLiveTopics {
     if (previous?.turn) throw new Error('Claude 原话题仍有活动运行')
     const reuse = previous && input.resumeRef && previous.opened?.resumeRef === input.resumeRef
       && previous.signature === signature && !previous.controller.signal.aborted && previous.driver.readyToReuse()
-    const mastra = isMastraClaudeReference(input.resumeRef) || (!input.resumeRef && request.mastra === true)
+    const mastra = request.mastra === true
     const createTopic = () => new LiveTopic(employeeId, conversationId, signature, turn.services.launch, retain ? { ...options, standby: this.standby } : options, mastra)
     let topic = reuse ? previous : createTopic()
     // Reserve synchronously so concurrent cold starts cannot open two providers for a topic.
@@ -83,7 +83,7 @@ export class ClaudeLiveTopics {
     try {
       if (previous && previous !== topic) await previous.close()
       topic.controller.signal.throwIfAborted()
-      if (topic.opened) {
+      if (topic.opened && 'updateCliEnvironment' in topic.driver) {
         try { await topic.driver.updateCliEnvironment(options.env ?? {}) }
         catch {
           // The idle provider may have lost its live Query. No user input has been sent yet.

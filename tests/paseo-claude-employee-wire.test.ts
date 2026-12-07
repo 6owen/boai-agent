@@ -19,7 +19,7 @@ import { streamText, streamTool } from './fixtures/gateway-stream'
 const executable = process.env.BOAI_TEST_CLAUDE_CLI
 it.skipIf(!executable).each(['paseo', 'mastra-acp'])('%s reuses the live Claude process, publishes artifacts per run, restores history and stops', async driver => {
   const mastra = driver === 'mastra-acp'
-  vi.stubEnv('BOAI_CLAUDE_DRIVER', driver)
+  vi.stubEnv('BOAI_CLAUDE_DRIVER', mastra ? undefined : 'paseo')
   const root = await realpath(await mkdtemp(join(tmpdir(), 'boai-paseo-claude-wire-')))
   const config = join(root, '.claude'), project = join(root, 'project'), dataPath = join(root, 'boai')
   const first = `publish-${randomUUID()}`, second = `followup-${randomUUID()}`
@@ -67,7 +67,10 @@ it.skipIf(!executable).each(['paseo', 'mastra-acp'])('%s reuses the live Claude 
     const isFollowup = input.includes(second)
     const bashId = isFollowup ? 'toolu_followup_cli' : 'toolu_first_cli'
     if (!input.includes(bashId)) {
-      streamTool(res, 'messages', 'Bash', { command: '"$BOAI_CLI_NODE" check-access.mjs' }, true, {}, bashId)
+      const command = mastra
+        ? 'if [ "$BOAI_CLI_EMPLOYEE_RUN" = unavailable ] && [ -z "$BOAI_SERVER_TOKEN$BOAI_CLI_TOOL_CLIENT$BOAI_SECRET_WIRE" ]; then echo MCP_ONLY; fi'
+        : '"$BOAI_CLI_NODE" check-access.mjs'
+      streamTool(res, 'messages', 'Bash', { command }, true, {}, bashId)
       return
     }
     const callId = isFollowup ? 'toolu_followup_delivery' : 'toolu_first_delivery'
@@ -77,8 +80,12 @@ it.skipIf(!executable).each(['paseo', 'mastra-acp'])('%s reuses the live Claude 
         part.type === 'tool_result' && part.tool_use_id === bashId)
       const shellOutput = JSON.stringify(result?.content ?? '')
       const id = /BOAI_CURRENT_RUN=([0-9a-f-]{36})/.exec(shellOutput)?.[1]
-      if (!id) { res.writeHead(400).end('Native Bash could not authenticate the active employee run'); return }
-      cliRunIds.push(id)
+      if (mastra) {
+        if (!shellOutput.includes('MCP_ONLY')) { res.writeHead(400).end('ACP shell inherited an employee or host credential'); return }
+      } else {
+        if (!id) { res.writeHead(400).end('Native Bash could not authenticate the active employee run'); return }
+        cliRunIds.push(id)
+      }
       streamTool(res, 'messages', 'mcp__boai__publish_artifact', { path: isFollowup ? followupFile : filename }, true, {}, callId)
       return
     }
@@ -117,6 +124,7 @@ it.skipIf(!executable).each(['paseo', 'mastra-acp'])('%s reuses the live Claude 
     } }))
     await writeFile(join(root, '.claude.json'), JSON.stringify({ hasCompletedOnboarding: true, customApiKeyResponses: { approved: [key], rejected: [] } }))
     for (const name of Object.keys(process.env)) if (/^(ANTHROPIC_|CLAUDE_CODE_USE_|CLAUDE_CODE_OAUTH_TOKEN)/.test(name)) vi.stubEnv(name, undefined)
+    vi.stubEnv('BOAI_SECRET_WIRE', 'fixture-owner-only')
     vi.stubEnv('HOME', root)
     vi.stubEnv('CLAUDE_CONFIG_DIR', config)
     vi.stubEnv('BOAI_RUNTIME_PLUGIN_BUNDLE', resolve('dist/runtime/plugins'))
@@ -181,8 +189,11 @@ it.skipIf(!executable).each(['paseo', 'mastra-acp'])('%s reuses the live Claude 
     expect(artifact?.runId).toBe(initial.runId)
     expect(await readFile(artifact!.path, 'utf8')).toBe(bytes)
     const firstGrant = grants.find(grant => grant.runId === initial.runId)
-    expect(Boolean(firstGrant)).toBe(true)
-    await expect(service.runCliAccess({ kind: 'authenticate', token: firstGrant!.token })).rejects.toMatchObject({ code: 'AUTH_FAILED' })
+    if (mastra) expect(grants).toHaveLength(0)
+    else {
+      expect(firstGrant).toBeDefined()
+      await expect(service.runCliAccess({ kind: 'authenticate', token: firstGrant!.token })).rejects.toMatchObject({ code: 'AUTH_FAILED' })
+    }
     const nativeId = await nativeSession(initial.id)
     await service.handle('prepareClaudeChat', { employeeId: agent.id, conversationId: chat.id })
     const next = await send(`Continue. Request ${second}.`)
@@ -192,7 +203,7 @@ it.skipIf(!executable).each(['paseo', 'mastra-acp'])('%s reuses the live Claude 
     expect(delivery?.runId).toBe(next.runId)
     expect(await readFile(delivery!.path, 'utf8')).toBe(second)
     expect(endings).toEqual(['toolu_first_delivery', 'toolu_followup_delivery'])
-    expect(cliRunIds).toEqual([initial.runId, next.runId])
+    expect(cliRunIds).toEqual(mastra ? [] : [initial.runId, next.runId])
     expect(new Set(grants.map(grant => grant.runId))).toEqual(new Set(cliRunIds))
     for (const { token } of grants) {
       await expect(service.runCliAccess({ kind: 'authenticate', token })).rejects.toMatchObject({ code: 'AUTH_FAILED' })

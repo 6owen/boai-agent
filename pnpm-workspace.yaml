@@ -1,3 +1,4 @@
+# [OUTPUT]: Mastra ACP 和 Claude ACP 连接器使用上游发布包。
 # [INPUT]: BOAI pnpm workspace与Lody固定diff依赖及补丁。
 # [OUTPUT]: Paseo ACP 仅注册 BOAI 员工审批和通知，宿主文件与终端能力拒绝。私有 worker 可核对活动原生会话。固定 skills CLI 名称清点补丁。Electron/CLI/设计站与shared/runtime/transport/插件/UI工作区；保留原构建白名单和固定补丁。
 # [POS]: 仓库依赖配置。
@@ -11,8 +12,6 @@ onlyBuiltDependencies:
   - esbuild
 
 patchedDependencies:
-  '@mastra/acp@0.4.5': packages/runtime/src/adapters/claude/mastra-acp.patch
-  '@agentclientprotocol/claude-agent-acp@0.115.0': packages/runtime/src/adapters/claude/claude-agent-acp.patch
   '@getpaseo/server@0.18.2': packages/runtime-plugins/paseo-server.patch
   skills@1.9.0: apps/electron/src/main/skills@1.9.0.patch
   '@pierre/diffs@1.0.10': apps/electron/src/renderer/components/common/lody/pierre-diffs-host.patch

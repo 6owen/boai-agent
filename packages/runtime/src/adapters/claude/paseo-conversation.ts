@@ -1,5 +1,5 @@
 /*
- * [OUTPUT]: Mastra ACP previews and existing Paseo topics share the same employee run receipts.
+ * [OUTPUT]: Mastra ACP and existing Paseo topics share the same employee run receipts.
  * [OUTPUT]: Paseo session delivery and native acceptance are distinct receipts for the same run.
  * [OUTPUT]: Unchanged verified Claude executables reuse the digest checked during runtime binding.
  * [INPUT]: Verified Claude launch, employee permissions, scoped tools and topic.
@@ -10,6 +10,7 @@ import { mkdir } from 'node:fs/promises'
 import type { PaseoSessionOptions } from '@boai/runtime-plugins/paseo'
 import { jsonSha256 } from '../../json-digest'
 import { ClaudeLiveTopics } from './live-topics'
+import { isMastraClaudeReference } from './mastra-acp'
 import type { RuntimeEvent, RuntimeServices } from '@boai/runtime-plugin-sdk'
 import { employeeEnvironment } from '@boai/shared/cli/employee-environment'
 import { assertClaudeGatewayVersion, claudeProvider } from '@boai/shared/domain/claude-provider'
@@ -86,7 +87,10 @@ export async function runPaseoClaudeConversation(context: EngineContext, input: 
       return context.requestNativeAction({ ...request, method: 'claude' }, signal)
     },
   }
-  const cli = await context.acquireCliEnvironment?.()
+  const mastra = isMastraClaudeReference(input.threadId) || (!input.threadId && process.env.BOAI_CLAUDE_DRIVER !== 'paseo'
+    && profile.useExistingLogin && !input.ephemeral && !profile.args.length && !profile.runtime)
+  // On ACP, product tools are scoped by the MCP bridge at call time, including on a warm session.
+  const cli = mastra ? undefined : await context.acquireCliEnvironment?.()
   try {
     const launchOptions: PaseoSessionOptions = {
       provider: 'claude', bundleRoot: runtimeBundleRoot(), env: employeeEnvironment(env, cli?.env),
@@ -98,8 +102,7 @@ export async function runPaseoClaudeConversation(context: EngineContext, input: 
       context.agent.executionPermission, context.nativeSourceFingerprint, sessionInput.instructions, sessionInput.tools])
     await assertClaudeNativeSource(context)
     return await (topics ?? new ClaudeLiveTopics()).use({
-      mastra: process.env.BOAI_CLAUDE_DRIVER === 'mastra-acp' && profile.useExistingLogin && !input.ephemeral
-        && !profile.args.length && !profile.runtime,
+      mastra,
       employeeId: context.agent.id, conversationId: context.conversation?.id, signature,
       options: launchOptions, input: sessionInput, retain: !!topics && !input.ephemeral,
     }, { services, abort: reason => { controller.abort(reason); input.cancelProducts?.() } }, async (driver, opened) => {

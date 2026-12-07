@@ -53,18 +53,18 @@
 
 2026-12-02 起，普通 Claude 员工也使用 Paseo 的 Claude provider。已配置员工无需重建。已有记录的迁移和当前调用入口见[架构决策第 013 项](decisions.md#013--claude-员工直接使用-paseo-的-claude-provider)。
 
-## 本地开发版的 Claude ACP 试用
+## Claude 员工的 Mastra ACP 默认接入
 
-从本地 `pnpm dev` 打开使用本机登录、原生可执行文件和默认启动参数的 Claude 员工，新话题首条消息由 `@mastra/acp` 启动 `@agentclientprotocol/claude-agent-acp`。原生会话引用为 `boai-mastra-acp:1:<uuid>`，下次启动按该引用恢复；已有 Paseo 话题沿原驱动续接。设置 `BOAI_CLAUDE_DRIVER=paseo pnpm dev` 可让新话题继续使用 Paseo。首次发送建立 ACP 会话，后续消息复用话题进程。
+使用本机登录、原生可执行文件和默认启动参数的 Claude 员工，新话题首条消息由 `@mastra/acp` 启动 `@agentclientprotocol/claude-agent-acp`。原生会话引用为 `boai-mastra-acp:1:<uuid>`，下次启动按该引用恢复；已有 Paseo 话题沿原驱动续接。设置 `BOAI_CLAUDE_DRIVER=paseo pnpm dev` 可让新话题继续使用 Paseo。首次发送建立 ACP 会话，后续消息复用话题进程。
 
-`mastra-acp.ts` 复用员工工具桥和聊天事件。两个固定版本的依赖补丁为多模态输入、真实投递回执、进程环境隔离及逐轮 CLI 授权提供接线。Pi、通用 ACP / OpenCode 和 Codex 的进程启动仍使用 Paseo。
+`mastra-acp.ts` 复用员工工具桥和聊天事件。两个包均使用官方发布版本。思考、正文、工具和审批经 Mastra 的公开接口进入同一套员工 UI。首个属于本轮的输出、审批或成功结束确认投递。图片通过已授权的原件路径交给原生读图工具。BOAI 产品操作经 MCP 绑定当前轮次；依赖 BOAI 员工 CLI 令牌的旧 Bash 脚本需改用产品工具。执行记录只记录协议实际确认的信息，模型自行选择时，界面不会从回复猜测真实模型 ID。Pi、通用 ACP / OpenCode 和 Codex 的进程启动仍使用 Paseo。
 
 ## 权威实现
 
 | 业务职责 | 现行代码 |
 | --- | --- |
 | 员工、话题、资料归属、是否允许续聊与交接 | `packages/runtime/src/adapters/native-conversation.ts`、`native-sessions.ts` 和现有交接域 |
-| ACP / Pi / Claude 的第三方协议循环、会话恢复、事件订阅、停止 | 固定的 Paseo server/client；`packages/runtime-plugins/src/paseo.ts` 将它接入 RuntimeProvider |
+| ACP / Pi / Claude 的第三方协议循环、会话恢复、事件订阅、停止 | 符合上述条件的 Claude 走 Mastra ACP；其余兼容入口沿用 Paseo server/client；`packages/runtime-plugins/src/paseo.ts` 将它接入 RuntimeProvider |
 | daemon 的凭据、进程独占、上游私有调用 | `packages/runtime-plugins/src/paseo-daemon.ts` 和随包的 `paseo-host/worker.mjs` |
 | Codex 程序启动、隔离与退出 | `packages/runtime-plugins/src/paseo-process.ts` 的官方 spawnProcess + BOAI 所有权 guard |
 | Codex 原生 thread/turn 和精确补充 | Codex 原生适配器及 `codex/foreground-turn.ts`。具体兼容理由见决策 005 与 009 |
