@@ -1,7 +1,7 @@
 /*
  * [INPUT]: Fragmented UTF-8 stdout from provider processes.
  * [OUTPUT]: Byte-exact caps and terminal behavior shared by both native transports.
- * [POS]: Regression contract for the Paseo byte framing port.
+ * [POS]: Regression contract for the provider byte framing.
  * [PROTOCOL]: Keep the adapter directory map aligned with the production readers.
  */
 import { expect, it, vi } from 'vitest'

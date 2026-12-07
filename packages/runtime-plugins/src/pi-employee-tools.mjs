@@ -1,7 +1,7 @@
 /*
  * [INPUT]: Pi extension API and the current employee's private tool/source capability.
  * [OUTPUT]: Native Pi tool names and invocation IDs, and this run's ephemeral model provider.
- * [POS]: Packaged alongside the Paseo hook for the external Pi executable.
+ * [POS]: Employee MCP tools exposed through the upstream Pi ACP adapter.
  * [PROTOCOL]: Update the runtime-plugins map when changing this bridge.
  */
 const lease = Symbol.for('boai.pi.employee-tools')

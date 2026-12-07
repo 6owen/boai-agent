@@ -1,4 +1,0 @@
-{
-  "id": "boai-session-context",
-  "requirements": { "paseo": ">=0.18.2 <0.19" }
-}

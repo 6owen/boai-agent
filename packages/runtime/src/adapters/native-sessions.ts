@@ -81,7 +81,7 @@ export class NativeSessions {
       await tx.put({ collection: this.runtimeCollection, id: 'installation', value: { id: 'installation', root: dataPath, restorePending: false } })
     })
   }
-  async begin(context: EngineContext, fingerprint: string) {
+  async begin(context: EngineContext, fingerprint: string, canResume: (ref: string) => boolean = () => true) {
     const collection = this.collection
     const id = chatSessionKey(this.runtime, context.agent.id, context.conversation.id)
     return this.store.transaction(async tx => {
@@ -127,7 +127,7 @@ export class NativeSessions {
         && !!previous.turnId && (this.runtime !== 'codex' || previousRun.backend.turnId === previous.turnId)
         && runActions.every(action => action.status === 'answered' && action.delivery === 'submitted')
       const completed = previous?.state === 'completed' && (this.runtime === 'codex' ? !!previous.turnId : !!previous.completedInvocationId && previous.completedInvocationId === previous.runId) && !!previousReply
-      const valid = !context.nativeHandoff && previous?.sourceVersion === 2 && !previous.resumeInvalidated && (completed || cancelled) && !!previous.threadId && previous.fingerprint === fingerprint
+      const valid = !context.nativeHandoff && previous?.sourceVersion === 2 && !previous.resumeInvalidated && (completed || cancelled) && !!previous.threadId && canResume(previous.threadId) && previous.fingerprint === fingerprint
         && previous.agentId === context.agent.id && previous.conversationId === context.conversation.id
         && (!!context.nativeSourceIds || (previous.memories ?? []).every(source => memories.some(memory => memory.id === source.id && memory.hash === source.hash)))
         && (oldMaterials ? oldMaterials.every(Boolean) : (previous.materials ?? []).every(source => materials.some(material => material.id === source.id && material.hash === source.hash)))
@@ -139,7 +139,7 @@ export class NativeSessions {
         || previous.state === 'pending' && (previous.deliveryState === 'submitted' || previous.deliveryState === 'accepted' || previousRun?.backend?.inputAccepted === true)
         || runActions.some(action => action.delivery === 'unknown'))
       // The retired Claude reader raised this error only after result + idle.
-      // Migrate on a new user message; never submit older queue entries to Paseo.
+      // Migrate on a new user message; never submit older queue entries to the current agent.
       const originalInput = unknown ? messages.find(message => message.id === previousRun?.triggerMessageId) : undefined
       const freshInput = originalInput && messages.find(message => message.id === context.triggerMessageId && message.senderType === 'user' && message.sequence > originalInput.sequence)
       const resultSource = previousRun?.backend?.contextWindowSource

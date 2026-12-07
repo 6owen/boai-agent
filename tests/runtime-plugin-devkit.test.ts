@@ -48,7 +48,7 @@ test('preflight returns the original install hash without executing a module, an
   await expect(readFile(marker)).rejects.toThrow()
 })
 
-test('exported native modules declare the host worker independently of their plugin ID', async () => {
+test('exported native modules work with the standard module driver', async () => {
   // The previous module-driver reader accepted only kind and entry, and rejected unknown fields.
   const previousDriver = z.object({ kind: z.literal('module'), entry: z.string() }).strict()
   const f = await fixture()
@@ -57,29 +57,21 @@ test('exported native modules declare the host worker independently of their plu
   const bundle = join(f.root, 'runtime', 'plugins')
   const manager = new RuntimePlugins(join(f.root, 'registry'), bundle)
   await manager.init()
-  const worker = join(f.root, 'runtime', 'paseo-host', 'worker.mjs')
-  await mkdir(join(worker, '..'), { recursive: true })
   for (const original of bundledRuntimePlugins) {
     const manifest = structuredClone(original)
     manifest.id = 'example.repackaged.' + original.id
     const driver = manifest.contributions[0].driver
     if (driver.kind !== 'module') throw new Error('Expected a packaged module')
-    expect(driver.requiresHost).toBe('paseo-worker')
-    expect(previousDriver.safeParse(driver).success).toBe(false)
+    expect(previousDriver.safeParse(driver).success).toBe(true)
     await copyFile(join(f.directory, 'plugin.mjs'), join(f.directory, driver.entry))
     await writeFile(join(f.directory, 'manifest.json'), JSON.stringify(manifest))
-    expect(await checkPlugin(f.directory)).toMatchObject({ id: manifest.id, requiresHost: 'paseo-worker' })
+    expect(await checkPlugin(f.directory)).toMatchObject({ id: manifest.id, runtimeApiVersion: 2 })
     const revision = manager.snapshot().revision
-    await expect(manager.install(f.directory, revision)).rejects.toThrow('缺少此组件')
-    expect(manager.snapshot().revision).toBe(revision)
-    await writeFile(worker, 'throw Error("installation must not run the worker")')
     const installed = await manager.install(f.directory, revision)
     const item = installed.plugins.find(plugin => plugin.manifest.id === manifest.id)!
     const ref = { pluginId: manifest.id, providerId: manifest.contributions[0].providerId, packageHash: item.packageHash }
     const lease = await manager.acquire(ref)
     lease.release()
-    await rm(worker)
-    await expect(manager.acquire(ref)).rejects.toThrow('缺少此组件')
   }
 })
 

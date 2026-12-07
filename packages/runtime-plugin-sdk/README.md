@@ -16,8 +16,8 @@ A provider can emit `reasoning.started` when its native stream opens a thinking 
 
 Within BOAI, development exports resolve to TypeScript sources. To consume the SDK in an independent project, run `node scripts/runtime-plugin-devkit.mjs sdk` in BOAI and install the resulting `.local/plugin-devkit/*.tgz`. The portable package contains ESM JavaScript, `.d.ts` declarations and `manifest.schema.json`, with the same package version and pinned dependencies as this source package. It does not contain workspace dependencies or require BOAI source files.
 
-`node scripts/runtime-plugin-devkit.mjs create /absolute/new-directory` creates a standalone Text Inspector example with the tarball vendored locally. In that directory, run `pnpm install`, `pnpm typecheck`, `pnpm build` and `pnpm check`. Install the generated `package/` directory using BOAI's existing runtime plugin settings.
+`node scripts/runtime-plugin-devkit.mjs create /absolute/new-directory` creates a standalone Text Inspector example with the tarball vendored locally. In that directory, run `pnpm install`, `pnpm typecheck`, `pnpm build` and `pnpm check`. The generated module exercises the SDK build and preflight locally.
 
 These commands create local artifacts; they do not publish to npm. The SDK remains private and no public license is declared. Package preflight does not execute a provider or prove runtime compatibility; BOAI's existing runner checks the exported API version when initializing it.
 
-A module that uses the Paseo worker distributed with BOAI declares `"requiresHost": "paseo-worker"` inside its `driver` object. The Pi and OpenCode 0.3.0 packages include this declaration. BOAI checks for its worker at installation and before execution. Older hosts reject the unknown field during manifest validation. Self-contained modules can omit it.
+External employees declare `"driver": { "kind": "builtin", "id": "acp" }` and select an ACP stdio executable in their launch profile. The host connects with the published Mastra ACP client. Module drivers are reserved for bundled providers.

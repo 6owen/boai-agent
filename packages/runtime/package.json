@@ -77,6 +77,7 @@
     }
   },
   "dependencies": {
+    "@agentclientprotocol/claude-agent-acp": "0.115.0",
     "@agentclientprotocol/sdk": "1.5.0",
     "@ai-sdk/anthropic": "2.0.105",
     "@babel/parser": "7.29.9",
@@ -89,6 +90,7 @@
     "@larksuite/channel": "0.7.1",
     "@larksuite/vercel-chat-adapter": "0.3.0",
     "@libsql/client": "0.18.0",
+    "@mastra/acp": "0.4.5",
     "@mastra/core": "1.71.0",
     "@mastra/duckdb": "1.15.0",
     "@mastra/libsql": "1.23.3",

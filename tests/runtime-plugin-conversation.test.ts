@@ -33,11 +33,9 @@ async function setup(provider: 'pi'|'opencode', independentModule = false) {
  const work=join(root,'agents',agent.id,'workspace','sessions',chat.id,'work')
  return {root,profile,agent,chat,detail,send,wait,work,get service(){return service},restart:async()=>{await service.close();service=new AppService(options);await service.init()}}
 }
-test('a separately built module package with a new plugin ID can chat and publish without a core brand branch',async()=>{
- const f=await setup('pi',true),result=await f.wait(await f.send('PLUGIN_PUBLISH'))
- expect(f.profile.runtimePlugin?.pluginId).toBe('example.runtime.pi')
- expect(result.runs.at(-1)?.status,result.runs.at(-1)?.error).toBe('completed');expect(result.artifacts.some(a=>a.name==='plugin.md')).toBe(true)
-},60000)
+test('requires external provider packages to declare an ACP executable', async () => {
+  await expect(setup('pi', true)).rejects.toThrow('内置 ACP 驱动')
+})
 describe.each(['pi','opencode'] as const)('%s runtime plugin',provider=>{
  test('uses the explicit working directory and renews its session when it changes',async()=>{
   await verifyWorkingDirectory(await setup(provider),cleanup)
@@ -45,14 +43,14 @@ describe.each(['pi','opencode'] as const)('%s runtime plugin',provider=>{
  test('automatically passes its run CLI lease through the plugin runner and revokes it after exit',async()=>{
   await verifyCliEnvironment(await setup(provider),cleanup)
  },60000)
- test('continuous chat shares only its own native session and restart does not replay; real product file publication works',async()=>{
+ test('fresh ACP sessions receive the authorized history after restart and publish through the product bridge',async()=>{
   const f=await setup(provider),first=await f.wait(await f.send('第一轮'))
   expect(first.runs.at(-1)?.status,first.runs.at(-1)?.error).toBe('completed')
   expect(first.runs.at(-1)?.backend?.inputAccepted).toBe(true)
   await f.restart();const second=await f.wait(await f.send('第二轮'))
   expect(second.runs.at(-1)?.status,second.runs.at(-1)?.error).toBe('completed')
   const rows=(await readFile(join(f.work,'plugin-submissions.jsonl'),'utf8')).trim().split('\n').map(line=>JSON.parse(line))
-  expect(rows).toHaveLength(2);expect(rows[0].sessionId).toBe(rows[1].sessionId);expect(rows[1].input.contextMode).toBe('incremental');expect(JSON.stringify(rows[1].input.messages)).not.toContain('第一轮')
+  expect(rows).toHaveLength(2);expect(rows[1].input.contextMode).toBe('initial');expect(JSON.stringify(rows[1].input.messages)).toContain('第一轮')
   const file=await f.wait(await f.send('PLUGIN_PUBLISH'));expect(file.runs.at(-1)?.status,file.runs.at(-1)?.error).toBe('completed');expect(file.artifacts.some(item=>item.name==='plugin.md')).toBe(true)
   expect(file.runs.every(run=>run.usage===undefined)).toBe(true)
  },60000)

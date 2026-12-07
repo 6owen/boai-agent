@@ -80,7 +80,7 @@ export type NativeExecutionReceipt = {
   canSteer?: boolean
   modelSource?: { mode: 'boai-connection'; connectionId: string; connectionRevision: number; protocol: import('./model-gateway').ModelProtocol; selectedModelId: string }
   modelId?: string; selectedModelId?: string; reportedModelId?: string; modelIdSource?: 'native-init' | 'api-event'
-  /** Paseo assigned this specific input to a Claude session turn. */
+  /** The ACP driver submitted this input to the employee session. */
   sessionInputSubmitted?: true
   sessionId?: string; turnId?: string; inputAccepted?: boolean
   contextUsedTokens?: number; contextWindowTokens?: number; totalCostUsd?: number

@@ -4,16 +4,16 @@
  * [POS]: Claude employee streaming integration at the AppService boundary used by the chat renderer.
  */
 import { randomUUID } from 'node:crypto'
-import { mkdir, mkdtemp, realpath, rm, writeFile } from 'node:fs/promises'
+import { access, mkdir, mkdtemp, realpath, rm, writeFile } from 'node:fs/promises'
 import { createServer, type ServerResponse } from 'node:http'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { expect, it, vi } from 'vitest'
 import { AppService } from '../packages/runtime/src/service'
-import type { Conversation, DigitalAgent, LaunchProfile, Message } from '../packages/shared/src/domain'
-import type { ExecutionEvidencePage } from '../packages/shared/src/domain/execution'
+import type { Conversation, ConversationMaterial, DigitalAgent, LaunchProfile, Message } from '../packages/shared/src/domain'
+import type { ExecutionEvidencePage, NativeAction } from '../packages/shared/src/domain/execution'
 import type { ConversationView } from '../packages/shared/src/domain/reading'
-import { streamText } from './fixtures/gateway-stream'
+import { streamText, streamTool } from './fixtures/gateway-stream'
 
 const executable = process.env.BOAI_TEST_CLAUDE_CLI
 const introduction = 'I will read the local file'
@@ -50,11 +50,13 @@ function finish(res: ServerResponse, stopReason: 'tool_use' | 'end_turn') {
   res.end()
 }
 
-it.skipIf(!executable)('exposes unfinished text in native tool and plain-chat turns, then persists one final answer for each', async () => {
+it.skipIf(!executable)('Mastra ACP exposes unfinished tool and chat replies and persists one final answer', async () => {
   const root = await realpath(await mkdtemp(join(tmpdir(), 'boai-claude-stream-')))
   const config = join(root, 'claude-config'), project = join(root, 'project'), file = join(project, 'sample.txt')
   const fileValue = 'owned-fixture-file-' + randomUUID()
   const beforeTool = gate(), beforeFinish = gate(), beforePlainOutput = gate(), beforePlainFinish = gate()
+  const image = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAusB9Wl6GNAAAAAASUVORK5CYII='
+  const deniedFile = join(project, 'denied.txt')
   let taskRequests = 0
   const toolResults: string[] = []
   const readCallId = 'toolu_read_local_file'
@@ -73,6 +75,19 @@ it.skipIf(!executable)('exposes unfinished text in native tool and plain-chat tu
         return
       }
       const lastInput = body.messages.at(-1)?.content
+      if (taskRequests >= 3) {
+        const serialized = JSON.stringify(lastInput)
+        const path = /[\w./-]+\/material-inputs\/[a-f0-9]+\.png/.exec(serialized)?.[0]
+        const result = Array.isArray(lastInput) && [...lastInput].reverse().find((part: { type: string }) => part.type === 'tool_result')
+        taskRequests++
+        if (taskRequests === 4 && path && !result) streamTool(res, 'messages', 'Read', { file_path: path }, true, {}, 'read_image')
+        else if (taskRequests === 5 && result?.tool_use_id === 'read_image' && result.content?.some((part: { type: string; source?: { media_type: string; data: string } }) =>
+          part.type === 'image' && part.source?.media_type === 'image/png' && part.source.data === image)) {
+          streamTool(res, 'messages', 'Write', { file_path: deniedFile, content: 'Must be rejected' }, true, {}, 'write_denied')
+        } else if (result?.tool_use_id === 'write_denied' && result.is_error) streamText(res, 'messages', 'Image read. Write denied.', 'complete')
+        else res.writeHead(400).end('Expected the authorized image bytes or a denied tool result')
+        return
+      }
       if (taskRequests === 2 && JSON.stringify(lastInput).includes(plainQuestion)) {
         taskRequests++
         startMessage(res)
@@ -118,7 +133,7 @@ it.skipIf(!executable)('exposes unfinished text in native tool and plain-chat tu
     const baseUrl = 'http://127.0.0.1:' + (server.address() as { port: number }).port
     const key = 'fixture-only-claude'
     const env = { ANTHROPIC_BASE_URL: baseUrl, ANTHROPIC_AUTH_TOKEN: key, ANTHROPIC_API_KEY: key, CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC: '1', ENABLE_TOOL_SEARCH: 'false' }
-    await writeFile(join(config, 'settings.json'), JSON.stringify({ env, model: 'sonnet' }))
+    await writeFile(join(config, 'settings.json'), JSON.stringify({ env, model: 'sonnet', permissions: { allow: ['Read'], ask: ['Write'] } }))
     await writeFile(join(root, '.claude.json'), JSON.stringify({ hasCompletedOnboarding: true, customApiKeyResponses: { approved: [key], rejected: [] } }))
     for (const name of Object.keys(process.env)) if (/^(ANTHROPIC_|CLAUDE_CODE_USE_|CLAUDE_CODE_OAUTH_TOKEN)/.test(name)) vi.stubEnv(name, undefined)
     vi.stubEnv('HOME', root)
@@ -134,9 +149,8 @@ it.skipIf(!executable)('exposes unfinished text in native tool and plain-chat tu
     const profile = await service.handle('saveLaunchProfile', draft) as LaunchProfile
     const agent = await service.handle('saveAgent', { name: 'Claude', role: '测试', instructions: 'Follow the current user request.',
       color: '#00AABB', connectionId: '', modelId: '', skillIds: [], knowledgeIds: [], allowCommands: true, active: true,
-      executionBackend: { kind: 'claude-local', profileId: profile.id }, executionPermission: 'full-access', defaultProjectDirectory: project }) as DigitalAgent
+      executionBackend: { kind: 'claude-local', profileId: profile.id }, executionPermission: 'ask', defaultProjectDirectory: project }) as DigitalAgent
     const chat = await service.handle('createConversation', { kind: 'direct', title: 'Claude', agentIds: [agent.id] }) as Conversation
-    await service.handle('prepareClaudeChat', { employeeId: agent.id, conversationId: chat.id })
     expect(taskRequests).toBe(0)
     const send = (content: string) => service!.handle('sendMessage', { conversationId: chat.id, content, mentionIds: [], requestId: randomUUID() }) as Promise<Message>
     const sent = await send('Read sample.txt and tell me what it contains.')
@@ -169,10 +183,14 @@ it.skipIf(!executable)('exposes unfinished text in native tool and plain-chat tu
     await expect.poll(() => taskRequests, { timeout: 30000 }).toBe(3)
     const plainRunId = (await currentRun(plain)).id
     await expect.poll(async () => (await currentRun(plain)).backend?.sessionInputSubmitted, { timeout: 7000 }).toBe(true)
-    expect((await currentRun(plain)).backend?.inputAccepted).not.toBe(true)
     expect(await publicBlocks(plainRunId)).toEqual([])
     await expect.poll(async () => (await view()).thinkingRunIds, { interval: 40, timeout: 3000 }).toContain(plainRunId)
-    expect((await evidence(plainRunId)).filter(row => row.eventType === 'agent.reasoning.block')).toEqual([])
+    const earlyReasoning = async () => (await evidence(plainRunId)).filter(row => row.eventType === 'agent.reasoning.block')
+    {
+      // ACP publishes the actual thought delta while the model still holds the block open.
+      await expect.poll(earlyReasoning).toMatchObject([{payload:{text:'Synthetic phase for the test.'}}])
+      expect((await currentRun(plain)).backend?.inputAccepted).toBe(true)
+    }
     const releasedAt = Date.now()
     beforePlainOutput.release()
     await expect.poll(() => publicBlocks(plainRunId), { interval: 40, timeout: 7000 }).toMatchObject([{ text: plainPrefix }])
@@ -187,6 +205,27 @@ it.skipIf(!executable)('exposes unfinished text in native tool and plain-chat tu
     const plainCompleted = await view()
     expect(plainCompleted.runs.find(run => run.id === plainRunId)?.hasPublicExecutionSteps).toBe(false)
     expect(plainCompleted.messages.filter(message => message.runId === plainRunId && message.senderType === 'agent').map(message => message.content)).toEqual([plainReply])
+
+    {
+      const path = join(root, 'image.png')
+      await writeFile(path, Buffer.from(image, 'base64'))
+      const material = await service.handle('prepareMaterial', { conversationId: chat.id, path, requestId: randomUUID() }) as ConversationMaterial
+      const sentImage = await service.handle('sendMessage', { conversationId: chat.id, requestId: randomUUID(), mentionIds: [],
+        content: 'Read the attached image, then ask to write a file.', materialSelections: [{ id: material.id, revision: material.revision }] }) as Message
+      const pending = async () => {
+        const run = await currentRun(sentImage)
+        if (!run) return
+        const actions = await service!.handle('listNativeActions', { conversationId: chat.id, runId: run.id }) as NativeAction[]
+        return actions.find(action => action.status === 'pending')
+      }
+      await expect.poll(pending, { timeout: 25000 }).toMatchObject({ options: expect.arrayContaining([expect.objectContaining({ id: 'reject' })]) })
+      const action = (await pending())!
+      expect(action.title).toMatch(/Write/)
+      await service.handle('respondNativeAction', { conversationId: chat.id, runId: action.runId, actionId: action.id, response: { option: 'reject' } })
+      await expect.poll(async () => (await currentRun(sentImage)).status, { timeout: 15000 }).toBe('completed')
+      expect((await view()).messages.find(message => message.runId === action.runId && message.senderType === 'agent')?.content).toBe('Image read. Write denied.')
+      await expect(access(deniedFile)).rejects.toMatchObject({ code: 'ENOENT' })
+    }
   } finally {
     beforePlainOutput.release()
     beforePlainFinish.release()
@@ -196,6 +235,6 @@ it.skipIf(!executable)('exposes unfinished text in native tool and plain-chat tu
     server.closeAllConnections()
     if (server.listening) await new Promise<void>(done => server.close(() => done()))
     vi.unstubAllEnvs()
-    await rm(root, { recursive: true, force: true })
+    await rm(root, { recursive: true, force: true, maxRetries: 8, retryDelay: 150 })
   }
 }, 135000)

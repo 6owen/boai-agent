@@ -1,6 +1,4 @@
 /*
- * [OUTPUT]: 普通员工经 Paseo spawnProcess 包装进程树守卫，直接收发原生 stdio，旧阶段沿原监督。
- * [OUTPUT]: 逐行解析共用 Paseo 的有界字节分帧，兼容末行缺少换行的 CLI。
  * [OUTPUT]: 本机协议与宿主命令复用进程组实际退出屏障，独立原生传输可单独装载。
  * [OUTPUT]: 员工进程使用原run短期环境租约，剥离owner/服务密钥变量，实际退出后撤回；不可用时禁止CLI用户配置回退。
  * [OUTPUT]: 2026-10-11 持续原生Claude生产驱动支持本机登录/显式API、原生工具与公开过程；旧私有阶段仅作兼容回归。
@@ -13,7 +11,7 @@
  * [POS]: Claude专用传输；调用者解释协议并持有业务执行许可。
  * [PROTOCOL]: 一旦本文件变化，必须同步更新Header，并上浮检查所属目录.folder.md。
  */
-import { launchGuardedPaseoProcess } from '@boai/runtime-plugins/paseo-process'
+import { launchGuardedProcess } from '@boai/runtime-plugins/guarded-process'
 import { assertNativeProcessGuard } from '../native-process-guard'
 import { join } from 'node:path'
 import { spawn } from 'node:child_process'
@@ -50,7 +48,7 @@ export async function runClaudeProcess(input: {
   const command = node ? process.execPath : input.executable
   const args = node ? [input.executable, ...input.args] : input.args
   const env = employeeEnvironment(input.env, input.cliEnvironment)
-  const native = guard ? launchGuardedPaseoProcess({
+  const native = guard ? launchGuardedProcess({
     command, args, node, cwd: input.cwd, env, guard, ledger: join(input.privateHome ?? input.cwd, 'owned-processes'),
   }) : undefined
   const child = native?.child ?? spawn(process.execPath, ['--input-type=commonjs', '-e', NATIVE_PROCESS_SUPERVISOR],

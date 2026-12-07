@@ -43,8 +43,8 @@ export class ExecutionRepository {
       if (event.appendOutput !== undefined) payload.item = { ...recordValue(payload.item), aggregatedOutput: String(recordValue(previousPayload.item).aggregatedOutput ?? '') + event.appendOutput }
       const timestamp = new Date().toISOString(), sequence = previous?.sequence ?? ++clock.sequence
       const observedTiming = { ...previous?.observedTiming }
-      if (event.eventType === 'agent.reasoning.block' && event.reasoningStartedAt && !observedTiming.startedAt) {
-        observedTiming.startedAt = event.reasoningStartedAt
+      if (event.eventType === 'agent.reasoning.block' && (event.reasoningStartedAt || observedTiming.startedAt)) {
+        observedTiming.startedAt ??= event.reasoningStartedAt
         observedTiming.finishedAt = timestamp
       }
       if ((event.canonical?.phase === 'started' || event.eventType === 'activity.started') && !observedTiming.startedAt && !observedTiming.finishedAt) observedTiming.startedAt = timestamp

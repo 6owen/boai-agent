@@ -1,25 +1,30 @@
 /*
  * [OUTPUT]: 不支持原生 resume 的程序只取得本轮临时存储。
  * [INPUT]: Verified ACP executable and runtime services for the employee's execution.
- * [OUTPUT]: Real ACP version/capability handshake and Paseo-owned employee sessions.
+ * [OUTPUT]: Real ACP version/capability handshake and Mastra ACP employee sessions.
  * [POS]: ACP provider entry for installed declaration packages and the bundled OpenCode plugin.
  * [PROTOCOL]: Update Header and src/.folder.md when changing provider support.
  */
-import { once } from 'node:events'
 import { Readable, Writable } from 'node:stream'
 import { ClientSideConnection, ndJsonStream, PROTOCOL_VERSION } from '@agentclientprotocol/sdk'
 import type { RuntimeModelProtocol, RuntimeProbe, RuntimeProvider, RuntimeServices } from '@boai/runtime-plugin-sdk'
-import { createPaseoSessionDriver } from './paseo'
+import { createMastraAcpDriver } from './mastra-acp'
 import { launchNative } from './transport'
 
 export const runtimeApiVersion = 1
 
 /** Initialize the selected binary itself. A daemon version or a configured model is not a provider handshake. */
-async function probeAcp(services: RuntimeServices, env?: NodeJS.ProcessEnv): Promise<RuntimeProbe> {
+export async function probeAcp(services: RuntimeServices, env?: NodeJS.ProcessEnv): Promise<RuntimeProbe> {
   services.signal.throwIfAborted()
   const child = launchNative(services.launch, services.launch.args, env)
   const exit = new Promise<void>(resolve => child.once('close', () => resolve()))
-  const stopped = once(child, 'close', { signal: services.signal }).then(() => { throw new Error('ACP握手前程序退出') })
+  let abort!: () => void
+  const stopped = new Promise<never>((_, reject) => {
+    abort = () => reject(services.signal.reason)
+    child.once('error', reject)
+    child.once('close', () => reject(new Error('ACP握手前程序退出')))
+  })
+  services.signal.addEventListener('abort', abort, { once: true })
   child.stdin.on('error', () => {})
   child.stderr.resume()
   const connection = new ClientSideConnection(() => ({
@@ -46,8 +51,8 @@ async function probeAcp(services: RuntimeServices, env?: NodeJS.ProcessEnv): Pro
       protocolVersion: initialized.protocolVersion,
       capabilities: {
         chat: 'supported',
-        resume: capabilities?.loadSession ? 'supported' : 'unsupported',
-        images: capabilities?.promptCapabilities?.image ? 'supported' : 'unsupported',
+        resume: 'unsupported',
+        images: 'unsupported',
         tools: capabilities?.mcpCapabilities?.http ? 'supported' : 'unsupported',
         actions: 'supported',
         steer: 'unsupported',
@@ -55,6 +60,7 @@ async function probeAcp(services: RuntimeServices, env?: NodeJS.ProcessEnv): Pro
       },
     }
   } finally {
+    services.signal.removeEventListener('abort', abort)
     child.kill('SIGTERM')
     const timer = setTimeout(() => child.kill('SIGKILL'), 1000)
     try { await exit } finally { clearTimeout(timer) }
@@ -66,7 +72,13 @@ export function createRuntime(services: RuntimeServices, native: {
   modelId?: string
   modelSource?: { protocol: RuntimeModelProtocol; modelId: string }
 } = {}): RuntimeProvider {
-  const driver = createPaseoSessionDriver(services, { ...native, provider: 'acp' })
+  const { launch } = services
+  const driver = createMastraAcpDriver(services, { configure() {
+    return { command: launch.runtime === 'node' ? process.execPath : launch.executable,
+      args: launch.runtime === 'node' ? [launch.executable, ...launch.args] : launch.args,
+      env: { ...(native.env ?? process.env), ...(launch.runtime === 'node' ? { ELECTRON_RUN_AS_NODE: '1' } : {}) },
+      model: native.modelId || launch.modelId || undefined, prefixInstructions: true }
+  } })
   let handshake: Promise<RuntimeProbe> | undefined
   const probe = () => handshake ??= probeAcp(services, native.env)
 
@@ -77,7 +89,7 @@ export function createRuntime(services: RuntimeServices, native: {
       const { capabilities } = await probe()
       if (input.tools.length && capabilities.tools !== 'supported') throw new Error('此ACP程序未声明HTTP MCP；当前BOAI产品工具桥不可用')
       if (input.resumeRef && capabilities.resume !== 'supported') throw new Error('此ACP程序不支持续用原会话')
-      return driver.openSession({ ...input, ephemeral: capabilities.resume !== 'supported' })
+      return { ...await driver.openSession(input), ...(native.modelSource ? { modelSource: native.modelSource } : {}) }
     },
     async submit(input) {
       const { capabilities } = await probe()

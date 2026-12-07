@@ -72,6 +72,6 @@ test.skipIf(process.env.BOAI_CODEX_GATEWAY_WIRE !== '1')('installed Codex uses t
     await writeFile(join(evidence, 'result.json'), JSON.stringify({ status: failure ? 'failed' : 'passed', failure, version: profile?.verified?.version, executableHash: profile?.executableHash, requests, forbidden, parentCalls, run: run ? { id: run.id, status: run.status, error: run.error, backend: run.backend } : undefined }, null, 2))
     vi.unstubAllEnvs()
     for (const host of servers) { host.closeAllConnections(); await new Promise<void>(resolve => host.close(() => resolve())) }
-    await rm(root, { recursive: true, force: true })
+    await rm(root, { recursive: true, force: true, maxRetries: 5 })
   }
 }, 60000)

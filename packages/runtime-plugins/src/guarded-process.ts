@@ -4,10 +4,10 @@
  * [POS]: Shared production transport for the native Codex and Claude protocol clients.
  * [PROTOCOL]: Update the runtime-plugins directory map when launch or retirement changes.
  */
-import { spawnProcess } from '@getpaseo/server/process'
+import { spawn } from 'node:child_process'
 import type { ChildProcessWithoutNullStreams } from 'node:child_process'
 
-export function launchGuardedPaseoProcess(input: {
+export function launchGuardedProcess(input: {
   command: string; args: string[]; cwd: string; env: NodeJS.ProcessEnv
   node: boolean; guard: string; ledger: string
 }) {
@@ -18,9 +18,8 @@ export function launchGuardedPaseoProcess(input: {
   if (input.node) env.ELECTRON_RUN_AS_NODE = '1'
   // This is the same wrap used by the upstream Claude and Codex providers.
   // The guard watches its parent and exits only after the owned descendants are gone.
-  const child = spawnProcess(input.command, input.args, {
-    cwd: input.cwd, envMode: 'internal', env, stdio: 'pipe', shell: false, detached: true,
-    wrap: [input.guard, '--ledger', input.ledger],
+  const child = spawn(input.guard, ['--ledger', input.ledger, input.command, ...input.args], {
+    cwd: input.cwd, env, stdio: 'pipe', shell: false, detached: true,
   }) as ChildProcessWithoutNullStreams
   const exited = new Promise<number | null>(resolve => child.once('close', resolve))
   return {

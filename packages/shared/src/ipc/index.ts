@@ -411,7 +411,6 @@ export interface Methods extends EmployeeTaskMethods, MessageQueueMethods, Conte
   chooseProjectDirectory: { input: undefined; output: string | null }
   updateConversationProject: { input: { conversationId: string; expectedRevision: number } & import('../domain/project-directory').ProjectChoice; output: Conversation }
   sendEmployeeMessage: { input: { expectedExecutionPermission?: import('../domain/execution').ExecutionPermission; materialUploads?: import('../domain/material-upload').SubmittedMaterial[]; materialSelections?: MaterialSelection[]; apiModel?: import('../domain/model-source').ApiModelOverride; expectedProjectRevision?: number; workingDirectory?: string; composerReferences?: import('../domain/composer-references').ComposerReference[]; employeeId: string; content: string; requestId: string }; output: Message }
-  prepareClaudeChat: { input: { employeeId: string; conversationId?: string }; output: void }
   startEmployeeTopic: { input: Pick<Methods['sendEmployeeMessage']['input'], 'employeeId' | 'content' | 'requestId' | 'composerReferences'>; output: Message }
   deleteConversation: { input: { id: string }; output: void }
   updateConversationList: { input: ConversationListChange; output: void }

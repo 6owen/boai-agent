@@ -18,6 +18,6 @@ export function codexGatewaySource(connection: Connection, selected: string, key
   const table = Object.entries(config).map(([name, value]) => `${name} = ${JSON.stringify(value)}`).join(', ')
   const env: NodeJS.ProcessEnv = { ...inherited, [envKey]: gatewayApiKey(connection, key) }
   for (const name of ['OPENAI_API_KEY', 'CODEX_API_KEY', 'OPENAI_BASE_URL', 'CODEX_MODEL_PROVIDER']) delete env[name]
-  return { providerId, model: provider.model, env,
+  return { providerId, config, model: provider.model, env,
     args: ['-c', `model_providers.${providerId}={ ${table} }`, '-c', `model_provider=${JSON.stringify(providerId)}`, '-c', `model=${JSON.stringify(provider.model)}`] }
 }

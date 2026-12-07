@@ -99,6 +99,7 @@ export abstract class NativeConversationEngine {
       cancelProducts: () => {}, onSession: async () => {}, onSubmitted: async () => {} })
     return agentBehaviorResultSchema.parse(parseJson(reviewed.text))
   }
+  protected canResume(_ref: string) { return true }
   async run(context: EngineContext) {
     if (context.workingDirectory) {
       if (!context.runtimeDirectory) throw new Error('当前原生运行不具备目录访问上下文')
@@ -110,7 +111,7 @@ export abstract class NativeConversationEngine {
     if (nativeSourceFingerprint) context = { ...context, nativeSourceFingerprint }
     const fingerprintFor = (source: string | undefined) => digest(['native-conversation-v2', ...(context.capabilityPackageFingerprint ? ['capability-packages-v1', context.capabilityPackageFingerprint] : []), ...(context.workingDirectory ? ['business-cwd-v1', context.runtimeDirectory?.cwd] : []), launchProfileConfiguration(context.runtimeProfile), context.connection, context.agent.modelId, context.agent.nativeOptions, (context.agent.configVersion - (context.agent.projectDefaultChanges ?? 0)), context.bootstrap?.hashes, context.bootstrap?.promptEvidence?.capabilityHash, context.memory?.invalidationEpoch, context.environment?.knowledge.map(version => [version.resource.id, version.hash, version.resource.path, version.resource.knowledge?.copyId, version.resource.knowledge?.revision]), ...(source ? ['native-source-v1', source] : []), ...(this.runtime === 'claude' && !context.runtimeProfile?.useExistingLogin && context.connection?.gateway ? ['claude-magpie-source-v1'] : []), ...(this.runtime === 'codex' && context.connection?.gateway ? ['codex-magpie-source-v1'] : [])])
     const fingerprint = fingerprintFor(nativeSourceFingerprint)
-    const { session, threadId, messages, priorReply } = await this.sessions.begin(context, fingerprint)
+    const { session, threadId, messages, priorReply } = await this.sessions.begin(context, fingerprint, ref => this.canResume(ref))
     const publicReplies: { messageId: string; content: string }[] = []
     const productController = new AbortController()
     let openedSessionId: string | undefined

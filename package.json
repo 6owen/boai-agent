@@ -69,8 +69,7 @@
     "release:publish": "node scripts/release-publish.mjs"
   },
   "dependencies": {
-    "@getpaseo/server": "0.18.2",
-    "@getpaseo/client": "0.18.2",
+    "@agentclientprotocol/claude-agent-acp": "0.115.0",
     "@agentclientprotocol/sdk": "1.5.0",
     "@ai-sdk/anthropic": "2.0.105",
     "@babel/parser": "7.29.9",
@@ -87,6 +86,7 @@
     "@larksuite/vercel-chat-adapter": "0.3.0",
     "@libsql/client": "0.18.0",
     "@lobehub/icons-static-svg": "1.95.1",
+    "@mastra/acp": "0.4.5",
     "@mastra/core": "1.71.0",
     "@mastra/duckdb": "1.15.0",
     "@mastra/libsql": "1.23.3",
@@ -158,7 +158,9 @@
     "@boai/desktop-plugin": "workspace:*",
     "agent-desktop": "1.1.0",
     "@boai/canvas-plugin": "workspace:*",
-    "@tldraw/tlschema": "5.6.0"
+    "@tldraw/tlschema": "5.6.0",
+    "@agentclientprotocol/codex-acp": "1.6.0",
+    "pi-acp": "0.0.35"
   },
   "build": {
     "appId": "com.boai.agent",
@@ -193,7 +195,6 @@
       "dist/skills-cli/**/*",
       "dist/main/app-icons/**/*",
       "dist/runtime/plugins/**/*",
-      "dist/runtime/paseo-host/session-context/**/*",
       "node_modules/@esbuild/**/*",
       "dist/voice-input/**/*",
       "node_modules/agent-browser/**/*",

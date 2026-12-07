@@ -23,7 +23,7 @@ pnpm check
 
 生成器从BOAI根package.json继承固定的packageManager以及TypeScript/esbuild版本；当前包管理器为pnpm@10.13.1。使用项目声明的pnpm版本，以免全局不同主版本选择另一套store，使已有缓存的离线安装仍然失败。依赖安装需要网络或该版本已缓存的依赖；`check`不联网、不执行插件。`build`会清理并重建本项目的`package/`目录。
 
-在BOAI设置 → 插件 → Agent运行时中选择“安装或更新插件”，选择生成的`package/`目录。然后通过现有本机运行时连接配置选择Text Inspector，使用本机`node`程序测试连接、保存并绑定员工。它不启动模型服务。
+此示例用于单独验证 SDK 模块的构建与预检。接入 BOAI 的第三方数字员工需要提供 ACP stdio 程序，并在清单中声明 `"driver": { "kind": "builtin", "id": "acp" }`。
 
 ## 修改
 
@@ -38,8 +38,7 @@ Runtime API使用v2，清单`apiVersion`使用2，probe回执`protocolVersion`�
 
 ## 分发
 
-可安装内容只有`package/`目录，不是这个开发项目，也不是SDK tarball。第三方运行依赖须打包进模块，Node内置模块可以保留。不要依赖动态拼接的import/require；静态预检无法证明这类依赖的运行可用性。插件是受信任的本机代码，预检不是安全沙箱或运行认证。
+本例的构建产物在`package/`目录，不是这个开发项目，也不是SDK tarball。第三方运行依赖须打包进模块，Node内置模块可以保留。不要依赖动态拼接的import/require；静态预检无法证明这类依赖的运行可用性。插件是受信任的本机代码，预检不是安全沙箱或运行认证。
 
-Pi/OpenCode 0.3.0 导出模块使用 BOAI 应用随附的 Paseo worker。它们在 `driver.requiresHost` 中声明 `paseo-worker`，预检会显示该要求。本例独立运行，无需填写此字段。
 
 此例不调用`services.tool`或`services.action`；实际适配器只能在声明支持并实现对应能力后调用它们。模型凭据只通过现有私有`modelSource`传入，不能写进清单、配置、日志或事件。

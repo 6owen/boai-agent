@@ -70,6 +70,7 @@ export async function runPlugin(plugins: RuntimePlugins, profile: LaunchProfile,
     if (source.fingerprint !== context.nativeSourceFingerprint) throw new Error('原生配置在受理前发生变化，未提交消息；请重新核对')
   }
   try {
+    if (!lease.bundled && lease.contribution.driver.kind === 'module') throw new Error('第三方员工插件须声明内置 ACP 驱动并提供 ACP 启动程序')
     if (context?.connection) {
       const resolved = pluginGatewayProvider(context.connection, context.agent.modelId, profile.verified)
       if (lease.contribution.runtimeApiVersion !== 2 || !lease.contribution.modelSource?.protocols.includes(resolved.protocol)) throw new Error('当前固定插件包未声明所选外部模型协议')
@@ -84,7 +85,7 @@ export async function runPlugin(plugins: RuntimePlugins, profile: LaunchProfile,
     }
     if (context?.workingDirectory) await workingDirectoryTarget(directory.cwd); else await mkdir(directory.cwd, { recursive: true }); await mkdir(directory.privateHome, { recursive: true, mode: 0o700 })
     if (context && input && !inspectSourceOnly) cli = await context.acquireCliEnvironment?.()
-    const env: NodeJS.ProcessEnv = { ...process.env, PATH: process.env.PATH, LANG: process.env.LANG ?? 'en_US.UTF-8', TMPDIR: process.env.TMPDIR, HOME: profile.useExistingLogin ? process.env.HOME : directory.privateHome, USERPROFILE: profile.useExistingLogin ? process.env.USERPROFILE : directory.privateHome }
+    const env: NodeJS.ProcessEnv = { ...process.env, BOAI_RUNTIME_PLUGIN_BUNDLE: runtimeBundleRoot(), PATH: process.env.PATH, LANG: process.env.LANG ?? 'en_US.UTF-8', TMPDIR: process.env.TMPDIR, HOME: profile.useExistingLogin ? process.env.HOME : directory.privateHome, USERPROFILE: profile.useExistingLogin ? process.env.USERPROFILE : directory.privateHome }
     for (const key of ['HTTP_PROXY','HTTPS_PROXY','ALL_PROXY','NO_PROXY','http_proxy','https_proxy','all_proxy','no_proxy','NODE_EXTRA_CA_CERTS','SSL_CERT_FILE','SSL_CERT_DIR']) if (process.env[key]) env[key] = process.env[key]
     env.NO_PROXY = env.no_proxy = [...new Set([...(env.NO_PROXY ?? '').split(','),...(env.no_proxy ?? '').split(','),'127.0.0.1','localhost','::1'])].filter(Boolean).join(',')
     signal.addEventListener('abort', abort, { once: true }); if (signal.aborted) abort()
@@ -116,6 +117,7 @@ export async function runPlugin(plugins: RuntimePlugins, profile: LaunchProfile,
             await input.onSession(sessionId, { resumeRef: opened.resumeRef ?? null })
             await context.onNativeExecution?.({ sessionId, ...(modelSource ? { selectedModelId: modelSource.modelId, modelSource: { mode: 'boai-connection' as const, connectionId: context.connection!.id, connectionRevision: context.connection!.revision ?? 1, protocol: modelSource.protocol, selectedModelId: modelSource.modelId } } : {}) })
             requestId = context.runId
+            await context.onNativeExecution?.({ sessionId, sessionInputSubmitted: true })
             const response = await request('submit', { requestId, text: input.prompt, images: input.images })
             await eventQueue
             if (!accepted || !idle || typeof response?.text !== 'string') throw new Error('插件缺少真实受理或空闲回执，原请求需要核对')

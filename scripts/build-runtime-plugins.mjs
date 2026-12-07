@@ -7,15 +7,14 @@
  * [PROTOCOL]: Update scripts/.folder.md and runtime developer guide on changes.
  */
 import { buildWorkspace as build } from './workspace-packages.mjs'
-import { cp, mkdir, writeFile, copyFile, readFile } from 'node:fs/promises'
-import { basename, resolve, join } from 'node:path'
+import { mkdir, writeFile, copyFile, readFile } from 'node:fs/promises'
+import { resolve, join } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { z } from 'zod'
 export async function buildRuntimePlugins() {
  const directory='dist/runtime/plugins'
- await cp('packages/runtime-plugins/paseo-host','dist/runtime/paseo-host',{recursive:true,filter:source=>basename(source)!=='.folder.md'})
- await copyFile('node_modules/@getpaseo/server/LICENSE','dist/runtime/paseo-host/LICENSE-Paseo.txt')
- await build({entryPoints:['packages/runtime/src/adapters/plugins/runner.ts','packages/runtime-plugins/src/pi.ts','packages/runtime-plugins/src/acp.ts','packages/runtime-plugins/src/opencode.ts','packages/shared/src/plugins/runtime-catalog.ts'],outdir:directory,outbase:'.',entryNames:'[name]',outExtension:{'.js':'.mjs'},bundle:true,platform:'node',format:'esm',target:'node22',legalComments:'eof'})
+ await build({entryPoints:['packages/runtime/src/adapters/plugins/runner.ts','packages/runtime-plugins/src/pi.ts','packages/runtime-plugins/src/acp.ts','packages/runtime-plugins/src/opencode.ts','packages/shared/src/plugins/runtime-catalog.ts'],external:['@mastra/acp'],outdir:directory,outbase:'.',entryNames:'[name]',outExtension:{'.js':'.mjs'},bundle:true,platform:'node',format:'esm',target:'node22',legalComments:'eof'})
+ await copyFile('packages/runtime-plugins/src/pi-employee-tools.mjs',join(directory,'pi-employee-tools.mjs'))
  const {bundledRuntimePlugins,runtimeManifestSchema}=await import(pathToFileURL(resolve(directory,'runtime-catalog.mjs')).href+`?build=${Date.now()}`)
  await copyFile('packages/runtime-plugin-sdk/src/runtime-api.ts',join(directory,'runtime-api.ts'))
  await copyFile('node_modules/@agentclientprotocol/sdk/LICENSE',join(directory,'ACP-SDK-LICENSE.txt'))
@@ -30,14 +29,6 @@ export async function buildRuntimePlugins() {
   const driver=manifest.contributions[0].driver
   if(driver.kind!=='module')continue
   await copyFile(join(directory,driver.entry),join(target,driver.entry))
-  if(driver.entry==='pi.mjs'){
-   await copyFile('packages/runtime-plugins/Paseo-LICENSE.txt',join(target,'Paseo-LICENSE.txt'))
-   await writeFile(join(target,'THIRD-PARTY-NOTICES.txt'),[
-    'Pi adapter includes code adapted from the Apache-2.0 licensed Paseo v0.18.2 jsonl-frame-decoder.ts.',
-    'Source: https://github.com/getpaseo/paseo/blob/v0.18.2/packages/server/src/server/agent/providers/jsonl-frame-decoder.ts',
-    'BOAI changes enforce the frame size limit, preserve CR bytes, and optionally flush an unterminated final line.',
-   ].join('\n')+'\n')
-  }
   if(driver.entry==='opencode.mjs'){
    for(const name of ['ACP-SDK-LICENSE.txt','ZOD-LICENSE.txt'])await copyFile(join(directory,name),join(target,name))
   }

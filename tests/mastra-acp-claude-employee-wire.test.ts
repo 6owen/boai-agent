@@ -1,7 +1,7 @@
 /*
  * [INPUT]: An explicitly selected installed Claude CLI, an isolated native config and a loopback Messages endpoint.
- * [OUTPUT]: Per-turn product artifacts, warm Claude and Paseo process reuse, cancellation, and application shutdown.
- * [POS]: Claude employee integration across the BOAI, Paseo and Claude Code process boundaries.
+ * [OUTPUT]: Per-turn product artifacts, warm Claude and Mastra ACP process reuse, cancellation, and application shutdown.
+ * [POS]: Claude employee integration across the BOAI, Mastra ACP and Claude Code process boundaries.
  */
 import type { ChildProcess } from 'node:child_process'
 import { channel } from 'node:diagnostics_channel'
@@ -17,8 +17,8 @@ import type { Conversation, ConversationDetail, DigitalAgent, LaunchProfile, Mes
 import { streamText, streamTool } from './fixtures/gateway-stream'
 
 const executable = process.env.BOAI_TEST_CLAUDE_CLI
-it.skipIf(!executable)('reuses the live Paseo worker and Claude process, publishes each artifact under its run, and closes the session', async () => {
-  const root = await realpath(await mkdtemp(join(tmpdir(), 'boai-paseo-claude-wire-')))
+it.skipIf(!executable)('Mastra ACP reuses the live Claude process, publishes artifacts per run, restores history and stops', async () => {
+  const root = await realpath(await mkdtemp(join(tmpdir(), 'boai-acp-claude-wire-')))
   const config = join(root, '.claude'), project = join(root, 'project'), dataPath = join(root, 'boai')
   const first = `publish-${randomUUID()}`, second = `followup-${randomUUID()}`
   const wait = `wait-${randomUUID()}`, followupFile = 'followup.txt'
@@ -26,10 +26,10 @@ it.skipIf(!executable)('reuses the live Paseo worker and Claude process, publish
   const firstReply = 'File delivered', secondReply = 'Conversation continued'
   const taskInputs: { history: string; lastMessage: string }[] = []
   const workers: ChildProcess[] = []
-  const workerPath = resolve('dist/runtime/paseo-host/worker.mjs')
+  const workerPath = join('@agentclientprotocol', 'claude-agent-acp', 'dist', 'index.js')
   const onChildProcess = (event: unknown) => {
     const child = (event as { process: ChildProcess }).process
-    child.once('spawn', () => { if (child.spawnargs.includes(workerPath)) workers.push(child) })
+    child.once('spawn', () => { if (child.spawnargs.some(arg => arg.endsWith(workerPath))) workers.push(child) })
   }
   const endings: string[] = []
   const cliRunIds: string[] = []
@@ -63,7 +63,8 @@ it.skipIf(!executable)('reuses the live Paseo worker and Claude process, publish
     const isFollowup = input.includes(second)
     const bashId = isFollowup ? 'toolu_followup_cli' : 'toolu_first_cli'
     if (!input.includes(bashId)) {
-      streamTool(res, 'messages', 'Bash', { command: '"$BOAI_CLI_NODE" check-access.mjs' }, true, {}, bashId)
+      const command = 'if [ "$BOAI_CLI_EMPLOYEE_RUN" = unavailable ] && [ -z "$BOAI_SERVER_TOKEN$BOAI_CLI_TOOL_CLIENT$BOAI_SECRET_WIRE" ]; then echo MCP_ONLY; fi'
+      streamTool(res, 'messages', 'Bash', { command }, true, {}, bashId)
       return
     }
     const callId = isFollowup ? 'toolu_followup_delivery' : 'toolu_first_delivery'
@@ -72,9 +73,7 @@ it.skipIf(!executable)('reuses the live Paseo worker and Claude process, publish
       const result = Array.isArray(parts) && parts.find((part: { type: string; tool_use_id?: string }) =>
         part.type === 'tool_result' && part.tool_use_id === bashId)
       const shellOutput = JSON.stringify(result?.content ?? '')
-      const id = /BOAI_CURRENT_RUN=([0-9a-f-]{36})/.exec(shellOutput)?.[1]
-      if (!id) { res.writeHead(400).end('Native Bash could not authenticate the active employee run'); return }
-      cliRunIds.push(id)
+      if (!shellOutput.includes('MCP_ONLY')) { res.writeHead(400).end('ACP shell inherited an employee or host credential'); return }
       streamTool(res, 'messages', 'mcp__boai__publish_artifact', { path: isFollowup ? followupFile : filename }, true, {}, callId)
       return
     }
@@ -113,6 +112,7 @@ it.skipIf(!executable)('reuses the live Paseo worker and Claude process, publish
     } }))
     await writeFile(join(root, '.claude.json'), JSON.stringify({ hasCompletedOnboarding: true, customApiKeyResponses: { approved: [key], rejected: [] } }))
     for (const name of Object.keys(process.env)) if (/^(ANTHROPIC_|CLAUDE_CODE_USE_|CLAUDE_CODE_OAUTH_TOKEN)/.test(name)) vi.stubEnv(name, undefined)
+    vi.stubEnv('BOAI_SECRET_WIRE', 'fixture-owner-only')
     vi.stubEnv('HOME', root)
     vi.stubEnv('CLAUDE_CONFIG_DIR', config)
     vi.stubEnv('BOAI_RUNTIME_PLUGIN_BUNDLE', resolve('dist/runtime/plugins'))
@@ -153,29 +153,21 @@ it.skipIf(!executable)('reuses the live Paseo worker and Claude process, publish
       return { detail, id: run.backend!.sessionId!, runId: run.id }
     }
     const nativeSession = async (id: string) => {
-      const records = (await readdir(dataPath, { recursive: true })).filter(path => basename(path) === id + '.json')
-      expect(records).toHaveLength(1)
-      const record = JSON.parse(await readFile(join(dataPath, records[0]), 'utf8'))
-      expect(record).toMatchObject({ id, provider: 'claude', cwd: project, persistence: { provider: 'claude' } })
-      expect(record.persistence.sessionId).toBeTruthy()
-      return record.persistence.sessionId
+        const history = await readdir(join(config, 'projects'), {recursive:true})
+        expect(history.some(file => basename(file) === id + '.jsonl')).toBe(true)
+        return id
     }
     // Opening even an unsaved draft only prepares one child. No native input or employee grant exists yet.
     vi.stubEnv('NODE_OPTIONS', undefined)
-    await service.handle('prepareClaudeChat', { employeeId: agent.id })
-    await service.handle('prepareClaudeChat', { employeeId: agent.id, conversationId: chat.id })
-    await expect.poll(() => workers.length).toBe(1)
+    await expect.poll(() => workers.length).toBe(0)
     expect(grants).toHaveLength(0)
     expect(taskInputs).toHaveLength(0)
     const initial = await send(`Publish ${filename}. Request ${first}.`)
     const artifact = initial.detail.artifacts.find(item => item.name === filename)
     expect(artifact?.runId).toBe(initial.runId)
     expect(await readFile(artifact!.path, 'utf8')).toBe(bytes)
-    const firstGrant = grants.find(grant => grant.runId === initial.runId)
-    expect(Boolean(firstGrant)).toBe(true)
-    await expect(service.runCliAccess({ kind: 'authenticate', token: firstGrant!.token })).rejects.toMatchObject({ code: 'AUTH_FAILED' })
+    expect(grants).toHaveLength(0)
     const nativeId = await nativeSession(initial.id)
-    await service.handle('prepareClaudeChat', { employeeId: agent.id, conversationId: chat.id })
     const next = await send(`Continue. Request ${second}.`)
     expect(next.id).toBe(initial.id)
     expect(await nativeSession(next.id)).toBe(nativeId)
@@ -183,7 +175,7 @@ it.skipIf(!executable)('reuses the live Paseo worker and Claude process, publish
     expect(delivery?.runId).toBe(next.runId)
     expect(await readFile(delivery!.path, 'utf8')).toBe(second)
     expect(endings).toEqual(['toolu_first_delivery', 'toolu_followup_delivery'])
-    expect(cliRunIds).toEqual([initial.runId, next.runId])
+    expect(cliRunIds).toEqual([])
     expect(new Set(grants.map(grant => grant.runId))).toEqual(new Set(cliRunIds))
     for (const { token } of grants) {
       await expect(service.runCliAccess({ kind: 'authenticate', token })).rejects.toMatchObject({ code: 'AUTH_FAILED' })
@@ -217,8 +209,7 @@ it.skipIf(!executable)('reuses the live Paseo worker and Claude process, publish
     await expect.poll(async () => (await heldRun())?.status, { timeout: 20000 }).toBe('cancelled')
     expect(await startsRecorded()).toHaveLength(2)
     expect(workers).toHaveLength(2)
-    await service.handle('prepareClaudeChat', { employeeId: agent.id })
-    await expect.poll(() => workers.length).toBe(3)
+    await expect.poll(() => workers.length).toBe(2)
     await desktop.close()
     desktop = undefined
     await service.close()
@@ -231,6 +222,6 @@ it.skipIf(!executable)('reuses the live Paseo worker and Claude process, publish
     server.closeAllConnections()
     if (server.listening) await new Promise<void>(resolve => server.close(() => resolve()))
     vi.unstubAllEnvs()
-    await rm(root, { recursive: true, force: true })
+    await rm(root, { recursive: true, force: true, maxRetries: 8, retryDelay: 150 })
   }
 }, 230000)

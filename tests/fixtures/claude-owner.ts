@@ -8,4 +8,4 @@
 import { runClaudeProcess } from '../../packages/runtime/src/adapters/claude/process'
 const [executable, cwd, transport] = process.argv.slice(2)
 await runClaudeProcess({ executable, runtime: 'node', cwd, env: { PATH: process.env.PATH }, args: [],
-  native: transport === 'paseo', privateHome: cwd, stdin: 'owner-death-tree', signal: new AbortController().signal, timeoutMs: 60000, onLine: () => {} })
+  native: transport === 'guarded', privateHome: cwd, stdin: 'owner-death-tree', signal: new AbortController().signal, timeoutMs: 60000, onLine: () => {} })

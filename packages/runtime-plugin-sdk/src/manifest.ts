@@ -11,7 +11,7 @@ export const runtimeContributionSchema = z.object({
   type: z.literal('agent-runtime'), providerId: runtimeId, runtimeApiVersion: z.union([z.literal(1), z.literal(2)]),
   nativeSourceIdentity: z.literal(true).optional(),
   modelSource: z.object({ protocols: z.array(z.enum(['chat', 'responses', 'messages'])).min(1).max(3).refine(values => new Set(values).size === values.length) }).strict().optional(),
-  driver: z.discriminatedUnion('kind', [z.object({ kind: z.literal('builtin'), id: z.literal('acp') }).strict(), z.object({ kind: z.literal('module'), requiresHost: z.literal('paseo-worker').optional(), entry: z.string().min(1).max(200).regex(/^(?![./\\])(?:[a-zA-Z0-9_-]+\/)*[a-zA-Z0-9_.-]+\.mjs$/) }).strict()]),
+  driver: z.discriminatedUnion('kind', [z.object({ kind: z.literal('builtin'), id: z.literal('acp') }).strict(), z.object({ kind: z.literal('module'), entry: z.string().min(1).max(200).regex(/^(?![./\\])(?:[a-zA-Z0-9_-]+\/)*[a-zA-Z0-9_.-]+\.mjs$/) }).strict()]),
   discovery: z.object({ commands: z.array(z.string().regex(/^[a-zA-Z0-9_-]+$/).max(100)).min(1).max(8) }).strict(),
   launch: z.object({ args: z.array(z.string().max(1000)).max(16) }).strict().optional(),
   configSchemaVersion: z.literal(1),

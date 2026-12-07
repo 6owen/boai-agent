@@ -5,20 +5,20 @@
  */
 import { expect, it, vi } from 'vitest'
 import type { RuntimeServices } from '@boai/runtime-plugin-sdk'
-import { createPaseoSessionDriver } from '@boai/runtime-plugins/paseo'
-import { ClaudeLiveTopics } from '../packages/runtime/src/adapters/claude/live-topics'
+import { createMastraAcpDriver } from '@boai/runtime-plugins/mastra-acp'
+import { AcpLiveTopics } from '../packages/runtime/src/adapters/mastra/live-topics'
 
-vi.mock('@boai/runtime-plugins/paseo', () => ({ createPaseoSessionDriver: vi.fn() }))
+vi.mock('@boai/runtime-plugins/mastra-acp', () => ({ createMastraAcpDriver: vi.fn() }))
 
 function setup() {
-  const topics = new ClaudeLiveTopics()
-  const request = { employeeId: 'employee', conversationId: 'topic', signature: 'verified', options: { provider: 'claude' as const },
+  const topics = new AcpLiveTopics()
+  const request = { employeeId: 'employee', conversationId: 'topic', signature: 'verified', options: { configure: () => ({ command: 'claude' }) },
     input: { instructions: 'answer', tools: [], resumeRef: 'durable-ref' }, retain: true }
-  const drivers = vi.mocked(createPaseoSessionDriver)
+  const drivers = vi.mocked(createMastraAcpDriver)
   drivers.mockReset()
   drivers.mockImplementation(() => ({
     openSession: vi.fn(async () => ({ sessionId: 'agent', resumeRef: 'durable-ref' })), closeSession: vi.fn(async () => {}),
-    readyToReuse: () => true, finishTurn: async () => {}, updateCliEnvironment: vi.fn(async () => {}),
+    readyToReuse: vi.fn(() => true), finishTurn: async () => {}, updateCliEnvironment: vi.fn(async () => {}),
     submit: vi.fn(async () => ({ text: 'done' })), inspect: vi.fn(), interrupt: vi.fn(), sendInput: vi.fn(),
   }))
   const turn = () => {
@@ -69,7 +69,7 @@ it('recovers a lost idle Query before sending the new message exactly once', asy
   const { topics, request, drivers, turn } = setup()
   await topics.use(request, turn(), async () => ({ text: 'first' }))
   const stale = drivers.mock.results[0].value
-  stale.updateCliEnvironment.mockRejectedValueOnce(new Error('query no longer attached'))
+  stale.readyToReuse.mockReturnValue(false)
   const submit = vi.fn(async () => ({ text: 'second' }))
   await topics.use(request, turn(), submit)
   expect(drivers).toHaveBeenCalledTimes(2)
