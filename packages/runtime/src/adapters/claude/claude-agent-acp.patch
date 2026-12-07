@@ -1,0 +1,31 @@
+--- a/dist/v1/acp-agent.js
++++ b/dist/v1/acp-agent.js
+@@ -1193,7 +1193,10 @@
+         }
+         let events;
+         const outcome = new Promise((resolve, reject) => {
+-            events = { inserted() { }, ended: resolve, failed: reject };
++            events = { inserted: () => {
++                if (typeof params._meta?.boaiRequestId === "string")
++                    void this.client.extNotification("_boai/input_submitted", {sessionId: params.sessionId, requestId: params._meta.boaiRequestId}).catch(() => {});
++            }, ended: resolve, failed: reject };
+         });
+         await this.startTurn(params, events, origin);
+         return outcome;
+@@ -1220,6 +1223,16 @@
+         let session = this.sessions[params.sessionId];
+         if (!session) {
+             throw RequestError.sessionNotFound(params.sessionId);
++        }
++        // BOAI rotates the shell credential before admitting the next employee turn.
++        const scope = params._meta?.boaiRunEnvironment;
++        if (scope && origin === "client") {
++            const env = {};
++            for (const key of ["BOAI_CLI_EMPLOYEE_RUN", "BOAI_SERVER_URL", "BOAI_SERVER_TOKEN", "BOAI_CLI_NODE", "BOAI_CLI_TOOL_CLIENT"]) {
++                env[key] = typeof scope[key] === "string" ? scope[key] : "";
++            }
++            delete params._meta.boaiRunEnvironment;
++            await session.query.applyFlagSettings({ env });
+         }
+         // The one re-read per user prompt, fired here and never awaited: a prompt
+         // must not wait on a CLI process, and its result is pushed on change

@@ -17,7 +17,9 @@ import type { Conversation, ConversationDetail, DigitalAgent, LaunchProfile, Mes
 import { streamText, streamTool } from './fixtures/gateway-stream'
 
 const executable = process.env.BOAI_TEST_CLAUDE_CLI
-it.skipIf(!executable)('reuses the live Paseo worker and Claude process, publishes each artifact under its run, and closes the session', async () => {
+it.skipIf(!executable).each(['paseo', 'mastra-acp'])('%s reuses the live Claude process, publishes artifacts per run, restores history and stops', async driver => {
+  const mastra = driver === 'mastra-acp'
+  vi.stubEnv('BOAI_CLAUDE_DRIVER', driver)
   const root = await realpath(await mkdtemp(join(tmpdir(), 'boai-paseo-claude-wire-')))
   const config = join(root, '.claude'), project = join(root, 'project'), dataPath = join(root, 'boai')
   const first = `publish-${randomUUID()}`, second = `followup-${randomUUID()}`
@@ -26,10 +28,12 @@ it.skipIf(!executable)('reuses the live Paseo worker and Claude process, publish
   const firstReply = 'File delivered', secondReply = 'Conversation continued'
   const taskInputs: { history: string; lastMessage: string }[] = []
   const workers: ChildProcess[] = []
-  const workerPath = resolve('dist/runtime/paseo-host/worker.mjs')
+  const workerPath = mastra
+    ? join('@agentclientprotocol', 'claude-agent-acp', 'dist', 'index.js')
+    : resolve('dist/runtime/paseo-host/worker.mjs')
   const onChildProcess = (event: unknown) => {
     const child = (event as { process: ChildProcess }).process
-    child.once('spawn', () => { if (child.spawnargs.includes(workerPath)) workers.push(child) })
+    child.once('spawn', () => { if (child.spawnargs.some(arg => arg.endsWith(workerPath))) workers.push(child) })
   }
   const endings: string[] = []
   const cliRunIds: string[] = []
@@ -153,6 +157,11 @@ it.skipIf(!executable)('reuses the live Paseo worker and Claude process, publish
       return { detail, id: run.backend!.sessionId!, runId: run.id }
     }
     const nativeSession = async (id: string) => {
+      if (mastra) {
+        const history = await readdir(join(config, 'projects'), {recursive:true})
+        expect(history.some(file => basename(file) === id + '.jsonl')).toBe(true)
+        return id
+      }
       const records = (await readdir(dataPath, { recursive: true })).filter(path => basename(path) === id + '.json')
       expect(records).toHaveLength(1)
       const record = JSON.parse(await readFile(join(dataPath, records[0]), 'utf8'))
@@ -164,7 +173,7 @@ it.skipIf(!executable)('reuses the live Paseo worker and Claude process, publish
     vi.stubEnv('NODE_OPTIONS', undefined)
     await service.handle('prepareClaudeChat', { employeeId: agent.id })
     await service.handle('prepareClaudeChat', { employeeId: agent.id, conversationId: chat.id })
-    await expect.poll(() => workers.length).toBe(1)
+    await expect.poll(() => workers.length).toBe(mastra ? 0 : 1)
     expect(grants).toHaveLength(0)
     expect(taskInputs).toHaveLength(0)
     const initial = await send(`Publish ${filename}. Request ${first}.`)
@@ -218,7 +227,7 @@ it.skipIf(!executable)('reuses the live Paseo worker and Claude process, publish
     expect(await startsRecorded()).toHaveLength(2)
     expect(workers).toHaveLength(2)
     await service.handle('prepareClaudeChat', { employeeId: agent.id })
-    await expect.poll(() => workers.length).toBe(3)
+    await expect.poll(() => workers.length).toBe(mastra ? 2 : 3)
     await desktop.close()
     desktop = undefined
     await service.close()
@@ -231,6 +240,6 @@ it.skipIf(!executable)('reuses the live Paseo worker and Claude process, publish
     server.closeAllConnections()
     if (server.listening) await new Promise<void>(resolve => server.close(() => resolve()))
     vi.unstubAllEnvs()
-    await rm(root, { recursive: true, force: true })
+    await rm(root, { recursive: true, force: true, maxRetries: 8, retryDelay: 150 })
   }
 }, 230000)

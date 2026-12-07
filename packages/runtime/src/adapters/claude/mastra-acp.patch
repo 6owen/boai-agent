@@ -1,0 +1,150 @@
+--- a/dist/index.js
++++ b/dist/index.js
+@@ -63,6 +63,8 @@
+ 	constructor(options) {
+ 		this.options = options;
+ 	}
++	get sessionModeId() { return this.session?.modes?.currentModeId; }
++	get isConnected() { return !!this.connection && !!this.agentProcess && this.agentProcess.exitCode === null && this.agentProcess.signalCode === null && !this.agentProcess.stdin.destroyed; }
+ 	get sessionId() {
+ 		return this.session?.sessionId;
+ 	}
+@@ -102,16 +104,13 @@
+ 		};
+ 		this.currentPrompt = state;
+ 		const abortHandler = () => {
+-			this.cancel();
++			void this.cancel().catch(() => {});
+ 			queue.throw(signal?.reason ?? /* @__PURE__ */ new Error("ACP prompt aborted"));
+ 		};
+ 		signal?.addEventListener("abort", abortHandler, { once: true });
+ 		const responsePromise = this.connection.prompt({
+ 			sessionId,
+-			prompt: [{
+-				type: "text",
+-				text: task
+-			}]
++			...(typeof task === "string" ? { prompt: [{type: "text", text: task}] } : task)
+ 		}).then((response) => {
+ 			try {
+ 				this.throwIfPromptDidNotComplete(response);
+@@ -140,8 +139,16 @@
+ 		if (!this.connection || !sessionId) return;
+ 		await this.connection.cancel({ sessionId });
+ 	}
+-	disconnect() {
+-		this.connection = void 0;
++	async disconnectAndWait() {
++        const child = this.agentProcess;
++        if (!child || child.exitCode !== null || child.signalCode !== null) { this.disconnect(); return; }
++        const closed = new Promise(resolve => child.once("close", resolve));
++        const timer = setTimeout(() => child.kill("SIGKILL"), 3000);
++        this.disconnect();
++        try { await closed; } finally { clearTimeout(timer); }
++    }
++    disconnect() {
++        this.connection = void 0;
+ 		this.session = void 0;
+ 		this.initializePromise = void 0;
+ 		this.currentPrompt = void 0;
+@@ -158,7 +165,7 @@
+ 		this.agentProcess = spawn(this.options.command, this.options.args ?? [], {
+ 			cwd: this.options.cwd,
+ 			env: {
+-				...process.env,
++				...(this.options.inheritEnv === false ? {} : process.env),
+ 				...this.options.env
+ 			},
+ 			stdio: [
+--- a/dist/index.cjs
++++ b/dist/index.cjs
+@@ -86,6 +86,8 @@
+ 	constructor(options) {
+ 		this.options = options;
+ 	}
++	get sessionModeId() { return this.session?.modes?.currentModeId; }
++	get isConnected() { return !!this.connection && !!this.agentProcess && this.agentProcess.exitCode === null && this.agentProcess.signalCode === null && !this.agentProcess.stdin.destroyed; }
+ 	get sessionId() {
+ 		return this.session?.sessionId;
+ 	}
+@@ -125,16 +127,13 @@
+ 		};
+ 		this.currentPrompt = state;
+ 		const abortHandler = () => {
+-			this.cancel();
++			void this.cancel().catch(() => {});
+ 			queue.throw(signal?.reason ?? /* @__PURE__ */ new Error("ACP prompt aborted"));
+ 		};
+ 		signal?.addEventListener("abort", abortHandler, { once: true });
+ 		const responsePromise = this.connection.prompt({
+ 			sessionId,
+-			prompt: [{
+-				type: "text",
+-				text: task
+-			}]
++			...(typeof task === "string" ? { prompt: [{type: "text", text: task}] } : task)
+ 		}).then((response) => {
+ 			try {
+ 				this.throwIfPromptDidNotComplete(response);
+@@ -163,8 +162,16 @@
+ 		if (!this.connection || !sessionId) return;
+ 		await this.connection.cancel({ sessionId });
+ 	}
+-	disconnect() {
+-		this.connection = void 0;
++	async disconnectAndWait() {
++        const child = this.agentProcess;
++        if (!child || child.exitCode !== null || child.signalCode !== null) { this.disconnect(); return; }
++        const closed = new Promise(resolve => child.once("close", resolve));
++        const timer = setTimeout(() => child.kill("SIGKILL"), 3000);
++        this.disconnect();
++        try { await closed; } finally { clearTimeout(timer); }
++    }
++    disconnect() {
++        this.connection = void 0;
+ 		this.session = void 0;
+ 		this.initializePromise = void 0;
+ 		this.currentPrompt = void 0;
+@@ -181,7 +188,7 @@
+ 		this.agentProcess = (0, child_process.spawn)(this.options.command, this.options.args ?? [], {
+ 			cwd: this.options.cwd,
+ 			env: {
+-				...process.default.env,
++				...(this.options.inheritEnv === false ? {} : process.default.env),
+ 				...this.options.env
+ 			},
+ 			stdio: [
+--- a/dist/types.d.ts
++++ b/dist/types.d.ts
+@@ -11,6 +11,7 @@
+     args?: string[];
+     /** Environment variables to merge with the current process environment. */
+     env?: Record<string, string>;
++    inheritEnv?: boolean;
+     /** Working directory for the ACP agent process and ACP session. */
+     cwd?: string;
+     /** ACP session creation options. Defaults to cwd/process.cwd() and no MCP servers. */
+--- a/dist/connection.d.ts
++++ b/dist/connection.d.ts
+@@ -1,4 +1,4 @@
+-import type { ModelInfo, SessionUpdate } from '@agentclientprotocol/sdk';
++import type { ModelInfo, PromptRequest, SessionUpdate } from '@agentclientprotocol/sdk';
+ import type { CreateACPToolOptions } from './types.js';
+ export type ACPStreamEvent = {
+     type: 'text';
+@@ -16,11 +16,14 @@
+     private currentPrompt?;
+     private stderr;
+     constructor(options: CreateACPToolOptions);
++    disconnectAndWait(): Promise<void>;
++    get isConnected(): boolean;
++    get sessionModeId(): string | undefined;
+     get sessionId(): string | undefined;
+     getAvailableModels(): Promise<ModelInfo[]>;
+     setModel(modelId: string): Promise<void>;
+     prompt(task: string, signal?: AbortSignal): Promise<string>;
+-    promptStream(task: string, signal?: AbortSignal): AsyncGenerator<ACPStreamEvent>;
++    promptStream(task: string | Pick<PromptRequest, "prompt" | "_meta">, signal?: AbortSignal): AsyncGenerator<ACPStreamEvent>;
+     cancel(): Promise<void>;
+     disconnect(): void;
+     private ensureConnected;

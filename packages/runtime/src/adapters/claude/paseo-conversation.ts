@@ -1,4 +1,5 @@
 /*
+ * [OUTPUT]: Mastra ACP previews and existing Paseo topics share the same employee run receipts.
  * [OUTPUT]: Paseo session delivery and native acceptance are distinct receipts for the same run.
  * [OUTPUT]: Unchanged verified Claude executables reuse the digest checked during runtime binding.
  * [INPUT]: Verified Claude launch, employee permissions, scoped tools and topic.
@@ -53,7 +54,7 @@ export async function runPaseoClaudeConversation(context: EngineContext, input: 
   let updates = Promise.resolve()
   const update = async (event: RuntimeEvent) => {
     if (event.type === 'input.accepted') {
-      if (event.requestId !== context.runId || !sessionId) throw new Error('Paseo Claude 输入回执与本轮不匹配')
+      if (event.requestId !== context.runId || !sessionId) throw new Error('Claude 输入回执与本轮不匹配')
       await input.onSubmitted(sessionId, event.requestId)
       await context.onNativeExecution?.({ sessionId, turnId: event.requestId, inputAccepted: true })
     } else if (event.type === 'action.resumed') await context.onNativeActionSubmitted?.(event.actionId)
@@ -97,6 +98,8 @@ export async function runPaseoClaudeConversation(context: EngineContext, input: 
       context.agent.executionPermission, context.nativeSourceFingerprint, sessionInput.instructions, sessionInput.tools])
     await assertClaudeNativeSource(context)
     return await (topics ?? new ClaudeLiveTopics()).use({
+      mastra: process.env.BOAI_CLAUDE_DRIVER === 'mastra-acp' && profile.useExistingLogin && !input.ephemeral
+        && !profile.args.length && !profile.runtime,
       employeeId: context.agent.id, conversationId: context.conversation?.id, signature,
       options: launchOptions, input: sessionInput, retain: !!topics && !input.ephemeral,
     }, { services, abort: reason => { controller.abort(reason); input.cancelProducts?.() } }, async (driver, opened) => {

@@ -5,6 +5,11 @@
   "type": "module",
   "description": "Private BOAI runtime provider implementations",
   "exports": {
+    "./tool-server": {
+      "types": "./src/tool-server.ts",
+      "development": "./src/tool-server.ts",
+      "default": "./src/tool-server.ts"
+    },
     "./paseo-host-path": {
       "types": "./src/paseo-host-path.ts",
       "development": "./src/paseo-host-path.ts",

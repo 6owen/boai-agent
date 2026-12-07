@@ -1,20 +1,21 @@
 /*
  * [INPUT]: An employee topic, its durable resume reference, launch configuration and current turn.
- * [OUTPUT]: Successive submissions to the same open Paseo agent with only the active turn's BOAI services.
- * [POS]: ClaudeEmployeeEngine owns the live handles. Paseo owns the agent, CLI and turn loop.
+ * [OUTPUT]: Successive submissions to the same native agent with only the active turn's BOAI services.
+ * [POS]: ClaudeEmployeeEngine owns the live handles. Each driver owns its CLI and turn loop.
  */
+import { createMastraClaudeDriver, isMastraClaudeReference } from './mastra-acp'
 import { ClaudeWorkerStandby, createPaseoSessionDriver, type PaseoSessionOptions } from '@boai/runtime-plugins/paseo'
 import type { RuntimeProvider, RuntimeServices, RuntimeSessionInput } from '@boai/runtime-plugin-sdk'
 
 // Each idle topic retains an entire native CLI and daemon. Eviction preserves its durable resume reference.
 const MAX_IDLE_TOPICS = 4
 
-type Driver = ReturnType<typeof createPaseoSessionDriver>
+type Driver = ReturnType<typeof createPaseoSessionDriver> | ReturnType<typeof createMastraClaudeDriver>
 type Opened = Awaited<ReturnType<RuntimeProvider['openSession']>>
 type Answer = Awaited<ReturnType<Driver['submit']>>
 type Turn = { services: RuntimeServices; abort(reason: unknown): void }
 type TopicRequest = {
-  employeeId: string; conversationId: string; signature: string; options: PaseoSessionOptions
+  employeeId: string; conversationId: string; signature: string; options: PaseoSessionOptions; mastra?: boolean
   input: RuntimeSessionInput & { ephemeral?: boolean }; retain: boolean
 }
 
@@ -25,14 +26,15 @@ class LiveTopic {
   turn?: Turn
   private closing?: Promise<void>
   constructor(readonly employeeId: string, readonly conversationId: string, readonly signature: string,
-    launch: RuntimeServices['launch'], options: PaseoSessionOptions) {
+    launch: RuntimeServices['launch'], options: PaseoSessionOptions, mastra: boolean) {
     const active = () => {
       this.controller.signal.throwIfAborted()
       if (!this.turn) throw new Error('Claude 话题当前没有活动运行')
       this.turn.services.signal.throwIfAborted()
       return this.turn.services
     }
-    this.driver = createPaseoSessionDriver({
+    const driver = mastra ? createMastraClaudeDriver : createPaseoSessionDriver
+    this.driver = driver({
       launch, signal: this.controller.signal,
       emit: event => active().emit(event),
       tool: async (...args) => active().tool(...args),
@@ -55,7 +57,7 @@ export class ClaudeLiveTopics {
   private standby?: ClaudeWorkerStandby
 
   prepare(employeeId: string, conversationId: string | undefined, bundle: string) {
-    if (this.closed || (conversationId && this.topics.has(JSON.stringify([employeeId, conversationId])))) return
+    if (process.env.BOAI_CLAUDE_DRIVER === 'mastra-acp' || this.closed || (conversationId && this.topics.has(JSON.stringify([employeeId, conversationId])))) return
     this.standby ??= new ClaudeWorkerStandby()
     this.standby.prepare(bundle)
   }
@@ -69,7 +71,8 @@ export class ClaudeLiveTopics {
     if (previous?.turn) throw new Error('Claude 原话题仍有活动运行')
     const reuse = previous && input.resumeRef && previous.opened?.resumeRef === input.resumeRef
       && previous.signature === signature && !previous.controller.signal.aborted && previous.driver.readyToReuse()
-    const createTopic = () => new LiveTopic(employeeId, conversationId, signature, turn.services.launch, retain ? { ...options, standby: this.standby } : options)
+    const mastra = isMastraClaudeReference(input.resumeRef) || (!input.resumeRef && request.mastra === true)
+    const createTopic = () => new LiveTopic(employeeId, conversationId, signature, turn.services.launch, retain ? { ...options, standby: this.standby } : options, mastra)
     let topic = reuse ? previous : createTopic()
     // Reserve synchronously so concurrent cold starts cannot open two providers for a topic.
     this.topics.set(key, topic)

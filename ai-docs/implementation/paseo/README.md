@@ -53,6 +53,12 @@
 
 2026-12-02 起，普通 Claude 员工也使用 Paseo 的 Claude provider。已配置员工无需重建。已有记录的迁移和当前调用入口见[架构决策第 013 项](decisions.md#013--claude-员工直接使用-paseo-的-claude-provider)。
 
+## 本地开发版的 Claude ACP 试用
+
+从本地 `pnpm dev` 打开使用本机登录、原生可执行文件和默认启动参数的 Claude 员工，新话题首条消息由 `@mastra/acp` 启动 `@agentclientprotocol/claude-agent-acp`。原生会话引用为 `boai-mastra-acp:1:<uuid>`，下次启动按该引用恢复；已有 Paseo 话题沿原驱动续接。设置 `BOAI_CLAUDE_DRIVER=paseo pnpm dev` 可让新话题继续使用 Paseo。首次发送建立 ACP 会话，后续消息复用话题进程。
+
+`mastra-acp.ts` 复用员工工具桥和聊天事件。两个固定版本的依赖补丁为多模态输入、真实投递回执、进程环境隔离及逐轮 CLI 授权提供接线。Pi、通用 ACP / OpenCode 和 Codex 的进程启动仍使用 Paseo。
+
 ## 权威实现
 
 | 业务职责 | 现行代码 |

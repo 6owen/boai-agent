@@ -50,7 +50,8 @@ function finish(res: ServerResponse, stopReason: 'tool_use' | 'end_turn') {
   res.end()
 }
 
-it.skipIf(!executable)('exposes unfinished text in native tool and plain-chat turns, then persists one final answer for each', async () => {
+it.skipIf(!executable).each(['paseo', 'mastra-acp'])('%s exposes unfinished tool and chat replies and persists one final answer', async driver => {
+  vi.stubEnv('BOAI_CLAUDE_DRIVER', driver)
   const root = await realpath(await mkdtemp(join(tmpdir(), 'boai-claude-stream-')))
   const config = join(root, 'claude-config'), project = join(root, 'project'), file = join(project, 'sample.txt')
   const fileValue = 'owned-fixture-file-' + randomUUID()
@@ -169,10 +170,15 @@ it.skipIf(!executable)('exposes unfinished text in native tool and plain-chat tu
     await expect.poll(() => taskRequests, { timeout: 30000 }).toBe(3)
     const plainRunId = (await currentRun(plain)).id
     await expect.poll(async () => (await currentRun(plain)).backend?.sessionInputSubmitted, { timeout: 7000 }).toBe(true)
-    expect((await currentRun(plain)).backend?.inputAccepted).not.toBe(true)
+    if (driver === 'paseo') expect((await currentRun(plain)).backend?.inputAccepted).not.toBe(true)
     expect(await publicBlocks(plainRunId)).toEqual([])
     await expect.poll(async () => (await view()).thinkingRunIds, { interval: 40, timeout: 3000 }).toContain(plainRunId)
-    expect((await evidence(plainRunId)).filter(row => row.eventType === 'agent.reasoning.block')).toEqual([])
+    const earlyReasoning = async () => (await evidence(plainRunId)).filter(row => row.eventType === 'agent.reasoning.block')
+    if (driver === 'mastra-acp') {
+      // ACP publishes the actual thought delta while the model still holds the block open.
+      await expect.poll(earlyReasoning).toMatchObject([{payload:{text:'Synthetic phase for the test.'}}])
+      expect((await currentRun(plain)).backend?.inputAccepted).toBe(true)
+    } else expect(await earlyReasoning()).toEqual([])
     const releasedAt = Date.now()
     beforePlainOutput.release()
     await expect.poll(() => publicBlocks(plainRunId), { interval: 40, timeout: 7000 }).toMatchObject([{ text: plainPrefix }])
@@ -196,6 +202,6 @@ it.skipIf(!executable)('exposes unfinished text in native tool and plain-chat tu
     server.closeAllConnections()
     if (server.listening) await new Promise<void>(done => server.close(() => done()))
     vi.unstubAllEnvs()
-    await rm(root, { recursive: true, force: true })
+    await rm(root, { recursive: true, force: true, maxRetries: 8, retryDelay: 150 })
   }
 }, 135000)

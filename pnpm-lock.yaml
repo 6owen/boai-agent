@@ -25,9 +25,15 @@ overrides:
   oniguruma-to-es@4.3.4>oniguruma-parser: 0.12.1
 
 patchedDependencies:
+  '@agentclientprotocol/claude-agent-acp@0.115.0':
+    hash: 73df9841caf394e4fffd4f0631bc2d6e435ab071ee06331ef7f1f838e6e890d9
+    path: packages/runtime/src/adapters/claude/claude-agent-acp.patch
   '@getpaseo/server@0.18.2':
     hash: d5305c643b592d4cb40beffe51229272dc0d521e80b0aba1567a033950e8b017
     path: packages/runtime-plugins/paseo-server.patch
+  '@mastra/acp@0.4.5':
+    hash: 75407b16fc96307c7e6116f9f59d52cef3098877c36224f91c23019dcf134d0b
+    path: packages/runtime/src/adapters/claude/mastra-acp.patch
   '@pierre/diffs@1.0.10':
     hash: 389aac33b5e4b5b8ac36ffa7cfa8ed3ba894c8daccc2fc587f6dae5337a56e6c
     path: apps/electron/src/renderer/components/common/lody/pierre-diffs-host.patch
@@ -42,6 +48,9 @@ importers:
 
   .:
     dependencies:
+      '@agentclientprotocol/claude-agent-acp':
+        specifier: 0.115.0
+        version: 0.115.0(patch_hash=73df9841caf394e4fffd4f0631bc2d6e435ab071ee06331ef7f1f838e6e890d9)(@anthropic-ai/sdk@0.104.2(zod@4.6.5))(@modelcontextprotocol/sdk@1.30.1(zod@4.6.5))(@modelcontextprotocol/server@2.0.0)
       '@agentclientprotocol/sdk':
         specifier: 1.5.0
         version: 1.5.0(zod@4.6.5)
@@ -126,6 +135,9 @@ importers:
       '@lobehub/icons-static-svg':
         specifier: 1.95.1
         version: 1.95.1
+      '@mastra/acp':
+        specifier: 0.4.5
+        version: 0.4.5(patch_hash=75407b16fc96307c7e6116f9f59d52cef3098877c36224f91c23019dcf134d0b)(@mastra/core@1.71.0(bufferutil@4.1.0)(express@5.2.1)(zod-to-json-schema@3.25.2(zod@4.6.5))(zod@4.6.5))(zod@4.6.5)
       '@mastra/agent-browser':
         specifier: 0.5.5
         version: 0.5.5(@mastra/core@1.71.0(bufferutil@4.1.0)(express@5.2.1)(zod-to-json-schema@3.25.2(zod@4.6.5))(zod@4.6.5))(bufferutil@4.1.0)(zod@4.6.5)
@@ -688,6 +700,9 @@ importers:
 
   packages/runtime:
     dependencies:
+      '@agentclientprotocol/claude-agent-acp':
+        specifier: 0.115.0
+        version: 0.115.0(patch_hash=73df9841caf394e4fffd4f0631bc2d6e435ab071ee06331ef7f1f838e6e890d9)(@anthropic-ai/sdk@0.104.2(zod@4.6.5))(@modelcontextprotocol/sdk@1.30.1(zod@4.6.5))(@modelcontextprotocol/server@2.4.0)
       '@agentclientprotocol/sdk':
         specifier: 1.5.0
         version: 1.5.0(zod@4.6.5)
@@ -733,6 +748,9 @@ importers:
       '@libsql/client':
         specifier: 0.18.0
         version: 0.18.0(bufferutil@4.1.0)
+      '@mastra/acp':
+        specifier: 0.4.5
+        version: 0.4.5(patch_hash=75407b16fc96307c7e6116f9f59d52cef3098877c36224f91c23019dcf134d0b)(@mastra/core@1.71.0(bufferutil@4.1.0)(express@5.2.1)(zod-to-json-schema@3.25.2(zod@4.6.5))(zod@4.6.5))(zod@4.6.5)
       '@mastra/core':
         specifier: 1.71.0
         version: 1.71.0(bufferutil@4.1.0)(express@5.2.1)(zod-to-json-schema@3.25.2(zod@4.6.5))(zod@4.6.5)
@@ -996,8 +1014,18 @@ packages:
       express:
         optional: true
 
+  '@agentclientprotocol/claude-agent-acp@0.115.0':
+    resolution: {integrity: sha512-WxyrTIe4vXNgJ5+oaeBsDBWZGWIS1BrE1783kbJFSYb9GPoXsGty5oDwfVhmT+jk7K+WPOivaCKNRdPeKfPr1g==}
+    engines: {node: '>=22'}
+    hasBin: true
+
   '@agentclientprotocol/sdk@0.17.1':
     resolution: {integrity: sha512-yjyIn8POL18IOXioLySYiL0G44kZ/IZctAls7vS3AC3X+qLhFXbWmzABSZehwRnWFShMXT+ODa/HJG1+mGXZ1A==}
+    peerDependencies:
+      zod: ^3.25.0 || ^4.0.0
+
+  '@agentclientprotocol/sdk@0.21.1':
+    resolution: {integrity: sha512-ZTLH+o9QxcZDLX/9ww+W7C2iExnXFM+vD/uGFVSlR61Kzj9FaxUqBC6Rv/kwgA7qVWYUEI9c5ZNqCuO9PM4rKg==}
     peerDependencies:
       zod: ^3.25.0 || ^4.0.0
 
@@ -1005,6 +1033,15 @@ packages:
     resolution: {integrity: sha512-524jwbB2iYWA+kWWyv9fhKbhU89dH/lu9u5EXwVNmfYzopV8BujCDxByBDZhxRUkB7RWIJzISCnwivdDk+bdVg==}
     peerDependencies:
       zod: ^3.25.0 || ^4.0.0
+
+  '@agentclientprotocol/sdk@2.12.0':
+    resolution: {integrity: sha512-nSkamfY4Lw9/AVBU5G5V9p82ScXhANDMBybQwcPH/9+euUtZm04/VFUMaLj4gLFEXxQEy+QP1VQiKgSRbYVIPg==}
+    peerDependencies:
+      '@modelcontextprotocol/server': ^2.4.0
+      zod: ^3.25.76 || ^4.0.0
+    peerDependenciesMeta:
+      '@modelcontextprotocol/server':
+        optional: true
 
   '@ai-sdk/anthropic@2.0.105':
     resolution: {integrity: sha512-yz+RATWLmsvxKuswRxuvasUlrhxgwCY9RrafM2q2ZBax7XFDuiMR7fv/syMTNRtLo4Y3Oclz8x89V28TiAvARA==}
@@ -1074,8 +1111,18 @@ packages:
     cpu: [arm64]
     os: [darwin]
 
+  '@anthropic-ai/claude-agent-sdk-darwin-arm64@0.3.333':
+    resolution: {integrity: sha512-Jd+OhK0DES/U6d9cko6r1sEsXgdfbNcyXMeYOsK/pToivadk4DkRpwUgbnIalaYhRVP7fkOdZnR3tpHbnzMJUg==}
+    cpu: [arm64]
+    os: [darwin]
+
   '@anthropic-ai/claude-agent-sdk-darwin-x64@0.3.326':
     resolution: {integrity: sha512-m8K3Im2S8STdAVBrriuDZyJcnjsu/Vc3476wIOqTAefnCCdtdZ4AHcOcWxt+4KIHE5Vx1qT2qacTRrQBaVVweA==}
+    cpu: [x64]
+    os: [darwin]
+
+  '@anthropic-ai/claude-agent-sdk-darwin-x64@0.3.333':
+    resolution: {integrity: sha512-j+EyETEx2+VAHr0uY/M8yHNDybTIc+0MHivcd349nHvd9BwS6JapGSPYxbLlEc3fLEs+HVkYXj2xay6ySTyP9Q==}
     cpu: [x64]
     os: [darwin]
 
@@ -1084,8 +1131,18 @@ packages:
     cpu: [arm64]
     os: [linux]
 
+  '@anthropic-ai/claude-agent-sdk-linux-arm64-musl@0.3.333':
+    resolution: {integrity: sha512-oEUYg+BurCsSNHaTcTMhetICM0+Q8NCiTfTrqDh+3tC4Vnig6VL+DeYJQQF2mMqFF5kuF6+Yr5icH6aB2RAxkg==}
+    cpu: [arm64]
+    os: [linux]
+
   '@anthropic-ai/claude-agent-sdk-linux-arm64@0.3.326':
     resolution: {integrity: sha512-nYVN8jCcH490DCXIvby7rllzQFxLzKeKClfo2u/yv7mx3ipZQv344caULL/amwZ8w8GUzYyZ8hnS6pI9goSq+A==}
+    cpu: [arm64]
+    os: [linux]
+
+  '@anthropic-ai/claude-agent-sdk-linux-arm64@0.3.333':
+    resolution: {integrity: sha512-v0s0Tmf8bOIV3PUX1FuN+4hO44D7W7fvKfEvIkwbMIQfoQw0gQ5IUEZp98AoxhFu7sP0uoYYQZykGvShZ+1pig==}
     cpu: [arm64]
     os: [linux]
 
@@ -1094,8 +1151,18 @@ packages:
     cpu: [x64]
     os: [linux]
 
+  '@anthropic-ai/claude-agent-sdk-linux-x64-musl@0.3.333':
+    resolution: {integrity: sha512-P6PlCMmTwpkdYvilGEED2QA1VkPHzP9nKaUhCJOtu5vgW2XqzQCGn7ZnbiRu3AWdEhQAzEsdBx8VHCGPsQIyUQ==}
+    cpu: [x64]
+    os: [linux]
+
   '@anthropic-ai/claude-agent-sdk-linux-x64@0.3.326':
     resolution: {integrity: sha512-WMhDY07gk2O0E8FXTbrVYmPjSLFaYPDCPwsNueVxm6vZ7ek+lPaKuOMAxTb1K07TzSmTOexoWeX2Y9VrbVDMpw==}
+    cpu: [x64]
+    os: [linux]
+
+  '@anthropic-ai/claude-agent-sdk-linux-x64@0.3.333':
+    resolution: {integrity: sha512-vKQb+fHKNDnhkftZduG9heKzsbLsERqnu/wpfWxz2yXtoe6RxJp5/ybodMZwkYlmcp++vUxmmlbs+7+Ek+MXjQ==}
     cpu: [x64]
     os: [linux]
 
@@ -1104,13 +1171,31 @@ packages:
     cpu: [arm64]
     os: [win32]
 
+  '@anthropic-ai/claude-agent-sdk-win32-arm64@0.3.333':
+    resolution: {integrity: sha512-mJVDE+gPoNO1HJny1esj/MOyUuwyTNQ+ZpNQjbA0kFnuL7fmf85UlJ6E3+Kr8GyGHfIDZksh4IP/N9R7WgMTnQ==}
+    cpu: [arm64]
+    os: [win32]
+
   '@anthropic-ai/claude-agent-sdk-win32-x64@0.3.326':
     resolution: {integrity: sha512-Yn1gZXYFuHmjHz7SpHx4TqDcRDsC8TfwWcntJdYjFzMWm+caPAp6QRqr/aTvirjqVA1D+D8Rd29xhuytpE3xTQ==}
     cpu: [x64]
     os: [win32]
 
+  '@anthropic-ai/claude-agent-sdk-win32-x64@0.3.333':
+    resolution: {integrity: sha512-JXxT3cKu7RYrp6rFxHlv682qfblciAHZrqpTR77Bv5Xj9VA7pReHiK2m0x5OTg9TN3iyPJwUPep3NvBcnF9Paw==}
+    cpu: [x64]
+    os: [win32]
+
   '@anthropic-ai/claude-agent-sdk@0.3.326':
     resolution: {integrity: sha512-BUTSky/4YWfL/MxC+4kV0NDbJFjbJPoQMFEk/s9G6hV9LUfYPMbsWz94bFQ7ZIo2ubj2xwJ2c2NVxkNlQhVw+Q==}
+    engines: {node: '>=18.14.0'}
+    peerDependencies:
+      '@anthropic-ai/sdk': '>=0.93.0'
+      '@modelcontextprotocol/sdk': ^1.29.0
+      zod: ^4.0.0
+
+  '@anthropic-ai/claude-agent-sdk@0.3.333':
+    resolution: {integrity: sha512-1Yuranwacb9CbG7qXtJN47aRnwLC3SbkG2gCD9JqMMr/ztRJFV4GkzGS1ouNC+OPElQtSVA9cWLV/rls6EhpCQ==}
     engines: {node: '>=18.14.0'}
     peerDependencies:
       '@anthropic-ai/sdk': '>=0.93.0'
@@ -2200,6 +2285,12 @@ packages:
 
   '@marijn/find-cluster-break@1.0.4':
     resolution: {integrity: sha512-Wy0V7+SGUjnF9/TkiM1hKVDPj7jKXduPNboMVtHTA8dySMURWqfg/JZ9E2Sq8JgSJmkl7k7Qe9FLeMSrSraWmQ==}
+
+  '@mastra/acp@0.4.5':
+    resolution: {integrity: sha512-sPJloIcyEP1AkTtFEmwX4+uh2gjhRIUrlkKYQrqEbGWadv3tO+ggdoC8AX/K3TRlsb8iMevZGDl5xPqKLt5SwQ==}
+    engines: {node: '>=22.13.0'}
+    peerDependencies:
+      '@mastra/core': '>=1.34.0-0 <2.0.0-0'
 
   '@mastra/agent-browser@0.5.5':
     resolution: {integrity: sha512-roBdHVBQfC2JyijHP1CKDmdSn2YmM33elkadHSQQ5GE7lEheMwpMHvJ6cZpzOUw2XnpooE+NKZyvBiCKU4+yzA==}
@@ -5309,6 +5400,10 @@ packages:
 
   diff@8.0.4:
     resolution: {integrity: sha512-DPi0FmjiSU5EvQV0++GFDOJ9ASQUVFh5kD+OzOnYdi7n3Wpm9hWWGfB/O2blfHcMVTL5WkQXSnRiK9makhrcnw==}
+    engines: {node: '>=0.3.1'}
+
+  diff@9.0.0:
+    resolution: {integrity: sha512-svtcdpS8CgJyqAjEQIXdb3OjhFVVYjzGAPO8WGCmRbrml64SPw/jJD4GoE98aR7r25A0XcgrK3F02yw9R/vhQw==}
     engines: {node: '>=0.3.1'}
 
   dijkstrajs@1.0.3:
@@ -9277,13 +9372,51 @@ snapshots:
     optionalDependencies:
       express: 5.2.1
 
+  '@agentclientprotocol/claude-agent-acp@0.115.0(patch_hash=73df9841caf394e4fffd4f0631bc2d6e435ab071ee06331ef7f1f838e6e890d9)(@anthropic-ai/sdk@0.104.2(zod@4.6.5))(@modelcontextprotocol/sdk@1.30.1(zod@4.6.5))(@modelcontextprotocol/server@2.0.0)':
+    dependencies:
+      '@agentclientprotocol/sdk': 2.12.0(@modelcontextprotocol/server@2.0.0)(zod@4.6.7)
+      '@anthropic-ai/claude-agent-sdk': 0.3.333(@anthropic-ai/sdk@0.104.2(zod@4.6.5))(@modelcontextprotocol/sdk@1.30.1(zod@4.6.5))(zod@4.6.7)
+      diff: 9.0.0
+      zod: 4.6.7
+    transitivePeerDependencies:
+      - '@anthropic-ai/sdk'
+      - '@modelcontextprotocol/sdk'
+      - '@modelcontextprotocol/server'
+
+  '@agentclientprotocol/claude-agent-acp@0.115.0(patch_hash=73df9841caf394e4fffd4f0631bc2d6e435ab071ee06331ef7f1f838e6e890d9)(@anthropic-ai/sdk@0.104.2(zod@4.6.5))(@modelcontextprotocol/sdk@1.30.1(zod@4.6.5))(@modelcontextprotocol/server@2.4.0)':
+    dependencies:
+      '@agentclientprotocol/sdk': 2.12.0(@modelcontextprotocol/server@2.4.0)(zod@4.6.7)
+      '@anthropic-ai/claude-agent-sdk': 0.3.333(@anthropic-ai/sdk@0.104.2(zod@4.6.5))(@modelcontextprotocol/sdk@1.30.1(zod@4.6.5))(zod@4.6.7)
+      diff: 9.0.0
+      zod: 4.6.7
+    transitivePeerDependencies:
+      - '@anthropic-ai/sdk'
+      - '@modelcontextprotocol/sdk'
+      - '@modelcontextprotocol/server'
+
   '@agentclientprotocol/sdk@0.17.1(zod@4.6.5)':
+    dependencies:
+      zod: 4.6.5
+
+  '@agentclientprotocol/sdk@0.21.1(zod@4.6.5)':
     dependencies:
       zod: 4.6.5
 
   '@agentclientprotocol/sdk@1.5.0(zod@4.6.5)':
     dependencies:
       zod: 4.6.5
+
+  '@agentclientprotocol/sdk@2.12.0(@modelcontextprotocol/server@2.0.0)(zod@4.6.7)':
+    dependencies:
+      zod: 4.6.7
+    optionalDependencies:
+      '@modelcontextprotocol/server': 2.0.0
+
+  '@agentclientprotocol/sdk@2.12.0(@modelcontextprotocol/server@2.4.0)(zod@4.6.7)':
+    dependencies:
+      zod: 4.6.7
+    optionalDependencies:
+      '@modelcontextprotocol/server': 2.4.0
 
   '@ai-sdk/anthropic@2.0.105(zod@4.6.5)':
     dependencies:
@@ -9360,25 +9493,49 @@ snapshots:
   '@anthropic-ai/claude-agent-sdk-darwin-arm64@0.3.326':
     optional: true
 
+  '@anthropic-ai/claude-agent-sdk-darwin-arm64@0.3.333':
+    optional: true
+
   '@anthropic-ai/claude-agent-sdk-darwin-x64@0.3.326':
+    optional: true
+
+  '@anthropic-ai/claude-agent-sdk-darwin-x64@0.3.333':
     optional: true
 
   '@anthropic-ai/claude-agent-sdk-linux-arm64-musl@0.3.326':
     optional: true
 
+  '@anthropic-ai/claude-agent-sdk-linux-arm64-musl@0.3.333':
+    optional: true
+
   '@anthropic-ai/claude-agent-sdk-linux-arm64@0.3.326':
+    optional: true
+
+  '@anthropic-ai/claude-agent-sdk-linux-arm64@0.3.333':
     optional: true
 
   '@anthropic-ai/claude-agent-sdk-linux-x64-musl@0.3.326':
     optional: true
 
+  '@anthropic-ai/claude-agent-sdk-linux-x64-musl@0.3.333':
+    optional: true
+
   '@anthropic-ai/claude-agent-sdk-linux-x64@0.3.326':
+    optional: true
+
+  '@anthropic-ai/claude-agent-sdk-linux-x64@0.3.333':
     optional: true
 
   '@anthropic-ai/claude-agent-sdk-win32-arm64@0.3.326':
     optional: true
 
+  '@anthropic-ai/claude-agent-sdk-win32-arm64@0.3.333':
+    optional: true
+
   '@anthropic-ai/claude-agent-sdk-win32-x64@0.3.326':
+    optional: true
+
+  '@anthropic-ai/claude-agent-sdk-win32-x64@0.3.333':
     optional: true
 
   '@anthropic-ai/claude-agent-sdk@0.3.326(@anthropic-ai/sdk@0.104.2(zod@4.6.5))(@modelcontextprotocol/sdk@1.29.0(zod@4.6.5))(zod@4.6.5)':
@@ -9395,6 +9552,21 @@ snapshots:
       '@anthropic-ai/claude-agent-sdk-linux-x64-musl': 0.3.326
       '@anthropic-ai/claude-agent-sdk-win32-arm64': 0.3.326
       '@anthropic-ai/claude-agent-sdk-win32-x64': 0.3.326
+
+  '@anthropic-ai/claude-agent-sdk@0.3.333(@anthropic-ai/sdk@0.104.2(zod@4.6.5))(@modelcontextprotocol/sdk@1.30.1(zod@4.6.5))(zod@4.6.7)':
+    dependencies:
+      '@anthropic-ai/sdk': 0.104.2(zod@4.6.5)
+      '@modelcontextprotocol/sdk': 1.30.1(zod@4.6.5)
+      zod: 4.6.7
+    optionalDependencies:
+      '@anthropic-ai/claude-agent-sdk-darwin-arm64': 0.3.333
+      '@anthropic-ai/claude-agent-sdk-darwin-x64': 0.3.333
+      '@anthropic-ai/claude-agent-sdk-linux-arm64': 0.3.333
+      '@anthropic-ai/claude-agent-sdk-linux-arm64-musl': 0.3.333
+      '@anthropic-ai/claude-agent-sdk-linux-x64': 0.3.333
+      '@anthropic-ai/claude-agent-sdk-linux-x64-musl': 0.3.333
+      '@anthropic-ai/claude-agent-sdk-win32-arm64': 0.3.333
+      '@anthropic-ai/claude-agent-sdk-win32-x64': 0.3.333
 
   '@anthropic-ai/sdk@0.104.2(zod@4.6.5)':
     dependencies:
@@ -10676,6 +10848,13 @@ snapshots:
       - supports-color
 
   '@marijn/find-cluster-break@1.0.4': {}
+
+  '@mastra/acp@0.4.5(patch_hash=75407b16fc96307c7e6116f9f59d52cef3098877c36224f91c23019dcf134d0b)(@mastra/core@1.71.0(bufferutil@4.1.0)(express@5.2.1)(zod-to-json-schema@3.25.2(zod@4.6.5))(zod@4.6.5))(zod@4.6.5)':
+    dependencies:
+      '@agentclientprotocol/sdk': 0.21.1(zod@4.6.5)
+      '@mastra/core': 1.71.0(bufferutil@4.1.0)(express@5.2.1)(zod-to-json-schema@3.25.2(zod@4.6.5))(zod@4.6.5)
+    transitivePeerDependencies:
+      - zod
 
   '@mastra/agent-browser@0.5.5(@mastra/core@1.71.0(bufferutil@4.1.0)(express@5.2.1)(zod-to-json-schema@3.25.2(zod@4.6.5))(zod@4.6.5))(bufferutil@4.1.0)(zod@4.6.5)':
     dependencies:
@@ -13828,6 +14007,8 @@ snapshots:
   diff@8.0.3: {}
 
   diff@8.0.4: {}
+
+  diff@9.0.0: {}
 
   dijkstrajs@1.0.3: {}
 
