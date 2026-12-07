@@ -79,7 +79,9 @@ export async function verifyWorkingDirectory(f: { root: string; service: AppServ
     expect(JSON.parse(reply.content.match(/NATIVE_CWD_RESULT (.+)/)![1])).toEqual({ cwd })
     expect(run.backend?.sessionId).toBeTruthy(); sessions.push(run.backend!.sessionId!)
   }
-  expect(sessions[1]).toBe(sessions[0]); expect(sessions[2]).not.toBe(sessions[1])
+  if (agent.executionBackend?.kind === 'runtime-plugin') expect(new Set(sessions).size).toBe(3)
+  else expect(sessions[1]).toBe(sessions[0])
+  expect(sessions[2]).not.toBe(sessions[1])
   expect((await f.service.handle('snapshot', undefined) as Snapshot).approvals).toEqual([])
   const current = (await f.service.handle('snapshot', undefined) as Snapshot).agents.find(agent => agent.id === f.agent.id) as DigitalAgent
   expect(current.directoryGrants).toEqual(agent.directoryGrants)

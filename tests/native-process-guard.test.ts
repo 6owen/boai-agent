@@ -1,6 +1,6 @@
 /*
  * [INPUT]: Production native supervisor, directly migrated Rovai ownership ledger and isolated real OS children.
- * [OUTPUT]: Uses the production Paseo launcher and kills an actual parent to verify the orphan barrier.
+ * [OUTPUT]: Uses the production native process guard and kills an actual parent to verify the orphan barrier.
  * [OUTPUT]: Detached-child cancellation, parent loss, stale-owner recovery and unrelated-process isolation.
  * [POS]: Actual subprocess regression; no Agent fixture or model response substitutes for process exit.
  * [PROTOCOL]: Update Header and tests/.folder.md when changed.
@@ -12,7 +12,7 @@ import { tmpdir } from 'node:os'
 import { pathToFileURL } from 'node:url'
 import { join, resolve } from 'node:path'
 import { nativeProcessGuard, recoverNativeProcesses } from '../packages/runtime/src/adapters/native-process-guard'
-import { launchGuardedPaseoProcess } from '@boai/runtime-plugins/paseo-process'
+import { launchGuardedProcess } from '@boai/runtime-plugins/guarded-process'
 const cleanups: (()=>Promise<void>)[]=[]
 afterEach(async()=>{for(const cleanup of cleanups.splice(0).reverse())await cleanup()})
 const alive=(pid:number)=>{try{process.kill(pid,0);return true}catch{return false}}
@@ -25,13 +25,13 @@ describe.skipIf(process.platform!=='darwin')('Rovai native process ownership',()
   const input = { command: process.execPath, args: ['-e', program], node: true, env: { PATH: process.env.PATH }, cwd: root, guard: nativeProcessGuard(), ledger }
   if (supervisor) {
     const ownerPath = join(root, 'owner.mjs')
-    const module = pathToFileURL(resolve('packages/runtime-plugins/src/paseo-process.ts')).href
-    await writeFile(ownerPath, `import { launchGuardedPaseoProcess } from ${JSON.stringify(module)}
-      process.once('message', input => { launchGuardedPaseoProcess(input) })`)
+    const module = pathToFileURL(resolve('packages/runtime-plugins/src/guarded-process.ts')).href
+    await writeFile(ownerPath, `import { launchGuardedProcess } from ${JSON.stringify(module)}
+      process.once('message', input => { launchGuardedProcess(input) })`)
     guard = spawn(process.execPath, [ownerPath], { stdio: ['ignore', 'pipe', 'pipe', 'ipc'] })
     guard.send!(input)
   } else {
-    guard = launchGuardedPaseoProcess(input).child
+    guard = launchGuardedProcess(input).child
   }
   guard.stderr?.on('data',chunk=>{stderr+=chunk.toString()})
   // A deliberately SIGKILLed guard leaves children holding stdout; recovery must
@@ -45,7 +45,7 @@ describe.skipIf(process.platform!=='darwin')('Rovai native process ownership',()
   await expect.poll(()=>alive(f.pid),{timeout:3000,message:f.stderr}).toBe(false)
   expect((await readdir(f.ledger)).filter(file=>file.endsWith('.json'))).toEqual([])
  })
- it('cleans the native tree when the actual Paseo launcher parent dies',async()=>{
+ it('cleans the native tree when the actual native process guard parent dies',async()=>{
   const f=await setup(true);f.guard.kill('SIGKILL');await f.exited
   await expect.poll(()=>alive(f.pid),{timeout:3000,message:f.stderr}).toBe(false)
  })

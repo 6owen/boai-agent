@@ -24,12 +24,9 @@ async function fixture() {
   cleanup.push(() => rm(root, { recursive: true, force: true }))
   const store = new ProductStore(join(root, 'boai.sqlite')); await store.init(); cleanup.push(() => store.close())
   const bundle = join(root, 'bundle'); await mkdir(bundle)
-  const hostWorker = join(root, 'paseo-host', 'worker.mjs')
-  await mkdir(join(root, 'paseo-host'))
-  await writeFile(hostWorker, 'throw new Error("inventory must not run the worker")')
   const plugins = new RuntimePlugins(join(root, 'plugins'), bundle); await plugins.init()
   const profiles = new LaunchProfiles(store, plugins); await profiles.init()
-  return { root, store, bundle, hostWorker, plugins, profiles }
+  return { root, store, bundle, plugins, profiles }
 }
 
 it('reports the loaded application inputs rather than a later dist identity or caller mutation', async () => {
@@ -78,7 +75,6 @@ it('reports disabled installed package versions without acquiring a lease and re
   const catalog = await f.plugins.install(source, 0), registered = catalog.plugins.find(item => item.manifest.id === manifest.id)!
   const ref = { pluginId: manifest.id, providerId: 'pi', packageHash: registered.packageHash }
   await f.plugins.setEnabled(manifest.id, false, catalog.revision)
-  await rm(f.hostWorker)
   const original = f.plugins.snapshot(), saved = await readFile(join(f.root, 'plugins/registry.json'))
   const query = () => runtimeVersions(f.profiles, f.plugins, [])
   expect((await query()).plugins[0]).toMatchObject({ id: manifest.id, version: '3.2.1', source: 'verified-package', enabled: false, inUse: 0 })
@@ -95,8 +91,6 @@ it('checks bundled driver bytes too, without changing the original package lease
   await f.plugins.init()
   const row = f.plugins.snapshot().plugins[0], ref = { pluginId: row.manifest.id, providerId: 'pi', packageHash: row.packageHash }
   const lease = await f.plugins.acquire(ref); cleanup.push(() => lease.release())
-  await rm(f.hostWorker)
-  await expect(f.plugins.acquire(ref)).rejects.toThrow('缺少此组件')
   expect((await runtimeVersions(f.profiles, f.plugins, [])).plugins[0]).toMatchObject({ version: row.manifest.version, source: 'verified-package', inUse: 1 })
   await writeFile(join(f.bundle, 'pi.mjs'), '// modified')
   expect((await runtimeVersions(f.profiles, f.plugins, [])).plugins[0]).toMatchObject({ version: null, source: 'unknown', inUse: 1 })

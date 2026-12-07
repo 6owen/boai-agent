@@ -402,7 +402,6 @@ function connectRuntime(attached: AttachedRuntime | null) {
     let childPid: number | undefined
     // Only carry platform essentials into the worker. Model credentials arrive through the vault.
     const env = Object.fromEntries(Object.entries(process.env).filter(([key]) => /^(PATH|HOME|USER|SHELL|LANG|LC_.*|TMPDIR|TEMP|TMP|SystemRoot|APPDATA|LOCALAPPDATA|USERPROFILE)$/i.test(key)))
-    if (process.env.BOAI_CLAUDE_DRIVER === 'paseo') env.BOAI_CLAUDE_DRIVER = 'paseo'
     const child = attached ?? utilityProcess.fork(join(__dirname, '../runtime/worker.mjs'), [dataPath], {
       serviceName: 'BoAI Agent Runtime', stdio: 'pipe', env: { ...env, BOAI_NATIVE_PROCESS_GUARD: join(__dirname,'../native/boai-process-guard').replace('app.asar/','app.asar.unpacked/') },
     })

@@ -67,7 +67,7 @@ it.each(['arm64', 'x64'])('Mac %s package and candidate filters preserve runnabl
     expect(filter(join(root, 'node_modules/@scope/example/test'), directoryStat)).toBe(false)
     expect(filter(join(root, 'node_modules/example/docs'), directoryStat)).toBe(false)
     expect(filter(join(root, 'node_modules/sherpa-onnx-node'), directoryStat)).toBe(false)
-    for (const prefix of ['node_modules/', 'node_modules/@getpaseo/server/node_modules/']) {
+    for (const prefix of ['node_modules/']) {
       const sdk = prefix + '@anthropic-ai/claude-agent-sdk'
       expect(accepts(sdk + '/sdk.mjs')).toBe(true)
       expect(accepts(sdk + '/LICENSE.md')).toBe(true)

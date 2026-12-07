@@ -30,7 +30,7 @@ export async function toolServer(services: Pick<RuntimeServices, 'tool'>, tools:
       else if (frame.method === 'tools/list') result = { tools }
       else if (frame.method === 'ping') result = {}
       else if (frame.method === 'tools/call') {
-        if (requireClaudeToolId && (!turnId || requestTurn !== turnId)) throw new Error('Claude 工具调用没有活动轮次')
+        if (!turnId || requestTurn !== turnId) throw new Error('员工工具调用没有活动轮次')
         const { name, arguments: input } = frame.params ?? {}, tool = tools.find(item => item.name === name)
         if (!tool) throw new Error('Unknown host tool')
         const claudeToolId = frame.params?._meta?.['claudecode/toolUseId']
@@ -54,9 +54,9 @@ export async function toolServer(services: Pick<RuntimeServices, 'tool'>, tools:
     url: `http://127.0.0.1:${address.port}/${token}`,
     beginTurn(requestId: string) { turnId = requestId },
     endTurn() {
-      if (!requireClaudeToolId || !turnId) return
+      if (!turnId) return
       turnId = undefined
-      for (const id of calls.keys()) retiredIds.add(id)
+      if (requireClaudeToolId) for (const id of calls.keys()) retiredIds.add(id)
       calls.clear()
     },
     async drain() { await Promise.allSettled(active) },

@@ -9,9 +9,7 @@ import { join } from 'node:path'
 import { tmpdir } from 'node:os'
 import { afterEach, expect, test, vi } from 'vitest'
 import type { EngineContext } from '../packages/runtime/src/contracts'
-import { CodexClient } from '../packages/runtime/src/adapters/codex/client'
-import { runCodexConversation } from '../packages/runtime/src/adapters/codex/conversation'
-import { codexNativeSourceIdentity } from '../packages/runtime/src/adapters/codex/native-source'
+import { assertCodexNativeSource, prepareCodexNativeSource, codexNativeSourceIdentity } from '../packages/runtime/src/adapters/codex/native-source'
 import { codexProjectTrustTarget } from '../packages/runtime/src/adapters/codex/project-trust'
 
 const roots: string[] = []
@@ -28,15 +26,16 @@ async function fixture() {
   const calls: string[] = [], fingerprints: (string | undefined)[] = []
   const run = async (change: () => Promise<void>, options: { resume?: boolean; sandbox?: string; afterSession?: () => Promise<void> } = {}) => {
     context.nativeSourceFingerprint = await codexNativeSourceIdentity(context)
-    vi.spyOn(CodexClient, 'start').mockImplementation(async input => {
-      const client = {
-        request: async (method: string) => { calls.push(method); if (method.startsWith('thread/')) { await change(); return { thread: { id: 'thread-1' }, sandbox: { type: options.sandbox ?? 'workspaceWrite' } } }; return { turn: { id: 'turn-1' } } },
-        wait: async (done: Promise<void>) => { await input.onNotification?.('turn/completed', { threadId: 'thread-1', turn: { id: 'turn-1', status: 'completed' } }); await done },
-        drain: async () => {}, close: async () => {},
-      }
-      return { client } as unknown as Awaited<ReturnType<typeof CodexClient.start>>
-    })
-    await runCodexConversation(context, { instructions: '', prompt: 'first user message', images: [], tools: [], ...(options.resume ? { threadId: 'thread-1' } : {}), onSession: async (_, opened) => { fingerprints.push(opened?.preparedSourceFingerprint); await options.afterSession?.() }, onSubmitted: async () => {} })
+    const preparation = await prepareCodexNativeSource(context)
+    try {
+      calls.push(options.resume ? 'thread/resume' : 'thread/start')
+      await change()
+      const fingerprint = await preparation!.verify(!options.resume && options.sandbox !== 'readOnly')
+      fingerprints.push(fingerprint)
+      await options.afterSession?.()
+      await assertCodexNativeSource({ ...context, nativeSourceFingerprint: fingerprint })
+      calls.push('turn/start')
+    } finally { preparation?.dispose() }
   }
   return { root, config, cwd, project, path, original, trust, context, calls, fingerprints, run }
 }

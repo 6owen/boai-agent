@@ -1,5 +1,5 @@
 /*
- * [OUTPUT]: 聊天步骤投影按修订分页，动作摘要读取简单命令的程序名和 Paseo 的 filePath，工具详情按需读取。
+ * [OUTPUT]: 聊天步骤投影按修订分页，动作摘要读取简单命令的程序名和 工具参数 filePath，工具详情按需读取。
  * [OUTPUT]: 独立任务队列按任务和会话读取原派发；历史通知按文本记录身份与既有顺序关联。
  * [OUTPUT]: 日志清理可按主键读完整或指定 ID 集，不反序列化员工和回执正文。
  * [OUTPUT]: 启动恢复按清理日志排序，实时读取所属讨论和浏览器屏障，不展开无关会话。
@@ -324,7 +324,7 @@ export class ProductStore {
   queryChatExecutionEvidence(runId: string, afterRevision = 0): Promise<ExecutionEvidencePage> {
     return this.enqueue(async () => {
       // Keep tool arguments, results and diffs out of collapsed chat. The few
-      // display fields also occur under input.input in Paseo's tool detail.
+      // display fields also occur under input.input in stored tool details.
       const inputField = (field: 'file_path' | 'filePath' | 'skill' | 'query') => {
         const paths = ['input', 'input.input', 'arguments', 'arguments.input'].map(prefix => {
           const path = `'$.payload.item.${prefix}.${field}'`

@@ -38,6 +38,7 @@ test('Claude MCP retries retain their tool-use ID across RPC requests', async ()
 test('other runtime plugins retain the explicit or transport-derived ID', async () => {
   const tool = vi.fn(async () => ({ content: [] }))
   const bridge = await toolServer({ tool }, tools)
+  bridge.beginTurn('plugin-turn')
   try {
     expect((await call(bridge.url, 4, { arguments: {}, callId: 'pi-native' })).result).toBeDefined()
     expect((await call(bridge.url, 5, { arguments: {} })).result).toBeDefined()

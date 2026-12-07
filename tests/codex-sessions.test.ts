@@ -122,7 +122,7 @@ it.each([true, false])('checks the accepted session identity separately from its
 })
 
 if (runtime === 'claude') it.each(['new-message', 'same-message', 'missing-result', 'unknown-approval'] as const)(
-  'moves a legacy Claude shutdown failure to Paseo only for fresh input (%s)', async scenario => {
+  'moves a legacy Claude shutdown failure to the current ACP driver only for fresh input (%s)', async scenario => {
     const f = await fixture(), first = message('first', 1), blocked = message('blocked', 2), fresh = message('fresh', 3)
     const old = await f.sessions.begin(context([first]), 'old-profile')
     await f.sessions.update(old.session, { threadId: 'old-claude-thread', turnId: 'run-1', deliveryState: 'unknown' })

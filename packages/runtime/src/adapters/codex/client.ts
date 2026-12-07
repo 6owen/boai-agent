@@ -1,6 +1,4 @@
 /*
- * [OUTPUT]: 原生程序由 Paseo spawnProcess 启动并直接与所有权 guard 通信，关闭等待 guard 退出。
- * [OUTPUT]: 逐行解析采用 Paseo 的字节分帧；进程、原始 RPC 和受理回执归现有宿主。
  * [OUTPUT]: 本机协议与宿主命令复用进程组实际退出屏障，独立原生传输可单独装载。
  * [OUTPUT]: 原生握手接受已核准程序的实际版本变化；精确旧版本限制只留旧阶段入口，协议与文件身份仍核对。
  * [OUTPUT]: 诊断识别turn/steer请求，沿原超时/失联规则且不重发。
@@ -31,7 +29,7 @@ import { inspectProgram } from '../../modules/backends/program'
 import { CODEX_SUPPORTED_VERSIONS, codexStartupArgs } from './policy'
 import { assertNativeProcessGuard, nativeProcessGuard } from '../native-process-guard'
 import { join } from 'node:path'
-import { launchGuardedPaseoProcess } from '@boai/runtime-plugins/paseo-process'
+import { launchGuardedProcess } from '@boai/runtime-plugins/guarded-process'
 import type { codexGatewaySource } from './gateway-source'
 
 type JsonRecord = Record<string, unknown>
@@ -68,7 +66,7 @@ export interface CodexClientInput {
 }
 
 export class CodexClient {
-  private readonly native?: ReturnType<typeof launchGuardedPaseoProcess>
+  private readonly native?: ReturnType<typeof launchGuardedProcess>
   private readonly child: ChildProcessWithoutNullStreams
   private readonly stopped: Promise<void>
   private readonly failure: Promise<never>
@@ -94,7 +92,7 @@ export class CodexClient {
     // A server may fail while the caller is between requests; retain the failure without an unhandled rejection.
     void this.failure.catch(() => {})
     if (input.native) {
-      this.native = launchGuardedPaseoProcess({ command, args, env, cwd: input.cwd, node: input.profile.runtime === 'node',
+      this.native = launchGuardedProcess({ command, args, env, cwd: input.cwd, node: input.profile.runtime === 'node',
         guard: nativeProcessGuard(), ledger: join(input.privateHome ?? input.cwd, 'owned-processes') })
     }
     this.child = this.native?.child ?? spawn(command, args, { cwd: input.cwd, env, shell: false, detached: true, stdio: ['pipe', 'pipe', 'pipe'] })

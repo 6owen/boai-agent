@@ -411,13 +411,6 @@ export function AppShell() {
   }, [route.page, detailOpen, detailTabs.activeKey, animateDetail])
   const panelRef = useRef(panel); panelRef.current = panel
   const conversation = snapshot.conversations.find(c => c.id === selectedId)
-  const chatEmployee = route.employeeChatDraft?.employeeId ?? (conversation?.kind === 'direct' ? conversation.agentIds[0] : undefined)
-  const claudeChat = route.page === 'conversations' && !route.coreDraft && snapshot.agents.some(agent =>
-    agent.id === chatEmployee && agent.active && agent.executionBackend?.kind === 'claude-local') ? chatEmployee : undefined
-  const existingChatId = route.employeeChatDraft ? undefined : conversation?.id
-  useEffect(() => {
-    if (api && claudeChat) void api.request('prepareClaudeChat', { employeeId: claudeChat, conversationId: existingChatId }).catch(() => {})
-  }, [api, claudeChat, existingChatId, route.employeeChatDraft?.role])
   const relocatedCanvas = canvasLocation && allDetailTabs.find(tab => tab.key === canvasLocation.key)?.target
   const canvasCentered = canvasEnabled && canvasLocation?.placement === 'center' && relocatedCanvas?.type === 'canvas' && relocatedCanvas.conversationId === selectedId && route.page === 'conversations'
   const currentDetail = detail?.conversation.id === selectedId ? detail : null

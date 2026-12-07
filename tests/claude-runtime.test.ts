@@ -1,5 +1,5 @@
 /*
- * [OUTPUT]: 旧监督与 Paseo 原生启动共用真实宿主意外退出回归。
+ * [OUTPUT]: 旧监督与 员工原生启动共用真实宿主意外退出回归。
  * [OUTPUT]: 两流真实UTF8字节与每轮重置、原合计/单行门禁及整组退出；进入内容分支仅计固定桶，私有哨兵不进入诊断、排队行不计桶，旧缺省仍未知。
  * [OUTPUT]: API重试401/403必须在下一外部动作前停止实际进程且只显示固定错误；429等瞬时状态保持原流程，不传播私有错误正文。
  * [OUTPUT]: 私有disabled沿实际合成上游核对原模型/来源/格式器、未完成格式器精确tool_choice和单次请求，公开/媒体/其他模型/混合effort在启动前拒绝；不以CLI关闭设置替代实际报文。
@@ -156,7 +156,7 @@ it('sends explicit disabled to the actual upstream private request without chang
  expect(requests[0].key).toBe('synthetic-key')
 })
 
-it.each(['legacy', 'paseo'])('terminates a silent CLI and its closed-pipe descendant on %s owner death', async transport => {
+it.each(['legacy', 'guarded'])('terminates a silent CLI and its closed-pipe descendant on %s owner death', async transport => {
   const { input } = await setup(), bundle = join(input.cwd, 'owner.mjs')
   await build({ entryPoints: [resolve('tests/fixtures/claude-owner.ts')], outfile: bundle, bundle: true, platform: 'node', format: 'esm', target: 'node22' })
   const owner = spawn(process.execPath, [bundle, input.program.executable, input.cwd, transport], { stdio: 'ignore' })

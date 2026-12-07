@@ -50,8 +50,7 @@ function finish(res: ServerResponse, stopReason: 'tool_use' | 'end_turn') {
   res.end()
 }
 
-it.skipIf(!executable).each(['paseo', 'mastra-acp'])('%s exposes unfinished tool and chat replies and persists one final answer', async driver => {
-  vi.stubEnv('BOAI_CLAUDE_DRIVER', driver)
+it.skipIf(!executable)('Mastra ACP exposes unfinished tool and chat replies and persists one final answer', async () => {
   const root = await realpath(await mkdtemp(join(tmpdir(), 'boai-claude-stream-')))
   const config = join(root, 'claude-config'), project = join(root, 'project'), file = join(project, 'sample.txt')
   const fileValue = 'owned-fixture-file-' + randomUUID()
@@ -76,7 +75,7 @@ it.skipIf(!executable).each(['paseo', 'mastra-acp'])('%s exposes unfinished tool
         return
       }
       const lastInput = body.messages.at(-1)?.content
-      if (driver === 'mastra-acp' && taskRequests >= 3) {
+      if (taskRequests >= 3) {
         const serialized = JSON.stringify(lastInput)
         const path = /[\w./-]+\/material-inputs\/[a-f0-9]+\.png/.exec(serialized)?.[0]
         const result = Array.isArray(lastInput) && [...lastInput].reverse().find((part: { type: string }) => part.type === 'tool_result')
@@ -150,9 +149,8 @@ it.skipIf(!executable).each(['paseo', 'mastra-acp'])('%s exposes unfinished tool
     const profile = await service.handle('saveLaunchProfile', draft) as LaunchProfile
     const agent = await service.handle('saveAgent', { name: 'Claude', role: '测试', instructions: 'Follow the current user request.',
       color: '#00AABB', connectionId: '', modelId: '', skillIds: [], knowledgeIds: [], allowCommands: true, active: true,
-      executionBackend: { kind: 'claude-local', profileId: profile.id }, executionPermission: driver === 'mastra-acp' ? 'ask' : 'full-access', defaultProjectDirectory: project }) as DigitalAgent
+      executionBackend: { kind: 'claude-local', profileId: profile.id }, executionPermission: 'ask', defaultProjectDirectory: project }) as DigitalAgent
     const chat = await service.handle('createConversation', { kind: 'direct', title: 'Claude', agentIds: [agent.id] }) as Conversation
-    await service.handle('prepareClaudeChat', { employeeId: agent.id, conversationId: chat.id })
     expect(taskRequests).toBe(0)
     const send = (content: string) => service!.handle('sendMessage', { conversationId: chat.id, content, mentionIds: [], requestId: randomUUID() }) as Promise<Message>
     const sent = await send('Read sample.txt and tell me what it contains.')
@@ -185,15 +183,14 @@ it.skipIf(!executable).each(['paseo', 'mastra-acp'])('%s exposes unfinished tool
     await expect.poll(() => taskRequests, { timeout: 30000 }).toBe(3)
     const plainRunId = (await currentRun(plain)).id
     await expect.poll(async () => (await currentRun(plain)).backend?.sessionInputSubmitted, { timeout: 7000 }).toBe(true)
-    if (driver === 'paseo') expect((await currentRun(plain)).backend?.inputAccepted).not.toBe(true)
     expect(await publicBlocks(plainRunId)).toEqual([])
     await expect.poll(async () => (await view()).thinkingRunIds, { interval: 40, timeout: 3000 }).toContain(plainRunId)
     const earlyReasoning = async () => (await evidence(plainRunId)).filter(row => row.eventType === 'agent.reasoning.block')
-    if (driver === 'mastra-acp') {
+    {
       // ACP publishes the actual thought delta while the model still holds the block open.
       await expect.poll(earlyReasoning).toMatchObject([{payload:{text:'Synthetic phase for the test.'}}])
       expect((await currentRun(plain)).backend?.inputAccepted).toBe(true)
-    } else expect(await earlyReasoning()).toEqual([])
+    }
     const releasedAt = Date.now()
     beforePlainOutput.release()
     await expect.poll(() => publicBlocks(plainRunId), { interval: 40, timeout: 7000 }).toMatchObject([{ text: plainPrefix }])
@@ -209,7 +206,7 @@ it.skipIf(!executable).each(['paseo', 'mastra-acp'])('%s exposes unfinished tool
     expect(plainCompleted.runs.find(run => run.id === plainRunId)?.hasPublicExecutionSteps).toBe(false)
     expect(plainCompleted.messages.filter(message => message.runId === plainRunId && message.senderType === 'agent').map(message => message.content)).toEqual([plainReply])
 
-    if (driver === 'mastra-acp') {
+    {
       const path = join(root, 'image.png')
       await writeFile(path, Buffer.from(image, 'base64'))
       const material = await service.handle('prepareMaterial', { conversationId: chat.id, path, requestId: randomUUID() }) as ConversationMaterial

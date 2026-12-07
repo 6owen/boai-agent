@@ -1,6 +1,5 @@
 # [OUTPUT]: Mastra ACP 和 Claude ACP 连接器使用上游发布包。
 # [INPUT]: BOAI pnpm workspace与Lody固定diff依赖及补丁。
-# [OUTPUT]: Paseo ACP 仅注册 BOAI 员工审批和通知，宿主文件与终端能力拒绝。私有 worker 可核对活动原生会话。固定 skills CLI 名称清点补丁。Electron/CLI/设计站与shared/runtime/transport/插件/UI工作区；保留原构建白名单和固定补丁。
 # [POS]: 仓库依赖配置。
 # [PROTOCOL]: 一旦本文件变化，必须同步更新Header，并上浮检查所属目录.folder.md。
 packages:
@@ -12,12 +11,13 @@ onlyBuiltDependencies:
   - esbuild
 
 patchedDependencies:
-  '@getpaseo/server@0.18.2': packages/runtime-plugins/paseo-server.patch
   skills@1.9.0: apps/electron/src/main/skills@1.9.0.patch
   '@pierre/diffs@1.0.10': apps/electron/src/renderer/components/common/lody/pierre-diffs-host.patch
   'react-aria@3.53.1': apps/electron/src/renderer/components/ui/react-aria@3.53.1.patch
 
 overrides:
+  # BOAI always supplies the verified local Codex executable through CODEX_PATH.
+  '@agentclientprotocol/codex-acp>@openai/codex': '-'
   'extract-zip>yauzl': 3.4.0
   '@extend-ai/react-docx>@tanstack/react-virtual': 3.13.23
   '@extend-ai/react-xlsx>@tanstack/react-virtual': 3.13.23

@@ -6,17 +6,15 @@
  * [POS]: Claude 员工引擎持有话题的活原生会话，员工变更、话题关闭或宿主退出时释放。
  * [PROTOCOL]: 一旦本文件变化，必须同步更新Header，并上浮检查所属目录.folder.md。
  */
-import { runtimeBundleRoot } from '../../modules/backends/runtime-plugins'
-import { ClaudeLiveTopics } from './live-topics'
 import { claudeNativeSourceIdentity } from './native-source'
 import type { EngineContext } from '../../contracts'
 import type { ProductStore } from '../storage/product-store'
 import { NativeConversationEngine, type NativeConversationInput } from '../native-conversation'
-import { runPaseoClaudeConversation } from './paseo-conversation'
+import { runEmployeeAcp } from '../mastra/employee-acp'
+import { AcpLiveTopics } from '../mastra/live-topics'
 export const CLAUDE_EMPLOYEE_POLICY_VERSION = 12
 export class ClaudeEmployeeEngine extends NativeConversationEngine {
-  private readonly topics = new ClaudeLiveTopics()
-  prepare(employeeId: string, conversationId?: string) { this.topics.prepare(employeeId, conversationId, runtimeBundleRoot()) }
+  private readonly topics = new AcpLiveTopics()
   close() { return this.topics.close() }
   closeEmployee(id: string, conversationId?: string) { return this.topics.closeEmployee(id, conversationId) }
   closeConversation(id: string) { return this.topics.closeConversation(id) }
@@ -26,5 +24,5 @@ export class ClaudeEmployeeEngine extends NativeConversationEngine {
     if (context.assertNativeCapabilities) throw new Error('Claude 员工驱动尚未提供技能包和 MCP 的同进程归属清单，无法核验已绑定的原生能力包')
     if (!context.connection && context.runtimeProfile && context.runtimeDirectory) return claudeNativeSourceIdentity(context)
   }
-  protected conversation(context: EngineContext, input: NativeConversationInput) { return runPaseoClaudeConversation(context, input, this.topics) }
+  protected conversation(context: EngineContext, input: NativeConversationInput) { return runEmployeeAcp(context, input, this.topics, 'claude') }
 }

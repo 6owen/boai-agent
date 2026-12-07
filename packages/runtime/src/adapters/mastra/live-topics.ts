@@ -1,21 +1,15 @@
-/*
- * [INPUT]: An employee topic, its durable resume reference, launch configuration and current turn.
- * [OUTPUT]: Successive submissions to the same native agent with only the active turn's BOAI services.
- * [POS]: ClaudeEmployeeEngine owns the live handles. Each driver owns its CLI and turn loop.
- */
-import { createMastraClaudeDriver } from './mastra-acp'
-import { ClaudeWorkerStandby, createPaseoSessionDriver, type PaseoSessionOptions } from '@boai/runtime-plugins/paseo'
+import { createMastraAcpDriver, type AcpDriverOptions } from '@boai/runtime-plugins/mastra-acp'
 import type { RuntimeProvider, RuntimeServices, RuntimeSessionInput } from '@boai/runtime-plugin-sdk'
 
-// Each idle topic retains an entire native CLI and daemon. Eviction preserves its durable resume reference.
+// Each idle topic retains an entire native ACP subprocess. Eviction preserves its durable resume reference.
 const MAX_IDLE_TOPICS = 4
 
-type Driver = ReturnType<typeof createPaseoSessionDriver> | ReturnType<typeof createMastraClaudeDriver>
+type Driver = ReturnType<typeof createMastraAcpDriver>
 type Opened = Awaited<ReturnType<RuntimeProvider['openSession']>>
 type Answer = Awaited<ReturnType<Driver['submit']>>
 type Turn = { services: RuntimeServices; abort(reason: unknown): void }
 type TopicRequest = {
-  employeeId: string; conversationId: string; signature: string; options: PaseoSessionOptions; mastra?: boolean
+  employeeId: string; conversationId: string; signature: string; options: AcpDriverOptions
   input: RuntimeSessionInput & { ephemeral?: boolean }; retain: boolean
 }
 
@@ -26,15 +20,14 @@ class LiveTopic {
   turn?: Turn
   private closing?: Promise<void>
   constructor(readonly employeeId: string, readonly conversationId: string, readonly signature: string,
-    launch: RuntimeServices['launch'], options: PaseoSessionOptions, mastra: boolean) {
+    launch: RuntimeServices['launch'], options: AcpDriverOptions) {
     const active = () => {
       this.controller.signal.throwIfAborted()
-      if (!this.turn) throw new Error('Claude 话题当前没有活动运行')
+      if (!this.turn) throw new Error('ACP 话题当前没有活动运行')
       this.turn.services.signal.throwIfAborted()
       return this.turn.services
     }
-    const driver = mastra ? createMastraClaudeDriver : createPaseoSessionDriver
-    this.driver = driver({
+    this.driver = createMastraAcpDriver({
       launch, signal: this.controller.signal,
       emit: event => active().emit(event),
       tool: async (...args) => active().tool(...args),
@@ -43,7 +36,7 @@ class LiveTopic {
   }
   close() {
     if (!this.closing) {
-      this.controller.abort(new Error('Claude 话题已关闭'))
+      this.controller.abort(new Error('ACP 话题已关闭'))
       this.turn?.abort(this.controller.signal.reason)
       this.closing = this.driver.closeSession()
     }
@@ -51,29 +44,21 @@ class LiveTopic {
   }
 }
 
-export class ClaudeLiveTopics {
+export class AcpLiveTopics {
   private readonly topics = new Map<string, LiveTopic>()
   private closed = false
-  private standby?: ClaudeWorkerStandby
-
-  prepare(employeeId: string, conversationId: string | undefined, bundle: string) {
-    if (process.env.BOAI_CLAUDE_DRIVER !== 'paseo' || this.closed || (conversationId && this.topics.has(JSON.stringify([employeeId, conversationId])))) return
-    this.standby ??= new ClaudeWorkerStandby()
-    this.standby.prepare(bundle)
-  }
+  hasReference(reference: string) { return [...this.topics.values()].some(topic => topic.opened?.resumeRef === reference && topic.driver.readyToReuse()) }
 
   async use(request: TopicRequest, turn: Turn, run: (driver: Driver, session: Opened) => Promise<Answer>) {
-    if (this.closed) throw new Error('Claude 员工引擎已关闭')
+    if (this.closed) throw new Error('ACP 员工引擎已关闭')
     turn.services.signal.throwIfAborted()
     const { employeeId, conversationId, signature, options, input, retain } = request
     const key = input.ephemeral ? crypto.randomUUID() : JSON.stringify([employeeId, conversationId])
     const previous = this.topics.get(key)
-    if (previous?.turn) throw new Error('Claude 原话题仍有活动运行')
+    if (previous?.turn) throw new Error('ACP 原话题仍有活动运行')
     const reuse = previous && input.resumeRef && previous.opened?.resumeRef === input.resumeRef
       && previous.signature === signature && !previous.controller.signal.aborted && previous.driver.readyToReuse()
-    const mastra = request.mastra === true
-    const createTopic = () => new LiveTopic(employeeId, conversationId, signature, turn.services.launch, retain ? { ...options, standby: this.standby } : options, mastra)
-    let topic = reuse ? previous : createTopic()
+    const topic = reuse ? previous : new LiveTopic(employeeId, conversationId, signature, turn.services.launch, options)
     // Reserve synchronously so concurrent cold starts cannot open two providers for a topic.
     this.topics.set(key, topic)
     topic.turn = turn
@@ -83,20 +68,6 @@ export class ClaudeLiveTopics {
     try {
       if (previous && previous !== topic) await previous.close()
       topic.controller.signal.throwIfAborted()
-      if (topic.opened && 'updateCliEnvironment' in topic.driver) {
-        try { await topic.driver.updateCliEnvironment(options.env ?? {}) }
-        catch {
-          // The idle provider may have lost its live Query. No user input has been sent yet.
-          topic.controller.signal.throwIfAborted()
-          const stale = topic
-          stale.turn = undefined
-          topic = createTopic()
-          topic.turn = turn
-          this.topics.set(key, topic)
-          await stale.close()
-          topic.controller.signal.throwIfAborted()
-        }
-      }
       topic.opened ??= await topic.driver.openSession(input)
       const answer = await run(topic.driver, topic.opened)
       await topic.driver.finishTurn?.()
@@ -131,5 +102,5 @@ export class ClaudeLiveTopics {
   closeEmployee(id: string, conversationId?: string) {
     return this.closeMatching(topic => topic.employeeId === id && (!conversationId || topic.conversationId === conversationId))
   }
-  close() { this.closed = true; this.standby?.close(); return this.closeMatching(() => true) }
+  close() { this.closed = true; return this.closeMatching(() => true) }
 }

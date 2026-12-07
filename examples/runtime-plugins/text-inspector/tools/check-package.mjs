@@ -51,7 +51,7 @@ export async function checkPackage(directory, options = {}) {
   for (const name of ['runtimeApiVersion', 'createRuntime']) if (!names.has(name)) throw new Error(`插件入口缺少导出: ${name}`)
   const digest = createHash('sha256')
   for (const entry of entries) digest.update(entry.name).update('\0').update(createHash('sha256').update(entry.content).digest('hex')).update('\0')
-  return { id: manifest.id, version: manifest.version, runtimeApiVersion: contribution.runtimeApiVersion, ...(contribution.driver.requiresHost ? { requiresHost: contribution.driver.requiresHost } : {}), files: entries.length, bytes, packageHash: digest.digest('hex'), runtimeLoaded: false }
+  return { id: manifest.id, version: manifest.version, runtimeApiVersion: contribution.runtimeApiVersion, files: entries.length, bytes, packageHash: digest.digest('hex'), runtimeLoaded: false }
 }
 
 if (process.argv[1] && pathToFileURL(resolve(process.argv[1])).href === import.meta.url) {

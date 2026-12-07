@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 /*
  * [INPUT]: Isolated Pi RPC or ACP stdio requests; ACP separates instructions and JSON without relying on JSON key order.
- * [OUTPUT]: Native lifecycle and tool side effects, Pi session JSONL and Paseo read-only history queries.
+ * [OUTPUT]: Native lifecycle and tool side effects, Pi session JSONL.
  * [POS]: Runtime plugin protocol fixture shared by module and Electron tests.
  * [PROTOCOL]: Update fixtures/.folder.md with behavior changes.
  */
@@ -35,7 +35,8 @@ async function tool(name, input, callId = randomUUID()) {
  if(value.error || value.result.isError)throw Error(JSON.stringify(value));return JSON.parse(value.result.content[0].text)
 }
 async function prompt(frame, input) {
- const source = pi ? input : input[0].text.slice(input[0].text.lastIndexOf('\n\n') + 2)
+ const textInput = pi ? input : input[0].text
+ const source = textInput.slice(textInput.lastIndexOf('\n\n{') < 0 ? 0 : textInput.lastIndexOf('\n\n{') + 2)
  const data = JSON.parse(source), content = data.messages.map(message=>message.content).join('\n')
  await appendFile(join(process.cwd(),'plugin-submissions.jsonl'),JSON.stringify({sessionId:session.id,input:data})+'\n')
  session.messages.push(content);await saveSession()
@@ -64,17 +65,13 @@ async function prompt(frame, input) {
 async function handle(frame){
  if(callbacks.has(frame.id)){callbacks.get(frame.id)(frame);callbacks.delete(frame.id);return}
  if(pi){
-  if(frame.type==='get_state')return send({type:'response',id:frame.id,command:frame.type,success:true,data:{sessionId:session.id,sessionFile:sessionPath,messageCount:session.messages.length,isStreaming:running,pendingMessageCount:0}})
+  if(frame.type==='get_state')return send({type:'response',id:frame.id,command:frame.type,success:true,data:{thinkingLevel:'off',model:{provider:'test',id:'fixture'},sessionId:session.id,sessionFile:sessionPath,messageCount:session.messages.length,isStreaming:running,pendingMessageCount:0}})
+  if(frame.type==='get_available_thinking_levels')return send({type:'response',id:frame.id,command:frame.type,success:true,data:{levels:['off','low','medium','high']}})
   if(frame.type==='get_commands'||frame.type==='get_available_models'){
-   const data=frame.type==='get_commands'?{commands:[]}:{models:[]}
+   const data=frame.type==='get_commands'?{commands:[]}:{models:[{id:'fixture',name:'Fixture',provider:'test',reasoning:false,input:['text']}]}
    return send({type:'response',id:frame.id,command:frame.type,success:true,data})
   }
-  if(frame.type==='prompt' && frame.message.startsWith('/paseo_capture_entries ')) {
-   const {requestId} = JSON.parse(Buffer.from(frame.message.split(' ')[1], 'base64url').toString())
-   const treeEntries = session.messages.map((text,index)=>({id:String(index+1),text}))
-   send({type:'extension_ui_request',id:randomUUID(),method:'notify',message:'PASEO_ENTRY_CAPTURE '+JSON.stringify({requestId,treeEntries})})
-   return send({type:'response',id:frame.id,command:frame.type,success:true,data:{agentInvoked:false}})
-  }
+
   if(frame.type==='prompt')return prompt(frame,frame.message)
   if(frame.type==='follow_up'||frame.type==='steer'||frame.type==='clear_queue'||frame.type==='abort')
    await appendFile(join(process.cwd(),'plugin-input-controls.jsonl'),JSON.stringify({command:frame.type,message:frame.message,sessionId:session.id})+'\n')
@@ -84,7 +81,7 @@ async function handle(frame){
  if(!frame.method)return
  const reply=result=>send({jsonrpc:'2.0',id:frame.id,result})
  if(frame.method==='initialize')return reply({protocolVersion:1,agentInfo:{name:'ACP fixture',version:'1.0.0'},agentCapabilities:{loadSession:true,promptCapabilities:{image:true},mcpCapabilities:{http:true}}})
- if(frame.method==='session/new'||frame.method==='session/load'){if(frame.method==='session/load')session.id=frame.params.sessionId;bridge=frame.params.mcpServers[0]?.url;return reply({sessionId:session.id})}
+ if(frame.method==='session/new'||frame.method==='session/load'){if(frame.method==='session/load')session.id=frame.params.sessionId;else session={id:randomUUID(),messages:[]};bridge=frame.params.mcpServers[0]?.url;return reply({sessionId:session.id})}
  if(frame.method==='session/prompt')return prompt(frame,frame.params.prompt)
  if(frame.method==='session/cancel'){running=false;return}
  return reply({})

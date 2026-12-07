@@ -10,25 +10,10 @@
       "development": "./src/tool-server.ts",
       "default": "./src/tool-server.ts"
     },
-    "./paseo-host-path": {
-      "types": "./src/paseo-host-path.ts",
-      "development": "./src/paseo-host-path.ts",
-      "default": "./src/paseo-host-path.ts"
-    },
     "./provider-lines": {
       "types": "./src/provider-line-reader.ts",
       "development": "./src/provider-line-reader.ts",
       "default": "./src/provider-line-reader.ts"
-    },
-    "./paseo": {
-      "types": "./src/paseo.ts",
-      "development": "./src/paseo.ts",
-      "default": "./src/paseo.ts"
-    },
-    "./paseo-process": {
-      "types": "./src/paseo-process.ts",
-      "development": "./src/paseo-process.ts",
-      "default": "./src/paseo-process.ts"
     },
     "./pi": {
       "types": "./src/pi.ts",
@@ -45,16 +30,25 @@
       "development": "./src/acp.ts",
       "default": "./src/acp.ts"
     },
-    "./package.json": "./package.json"
+    "./package.json": "./package.json",
+    "./mastra-acp": {
+      "types": "./src/mastra-acp.ts",
+      "development": "./src/mastra-acp.ts",
+      "default": "./src/mastra-acp.ts"
+    },
+    "./guarded-process": {
+      "types": "./src/guarded-process.ts",
+      "development": "./src/guarded-process.ts",
+      "default": "./src/guarded-process.ts"
+    }
   },
   "dependencies": {
     "@agentclientprotocol/sdk": "1.5.0",
     "@boai/runtime-plugin-sdk": "workspace:*",
     "@boai/shared": "workspace:*",
-    "@getpaseo/client": "0.18.2",
-    "@getpaseo/server": "0.18.2"
-  },
-  "devDependencies": {
-    "@getpaseo/plugin": "0.18.2"
+    "@agentclientprotocol/codex-acp": "1.6.0",
+    "pi-acp": "0.0.35",
+    "@mastra/acp": "0.4.5",
+    "@agentclientprotocol/claude-agent-acp": "0.115.0"
   }
 }
