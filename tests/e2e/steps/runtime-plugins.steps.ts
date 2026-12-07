@@ -14,13 +14,13 @@ import { test } from '../support/test'
 import type { Desktop } from '../support/desktop'
 const { Given, When, Then } = createBdd(test)
 async function settings(runtime: Desktop, name: string) {
- await runtime.page.getByRole('button',{name:'我的菜单',exact:true}).click();await runtime.page.getByRole('menuitem',{name:'设置',exact:true}).click();await runtime.page.getByRole('button',{name,exact:true}).click()
+ await runtime.page.getByRole('button',{name:'我的菜单',exact:true}).click();await runtime.page.getByRole('menuitem',{name:'其他配置',exact:true}).click();await runtime.page.getByRole('menuitem',{name,exact:true}).click()
 }
 Given('插件桌面中已安装隔离的Pi程序',async({runtime})=>{
  const bin=join(runtime.root,'bin');await mkdir(bin)
  await copyFile(resolve('tests/fixtures/plugin-native.mjs'),join(bin,'pi'));await chmod(join(bin,'pi'),0o700);await copyFile(resolve('tests/fixtures/native-business.mjs'),join(bin,'native-business.mjs'))
  const old=process.env.PATH;process.env.PATH=bin+delimiter+old;runtime.defer(()=>{process.env.PATH=old;return Promise.resolve()})
- await runtime.start();await settings(runtime,'模型连接')
+ await runtime.start();await settings(runtime,'本机 Agent')
  await expect(runtime.page.getByRole('button',{name:'扫描本机 Agent',exact:true})).toBeVisible()
 })
 When('用户扫描并测试保存Pi连接',async({runtime})=>{

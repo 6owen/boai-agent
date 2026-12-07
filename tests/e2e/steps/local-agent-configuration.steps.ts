@@ -204,19 +204,20 @@ Then('原员工正常更换独立本机配置并切回后只执行明确新交�
     const originalAgent = await agent()
     await runtime.page.getByRole('button', { name: '我的菜单', exact: true }).click()
     await runtime.page.getByRole('menuitem', { name: '其他配置', exact: true }).click()
-    await runtime.page.getByRole('menuitem', { name: '模型连接', exact: true }).click()
-    await runtime.page.getByRole('button', { name: '扫描本机 Agent', exact: true }).click()
-    await runtime.page.getByRole('button', { name: kind === 'codex-local' ? '本机 Codex 使用已安装的 Codex 和本机登录，支持连续聊天' : '本机 Claude 使用已安装程序，在员工设置中选择模型 API', exact: true }).click()
+    await runtime.page.getByRole('menuitem', { name: '本机 Agent', exact: true }).click()
+    await runtime.page.getByRole('button', { name: '手动添加', exact: true }).click()
     const dialog = runtime.page.getByRole('dialog', { name: '手动添加 Agent', exact: true }), name = kind === 'codex-local' ? '本场正常换绑Codex配置' : '本场正常换绑Claude配置'
     await dialog.getByRole('textbox', { name: 'Agent 名称', exact: true }).fill(name)
     await dialog.getByRole('textbox', { name: '启动命令', exact: true }).fill(original.executable)
+    await dialog.getByRole('button', { name: '高级设置', exact: true }).click()
+    await dialog.getByRole('combobox', { name: '接入协议' }).click()
+    await runtime.page.getByRole('option', { name: kind === 'codex-local' ? 'Codex 原生程序' : 'Claude 原生程序', exact: true }).click()
     if (kind === 'codex-local' && !real) {
-      await dialog.getByRole('button', { name: '高级设置', exact: true }).click()
       await dialog.getByRole('checkbox', { name: '使用本机已有配置', exact: true }).uncheck()
     }
     await dialog.getByRole('checkbox', { name: '允许此 Agent 在本机运行', exact: true }).check()
     await dialog.getByRole('button', { name: '测试', exact: true }).click()
-    await expect(dialog.getByRole('status')).toContainText(kind === 'codex-local' ? '测试成功' : '程序已核对', { timeout: 30000 })
+    await expect(runtime.page.locator('[data-sonner-toaster]')).toContainText(kind === 'codex-local' ? '测试成功' : '程序已核对', { timeout: 30000 })
     await runtime.reviewNativeCheckpoint('正常换绑目标配置在原设置实际核对')
     await dialog.getByRole('button', { name: '保存', exact: true }).click(); await expect(dialog).toBeHidden()
     const all = await profiles(), target = all.find(value => value.name === name)!

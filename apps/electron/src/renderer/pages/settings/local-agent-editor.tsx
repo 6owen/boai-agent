@@ -1,4 +1,5 @@
 /*
+ * [OUTPUT]: 手动输入命令时，登录目录加载随已识别的协议显示。
  * [OUTPUT]: 运行时插件安装/更新/启停/卸载与当前租约状态；本机扫描及动态配置/测试/保存接入。
  * [OUTPUT]: 2026-10-11 第13组原生员工与Rovai执行过程接线，沿用BOAI视觉组件；消息流程卡片退役，输入框工具栏保持。
  * [OUTPUT]: 本机运行许可归入高级设置并默认勾选；折叠箭头仅使用共享展开旋转，收起向右、展开向下。
@@ -90,7 +91,7 @@ export function LocalAgentEditor({ api, initial, onBack, onSaved, onWorking, lea
         <Button type="submit" aria-busy={operation === 'save'} disabled={working || !form.acknowledged}>{operation === 'save' && <LoaderCircle className="spinner" />}保存</Button>
       </div>
     </>}>
-    {leading}
+    {protocol !== 'claude-cli' && leading}
     <ConnectionSettingRow label="Agent 名称" htmlFor={`${fieldId}-name`} icon={<Pencil />}><Input id={`${fieldId}-name`} autoFocus required maxLength={100} value={form.name} onChange={event => set('name', event.target.value)} placeholder="为这个 Agent 起个名字" /></ConnectionSettingRow>
     {showCommand && commandFields}
     <Collapsible open={advanced} onOpenChange={setAdvanced}>

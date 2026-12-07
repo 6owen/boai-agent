@@ -1,4 +1,5 @@
 /*
+ * [OUTPUT]: 本机连接测试和执行按 ACP 错误码识别登录状态，兼容 Mastra 内部的 SDK 实例。
  * [OUTPUT]: 聊天步骤沿原运行权限读取公开证据摘要与变更游标。
  * [OUTPUT]: Claude 的工具和独立正文块标记在原运行上，供历史聊天按需读取同一执行时间线。
  * [OUTPUT]: Claude 话题热会话在话题清理、员工撤权及宿主退出时释放。
@@ -519,6 +520,11 @@ const terminal = new Set(['completed', 'failed', 'cancelled', 'interrupted'])
 const now = () => new Date().toISOString()
 const clone = <T>(value: T): T => structuredClone(value)
 const record = (collection: string, value: { id: string }): StoredRecord => ({ collection, id: value.id, value })
+// Mastra and the host may resolve different copies of the ACP SDK.
+function isAcpAuthRequired(error: unknown) {
+  return error instanceof Error && 'code' in error && error.code === RequestError.authRequired().code
+}
+
 const fail = (message: string): never => { throw new Error(message) }
 
 export class AppService {
@@ -1692,7 +1698,7 @@ export class AppService {
           : await runAcp({profile,cwd:directory,privateHome:join(directory,'home'),signal:controller.signal,approve:async()=>false,onTool:async()=>{}})
         return await this.serialize(async()=>{if(this.closing||this.backingUp)fail('服务正在退出或备份，请重新测试');this.profiles.recordDraftVerification(profile,result.verified);return result.verified})
       } catch(error) {
-        if(error instanceof RequestError&&error.code===RequestError.authRequired().code)throw new Error('外部程序需要登录，请在程序自身完成认证后重新测试。')
+        if(isAcpAuthRequired(error))throw new Error('外部程序需要登录，请在程序自身完成认证后重新测试。')
         throw error
       } finally { try { await rm(directory,{recursive:true,force:true}) } finally { this.externalTests.delete(controller);this.externalProfileTests.delete(controller) } }
     }
@@ -1712,7 +1718,7 @@ export class AppService {
         return await this.serialize(()=>{if(this.closing||this.backingUp)fail('服务正在退出或备份，请重新测试');return this.profiles.verified(profile.id,profile.revision,result.verified)})
       } catch(error) {
         if(!this.closing&&!this.backingUp&&tested)await this.serialize(()=>this.profiles.failedVerification(tested!.id,tested!.revision))
-        if(error instanceof RequestError&&error.code===RequestError.authRequired().code)throw new Error('外部程序需要登录，请在程序自身完成认证后重新测试。')
+        if(isAcpAuthRequired(error))throw new Error('外部程序需要登录，请在程序自身完成认证后重新测试。')
         throw error
       } finally { this.externalTests.delete(controller);this.externalProfileTests.delete(controller) }
     }
@@ -4065,7 +4071,7 @@ export class AppService {
       const cwd=this.externalWorkspace(run).runPath;await mkdir(cwd,{recursive:true});this.runDirectories.set(run.id,cwd)
       const result=await runAcp({profile,cwd,privateHome:join(this.dataPath,'external-runtime',run.id),signal,prompt:`员工工作规则：\n${agent.instructions}\n\n本次明确任务：\n${trigger.content}`,approve:description=>this.requestApproval(run,controller,description,cwd,true,'command',undefined,agent.configVersion),onTool:async event=>{if(signal.aborted||terminal.has(run.status))return;const index=run.toolEvents.findIndex(t=>t.id===event.id);if(index<0)run.toolEvents.push(event);else run.toolEvents[index]=event;await this.store.write([record('runs',run)]);this.changed(run.conversationId)}})
       await this.serialize(async()=>{signal.throwIfAborted();if(terminal.has(run.status)||this.closing)fail('任务已结束');const completedRun={...run,status:'completed' as const,finishedAt:now(),backend:{...run.backend!,sessionId:result.sessionId}};const message=this.nextMessage(run.conversationId,{id:run.messageId,senderType:'agent',senderId:agent.id,senderName:agent.name+' · 外部运行报告',content:result.text,status:'completed',runId:run.id});await this.store.transaction(async tx=>{await tx.put(record('runs',completedRun));await tx.put(record('messages',message));await this.reading.recordCompletion(tx,message)});Object.assign(run,completedRun);this.messages.set(message.id,message);this.emit({type:'message',message});this.changed(run.conversationId)})
-    }catch(error){const message=this.errorMessage(error);run.failureKind=error instanceof RequestError&&error.code===RequestError.authRequired().code?'auth_required':message.includes('UNSUPPORTED')?'unsupported':message.includes('refusal')?'input_required':/max_tokens|max_turn|超过/.test(message)?'budget_exhausted':'transport';if(!terminal.has(run.status))await this.finishRun(run,signal.aborted?(this.closing?'interrupted':'cancelled'):'failed',run.failureKind==='auth_required'?'外部程序需要登录，请在程序自身完成认证后重新测试。':message)}
+    }catch(error){const message=this.errorMessage(error);run.failureKind=isAcpAuthRequired(error)?'auth_required':message.includes('UNSUPPORTED')?'unsupported':message.includes('refusal')?'input_required':/max_tokens|max_turn|超过/.test(message)?'budget_exhausted':'transport';if(!terminal.has(run.status))await this.finishRun(run,signal.aborted?(this.closing?'interrupted':'cancelled'):'failed',run.failureKind==='auth_required'?'外部程序需要登录，请在程序自身完成认证后重新测试。':message)}
     finally{clearTimeout(deadline);await this.clearApprovals(run.id);this.runControllers.delete(run.id)}
   }
 
