@@ -46,7 +46,7 @@ Then('Claude程序遇到{string}后明确修复且只执行新消息', async ({ 
   const settings = async () => {
     await runtime.page.getByRole('button', { name: '我的菜单', exact: true }).click()
     await runtime.page.getByRole('menuitem', { name: '其他配置', exact: true }).click()
-    await runtime.page.getByRole('menuitem', { name: '模型连接', exact: true }).click()
+    await runtime.page.getByRole('menuitem', { name: '本机 Agent', exact: true }).click()
   }
   const chat = async () => {
     await runtime.page.getByRole('navigation', { name: '主导航', exact: true }).getByRole('button', { name: '会话', exact: true }).click()
@@ -54,7 +54,7 @@ Then('Claude程序遇到{string}后明确修复且只执行新消息', async ({ 
   }
   const testProgram = async () => {
     await runtime.page.getByRole('region', { name: '本机 Agent', exact: true }).getByRole('button', { name: `管理 ${profile.name}`, exact: true }).click()
-    await runtime.page.getByRole('menuitem', { name: '测试', exact: true }).click()
+    await runtime.page.getByRole('button', { name: '测试连接', exact: true }).click()
   }
   const send = async (content: string) => {
     await runtime.page.getByRole('textbox', { name: '消息内容', exact: true }).fill(content)
@@ -88,12 +88,12 @@ Then('Claude程序遇到{string}后明确修复且只执行新消息', async ({ 
 
     await settings(); await testProgram()
     await expect.poll(async () => (await profiles()).find(value => value.id === profile.id)?.verified).toBeUndefined()
-    const region = runtime.page.getByRole('region', { name: '本机 Agent', exact: true })
-    await expect(region.getByRole('alert')).toBeVisible()
-    const verificationError = await region.getByRole('alert').innerText()
+    const region = runtime.page.locator('[data-sonner-toaster]')
+    await expect(region.getByRole('listitem').last()).toBeVisible()
+    const verificationError = await region.getByRole('listitem').last().innerText()
     expect(verificationError.trim()).not.toBe('')
     await runtime.reviewData('原Claude程序测试失败撤销旧验证', { fault, verificationError, current: (await profiles()).find(value => value.id === profile.id), facts: await facts() })
-    await region.getByRole('alert').scrollIntoViewIfNeeded()
+    await region.getByRole('listitem').last().scrollIntoViewIfNeeded()
     await runtime.reviewNativeCheckpoint(fault + '的Claude原设置测试失败')
     await chat(); await send('这是验证已失效后的另一条普通消息，不能执行旧消息。')
     const failed = await blocked(2, /请先核对本机Claude程序/)

@@ -26,11 +26,11 @@ Then('连接停用现有登录后拒绝执行且重新验证不重放原消息',
   const settings = async () => {
     await runtime.page.getByRole('button', { name: '我的菜单', exact: true }).click()
     await runtime.page.getByRole('menuitem', { name: '其他配置', exact: true }).click()
-    await runtime.page.getByRole('menuitem', { name: '模型连接', exact: true }).click()
+    await runtime.page.getByRole('menuitem', { name: '本机 Agent', exact: true }).click()
   }
   const editor = async () => {
     await runtime.page.getByRole('region', { name: '本机 Agent', exact: true }).getByRole('button', { name: `管理 ${original.name}`, exact: true }).click()
-    await runtime.page.getByRole('menuitem', { name: '编辑 Agent 配置', exact: true }).click()
+    await runtime.page.getByRole('button', { name: '编辑 Agent 配置', exact: true }).click()
     const dialog = runtime.page.getByRole('dialog', { name: '配置本机 Agent', exact: true })
     await dialog.getByRole('button', { name: '高级设置', exact: true }).click()
     return dialog
@@ -41,7 +41,7 @@ Then('连接停用现有登录后拒绝执行且重新验证不重放原消息',
     let dialog = await editor()
     await dialog.getByRole('checkbox', { name: '使用本机已有配置', exact: true }).uncheck()
     await dialog.getByRole('button', { name: '测试', exact: true }).click()
-    await expect(dialog.getByText('Codex需要登录，请先在本机Codex完成登录', { exact: true })).toBeVisible({ timeout: 30000 })
+    await expect(runtime.page.locator('[data-sonner-toaster]').getByText('Codex需要登录，请先在本机Codex完成登录', { exact: true })).toBeVisible({ timeout: 30000 })
     // Testing a draft cannot invalidate or mutate the separately saved profile.
     expect(await profiles()).toEqual([original])
     await runtime.reviewCheckpoint('隔离空目录真实握手提示需要登录')
@@ -51,7 +51,7 @@ Then('连接停用现有登录后拒绝执行且重新验证不重放原消息',
     expect(unavailable).toMatchObject({ id: original.id, revision: original.revision + 1, useExistingLogin: false })
     expect(unavailable.verified).toBeUndefined()
     expect(unavailable.codexHome).toBeUndefined()
-    await expect(runtime.page.getByRole('region', { name: '本机 Agent', exact: true })).toContainText('尚未测试')
+    await expect(runtime.page.getByRole('region', { name: '本机 Agent 详情', exact: true })).toContainText('尚未记录')
     await runtime.page.getByRole('navigation', { name: '主导航', exact: true }).getByRole('button', { name: '会话', exact: true }).click()
     await runtime.page.getByRole('navigation', { name: '会话列表', exact: true }).getByRole('button', { name: '本机 Codex 同事', exact: true }).click()
     await runtime.page.getByRole('textbox', { name: '消息内容', exact: true }).fill('当前连接缺少登录；这是普通聊天，请问候一句。')
@@ -73,7 +73,7 @@ Then('连接停用现有登录后拒绝执行且重新验证不重放原消息',
     await dialog.getByRole('checkbox', { name: '使用本机已有配置', exact: true }).check()
     if (original.codexHome) await dialog.getByRole('textbox', { name: 'Codex 配置目录', exact: true }).fill(original.codexHome)
     await dialog.getByRole('button', { name: '测试', exact: true }).click()
-    await expect(dialog.getByRole('status')).toContainText('测试成功', { timeout: 30000 })
+    await expect(runtime.page.locator('[data-sonner-toaster]')).toContainText('测试成功', { timeout: 30000 })
     await dialog.getByRole('button', { name: '保存', exact: true }).click()
     await expect(dialog).toBeHidden()
     const recovered = (await profiles())[0]
@@ -107,16 +107,16 @@ Then('已验证连接遇到{string}后保留原失败且恢复程序不自动重
   const settings = async () => {
     await runtime.page.getByRole('button', { name: '我的菜单', exact: true }).click()
     await runtime.page.getByRole('menuitem', { name: '其他配置', exact: true }).click()
-    await runtime.page.getByRole('menuitem', { name: '模型连接', exact: true }).click()
+    await runtime.page.getByRole('menuitem', { name: '本机 Agent', exact: true }).click()
   }
   await settings()
   await runtime.page.getByRole('region', { name: '本机 Agent', exact: true }).getByRole('button', { name: '管理 本机 Codex', exact: true }).click()
-  await runtime.page.getByRole('menuitem', { name: '编辑 Agent 配置', exact: true }).click()
+  await runtime.page.getByRole('button', { name: '编辑 Agent 配置', exact: true }).click()
   const dialog = runtime.page.getByRole('dialog', { name: '配置本机 Agent', exact: true })
   await dialog.getByRole('button', { name: '高级设置', exact: true }).click()
   await dialog.getByRole('textbox', { name: '启动命令', exact: true }).fill(executable)
   await dialog.getByRole('button', { name: '测试', exact: true }).click()
-  await expect(dialog.getByRole('status')).toContainText('测试成功')
+  await expect(runtime.page.locator('[data-sonner-toaster]')).toContainText('测试成功')
   await dialog.getByRole('button', { name: '保存', exact: true }).click()
   await expect(dialog).toBeHidden()
   const profile = (await profiles())[0]
@@ -132,11 +132,11 @@ Then('已验证连接遇到{string}后保留原失败且恢复程序不自动重
   expect((await profiles())[0]).toEqual(profile)
   const testConnection = async () => {
     await runtime.page.getByRole('region', { name: '本机 Agent', exact: true }).getByRole('button', { name: `管理 ${profile.name}`, exact: true }).click()
-    await runtime.page.getByRole('menuitem', { name: '测试', exact: true }).click()
+    await runtime.page.getByRole('button', { name: '测试连接', exact: true }).click()
   }
   await testConnection()
   await expect.poll(async () => (await profiles())[0].verified).toBeUndefined()
-  const region = runtime.page.getByRole('region', { name: '本机 Agent', exact: true })
+  const region = runtime.page.locator('[data-sonner-toaster]')
   const error = fault === '程序被替换' ? /Codex程序已变化/ : fault === '程序丢失' ? /ENOENT/ : /0\.160\.0尚未通过/
   await expect(region.getByText(error)).toBeVisible()
   await region.getByText(error).scrollIntoViewIfNeeded()
