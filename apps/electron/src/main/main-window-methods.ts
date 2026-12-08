@@ -10,5 +10,5 @@ import type { Method } from '@boai/shared/ipc'
 import { isPublicMethod } from '@boai/shared/ipc/public-methods'
 
 export function isMainWindowMethod(value: string): value is Method {
-  return value === 'skillInstallationTerminal' || value === 'localSkillCli' || value === 'canvasCommand' || value === 'canvasFlushed' || isPublicMethod(value)
+  return value === 'getDetectedAgentModels' || value === 'openLocalAgentLogin' || value === 'scanLocalAgents' || value === 'skillInstallationTerminal' || value === 'localSkillCli' || value === 'canvasCommand' || value === 'canvasFlushed' || isPublicMethod(value)
 }

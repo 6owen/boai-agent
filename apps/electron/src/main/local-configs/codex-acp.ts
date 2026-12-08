@@ -16,7 +16,7 @@ export function inspectCodexAcp(path: string): CodexAcpProgram {
 export function findCodexAcp(paths = programSearchPaths()): CodexAcpProgram | undefined {
   if (process.platform === 'win32') return
   try {
-    const program = resolveProgram('codex-acp', paths)
+    const program = resolveProgram('codex-acp', paths, undefined, 'unchanged')
     return { executable: program.path, executableHash: program.hash, runtime: program.runtime }
   } catch { return undefined }
 }

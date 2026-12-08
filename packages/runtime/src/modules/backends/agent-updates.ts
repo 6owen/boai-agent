@@ -10,6 +10,7 @@ import { homedir } from 'node:os'
 import { delimiter, isAbsolute, join, relative } from 'node:path'
 import { promisify } from 'node:util'
 import type { LaunchProfile } from '@boai/shared/domain/backends'
+import { localAgentProvider as agentUpdateProvider } from '@boai/shared/domain/local-configs'
 import { CLAUDE_PROGRAM_LIMIT } from '../../adapters/claude/policy'
 import { inspectProgram, programSearchPaths, resolveProgram } from './program'
 
@@ -29,15 +30,8 @@ export function isNewerAgentVersion(target: string, current: string) {
   return (difference ?? 0) > 0
 }
 
+export { agentUpdateProvider }
 export type AgentUpdateProvider = keyof typeof packages
-
-export function agentUpdateProvider(profile: LaunchProfile): AgentUpdateProvider | undefined {
-  if (profile.protocol === 'codex-app-server') return 'codex'
-  if (profile.protocol === 'claude-cli') return 'claude'
-  if (profile.protocol !== 'runtime-plugin') return undefined
-  if (profile.runtimePlugin?.pluginId === 'boai.runtime.pi' && profile.runtimePlugin.providerId === 'pi') return 'pi'
-  if (profile.runtimePlugin?.pluginId === 'boai.runtime.opencode' && profile.runtimePlugin.providerId === 'opencode') return 'opencode'
-}
 
 export function installedAgentVersion(profile: LaunchProfile) {
   // Only use verification for the exact file saved in this profile.

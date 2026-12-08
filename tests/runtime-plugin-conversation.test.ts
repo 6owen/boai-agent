@@ -9,6 +9,7 @@ import { afterEach, describe, expect, test } from 'vitest'
 import { mkdtemp, realpath, copyFile, chmod, rm, readFile, cp, writeFile } from 'node:fs/promises'
 import { join, resolve } from 'node:path'
 import { tmpdir } from 'node:os'
+import { ProductStore } from '../packages/runtime/src/adapters/storage/product-store'
 import { AppService } from '../packages/runtime/src/service'
 import type { Conversation, ConversationDetail, DigitalAgent, LaunchProfile, Message } from '../packages/shared/src/domain'
 import type { RuntimePluginCatalog } from '../packages/shared/src/plugins/runtime-catalog'
@@ -33,6 +34,28 @@ async function setup(provider: 'pi'|'opencode', independentModule = false) {
  const work=join(root,'agents',agent.id,'workspace','sessions',chat.id,'work')
  return {root,profile,agent,chat,detail,send,wait,work,get service(){return service},restart:async()=>{await service.close();service=new AppService(options);await service.init()}}
 }
+test('restarts an existing bundled Pi binding after a package update and applies model visibility to both pickers', async () => {
+  const f = await setup('pi')
+  await f.service.close()
+  const db = new ProductStore(join(f.root, 'boai.sqlite'))
+  await db.init()
+  try {
+    await db.write([{ collection: 'launchProfiles', id: f.profile.id, value: { ...f.profile,
+      runtimePlugin: { ...f.profile.runtimePlugin!, packageHash: '0'.repeat(64) } } }])
+  } finally { await db.close() }
+  await f.restart()
+  await f.service.handle('restartLocalAgent', { id: f.profile.id, expectedRevision: f.profile.revision })
+  const { profile } = await f.service.handle('getLaunchProfileStatus', { id: f.profile.id }) as { profile: LaunchProfile }
+  expect(profile.runtimePlugin?.packageHash).toBe(f.profile.runtimePlugin?.packageHash)
+  expect(profile.verified?.name).toBe('Pi')
+  const models = await f.service.handle('listLaunchProfileModels', { id: profile.id }) as string[]
+  expect(models.length).toBeGreaterThan(0)
+  await f.service.handle('changeLocalAgentPreferences', { key: 'pi', change: { kind: 'models', models, visible: false } })
+  expect(await f.service.handle('listLaunchProfileModels', { id: profile.id })).toEqual([])
+  expect(await f.service.handle('getLaunchProfileModelCatalog', { id: profile.id })).toEqual([])
+  expect(await f.service.handle('getLaunchProfileModelCatalog', { id: profile.id, includeHidden: true })).toHaveLength(models.length)
+}, 60000)
+
 test('requires external provider packages to declare an ACP executable', async () => {
   await expect(setup('pi', true)).rejects.toThrow('内置 ACP 驱动')
 })

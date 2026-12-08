@@ -6,17 +6,17 @@
 import { useEffect, useRef, useState } from 'react'
 import { notify as toast } from '@boai/ui/sonner'
 import type { DigitalAgent, LaunchProfile } from '@boai/shared/domain'
-import type { LocalConfigScanResult } from '@boai/shared/domain/local-configs'
+import type { DetectedLocalAgent, LocalConfigScanResult } from '@boai/shared/domain/local-configs'
 import type { DesktopApi } from '@boai/shared/ipc'
 import { errorText, Loading, showErrorToast, useMutation } from '@/components/common'
 import { useDesktopNotifications } from '@/components/app-shell/notification-center'
-import { ChevronRight, Plus, Search } from '@/components/icons'
+import { ChevronRight, Plus, RefreshCw, Search } from '@/components/icons'
 import { Button } from '@/components/ui/button'
 import { Card } from '@/components/ui/card'
 import { InputGroup, InputGroupAddon, InputGroupInput } from '@/components/ui/input-group'
 import { LocalAgentDetails } from './local-agent-details'
 import { AgentBrandIcon } from './local-agent-visuals'
-import { LocalAgentDialog, LocalAgentDiscovery, profileSelection, type AgentSelection } from './local-connections'
+import { LocalAgentDialog, matchesCandidate, profileSelection, type AgentSelection } from './local-connections'
 import { SettingsLayout, SettingsSection } from './settings-layout'
 
 export interface LocalAgentTarget { profileId: string; requestId: string; profiles: LaunchProfile[] }
@@ -32,7 +32,14 @@ export function LocalAgents({ api, employees, refresh, active, target }: {
   const [selectedId, setSelectedId] = useState<string>()
   const [editing, setEditing] = useState<AgentSelection | null>(null)
   const [scan, setScan] = useState<LocalConfigScanResult | null>(null)
+  const [found, setFound] = useState<(AgentSelection & { source: DetectedLocalAgent }) | null>(null)
+  const [directory, setDirectory] = useState<LocalConfigScanResult | null>(null)
+  const [scanRevision, setScanRevision] = useState(0)
+  const [scanning, setScanning] = useState(false)
+  const [scanFailed, setScanFailed] = useState(false)
+  const pendingScan = useRef<{ revision: number; api: DesktopApi; promise: Promise<LocalConfigScanResult> }>(undefined)
   const [query, setQuery] = useState('')
+  const listEpoch = useRef(0)
   const openedTarget = useRef<string>(undefined)
   const trigger = useRef<HTMLButtonElement | null>(null)
   const addButton = useRef<HTMLButtonElement>(null)
@@ -40,7 +47,7 @@ export function LocalAgents({ api, employees, refresh, active, target }: {
   const updates = inbox?.state?.agentUpdates
   const profileChanged = profiles.some(profile => updates?.some(item => item.profileId === profile.id && item.profileRevision > profile.revision))
   useEffect(() => {
-    if (!active) { setEditing(null); setScan(null); setSelectedId(undefined); return }
+    if (!active) { setEditing(null); setFound(null); setDirectory(null); setScan(null); pendingScan.current = undefined; setSelectedId(undefined); return }
     if (target && openedTarget.current !== target.requestId) return
     let current = true
     setReadError(false)
@@ -53,10 +60,26 @@ export function LocalAgents({ api, employees, refresh, active, target }: {
     if (!active || !target || openedTarget.current === target.requestId) return
     openedTarget.current = target.requestId
     const profile = target.profiles.find(item => item.id === target.profileId)
-    setProfiles(target.profiles); setLoaded(true); setSelectedId(profile?.id)
+    setFound(null); setProfiles(target.profiles); setLoaded(true); setSelectedId(profile?.id)
     if (profile) setEditing(profileSelection(profile))
     else showErrorToast('原本机 Agent 配置已不存在，请在列表中核对连接。')
   }, [active, target])
+  const showList = active && !selectedId && !found && (!target || openedTarget.current === target.requestId)
+  useEffect(() => {
+    if (!showList) return
+    let current = true
+    if (pendingScan.current?.revision !== scanRevision || pendingScan.current.api !== api) {
+      pendingScan.current = { revision: scanRevision, api, promise: api.request('scanLocalAgents', undefined) }
+    }
+    setScanning(true)
+    setScanFailed(false)
+    void pendingScan.current.promise.then(result => {
+      if (current) setScan(result)
+    }, error => {
+      if (current) { setScanFailed(true); showErrorToast(errorText(error)) }
+    }).finally(() => { if (current) setScanning(false) })
+    return () => { current = false; listEpoch.current++ }
+  }, [api, scanRevision, showList])
   const choose = (item: AgentSelection) => {
     trigger.current = document.activeElement instanceof HTMLButtonElement ? document.activeElement : addButton.current
     setEditing(item)
@@ -65,38 +88,70 @@ export function LocalAgents({ api, employees, refresh, active, target }: {
   const profile = profiles.find(item => item.id === selectedId)
   const search = query.trim().toLowerCase()
   const matching = profiles.filter(item => [item.name, item.verified?.name, item.executable].some(value => value?.toLowerCase().includes(search)))
+  const discovered = (scan?.agents ?? []).filter(item => !profiles.some(profile => matchesCandidate(profile, item))
+    && [item.name, item.executable].some(value => value.toLowerCase().includes(search)))
+  const back = () => { setFound(null); setSelectedId(undefined) }
   if (!active) return null
   return <>
-    {profile ? <LocalAgentDetails key={profile.id + ':' + profile.revision} api={api} profile={profile} employees={employees} busy={busy}
-      update={updates?.find(item => item.profileId === profile.id && item.profileRevision >= profile.revision)}
-      onBack={() => setSelectedId(undefined)} onEdit={() => choose(profileSelection(profile))}
+    {profile || found ? <LocalAgentDetails key={profile ? profile.id + ':' + profile.revision : found!.source.candidateId}
+      api={api} profile={profile} found={profile ? undefined : found!} employees={employees} busy={busy}
+      update={profile && updates?.find(item => item.profileId === profile.id && item.profileRevision >= profile.revision)}
+      onReload={reloadProfiles} onBack={back} onEdit={() => choose(profile ? profileSelection(profile) : found!)}
       onTest={() => void run(async () => {
+        if (!profile) return
         try { await api.request('testLaunchProfile', { id: profile.id }); toast.success(profile.protocol === 'claude-cli' ? '程序已核对' : '连接测试成功') }
         finally { reloadProfiles() }
       })}
       onDelete={() => void run(async () => {
+        if (!profile) return
         await api.request('deleteLaunchProfile', { id: profile.id })
-        setProfiles(items => items.filter(item => item.id !== profile.id)); setSelectedId(undefined); reloadProfiles()
+        setProfiles(items => items.filter(item => item.id !== profile.id)); back(); reloadProfiles()
         await refresh()
       })} /> :
       <div className="settings-content page-scroll settings-document-content">
         <SettingsLayout title="本机 Agent" aria-label="本机 Agent" actions={<Button variant="secondary" ref={addButton} disabled={busy}
           onClick={() => choose({ manual: true, draft: { name: '', executable: '', args: [], useExistingLogin: true } })}><Plus />手动添加</Button>}>
-          <SettingsSection first title="已配置" actions={<InputGroup className="max-w-52"><InputGroupAddon><Search /></InputGroupAddon>
-            <InputGroupInput aria-label="搜索已配置的 Agent" placeholder="搜索已配置的 Agent" value={query} onChange={event => setQuery(event.target.value)} /></InputGroup>}>
-            {matching.length ? <Card className="soft-divide-y gap-0 p-0">{matching.map(item =>
-              <button key={item.id} className="local-agent-row" disabled={busy} aria-label={`管理 ${item.name}`} onClick={() => setSelectedId(item.id)}>
-                <AgentBrandIcon name={item.name} executable={item.executable} />
-                <span className="min-w-0 flex-1"><strong className="block truncate">{item.name}</strong>
-                  <small className="connection-row-description block truncate">{item.verified ? [item.verified.name, item.verified.version].filter(Boolean).join(' · ') : '尚未核对'}</small></span>
-                <ChevronRight size={16} />
-              </button>)}</Card> : readError ? <Button size="sm" variant="secondary" onClick={reloadProfiles}>重新读取配置</Button> : !loaded ? <Loading /> :
-              <p className="text-ui-secondary text-muted-foreground">{profiles.length ? '没有匹配的 Agent。' : '还没有配置本机 Agent。'}</p>}
+          <SettingsSection first title="本机程序" actions={<div className="flex items-center gap-2">
+            <InputGroup className="max-w-52"><InputGroupAddon><Search /></InputGroupAddon>
+              <InputGroupInput aria-label="搜索本机 Agent" placeholder="搜索本机 Agent" value={query} onChange={event => setQuery(event.target.value)} /></InputGroup>
+            <Button variant="ghost" size="sm" disabled={scanning} aria-label="扫描本机 Agent" onClick={() => setScanRevision(value => value + 1)}>
+              <RefreshCw className={scanning ? 'spinner' : undefined} />重新扫描</Button>
+          </div>}>
+            {(matching.length > 0 || discovered.length > 0) && <Card className="soft-divide-y gap-0 p-0">
+              {matching.map(item => <AgentRow key={item.id} label={`管理 ${item.name}`} name={item.name} executable={item.executable}
+                description={['已配置', item.verified?.name !== item.name ? item.verified?.name : undefined, item.observedProgram?.version ?? item.verified?.version].filter(Boolean).join(' · ')}
+                disabled={busy} onClick={() => setSelectedId(item.id)} />)}
+              {discovered.map(item => <AgentRow key={item.candidateId} label={item.name + ' 配置'} name={item.name} executable={item.executable}
+                description={item.availability === 'available' ? '在这台电脑上可用' : '已发现程序 · 当前未接入'}
+                disabled={busy || item.availability !== 'available'} onClick={() => void run(async () => {
+                  const epoch = listEpoch.current
+                  const draft = await api.request('prepareDetectedLocalAgent', { candidateId: item.candidateId, global: true })
+                  if (epoch === listEpoch.current) setFound({ draft, source: item })
+                })} />)}
+            </Card>}
+            {readError && <Button size="sm" variant="secondary" onClick={reloadProfiles}>重新读取配置</Button>}
+            {!matching.length && !discovered.length && (!loaded && !readError || scanning ? <Loading>正在查找本机 Agent…</Loading> :
+              <p className="text-ui-secondary text-muted-foreground">{scanFailed ? '扫描失败，可重新扫描或手动添加。' : search ? '没有匹配的 Agent。' : '没有发现本机 Agent，可手动添加。'}</p>)}
+            {!!scan?.skippedFiles && <p className="text-ui-caption text-muted-foreground">部分登录配置未能读取。</p>}
           </SettingsSection>
-          {loaded && <LocalAgentDiscovery busy={busy} run={run} result={scan} onResult={setScan} profiles={profiles} api={api} onChoose={choose} />}
         </SettingsLayout>
       </div>}
-    {editing && <LocalAgentDialog onScan={setScan} api={api} profiles={profiles} selection={editing} onChoose={setEditing}
-      onSaved={async () => { reloadProfiles(); await refresh().catch(error => showErrorToast(errorText(error))) }} onClose={() => setEditing(null)} finalFocus={trigger} />}
+    {editing && <LocalAgentDialog directory={directory} onDirectory={setDirectory} api={api} profiles={profiles} selection={editing} onChoose={setEditing}
+      onSaved={async saved => {
+        setProfiles(items => [...items.filter(item => item.id !== saved.id), saved])
+        if (found) { setSelectedId(saved.id); setFound(null) }
+        reloadProfiles(); await refresh().catch(error => showErrorToast(errorText(error)))
+      }} onClose={() => setEditing(null)} finalFocus={trigger} />}
   </>
+}
+
+function AgentRow({ label, name, executable, description, disabled, onClick }: {
+  label: string; name: string; executable: string; description: string; disabled: boolean; onClick(): void
+}) {
+  return <button type="button" className="local-agent-row" disabled={disabled} aria-label={label} onClick={onClick}>
+    <AgentBrandIcon name={name} executable={executable} />
+    <span className="min-w-0 flex-1"><strong className="block truncate">{name}</strong>
+      <small className="connection-row-description block truncate" title={executable}>{description}</small></span>
+    <ChevronRight size={16} />
+  </button>
 }

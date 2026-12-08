@@ -48,7 +48,8 @@ export interface RuntimeProvider {
   inspectSource?(): Promise<{ fingerprint: string }>
   probe(): Promise<RuntimeProbe>
   openSession(input: RuntimeSessionInput): Promise<{ sessionId: string; resumeRef?: string; modelSource?: { protocol: RuntimeModelProtocol; modelId: string } }>
-  submit(input: RuntimeSubmission): Promise<{ text: string }>
+  compactSession?(): Promise<void>
+  submit(input: RuntimeSubmission): Promise<{ text: string; compactableUsage?: number }>
   sendInput?(input: RuntimeSubmission & { mode: 'steer' | 'followUp' }): Promise<void>
   interrupt(): Promise<void>
   inspect(): Promise<{ state: 'idle' | 'running' | 'unknown' }>

@@ -218,6 +218,8 @@ export interface EngineContext {
   recordKnowledgeRead?(reference: import('@boai/shared/domain/knowledge').KnowledgeReadRef): void
   agent: DigitalAgent
   connection?: Connection
+  idleCompaction?: import('./adapters/mastra/idle-compaction').IdleCompaction
+  localAgentCache?: Pick<import('@boai/shared/domain/local-configs').LocalAgentPreferences, 'promptCacheTtl' | 'compactBeforeExpiry'>
   runtimeProfile?: import('@boai/shared/domain/backends').LaunchProfile
   /** Process home survives no-tool question phases; this grants no workspace tool capability. */
   runtimeDirectory?: { cwd: string; privateHome: string }
