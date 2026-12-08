@@ -71,6 +71,9 @@ it('opens independent settings and keeps model API rows and local discovery apar
 it('opens the exact runtime and lists only employees bound to it', async () => {
   await renderAgents(); await click('管理 我的 Claude')
   expect(request).toHaveBeenCalledWith('getLaunchProfileStatus', { id: 'a' })
+  const breadcrumb = host.querySelector('header nav[aria-label="本机 Agent 导航"]')
+  expect(breadcrumb?.querySelector('[aria-current="page"]')?.textContent).toBe(profile.name)
+  expect(breadcrumb?.querySelector('button')?.textContent).toBe('本机 Agent')
   for (const label of [profile.executable, '程序可用', '使用本机已有配置', '写手']) expect(host.textContent).toContain(label)
   expect(host.textContent).not.toContain('另一个员工')
   await click('测试连接')
