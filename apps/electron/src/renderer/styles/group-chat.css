@@ -1,5 +1,5 @@
 /*
- * [OUTPUT]: 选区工具条输入时仍可辨认引用的正文。
+ * [OUTPUT]: 选区工具条输入时仍可辨认引用的正文；选文包装层内的末块不额外占用段间距。
  * [OUTPUT]: 执行步骤摘要紧凑排列，悬停或键盘聚焦时在摘要旁显示停止按钮；展开明细限高滚动。
  * [OUTPUT]: 流式回复头像随正文底边平滑移动；已结束回复的步骤行随悬停或键盘焦点显示。
  * [OUTPUT]: 员工回复将思考、工具活动和整轮轨迹收进正文下方的 message-meta。
@@ -87,7 +87,9 @@
 .chat-panel .message-row .message-bubble { width:auto;padding:0;border:0;border-radius:0;background:transparent;box-shadow:none;font-size:var(--text-content-body);line-height:1.7 }
 .chat-panel .message-row.system .message-bubble { font-size:var(--text-ui-body);color:var(--muted-foreground) }
 .chat-panel .message-bubble :is(p,ul,ol) { margin-top:0;margin-bottom:10px }
-.chat-panel .message-bubble>:last-child { margin-bottom:0 }
+.chat-panel .message-bubble>:last-child,
+.chat-panel .message-bubble>.contents:last-child>:last-child,
+.chat-panel .message-bubble :is(blockquote,li:last-child)>:last-child { margin-bottom:0 }
 .chat-panel .message-bubble :is(h1,h2,h3) { margin:14px 0 6px;font-size:var(--text-content-lead);line-height:1.6 }
 .chat-panel .message-row:has(+ .message-continuation) { margin-bottom:8px }
 .chat-panel .message-continuation .message-avatar { visibility:hidden }
