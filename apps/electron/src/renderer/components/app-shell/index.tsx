@@ -1,4 +1,5 @@
 /*
+ * [OUTPUT]: 聊天选文独立冻结发送正文，沿原消息请求与回执处理，保留输入器草稿。
  * [OUTPUT]: 资源库左栏沿全局顶栏按钮和侧栏快捷键收起或展开。
  * [OUTPUT]: 窗口顶栏的会话头像玻璃标签已暂停，保留入口供后续调整。
  * [OUTPUT]: 主聊天的刷新、实时事件和翻页统一从分页结果投影可见消息。
@@ -204,6 +205,7 @@ import { ConversationFiles } from '@/components/work-views/conversation-files'
 import { EmployeeKnowledge, KnowledgePreviewPane } from '@/components/work-views/employee-knowledge'
 import { KnowledgeCitationPane } from '@/components/work-views/knowledge-citation'
 import type { ConversationFileItem, ConversationFileTarget } from '@boai/shared/domain/work-views'
+import type { SelectionMessage } from '@/pages/conversations/-components/chat-selection-actions'
 import { ChatView, type ChatViewProps } from '@/pages/conversations/-components/chat-view'
 import { useChatQuestionReplies } from '@/pages/conversations/question-reply'
 import { CoreChatStart } from '@/pages/conversations/-components/core-chat-start'
@@ -926,7 +928,7 @@ export function AppShell() {
       if (current?.submission?.requestId === submission.requestId) { drafts.current.set(id, { ...current, submission: undefined }); persistMessageRequests(); bumpDrafts() }
     })
   }
-  const send = (conversationId = selectedId, onDispatch?: () => void, steer?: import('@boai/shared/domain/execution').NativeSteeringTarget) => {
+  const send = (conversationId = selectedId, onDispatch?: () => void, steer?: import('@boai/shared/domain/execution').NativeSteeringTarget, selection?: SelectionMessage) => {
     const sendingDraft = conversationId ? drafts.current.get(conversationId) ?? EMPTY_DRAFT : draft
     const conversation = snapshot.conversations.find(room => room.id === conversationId) ?? Object.values(taskSessions).find(room => room?.id === conversationId)
     const text = draftContent(sendingDraft)
@@ -1001,7 +1003,10 @@ export function AppShell() {
       return
     }
     if (!conversationId) return
-    const id = conversationId, sent = drafts.current.get(id) ?? sendingDraft, sentText = draftContent(sent)
+    const id = conversationId
+    if (selection && sendingDraft.submission) return
+    const sent: ChatDraft = selection ? { text: selection.content, replyId: selection.messageId, mentionIds: [] } : sendingDraft
+    const sentText = draftContent(sent)
     const pendingQuestions = Object.values(questionReplies.values).filter(request => request.conversationId === id)
     if (sent.artifactRevision) {
       const target = sent.artifactRevision
@@ -1033,8 +1038,8 @@ export function AppShell() {
       let submission = sent.submission
       if (submission?.status === 'pending') return
       if (!submission) {
-        submission = { kind: 'external', requestId: crypto.randomUUID(), status: 'pending', fingerprint: draftFingerprint(sent), input: { content: sentText, mentionIds: [] } }
-        drafts.current.set(id, { ...sent, submission }); bumpDrafts()
+        submission = { kind: 'external', requestId: crypto.randomUUID(), status: 'pending', fingerprint: selection ? undefined : draftFingerprint(sent), input: { content: sentText, mentionIds: [] } }
+        drafts.current.set(id, { ...sendingDraft, submission }); bumpDrafts()
         if (!persistMessageRequests()) { updateSubmission(id, submission.requestId, 'not_accepted'); return }
       }
       const request = submission
@@ -1069,8 +1074,8 @@ export function AppShell() {
       if (items.some(item => item.status !== 'ready' || item.material?.status !== 'ready' || item.busy)) { toast.error('请等待材料就绪；失败材料需要重试或移除后才能发送。'); return }
       if (items.reduce((total, item) => total + (item.material?.format === 'txt' || item.material?.format === 'markdown' ? item.material.characterCount ?? MATERIAL_LIMITS.messageCharacters + 1 : 0), 0) > MATERIAL_LIMITS.messageCharacters) { toast.error(`每条消息的材料正文最多 ${MATERIAL_LIMITS.messageCharacters} 字，请分批发送。`); return }
       if (items.length && sentText.length > MATERIAL_LIMITS.messageTextCharacters) { toast.error(`带材料消息的正文最多 ${MATERIAL_LIMITS.messageTextCharacters} 字，请拆分发送。`); return }
-      submission = { ...(conversation?.employeeTaskId && !steer ? { kind: 'employee-task' as const } : {}), requestId: crypto.randomUUID(), status: 'pending', fingerprint: draftFingerprint(sent), input: { ...(steer ? { steer } : {}), ...(draftResourceReferences(sent).length ? { composerReferences: draftResourceReferences(sent) } : {}), ...(sent.channelReference ? { channelReference: sent.channelReference } : {}), ...(sent.browserReference ? {browserReference:{instanceId:sent.browserReference.instanceId,pageVersion:sent.browserReference.pageVersion}}:{}), ...(sent.materialEdit ? { materialReference: sent.materialEdit.reference } : {}), content: sent.materialEdit ? fileEditContent(sentText, sent.materialEdit.annotation) : sentText, mentionIds: sent.materialEdit ? [sent.materialEdit.targetAgentId] : [...sent.mentionIds], replyToMessageId: sent.replyId, materialSelections: items.length ? items.map(item => ({ id: item.material!.id, revision: item.material!.revision })) : undefined } }
-      drafts.current.set(id, { ...sent, submission }); bumpDrafts()
+      submission = { ...(conversation?.employeeTaskId && !steer ? { kind: 'employee-task' as const } : {}), requestId: crypto.randomUUID(), status: 'pending', fingerprint: selection ? undefined : draftFingerprint(sent), input: { ...(steer ? { steer } : {}), ...(draftResourceReferences(sent).length ? { composerReferences: draftResourceReferences(sent) } : {}), ...(sent.channelReference ? { channelReference: sent.channelReference } : {}), ...(sent.browserReference ? {browserReference:{instanceId:sent.browserReference.instanceId,pageVersion:sent.browserReference.pageVersion}}:{}), ...(sent.materialEdit ? { materialReference: sent.materialEdit.reference } : {}), content: sent.materialEdit ? fileEditContent(sentText, sent.materialEdit.annotation) : sentText, mentionIds: sent.materialEdit ? [sent.materialEdit.targetAgentId] : [...sent.mentionIds], replyToMessageId: sent.replyId, materialSelections: items.length ? items.map(item => ({ id: item.material!.id, revision: item.material!.revision })) : undefined } }
+      drafts.current.set(id, { ...sendingDraft, submission }); bumpDrafts()
       if (!persistMessageRequests()) { updateSubmission(id, submission.requestId, 'not_accepted'); return }
     }
     const request = submission
@@ -1254,6 +1259,7 @@ export function AppShell() {
       <ConversationTopics key={id} conversation={room} conversations={snapshot.conversations} messageTimes={messageTimes} onSelect={selectConversation} />
     const topicAction = employee && <Tooltip><TooltipTrigger render={<Button variant="ghost" size="icon-sm" aria-label="新话题" onClick={() => openEmployeeTopic(employee)} />}><Plus /></TooltipTrigger><TooltipContent>新话题</TooltipContent></Tooltip>
     return <FloatingLayerScope active={window.pageActive}><ChatView {...window} conversation={room} hideHeader={!!taskTrace} historyHeader={historyHeader} headerActions={headerActions ?? <>{topicList}{topicAction}</>} api={api!} snapshot={snapshot}
+      onSendSelection={withinKey || scope !== 'conversations' ? undefined : (message, onDispatch) => send(id, onDispatch, undefined, message)}
       onPublish={channel ? message => {
         if (!message) return
         void action(async () => {

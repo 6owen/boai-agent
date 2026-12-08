@@ -1,4 +1,5 @@
 /*
+ * [OUTPUT]: 原生鼠标选区可展开快捷发送；用原 IPC 核对消息来源与草稿。
  * [OUTPUT]: 单聊标题与消息头像打开同一员工资料，群聊拼图展开成员后查看个人资料。
  * [OUTPUT]: 草稿往返后以真实全选/Backspace清空原子编辑器，原点名清空断言保留并核空正文/引用已移除；不以fill返回替代用户编辑结果。
  * [OUTPUT]: 命令完成不冒充交付同时核对原Work状态及该真实完成Run Card，旧任务卡不计当前覆盖。
@@ -16,6 +17,7 @@
  * [POS]: 单聊/群聊共享交互 E2E；不改写生产 DOM 或模拟业务响应。
  * [PROTOCOL]: 一旦本文件变化，必须同步更新 Header，并上浮检查所属目录 .folder.md。
  */
+import { selectChatExcerpt } from '../support/chat-selection'
 import { openComposerMentions, openComposerSubmenu } from '../support/composer'
 import { expect, type Locator, type Page } from '@playwright/test'
 import { createBdd } from 'playwright-bdd'
@@ -669,4 +671,37 @@ Then('单聊和群聊新消息保持阅读位置并继续跟随底部', async ({
     await page.screenshot({ path: `test-results/${kind}-chat-reading-position.png`, scale: 'css', animations: 'disabled' })
   }
   expect(runtime.errors).toEqual([]); expect(groupDesign.fixture!.state.errors).toEqual([])
+})
+
+Given('已打开有历史消息的产品讨论组', async ({ runtime, groupDesign }) => {
+  groupDesign.fixture = await prepareGroupChat(runtime, { seedBeforeLaunch: true, emulateViewport: false })
+})
+
+Then('选中片段可直接发送精简要求且保留输入草稿', async ({ runtime, groupDesign }) => {
+  const page = runtime.page
+  const draft = page.getByRole('textbox', { name: '消息内容', exact: true })
+  await draft.fill('还在编辑的草稿')
+  const toolbar = await selectChatExcerpt(page)
+  await toolbar.getByRole('button', { name: '更多修改选项' }).click()
+  await expect(toolbar.getByRole('button', { name: '语法', exact: true })).toBeVisible()
+  await page.screenshot({ path: test.info().outputPath('expanded-selection.png'), animations: 'disabled' })
+  await toolbar.getByRole('button', { name: '精简', exact: true }).click()
+  await expect(toolbar).toHaveCount(0)
+  const messages = () => page.evaluate(async id => (await window.boai.request('getConversation', { id })).messages
+    .filter(message => message.senderType === 'user' && message.replyToMessageId === 'history-continuation')
+    .map(message => message.content), groupDesign.fixture!.group.id)
+  await expect.poll(messages).toEqual(['请精简这段话，保留关键信息。\n\n> 实际使用截图'])
+  await expect(draft).toHaveText('还在编辑的草稿')
+  await expect(page.locator('.message-row.user blockquote').last()).toHaveText('实际使用截图')
+  await page.screenshot({ path: test.info().outputPath('sent-selection.png'), animations: 'disabled' })
+})
+
+Then('在选文工具条输入自定义要求后回车只发送该片段', async ({ runtime, groupDesign }) => {
+  const page = runtime.page
+  const custom = await selectChatExcerpt(page)
+  await custom.getByRole('textbox', { name: '说明改动' }).fill('用一句话概括')
+  await custom.getByRole('textbox', { name: '说明改动' }).press('Enter')
+  await expect.poll(() => page.evaluate(async id => (await window.boai.request('getConversation', { id })).messages
+    .filter(message => message.senderType === 'user' && message.replyToMessageId === 'history-continuation')
+    .map(message => message.content), groupDesign.fixture!.group.id)).toEqual(['用一句话概括\n\n> 实际使用截图'])
 })

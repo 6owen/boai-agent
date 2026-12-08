@@ -1,4 +1,5 @@
 /*
+ * [OUTPUT]: 聊天选文截图复用真实拖选操作。
  * [OUTPUT]: Claude 聊天步骤摘要和轨迹详情截图共用同一轮已完成的单聊。
  * [INPUT]: 隔离桌面与 CI 选定的导航、悬停及可见元素。
  * [OUTPUT]: 会话置顶目标使用已有隔离员工和群聊，预置头像展示。
@@ -10,6 +11,7 @@ import { join, resolve } from 'node:path'
 import { expect, type Page } from '@playwright/test'
 import { createBdd } from 'playwright-bdd'
 import { test } from '../support/test'
+import { selectChatExcerpt } from '../support/chat-selection'
 import { prepareGroupChat } from '../support/group-chat'
 import type { Conversation } from '@boai/shared/domain'
 import { seedClaudeChatPreview } from '../support/claude-chat-preview'
@@ -52,6 +54,7 @@ Then('打开本次 PR 的目标并保存一张截图', async ({ runtime }) => {
     }), { executable: process.execPath, fixture: resolve('tests/fixtures/acp-agent.mjs') })
   }
   for (const selector of target.clicks) await runtime.page.locator(selector).click()
+  if (target.visible === '[data-chat-selection-actions]') await selectChatExcerpt(runtime.page)
   if (target.hover) await runtime.page.locator(target.hover).hover()
   const visible = runtime.page.locator(target.visible)
   await expect(visible).toBeVisible()
