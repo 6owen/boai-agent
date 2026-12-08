@@ -1,4 +1,5 @@
 /*
+ * [OUTPUT]: 本机 Agent 行使用透明底色，卡片提供分隔线，悬停和键盘焦点使用主题高亮。
  * [OUTPUT]: 会话执行轨迹在独立弹窗中共用节点标签、等宽时间轴及单时刻标记。
  * [OUTPUT]: 置顶空态先稳定落点高度，再短渐显，拖过时不逐帧移动目标。
  * [OUTPUT]: 通讯录置顶沿会话的拖放皮肤和空态展开，保留横向行高度。
@@ -122,11 +123,10 @@
 .settings-section-heading,.connection-section-heading { display:flex;align-items:center;justify-content:space-between;gap:12px;margin-bottom:12px }
 .settings-section-heading .settings-section-title,.connection-section-heading .settings-section-title { margin:0 }
 /* Rows in Settings > 本机 Agent open a saved profile or a discovered program. */
-.local-agent-row { display:flex;align-items:center;gap:12px;width:100%;min-width:0;padding:12px 16px;border-radius:0;text-align:left;cursor:pointer }
+.local-agent-row { display:flex;align-items:center;gap:12px;width:100%;min-width:0;padding:12px 16px;appearance:none;border:0;border-radius:0;background:transparent;text-align:left;cursor:pointer }
 .local-agent-row:first-child { border-start-start-radius:inherit;border-start-end-radius:inherit }
 .local-agent-row:last-child { border-end-start-radius:inherit;border-end-end-radius:inherit }
-.local-agent-row:hover:not(:disabled) { background:var(--accent) }
-.local-agent-row:focus-visible { outline:2px solid var(--ring);outline-offset:-2px }
+.local-agent-row:is(:hover,:focus-visible):not(:disabled) { background:var(--accent) }
 .local-agent-row:disabled { cursor:default;color:var(--muted-foreground) }
 .local-agent-row>svg:last-child { flex-shrink:0;color:var(--muted-foreground) }
 .local-agent-value { min-width:0;overflow-wrap:anywhere;text-align:end;font-size:var(--text-ui-secondary) }
