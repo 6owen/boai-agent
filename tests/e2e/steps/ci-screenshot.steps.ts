@@ -2,7 +2,7 @@
  * [OUTPUT]: Claude 聊天步骤摘要和轨迹详情截图共用同一轮已完成的单聊。
  * [INPUT]: 隔离桌面与 CI 选定的导航、悬停及可见元素。
  * [OUTPUT]: 会话置顶目标使用已有隔离员工和群聊，预置头像展示。
- * [OUTPUT]: 截取目标状态和独立主界面各一张 PNG。本机 Agent 详情使用隔离的 ACP 测试程序。
+ * [OUTPUT]: 截取目标状态和独立主界面各一张 PNG。本机 Agent 列表行与详情使用隔离的 ACP 测试程序。
  * [PROTOCOL]: 变化同步 Header、所属 .folder.md 和 UI_TEST_CI.md。
  */
 import { mkdir } from 'node:fs/promises'
@@ -46,7 +46,7 @@ Then('打开本次 PR 的目标并保存一张截图', async ({ runtime }) => {
       if (['.message-row:has([data-slot="message-steps-toggle"])', '[data-slot="message-trace-dialog"]'].includes(target.visible)) await seedClaudeChatPreview(store, setup.direct.id)
     },
   })
-  if (target.visible === 'nav[aria-label="本机 Agent 导航"]') {
+  if (target.visible === 'nav[aria-label="本机 Agent 导航"]' || target.visible === 'role=button[name="管理 示例 Agent"]') {
     await runtime.page.evaluate(({ executable, fixture }) => window.boai.request('saveLaunchProfile', {
       name: '示例 Agent', executable, args: [fixture], protocol: 'acp', useExistingLogin: false, hostAccessAcknowledged: true,
     }), { executable: process.execPath, fixture: resolve('tests/fixtures/acp-agent.mjs') })
