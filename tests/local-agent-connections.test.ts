@@ -234,6 +234,27 @@ it('reports an unavailable configured login directory read-only without clearing
   expect(await f.service.handle('listLaunchProfiles', undefined)).toEqual([verified])
 })
 
+it('rejects new external tasks while disabled and keeps the same verified profile for re-enabling', async () => {
+  const f = await fixture()
+  const saved = await f.service.handle('saveLaunchProfile', f.discovery.launchProfile(f.scan().logins[0].configId)) as LaunchProfile
+  const profile = await f.service.handle('testLaunchProfile', { id: saved.id }) as LaunchProfile
+  const { agents } = await f.service.handle('snapshot', undefined) as Snapshot
+  const { configVersion, workspaceRef, memoryNamespace, policyVersion, ...input } = agents[0]
+  const backend = { kind: 'acp-local', profileId: saved.id }
+  const employee = await f.service.handle('saveAgent', { ...input, executionBackend: backend, connectionId: '' }) as DigitalAgent
+  const chat = await f.service.handle('createConversation', { kind: 'direct', title: '保留绑定', agentIds: [employee.id] }) as Conversation
+  await f.service.handle('setLocalAgentEnabled', { profileId: saved.id, expectedRevision: profile.revision, enabled: false })
+  await expect(f.service.handle('sendExternalTask', { conversationId: chat.id, content: '停用后新任务', requestId: 'disabled-task' })).rejects.toThrow('已停用')
+  await expect(f.service.handle('setLocalAgentEnabled', { profileId: saved.id, expectedRevision: profile.revision, enabled: true })).rejects.toThrow('已变更')
+  await f.restart()
+  const [disabled] = await f.service.handle('listLaunchProfiles', undefined) as LaunchProfile[]
+  expect(disabled).toMatchObject({ id: saved.id, disabled: true, verified: profile.verified })
+  await f.service.handle('setLocalAgentEnabled', { profileId: saved.id, expectedRevision: disabled.revision, enabled: true })
+  const status = await f.service.handle('getLaunchProfileStatus', { id: saved.id }) as LaunchProfileStatus
+  expect(status).toMatchObject({ status: 'available', profile: { id: saved.id, verified: profile.verified } })
+  expect(status.profile.disabled).toBeUndefined()
+})
+
 it('deletes only the saved launch profile, retaining employee identity, chats and external files across restart', async () => {
   const f = await fixture(), input = f.discovery.launchProfile(f.scan().logins[0].configId)
   const saved = await f.service.handle('saveLaunchProfile', input) as LaunchProfile

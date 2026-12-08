@@ -32,7 +32,7 @@ export function backendProtocol(kind: Exclude<ExecutionBackend['kind'], 'mastra-
 export function isBrowserCapableAgent(agent: Pick<DigitalAgent, 'active' | 'executionBackend'> | undefined): boolean {
   return !!agent?.active && (agent.executionBackend?.kind ?? 'mastra-model') !== 'acp-local'
 }
-export interface LaunchProfile { id: string; name: string; executable: string; args: string[]; protocol?: 'acp' | 'codex-app-server' | 'claude-cli' | 'runtime-plugin'; runtimePlugin?: RuntimePluginRef; runtime?: 'node'; codexHome?: string; localConfigId?: string; useExistingLogin: boolean; hostAccessAcknowledged: true; revision: number; executableHash: string; observedProgram?: { name: string; version: string; protocolVersion: number; checkedAt: string }; verified?: { name: string; version: string; protocolVersion: number; checkedAt: string; capabilities?: RuntimeProbe['capabilities']; modelSource?: RuntimeProbe['modelSource'] } }
+export interface LaunchProfile { disabled?: true; id: string; name: string; executable: string; args: string[]; protocol?: 'acp' | 'codex-app-server' | 'claude-cli' | 'runtime-plugin'; runtimePlugin?: RuntimePluginRef; runtime?: 'node'; codexHome?: string; localConfigId?: string; useExistingLogin: boolean; hostAccessAcknowledged: true; revision: number; executableHash: string; observedProgram?: { name: string; version: string; protocolVersion: number; checkedAt: string }; verified?: { name: string; version: string; protocolVersion: number; checkedAt: string; capabilities?: RuntimeProbe['capabilities']; modelSource?: RuntimeProbe['modelSource'] } }
 // Runtime observation is metadata, not a change to the user's execution configuration.
 export function launchProfileConfiguration(profile: LaunchProfile | undefined) {
   if (!profile) return profile
@@ -41,7 +41,7 @@ export function launchProfileConfiguration(profile: LaunchProfile | undefined) {
 }
 export interface LaunchProfileStatus { profile: LaunchProfile; status: 'available' | 'changed' | 'unavailable'; detail: string; checkedAt: string }
 /** executable accepts an installed command name or absolute path; save/test resolves it without a shell. */
-export type LaunchProfileInput = Omit<LaunchProfile,'id'|'revision'|'executableHash'|'verified'|'observedProgram'> & { id?: string; expectedRevision?: number }
+export type LaunchProfileInput = Omit<LaunchProfile,'id'|'revision'|'executableHash'|'verified'|'observedProgram'|'disabled'> & { id?: string; expectedRevision?: number }
 
 export const externalTaskCapabilities = {
   phases: { task: 'supported', chat: 'unsupported', decision: 'unsupported', memory: 'unsupported' },

@@ -123,10 +123,11 @@
 .settings-section-heading,.connection-section-heading { display:flex;align-items:center;justify-content:space-between;gap:12px;margin-bottom:12px }
 .settings-section-heading .settings-section-title,.connection-section-heading .settings-section-title { margin:0 }
 /* Rows in Settings > 本机 Agent open a saved profile or a discovered program. */
-.local-agent-row { display:flex;align-items:center;gap:12px;width:100%;min-width:0;padding:12px 16px;appearance:none;border:0;border-radius:0;background:transparent;text-align:left;cursor:pointer }
-.local-agent-row:is(:hover,:focus-visible):not(:disabled) { background:var(--accent) }
-.local-agent-row:disabled { cursor:default;color:var(--muted-foreground) }
-.local-agent-row>svg:last-child { flex-shrink:0;color:var(--muted-foreground) }
+.local-agent-candidate { display:flex;align-items:center;gap:12px;width:100%;min-width:0;padding:12px 16px;appearance:none;border:0;border-radius:0;background:transparent;text-align:left;cursor:pointer }
+.local-agent-candidate:is(:hover,:focus-visible):not(:disabled) { background:var(--accent) }
+.local-agent-candidate:disabled { cursor:default;color:var(--muted-foreground) }
+.local-agent-candidate>svg:last-child { flex-shrink:0;color:var(--muted-foreground) }
+.local-agent-row { display:flex;align-items:center;gap:12px;min-width:0;padding:12px 16px }
 .local-agent-value { min-width:0;overflow-wrap:anywhere;text-align:end;font-size:var(--text-ui-secondary) }
 .connection-row { display:flex;align-items:center;gap:14px;padding:18px 20px;min-width:0 }
 .connection-provider-icon,.connection-empty-icon { display:flex;align-items:center;justify-content:center;flex-shrink:0;width:42px;height:42px;border-radius:12px;background:var(--muted);color:var(--foreground) }

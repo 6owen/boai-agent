@@ -26,6 +26,7 @@ Given('插件桌面中已安装隔离的Pi程序',async({runtime})=>{
 When('用户扫描并测试保存Pi连接',async({runtime})=>{
  const page=runtime.page;await page.getByRole('button',{name:'扫描本机 Agent',exact:true}).click()
  await page.getByRole('button',{name:'Pi 配置',exact:true}).click()
+ await page.getByRole('menuitem', { name: '编辑', exact: true }).click()
  await page.getByRole('button',{name:'测试',exact:true}).click();await expect(page.getByText('测试成功 · Pi 0.85.1',{exact:true})).toBeVisible()
  await runtime.reviewNativeCheckpoint('Pi插件连接测试成功')
  await page.getByRole('button',{name:'保存',exact:true}).click()

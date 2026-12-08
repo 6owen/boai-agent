@@ -51,6 +51,12 @@ async function click(label: string) {
   expect(button, label).toBeTruthy()
   await act(async () => button!.click())
 }
+async function editFromMenu(label: string) {
+  await click(label)
+  const items = [...document.querySelectorAll<HTMLElement>('[role="menuitem"]')]
+  expect(items.map(item => item.textContent)).toEqual(['编辑', '停用'])
+  await act(async () => items[0]!.click())
+}
 const renderAgents = () => act(async () => root.render(createElement(LocalAgents, { active: true, api, employees, refresh })))
 
 it('lists API connections above local agents under one provider destination', async () => {
@@ -62,14 +68,16 @@ it('lists API connections above local agents under one provider destination', as
   expect(host.textContent).toContain('添加连接')
   expect(host.textContent).toContain('我的 Claude')
   const toolbar = host.querySelector('[aria-label="扫描本机 Agent"]')!.parentElement!
-  expect(toolbar.lastElementChild?.querySelector('input')?.placeholder).toBe('搜索本机 Agent')
+  expect(toolbar.querySelector('input')).toBeNull()
+  expect(toolbar.lastElementChild?.textContent).toBe('手动添加')
+  expect(findButton('手动添加')?.getAttribute('data-size')).toBe(findButton('添加连接')?.getAttribute('data-size'))
   expect(request.mock.calls.map(([method]) => method)).toEqual(['listLaunchProfiles', 'scanLocalAgents'])
   expect(findButton('我的 ACP 配置')).toBeDefined()
   await click('扫描本机 Agent')
   expect(findButton('Claude 配置')).toBeUndefined()
   expect(findButton('未接入 配置')?.disabled).toBe(true)
   expect(host.textContent).not.toContain('隔离的 API 配置')
-  await click('我的 ACP 配置')
+  await editFromMenu('我的 ACP 配置')
   expect(request).toHaveBeenCalledWith('prepareDetectedLocalAgent', { candidateId: '2', global: true })
   expect(host.querySelector('[aria-current=page]')?.textContent).toBe('我的 ACP')
   expect(findButton('重新连接')).toBeUndefined()
@@ -79,7 +87,7 @@ it('lists API connections above local agents under one provider destination', as
 })
 
 it('opens the exact runtime and lists only employees bound to it', async () => {
-  await renderAgents(); await click('管理 我的 Claude')
+  await renderAgents(); await editFromMenu('管理 我的 Claude')
   expect(request).toHaveBeenCalledWith('getLaunchProfileStatus', { id: 'a' })
   const breadcrumb = host.querySelector('header nav[aria-label="本机 Agent 导航"]')
   expect(breadcrumb?.querySelector('[aria-current="page"]')?.textContent).toBe(profile.name)
@@ -105,7 +113,7 @@ it('adds a discovered program only after save and refreshes the configured list'
     return request(method, input)
   }) } as unknown as DesktopApi
   await act(async () => root.render(createElement(LocalAgents, { api: savingApi, active: true, refresh, employees })))
-  await click('我的 ACP 配置'); await click('添加配置')
+  await editFromMenu('我的 ACP 配置'); await click('添加配置')
   expect(saved).toBe(false)
   await click('保存')
   expect(savingApi.request).toHaveBeenCalledWith('saveLaunchProfile', expect.objectContaining({ protocol: 'acp', executable: '/bin/native', hostAccessAcknowledged: true }))
@@ -137,7 +145,7 @@ it('reconnects a globally discovered Pi without saving it or launching login dur
   })
   const props = { api: { request: req } as unknown as DesktopApi, active: true, employees: [], refresh }
   await act(async () => root.render(createElement(LocalAgents, props)))
-  await click('Pi 配置')
+  await editFromMenu('Pi 配置')
   expect(host.textContent).toContain('在 Pi 终端输入 /login')
   expect(req.mock.calls.map(([method]) => method)).not.toContain('openLocalAgentLogin')
   await click('重新连接')

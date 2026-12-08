@@ -33,8 +33,22 @@ export class LaunchProfiles {
  async init(){this.items=new Map((await this.store.load<LaunchProfile>('launchProfiles')).map(p=>[p.id,p]))}
  list(){return structuredClone([...this.items.values()])}
  get(id:string){const p=this.items.get(id);if(!p)throw new Error('请配置外部 Agent 启动项');return structuredClone(p)}
+ active(id: string) {
+  const profile = this.get(id)
+  if (profile.disabled) throw new Error('本机 Agent 已停用，请在服务商中启用')
+  return profile
+ }
+ async setEnabled(id: string, expectedRevision: number, enabled: boolean) {
+  const profile = this.get(id)
+  if (enabled === !profile.disabled) return
+  if (profile.revision !== expectedRevision) throw new Error('启动配置已变更，请刷新')
+  if (enabled) delete profile.disabled
+  else profile.disabled = true
+  await this.persist({ ...profile, revision: profile.revision + 1 })
+ }
  async status(id:string):Promise<LaunchProfileStatus>{
   const profile=this.get(id),checkedAt=new Date().toISOString()
+  if (profile.disabled) return { profile, status: 'unavailable', detail: '本机 Agent 已停用', checkedAt }
   try{
    if(profile.runtimePlugin)this.plugins?.resolve(profile.runtimePlugin)
    const file=inspectProgram(profile.executable,profile.protocol==='claude-cli'?CLAUDE_PROGRAM_LIMIT:undefined)
@@ -43,7 +57,7 @@ export class LaunchProfiles {
    return {profile,status:'available',checkedAt,detail:'程序文件与保存时一致。此次只核对文件，连接握手和任务执行仍沿原验证范围。'}
   }catch{return {profile,status:'unavailable',checkedAt,detail:'程序或指定登录目录当前不可读取，请在配置中核对。'}}
  }
- async prepare(input:LaunchProfileInput){const value=profileSchema.parse(input),prior=value.id?this.get(value.id):undefined;if(prior&&value.expectedRevision!==prior.revision)throw new Error('启动配置已变更，请刷新');if(value.codexHome){if(!isAbsolute(value.codexHome))throw new Error('Codex 登录目录必须是绝对路径');value.codexHome=await realpath(value.codexHome);if(!(await stat(value.codexHome)).isDirectory())throw new Error('Codex 登录目录不可用')}if(value.protocol==='runtime-plugin'){if(!value.runtimePlugin||value.args.length||value.codexHome||value.localConfigId)throw new Error('插件连接需要固定provider和受管参数');if(!this.plugins)throw new Error('插件宿主不可用');this.plugins.resolve(value.runtimePlugin)}else if(value.runtimePlugin)throw new Error('插件绑定与协议不一致');const file=resolveProgram(value.executable,undefined,value.protocol==='claude-cli'?CLAUDE_PROGRAM_LIMIT:undefined);const {expectedRevision:_,...fields}=value;return {...fields,id:prior?.id??'',executable:file.path,runtime:value.runtime??file.runtime,executableHash:file.hash,revision:(prior?.revision??0)+1} satisfies LaunchProfile}
+ async prepare(input:LaunchProfileInput){const value=profileSchema.parse(input),prior=value.id?this.get(value.id):undefined;if(prior&&value.expectedRevision!==prior.revision)throw new Error('启动配置已变更，请刷新');if(value.codexHome){if(!isAbsolute(value.codexHome))throw new Error('Codex 登录目录必须是绝对路径');value.codexHome=await realpath(value.codexHome);if(!(await stat(value.codexHome)).isDirectory())throw new Error('Codex 登录目录不可用')}if(value.protocol==='runtime-plugin'){if(!value.runtimePlugin||value.args.length||value.codexHome||value.localConfigId)throw new Error('插件连接需要固定provider和受管参数');if(!this.plugins)throw new Error('插件宿主不可用');this.plugins.resolve(value.runtimePlugin)}else if(value.runtimePlugin)throw new Error('插件绑定与协议不一致');const file=resolveProgram(value.executable,undefined,value.protocol==='claude-cli'?CLAUDE_PROGRAM_LIMIT:undefined);const {expectedRevision:_,...fields}=value;return {...fields,...(prior?.disabled ? { disabled: true as const } : {}),id:prior?.id??'',executable:file.path,runtime:value.runtime??file.runtime,executableHash:file.hash,revision:(prior?.revision??0)+1} satisfies LaunchProfile}
  private draftKey(p:LaunchProfile){return createHash('sha256').update(JSON.stringify([p.id,p.revision,p.name,p.executable,p.executableHash,p.args,p.protocol??'acp',p.runtime??null,p.codexHome??null,p.localConfigId??null,p.useExistingLogin,p.hostAccessAcknowledged,p.runtimePlugin])).digest('hex')}
  recordDraftVerification(profile:LaunchProfile,verified:NonNullable<LaunchProfile['verified']>){const key=this.draftKey(profile);this.draftVerifications.delete(key);this.draftVerifications.set(key,structuredClone(verified));while(this.draftVerifications.size>MAX_DRAFT_VERIFICATIONS)this.draftVerifications.delete(this.draftVerifications.keys().next().value!)}
  forgetDraftVerification(profile:LaunchProfile){this.draftVerifications.delete(this.draftKey(profile))}

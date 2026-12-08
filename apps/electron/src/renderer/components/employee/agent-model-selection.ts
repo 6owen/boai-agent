@@ -55,7 +55,7 @@ export function agentModelSelectionReady(value: AgentModelSelection, connections
   const backend = value.executionBackend
   if (backend && backend.kind !== 'mastra-model') {
     const profile = profiles.find(item => item.id === backend.profileId)
-    if (!profile?.verified || (profile.protocol ?? 'acp') !== backendProtocol(backend.kind) || backend.kind === 'acp-local' && !allowTaskOnly) return false
+    if (!profile?.verified || profile.disabled || (profile.protocol ?? 'acp') !== backendProtocol(backend.kind) || backend.kind === 'acp-local' && !allowTaskOnly) return false
     if (backend.kind === 'runtime-plugin' && (backend.pluginId !== profile.runtimePlugin?.pluginId || backend.providerId !== profile.runtimePlugin?.providerId)) return false
     if (backend.kind === 'runtime-plugin' && value.connectionId) {
       try { pluginGatewayProvider(connections.find(item => item.id === value.connectionId), value.modelId, profile.verified); return true } catch { return false }

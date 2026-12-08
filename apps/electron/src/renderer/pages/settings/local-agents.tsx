@@ -1,6 +1,6 @@
 /*
  * [INPUT]: 本机启动配置、数字员工、DesktopApi、更新通知及员工设置定位。
- * [OUTPUT]: 独立设置页管理已配置和本机发现的 Agent，按启动配置 ID 打开详情或编辑器。
+ * [OUTPUT]: 服务商以静态列表展示本机程序，行末菜单负责编辑、停用与启用。
  * [POS]: 设置 > 服务商，管理本机 Agent。
  */
 import { useEffect, useRef, useState, type ReactNode } from 'react'
@@ -10,10 +10,10 @@ import type { DetectedLocalAgent, LocalConfigScanResult } from '@boai/shared/dom
 import type { DesktopApi } from '@boai/shared/ipc'
 import { errorText, Loading, showErrorToast, useMutation } from '@/components/common'
 import { useDesktopNotifications } from '@/components/app-shell/notification-center'
-import { ChevronRight, Plus, RefreshCw, Search } from '@/components/icons'
+import { MoreHorizontal, Pencil, Plus, Power, RefreshCw } from '@/components/icons'
 import { Button } from '@/components/ui/button'
 import { Card } from '@/components/ui/card'
-import { InputGroup, InputGroupAddon, InputGroupInput } from '@/components/ui/input-group'
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from '@/components/ui/dropdown-menu'
 import { LocalAgentDetails } from './local-agent-details'
 import { AgentBrandIcon } from './local-agent-visuals'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
@@ -40,7 +40,6 @@ export function LocalAgents({ api, employees, refresh, active, target, children 
   const [scanning, setScanning] = useState(false)
   const [scanFailed, setScanFailed] = useState(false)
   const pendingScan = useRef<{ revision: number; api: DesktopApi; promise: Promise<LocalConfigScanResult> }>(undefined)
-  const [query, setQuery] = useState('')
   const listEpoch = useRef(0)
   const openedTarget = useRef<string>(undefined)
   const trigger = useRef<HTMLButtonElement | null>(null)
@@ -88,10 +87,18 @@ export function LocalAgents({ api, employees, refresh, active, target, children 
   }
   const reloadProfiles = () => setReload(value => value + 1)
   const profile = profiles.find(item => item.id === selectedId)
-  const search = query.trim().toLowerCase()
-  const matching = profiles.filter(item => [item.name, item.verified?.name, item.executable].some(value => value?.toLowerCase().includes(search)))
-  const discovered = availableAgentCandidates(profiles, scan?.agents ?? []).filter(item =>
-    [item.name, item.executable].some(value => value.toLowerCase().includes(search)))
+  const discovered = availableAgentCandidates(profiles, scan?.agents ?? [])
+  const toggleEnabled = (item: LaunchProfile | DetectedLocalAgent) => void run(async () => {
+    const enabled = !!item.disabled
+    if ('candidateId' in item) {
+      await api.request('setLocalAgentEnabled', { candidateId: item.candidateId, enabled })
+      setScanRevision(value => value + 1)
+    } else {
+      await api.request('setLocalAgentEnabled', { profileId: item.id, expectedRevision: item.revision, enabled })
+      reloadProfiles()
+    }
+    toast.success(enabled ? '本机 Agent 已启用' : '本机 Agent 已停用')
+  })
   const back = () => { setFound(null); setSelectedId(undefined) }
   if (!active) return null
   return <>
@@ -114,30 +121,28 @@ export function LocalAgents({ api, employees, refresh, active, target, children 
         <SettingsLayout title="服务商" aria-label="服务商">
           {children}
           <SettingsSection title="本机 Agent" actions={<div className="flex min-w-0 items-center gap-2">
-            <Button variant="secondary" size="sm" ref={addButton} disabled={busy}
-              onClick={() => choose({ manual: true, draft: { name: '', executable: '', args: [], useExistingLogin: true } })}><Plus />手动添加</Button>
             <Tooltip><TooltipTrigger delay={500} render={<Button variant="ghost" size="icon-sm" disabled={scanning}
               aria-label="扫描本机 Agent" onClick={() => setScanRevision(value => value + 1)} />}>
               <RefreshCw className={scanning ? 'spinner' : undefined} />
             </TooltipTrigger><TooltipContent>重新扫描</TooltipContent></Tooltip>
-            <InputGroup className="max-w-52"><InputGroupAddon><Search /></InputGroupAddon>
-              <InputGroupInput aria-label="搜索本机 Agent" placeholder="搜索本机 Agent" value={query} onChange={event => setQuery(event.target.value)} /></InputGroup>
+            <Button variant="secondary" ref={addButton} disabled={busy}
+              onClick={() => choose({ manual: true, draft: { name: '', executable: '', args: [], useExistingLogin: true } })}><Plus />手动添加</Button>
           </div>}>
-            {(matching.length > 0 || discovered.length > 0) && <Card className="soft-divide-y gap-0 p-0">
-              {matching.map(item => <AgentRow key={item.id} label={`管理 ${item.name}`} name={item.name} executable={item.executable}
-                description={['已配置', item.verified?.name !== item.name ? item.verified?.name : undefined, item.observedProgram?.version ?? item.verified?.version].filter(Boolean).join(' · ')}
-                disabled={busy} onClick={() => setSelectedId(item.id)} />)}
+            {(profiles.length > 0 || discovered.length > 0) && <Card className="soft-divide-y gap-0 p-0">
+              {profiles.map(item => <AgentRow key={item.id} label={`管理 ${item.name}`} name={item.name} executable={item.executable}
+                description={[item.disabled ? '已停用' : '已配置', item.verified?.name !== item.name ? item.verified?.name : undefined, item.observedProgram?.version ?? item.verified?.version].filter(Boolean).join(' · ')}
+                disabled={busy} enabled={!item.disabled} onToggle={() => toggleEnabled(item)} onEdit={() => setSelectedId(item.id)} />)}
               {discovered.map(item => <AgentRow key={item.candidateId} label={item.name + ' 配置'} name={item.name} executable={item.executable}
-                description={item.availability === 'available' ? '在这台电脑上可用' : '已发现程序 · 当前未接入'}
-                disabled={busy || item.availability !== 'available'} onClick={() => void run(async () => {
+                description={item.disabled ? '已停用' : item.availability === 'available' ? '在这台电脑上可用' : '已发现程序 · 当前未接入'}
+                disabled={busy || scanning || item.availability !== 'available'} enabled={!item.disabled} onToggle={() => toggleEnabled(item)} onEdit={() => void run(async () => {
                   const epoch = listEpoch.current
-                  const draft = await api.request('prepareDetectedLocalAgent', { candidateId: item.candidateId, global: true })
+                  const draft = await api.request('prepareDetectedLocalAgent', { candidateId: item.candidateId, global: true, ...(item.disabled && { viewOnly: true }) })
                   if (epoch === listEpoch.current) setFound({ draft, source: item })
                 })} />)}
             </Card>}
             {readError && <Button size="sm" variant="secondary" onClick={reloadProfiles}>重新读取配置</Button>}
-            {!matching.length && !discovered.length && (!loaded && !readError || scanning ? <Loading>正在查找本机 Agent…</Loading> :
-              <p className="text-ui-secondary text-muted-foreground">{scanFailed ? '扫描失败，可重新扫描或手动添加。' : search ? '没有匹配的 Agent。' : '没有发现本机 Agent，可手动添加。'}</p>)}
+            {!profiles.length && !discovered.length && (!loaded && !readError || scanning ? <Loading>正在查找本机 Agent…</Loading> :
+              <p className="text-ui-secondary text-muted-foreground">{scanFailed ? '扫描失败，可重新扫描或手动添加。' : '没有发现本机 Agent，可手动添加。'}</p>)}
             {!!scan?.skippedFiles && <p className="text-ui-caption text-muted-foreground">部分登录配置未能读取。</p>}
           </SettingsSection>
         </SettingsLayout>
@@ -151,13 +156,21 @@ export function LocalAgents({ api, employees, refresh, active, target, children 
   </>
 }
 
-function AgentRow({ label, name, executable, description, disabled, onClick }: {
-  label: string; name: string; executable: string; description: string; disabled: boolean; onClick(): void
+function AgentRow({ label, name, executable, description, disabled, enabled, onEdit, onToggle }: {
+  label: string; name: string; executable: string; description: string
+  disabled: boolean; enabled: boolean; onEdit(): void; onToggle(): void
 }) {
-  return <button type="button" className="local-agent-row" disabled={disabled} aria-label={label} onClick={onClick}>
+  return <div className="local-agent-row">
     <AgentBrandIcon name={name} executable={executable} />
     <span className="min-w-0 flex-1"><strong className="block truncate">{name}</strong>
       <small className="connection-row-description block truncate" title={executable}>{description}</small></span>
-    <ChevronRight size={16} />
-  </button>
+    <DropdownMenu>
+      <DropdownMenuTrigger render={<Button variant="ghost" size="icon" disabled={disabled} aria-label={label} />}><MoreHorizontal /></DropdownMenuTrigger>
+      <DropdownMenuContent align="end">
+        <DropdownMenuItem onClick={onEdit}><Pencil />编辑</DropdownMenuItem>
+        <DropdownMenuSeparator />
+        <DropdownMenuItem variant={enabled ? 'destructive' : 'default'} onClick={onToggle}><Power />{enabled ? '停用' : '启用'}</DropdownMenuItem>
+      </DropdownMenuContent>
+    </DropdownMenu>
+  </div>
 }

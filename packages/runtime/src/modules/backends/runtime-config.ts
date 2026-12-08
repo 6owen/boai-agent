@@ -39,6 +39,7 @@ export async function resolveEmployeeRuntime(tx: RecordTransaction, input: Pick<
 }
 
 export function resolveClaudeRuntime(input: Pick<DigitalAgent, 'executionBackend' | 'connectionId' | 'modelId' | 'nativeOptions'>, profile: LaunchProfile | undefined, connection: Connection | undefined) {
+  if (profile?.disabled) return rejectModelBinding('MODEL_UNAVAILABLE', '本机 Agent 已停用，请在服务商中启用')
   const backend = input.executionBackend
   if (backend?.kind !== 'claude-local' || !profile || profile.id !== backend.profileId || profile.protocol !== 'claude-cli' || !profile.verified) return rejectModelBinding('MODEL_UNAVAILABLE', '请先核对本机Claude程序')
   if (profile.args.length || profile.codexHome || profile.localConfigId) return rejectModelBinding('CONFIG_CHANGED', 'Claude需要受管程序与明确API来源')
@@ -56,6 +57,7 @@ export function resolveClaudeRuntime(input: Pick<DigitalAgent, 'executionBackend
 }
 
 export async function resolveCodexRuntime(input: Pick<DigitalAgent, 'executionBackend' | 'connectionId' | 'modelId' | 'nativeOptions'>, profile: LaunchProfile | undefined, connection?: Connection) {
+  if (profile?.disabled) return rejectModelBinding('MODEL_UNAVAILABLE', '本机 Agent 已停用，请在服务商中启用')
   const executionBackend = input.executionBackend
   if (executionBackend?.kind !== 'codex-local' || profile?.id !== executionBackend.profileId) return rejectModelBinding('MODEL_UNAVAILABLE', '本机员工的启动配置不可用')
   if (!profile || profile.protocol !== 'codex-app-server' || !profile.verified) return rejectModelBinding('MODEL_UNAVAILABLE', '请先测试当前本机Codex连接')
@@ -72,6 +74,7 @@ export async function resolveCodexRuntime(input: Pick<DigitalAgent, 'executionBa
 }
 
 export function resolvePluginRuntime(input: Pick<DigitalAgent, 'executionBackend' | 'connectionId' | 'modelId' | 'nativeOptions'>, profile: LaunchProfile | undefined, connection?: Connection) {
+  if (profile?.disabled) return rejectModelBinding('MODEL_UNAVAILABLE', '本机 Agent 已停用，请在服务商中启用')
   const backend = input.executionBackend, ref = profile?.runtimePlugin
   if (backend?.kind !== 'runtime-plugin' || !profile || profile.id !== backend.profileId || profile.protocol !== 'runtime-plugin' || !profile.verified || !ref || ref.pluginId !== backend.pluginId || ref.providerId !== backend.providerId) return rejectModelBinding('MODEL_UNAVAILABLE', '请先测试运行时插件连接')
   if (profile.args.length || profile.codexHome) return rejectModelBinding('CONFIG_CHANGED', '插件连接与原生登录来源不一致')

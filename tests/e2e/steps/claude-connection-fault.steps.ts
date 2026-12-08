@@ -54,6 +54,7 @@ Then('Claude程序遇到{string}后明确修复且只执行新消息', async ({ 
   }
   const testProgram = async () => {
     await runtime.page.getByRole('region', { name: '本机 Agent', exact: true }).getByRole('button', { name: `管理 ${profile.name}`, exact: true }).click()
+    await runtime.page.getByRole('menuitem', { name: '编辑', exact: true }).click()
     await runtime.page.getByRole('button', { name: '测试连接', exact: true }).click()
   }
   const send = async (content: string) => {
