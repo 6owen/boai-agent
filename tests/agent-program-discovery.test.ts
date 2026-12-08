@@ -82,3 +82,17 @@ it('identifies manual native commands by exact basename while unknown programs s
   expect(localAgentProtocol('C:\\tools\\codex.exe')).toBe('codex-app-server')
   for (const command of ['pi', 'omp', '/codex/other-agent', 'my-claude', 'codex --help']) expect(localAgentProtocol(command)).toBeUndefined()
 })
+
+it('global agent discovery ignores model configs and preserves the independent directory import', async () => {
+  const f = await fixture(['codex'])
+  const dir = join(f.root, '.codex')
+  await mkdir(dir)
+  await writeFile(join(dir, 'auth.json'), JSON.stringify({ tokens: { access_token: 'secret-token', account_id: 'x' } }))
+  await writeFile(join(dir, '.env'), 'OPENAI_API_KEY=private-api-key\nOPENAI_MODEL=model')
+  const global = new LocalConfigDiscovery([f.bin])
+  const scan = global.scan({ agentsOnly: true, userHome: f.root, env: {} })
+  expect(scan.logins.map(item => item.authType)).toEqual(['oauth'])
+  expect(JSON.stringify(scan)).not.toMatch(/secret-token|private-api-key/)
+  f.discovery.scan({ directory: f.root, env: {} })
+  expect(global.detectedProfile(scan.agents![0].candidateId)).toMatchObject({ protocol: 'codex-app-server', localConfigId: scan.logins[0].configId })
+})

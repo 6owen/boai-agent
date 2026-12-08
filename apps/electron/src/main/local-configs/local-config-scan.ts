@@ -1,4 +1,5 @@
 /*
+ * [OUTPUT]: 全局 Agent 发现只核对 Codex 的登录来源。
  * [INPUT]: Codex/Claude 配置目录、用户选择的目录、环境引用与受限文件读取。
  * [OUTPUT]: 包含 Codex 专用文件在内的有界读取、无密钥 API/账号来源扫描结果及导入时重新读取的准确配置；默认只读已知目录，主动选择目录才递归。
  * [POS]: main/local-configs；从 boai-app 扫描实现适配，保留 Apache-2.0 许可。
@@ -12,7 +13,7 @@ import { detectCodexLogin } from './codex-login'
 import { readConfigFile } from './read-config-file'
 import type { LocalConfigScanResult, LocalApiKeyConfig, LocalConfigScanOptions, LocalApiKeyImportOptions } from '@boai/shared/domain/local-configs'
 import { parseConfigEnv, parseLocalApiConfigs } from './local-api-config-parser'
-interface ScanOptions extends LocalConfigScanOptions { env?: NodeJS.ProcessEnv; userHome?: string }
+interface ScanOptions extends LocalConfigScanOptions { agentsOnly?: boolean; env?: NodeJS.ProcessEnv; userHome?: string }
 const MAX_FILES = 200
 const MAX_ENTRIES = 2000
 const MAX_DEPTH = 3
@@ -90,6 +91,14 @@ function scan(options: ScanOptions) {
 
 /** Only this secret-free projection may cross the RPC boundary. */
 export function scanLocalConfigs(options: ScanOptions = {}): LocalConfigScanResult {
+  if (options.agentsOnly) {
+    const root = resolve((options.env ?? process.env).CODEX_HOME?.trim() || join(options.userHome ?? homedir(), '.codex'))
+    try {
+      const directory = existsSync(root) ? realpathSync(root) : root
+      const login = detectCodexLogin(directory, readConfigFile(join(directory, 'auth.json')))
+      return { logins: login ? [login] : [], truncated: false, skippedFiles: 0 }
+    } catch { return { logins: [], truncated: false, skippedFiles: 1 } }
+  }
   const { logins, truncated, skippedFiles } = scan(options)
   return { logins, truncated, skippedFiles, directory: options.directory }
 }

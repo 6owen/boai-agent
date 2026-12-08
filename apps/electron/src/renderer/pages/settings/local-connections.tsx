@@ -11,12 +11,11 @@ import { Button } from '@/components/ui/button'
 import { Card } from '@/components/ui/card'
 import { Dialog } from '@/components/ui/dialog'
 import { Input } from '@/components/ui/input'
-import { ChevronRight, FolderOpen, LoaderCircle, RefreshCw } from '@/components/icons/index'
+import { ChevronRight, FolderOpen, LoaderCircle } from '@/components/icons/index'
 import { GuardContext, useMutation } from '@/components/common/index'
 import { AgentBrandIcon, LocalAgentIllustration } from './local-agent-visuals'
 import { LocalAgentEditor, type LocalAgentDraft } from './local-agent-editor'
 import { ConnectionDialogLayout, ConnectionSettingRow } from './connection-layout'
-import { SettingsSection } from './settings-layout'
 
 type Operation = Pick<ReturnType<typeof useMutation>, 'busy' | 'run'>
 export type AgentSelection = { draft: LocalAgentDraft; manual?: boolean; source?: DetectedLocalAgent }
@@ -26,19 +25,19 @@ export function profileSelection(profile: LaunchProfile): AgentSelection {
   return { draft: { ...fields, expectedRevision: revision } }
 }
 
-function matchesCandidate(profile: LaunchProfile, item: DetectedLocalAgent) {
+export function matchesCandidate(profile: LaunchProfile, item: DetectedLocalAgent) {
   return (profile.protocol ?? 'acp') === item.protocol
     && profile.runtimePlugin?.pluginId === item.runtimePlugin?.pluginId
     && profile.runtimePlugin?.providerId === item.runtimePlugin?.providerId
     && (item.localConfigId ? profile.localConfigId === item.localConfigId : !profile.localConfigId && profile.executable === item.executable)
 }
 
-function CandidateRows({ result, profiles, api, onChoose, busy, run, includeConfigured = false }: {
-  result: LocalConfigScanResult; profiles: LaunchProfile[]; api: DesktopApi; onChoose: (item: AgentSelection) => void; includeConfigured?: boolean
+function CandidateRows({ result, profiles, api, onChoose, busy, run }: {
+  result: LocalConfigScanResult; profiles: LaunchProfile[]; api: DesktopApi; onChoose: (item: AgentSelection) => void
 } & Operation) {
   const mounted = useRef(false)
   useEffect(() => { mounted.current = true; return () => { mounted.current = false } }, [])
-  const items = (result.agents ?? []).filter(item => includeConfigured || !profiles.some(profile => matchesCandidate(profile, item)))
+  const items = result.agents ?? []
   return <>
     {items.length ? <Card className="soft-divide-y gap-0 p-0">{items.map(item =>
       <button type="button" key={item.candidateId} className="local-agent-row" disabled={busy || item.availability !== 'available'}
@@ -50,41 +49,28 @@ function CandidateRows({ result, profiles, api, onChoose, busy, run, includeConf
         <AgentBrandIcon name={item.name} executable={item.executable} />
         <span className="min-w-0 flex-1"><strong className="block truncate">{item.name}</strong>
           <small className="connection-row-description block truncate" title={item.executable}>{item.availability === 'available' ? item.sourcePath ?? item.executable : '已发现程序 · 当前未接入'}</small></span>
-        {includeConfigured && profiles.some(profile => matchesCandidate(profile, item)) && <small>已导入</small>}
+        {profiles.some(profile => matchesCandidate(profile, item)) && <small>已导入</small>}
         <ChevronRight size={16} />
-      </button>)}</Card> : <p className="text-ui-secondary text-muted-foreground">{includeConfigured ? '这个目录没有找到 Agent。' : '没有发现尚未配置的本机 Agent。'}</p>}
+      </button>)}</Card> : <p className="text-ui-secondary text-muted-foreground">这个目录没有找到 Agent。</p>}
     {(result.truncated || result.skippedFiles > 0) && <p className="text-ui-caption text-muted-foreground">部分文件未能读取，可在手动添加时选择具体目录。</p>}
   </>
 }
 
-export function LocalAgentDiscovery({ profiles, api, onChoose, result, onResult, busy, run }: {
-  profiles: LaunchProfile[]; api: DesktopApi; onChoose: (selection: AgentSelection) => void
-  result: LocalConfigScanResult | null; onResult: (result: LocalConfigScanResult) => void
-} & Operation) {
-  return <SettingsSection title="在本机发现" actions={<Button type="button" variant="ghost" size="sm" aria-label="扫描本机 Agent"
-    disabled={busy} onClick={() => void run(async () => {
-      const found = await api.request('scanLocalConnections', {})
-      if (found) onResult(found)
-    })}>{busy ? <LoaderCircle className="spinner" /> : <RefreshCw />}{result ? '重新扫描' : '扫描本机'}</Button>}>
-    {result && <CandidateRows busy={busy} run={run} result={result} api={api} profiles={profiles} onChoose={onChoose} />}
-  </SettingsSection>
-}
-
-export function LocalAgentDialog({ profiles, api, selection, onChoose, onSaved, onClose, onScan, finalFocus }: {
+export function LocalAgentDialog({ directory, onDirectory, profiles, api, selection, onChoose, onSaved, onClose, finalFocus }: {
   profiles: LaunchProfile[]; api: DesktopApi; selection: AgentSelection; onChoose: (value: AgentSelection) => void
-  onScan: (result: LocalConfigScanResult) => void; onSaved: () => Promise<void>; onClose: () => void; finalFocus: RefObject<HTMLButtonElement | null>
+  directory: LocalConfigScanResult | null; onDirectory: (result: LocalConfigScanResult) => void
+  onSaved: (profile: LaunchProfile) => Promise<void>; onClose: () => void; finalFocus: RefObject<HTMLButtonElement | null>
 }) {
   const [editorBusy, setEditorBusy] = useState(false)
-  const [directory, setDirectory] = useState<LocalConfigScanResult | null>(null)
   const { busy, run } = useMutation(), guard = useContext(GuardContext)
   const working = busy || editorBusy
   const close = () => { if (!working) guard.navigate(onClose, { resetOnDiscard: false }) }
   const directoryLoader = <div>
     <Button type="button" variant="ghost" size="sm" disabled={working} onClick={() => void run(async () => {
       const found = await api.request('scanLocalConnections', { chooseDirectory: true })
-      if (found) { setDirectory(found); onScan(found) }
+      if (found) onDirectory(found)
     })}>{busy ? <LoaderCircle className="spinner" /> : <FolderOpen />}选择目录加载</Button>
-    {directory && <div aria-label="目录中的配置"><CandidateRows busy={working} run={run} includeConfigured api={api} profiles={profiles} result={directory}
+    {directory && <div aria-label="目录中的配置"><CandidateRows busy={working} run={run} api={api} profiles={profiles} result={directory}
       onChoose={value => guard.navigate(() => onChoose(value), { resetOnDiscard: false })} /></div>}
   </div>
   return <Dialog open onOpenChange={open => { if (!open) close() }}>
@@ -94,7 +80,7 @@ export function LocalAgentDialog({ profiles, api, selection, onChoose, onSaved, 
       <LocalAgentEditor key={selection.draft.id ?? selection.source?.candidateId ?? 'manual'} api={api} initial={selection.draft} manual={selection.manual} onBack={onClose} onWorking={setEditorBusy} pending={busy}
         leading={selection.manual ? directoryLoader : undefined}
         details={selection.source?.sourcePath && <ConnectionSettingRow label="配置文件" icon={<FolderOpen />}><Input aria-label="配置文件" readOnly value={selection.source.sourcePath} /></ConnectionSettingRow>}
-        onSaved={async () => { await onSaved(); guard.saved(onClose) }} />
+        onSaved={async profile => { await onSaved(profile); guard.saved(onClose) }} />
     </ConnectionDialogLayout>
   </Dialog>
 }

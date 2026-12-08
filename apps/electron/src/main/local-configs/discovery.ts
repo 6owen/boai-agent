@@ -45,6 +45,8 @@ export class LocalConfigDiscovery {
     return result
   }
 
+  hasLogin(configId: string) { return this.agents.has(configId) }
+
   detectedProfile(candidateId: string): LaunchProfileInput {
     const detected = this.detected.get(candidateId)
     if (!detected) throw new Error('请重新扫描并选择本机 Agent')

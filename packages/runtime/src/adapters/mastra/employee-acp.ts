@@ -49,6 +49,7 @@ export async function runEmployeeAcp(context: EngineContext, input: NativeConver
     }
     env = { ...env, HOME: home, USERPROFILE: home, CODEX_HOME: profile.useExistingLogin ? profile.codexHome ?? process.env.CODEX_HOME ?? home + '/.codex' : home, MODEL_PROVIDER: gateway?.providerId ?? env.MODEL_PROVIDER, DEFAULT_AUTH_REQUEST: undefined, CODEX_CONFIG: JSON.stringify(config) }
   }
+  if (claude && context.localAgentCache?.promptCacheTtl === '1h') env.ENABLE_PROMPT_CACHING_1H = '1'
   delete env.CLAUDECODE
   delete env.CLAUDE_CODE_ENTRYPOINT
   if (connection && provider) {
@@ -128,6 +129,9 @@ export async function runEmployeeAcp(context: EngineContext, input: NativeConver
       await updates
       if (answer.reportedModelId) await context.onNativeExecution?.({ modelId: answer.reportedModelId, modelIdSource: 'native-init' })
       await context.onDelta(answer.text)
+      if (claude && !input.ephemeral && context.localAgentCache?.promptCacheTtl === '1h' && context.localAgentCache.compactBeforeExpiry) {
+        context.idleCompaction?.schedule(context.agent.id, context.conversation.id, driver.compactableUsage(), signal => driver.compact(signal))
+      }
       return answer
     })
   } catch (error) {

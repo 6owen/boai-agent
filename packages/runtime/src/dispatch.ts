@@ -26,6 +26,7 @@ export async function dispatchRuntime(service: AppService, method: string, input
     case '__receiveGatewayImport': return service.receiveGatewayImport(input)
     case '__installRuntimePlugin': { const value = z.object({ directory: z.string().min(1), expectedRevision: z.number().int().nonnegative() }).strict().parse(input); return service.installRuntimePlugin(value.directory, value.expectedRevision) }
     case '__startBrowserAction': return service.startBrowserAction(z.object({ actionId: z.string().min(1), generation: z.string().min(1), runId: z.string().min(1), workId: z.string().min(1).optional() }).strict().parse(input))
+    case '__detectedAgentModels': return service.detectedAgentModels(input)
     case '__checkAgentUpdates': z.undefined().parse(input); return service.checkAgentUpdates()
     case '__installAgentUpdate': return service.installAgentUpdate(z.object({ profileId: z.string().min(1).max(200), profileRevision: z.number().int().positive(), version: z.string().regex(stableAgentVersion) }).strict().parse(input))
     case '__takeAutomationNotice': return service.takeAutomationNotice()

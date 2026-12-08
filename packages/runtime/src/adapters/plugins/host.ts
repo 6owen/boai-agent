@@ -31,7 +31,17 @@ import { pluginFrameSchema } from './validation'
 const support = z.enum(['supported', 'unsupported', 'unknown'])
 const probeSchema = z.object({ name: z.string().min(1).max(100), version: z.string().min(1).max(100), protocolVersion: z.literal(1), capabilities: z.object({ chat: support, resume: support, images: support, tools: support, actions: support, steer: support, followUp: support }).strict(), modelSource: z.object({ protocols: z.array(z.enum(['chat', 'responses', 'messages'])).min(1).max(3) }).strict().optional() }).strict()
 
-export async function runPlugin(plugins: RuntimePlugins, profile: LaunchProfile, directory: { cwd: string; privateHome: string }, signal: AbortSignal, context?: EngineContext, input?: NativeConversationInput, inspectSourceOnly = false): Promise<{ text: string; verified: NonNullable<LaunchProfile['verified']>; sourceFingerprint?: string }> {
+type PiMaintenance = { reference: string; modelSource?: RuntimeModelSource; modelId?: string; sourceFingerprint?: string }
+
+function schedulePiCompaction(plugins: RuntimePlugins, profile: LaunchProfile, directory: { cwd: string; privateHome: string },
+  context: EngineContext, reference: string, used: number, source?: RuntimeModelSource) {
+  const job: PiMaintenance = { reference, modelSource: source, modelId: context.agent.modelId, sourceFingerprint: context.nativeSourceFingerprint }
+  context.idleCompaction?.schedule(context.agent.id, context.conversation.id, used, async signal => {
+    await runPlugin(plugins, profile, directory, signal, undefined, undefined, false, job)
+  })
+}
+
+export async function runPlugin(plugins: RuntimePlugins, profile: LaunchProfile, directory: { cwd: string; privateHome: string }, signal: AbortSignal, context?: EngineContext, input?: NativeConversationInput, inspectSourceOnly = false, maintenance?: PiMaintenance): Promise<{ text: string; verified: NonNullable<LaunchProfile['verified']>; sourceFingerprint?: string }> {
   if (!profile.runtimePlugin) throw new Error('缺少运行时插件绑定')
   const file = inspectProgram(profile.executable)
   if (file.path !== profile.executable || file.hash !== profile.executableHash) throw new Error('本机程序已变化，请重新测试并保存连接')
@@ -40,7 +50,7 @@ export async function runPlugin(plugins: RuntimePlugins, profile: LaunchProfile,
   const callbacks = new Set<Promise<unknown>>()
   let write!: (line: string) => void, result: { text: string; verified: NonNullable<LaunchProfile['verified']>; sourceFingerprint?: string } | undefined, operation: Promise<void> | undefined, fault: Error | undefined
   let sessionId = '', requestId = '', accepted = false, idle = false
-  let modelSource: RuntimeModelSource | undefined, privateKey = ''
+  let modelSource: RuntimeModelSource | undefined = maintenance?.modelSource, privateKey = maintenance?.modelSource?.apiKey || ''
   let cli: import('@boai/shared/cli/run-access').RunCliEnvironmentLease | undefined
   const redact = (value: string) => privateKey ? value.replaceAll(privateKey, '[redacted]') : value
   const publicValue = (value: unknown): unknown => typeof value === 'string' ? redact(value) : Array.isArray(value) ? value.map(publicValue) : value && typeof value === 'object' ? Object.fromEntries(Object.entries(value).map(([key, item]) => [redact(key), publicValue(item)])) : value
@@ -65,11 +75,13 @@ export async function runPlugin(plugins: RuntimePlugins, profile: LaunchProfile,
     stop(signal.reason ?? new Error('执行已停止'))
   }
   const assertNativeSource = async () => {
-    if (!context?.nativeSourceFingerprint) return
+    const expected = context?.nativeSourceFingerprint ?? maintenance?.sourceFingerprint
+    if (!expected) return
     const source = z.object({ fingerprint: z.string().regex(/^[a-f0-9]{64}$/) }).strict().parse(await request('inspectSource'))
-    if (source.fingerprint !== context.nativeSourceFingerprint) throw new Error('原生配置在受理前发生变化，未提交消息；请重新核对')
+    if (source.fingerprint !== expected) throw new Error('原生配置在受理前发生变化，未提交消息；请重新核对')
   }
   try {
+    if (maintenance && (!lease.bundled || profile.runtimePlugin.pluginId !== 'boai.runtime.pi')) throw new Error('此插件不支持缓存维护')
     if (!lease.bundled && lease.contribution.driver.kind === 'module') throw new Error('第三方员工插件须声明内置 ACP 驱动并提供 ACP 启动程序')
     if (context?.connection) {
       const resolved = pluginGatewayProvider(context.connection, context.agent.modelId, profile.verified)
@@ -86,6 +98,7 @@ export async function runPlugin(plugins: RuntimePlugins, profile: LaunchProfile,
     if (context?.workingDirectory) await workingDirectoryTarget(directory.cwd); else await mkdir(directory.cwd, { recursive: true }); await mkdir(directory.privateHome, { recursive: true, mode: 0o700 })
     if (context && input && !inspectSourceOnly) cli = await context.acquireCliEnvironment?.()
     const env: NodeJS.ProcessEnv = { ...process.env, BOAI_RUNTIME_PLUGIN_BUNDLE: runtimeBundleRoot(), PATH: process.env.PATH, LANG: process.env.LANG ?? 'en_US.UTF-8', TMPDIR: process.env.TMPDIR, HOME: profile.useExistingLogin ? process.env.HOME : directory.privateHome, USERPROFILE: profile.useExistingLogin ? process.env.USERPROFILE : directory.privateHome }
+    if (profile.runtimePlugin.pluginId === 'boai.runtime.pi' && (maintenance || context?.localAgentCache?.promptCacheTtl === '1h')) env.PI_CACHE_RETENTION = 'long'
     for (const key of ['HTTP_PROXY','HTTPS_PROXY','ALL_PROXY','NO_PROXY','http_proxy','https_proxy','all_proxy','no_proxy','NODE_EXTRA_CA_CERTS','SSL_CERT_FILE','SSL_CERT_DIR']) if (process.env[key]) env[key] = process.env[key]
     env.NO_PROXY = env.no_proxy = [...new Set([...(env.NO_PROXY ?? '').split(','),...(env.no_proxy ?? '').split(','),'127.0.0.1','localhost','::1'])].filter(Boolean).join(',')
     signal.addEventListener('abort', abort, { once: true }); if (signal.aborted) abort()
@@ -94,7 +107,7 @@ export async function runPlugin(plugins: RuntimePlugins, profile: LaunchProfile,
       onReady: (sendLine, end) => {
         write = sendLine
         operation = (async () => {
-          await request('initialize', { entry: lease.entry, launch: { executable: file.path, runtime: profile.runtime, args: lease.contribution.launch?.args ?? [], cwd: directory.cwd, privateHome: directory.privateHome, modelId: context?.agent.modelId, config: lease.config }, ...(lease.contribution.runtimeApiVersion === 2 ? { runtimeApiVersion: 2, ...(modelSource ? { modelSource } : {}) } : {}) })
+          await request('initialize', { entry: lease.entry, launch: { executable: file.path, runtime: profile.runtime, args: lease.contribution.launch?.args ?? [], cwd: directory.cwd, privateHome: directory.privateHome, modelId: context?.agent.modelId ?? maintenance?.modelId, config: lease.config }, ...(lease.contribution.runtimeApiVersion === 2 ? { runtimeApiVersion: 2, ...(modelSource ? { modelSource } : {}) } : {}) })
           if (inspectSourceOnly) {
             if (lease.contribution.runtimeApiVersion !== 2 || !lease.contribution.nativeSourceIdentity) throw new Error('插件未声明原生来源核对')
             const source = z.object({ fingerprint: z.string().regex(/^[a-f0-9]{64}$/) }).strict().parse(await request('inspectSource'))
@@ -105,7 +118,13 @@ export async function runPlugin(plugins: RuntimePlugins, profile: LaunchProfile,
           if (modelSource && !verified.modelSource?.protocols.includes(modelSource.protocol)) throw new Error('原生程序尚未验证所选模型来源')
           if (context && (!profile.verified || profile.verified.version !== verified.version || profile.verified.name !== verified.name)) throw new Error('原生程序版本变化，请重新测试连接')
           await assertNativeSource()
-          if (context && input) {
+          if (maintenance) {
+            const opened = await request('openSession', { resumeRef: maintenance.reference, instructions: '', tools: [] })
+            if (opened.resumeRef !== maintenance.reference || (modelSource && (opened.modelSource?.modelId !== modelSource.modelId || opened.modelSource?.protocol !== modelSource.protocol))) throw new Error('Pi 缓存维护无法核对原会话')
+            await assertNativeSource()
+            await request('compactSession')
+            result = { text: '', verified: profile.verified! }
+          } else if (context && input) {
             if (verified.capabilities.chat !== 'supported') throw new Error('插件未验证聊天能力')
             if (input.images.length && verified.capabilities.images !== 'supported') throw new Error('当前插件未声明图片输入支持')
             const instructions = verified.capabilities.tools === 'supported' ? input.instructions : `${input.nativeInstructions ?? input.instructions}\nBOAI product tools are unavailable on this connection. Use native tools for native work; explain that BOAI file publication, delegation, automation and embedded browser actions require a connection with product-tool support.`
@@ -121,6 +140,9 @@ export async function runPlugin(plugins: RuntimePlugins, profile: LaunchProfile,
             const response = await request('submit', { requestId, text: input.prompt, images: input.images })
             await eventQueue
             if (!accepted || !idle || typeof response?.text !== 'string') throw new Error('插件缺少真实受理或空闲回执，原请求需要核对')
+            if (!input.ephemeral && lease.bundled && profile.runtimePlugin?.pluginId === 'boai.runtime.pi' && opened.resumeRef && context.localAgentCache?.promptCacheTtl === '1h' && context.localAgentCache.compactBeforeExpiry && Number.isSafeInteger(response.compactableUsage)) {
+              schedulePiCompaction(plugins, profile, directory, context, opened.resumeRef, response.compactableUsage, modelSource)
+            }
             await context.onDelta(response.text); result = { text: response.text, verified: { ...verified, checkedAt: new Date().toISOString() } }
           } else result = { text: '', verified: { ...verified, checkedAt: new Date().toISOString() } }
           await request('closeSession'); end()

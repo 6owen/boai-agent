@@ -27,7 +27,7 @@ async function request(frame: any) {
       output({ type: 'response', id: frame.id, result: true }); return
     }
     if (!provider) throw new Error('Runtime not initialized')
-    const methods = ['probe', 'inspectSource', 'openSession', 'submit', 'sendInput', 'interrupt', 'inspect', 'closeSession'] as const
+    const methods = ['probe', 'compactSession', 'inspectSource', 'openSession', 'submit', 'sendInput', 'interrupt', 'inspect', 'closeSession'] as const
     if (!methods.includes(frame.method) || typeof provider[frame.method as keyof RuntimeProvider] !== 'function') throw new Error('Runtime method unsupported')
     const result = await (provider[frame.method as keyof RuntimeProvider] as (input?: unknown) => Promise<unknown>).call(provider, frame.input)
     output({ type: 'response', id: frame.id, result })

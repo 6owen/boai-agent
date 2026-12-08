@@ -101,6 +101,7 @@ import type { WorkspaceFileScope } from '@boai/shared/ipc/workspace-files'
 import type { BrowserHostMethods, BrowserLease } from '@boai/shared/ipc/browser'
 import type { AutomationNotice } from '@boai/shared/domain/automations'
 import { z } from 'zod'
+import { openLocalAgentLogin } from './local-configs/login-terminal'
 import { LocalConfigDiscovery } from './local-configs/discovery'
 import { discoverLocalMagpie } from './local-configs/magpie-discovery'
 import { decodeImage } from './decode-image'
@@ -278,6 +279,7 @@ const voice = createVoiceHost(join(legacyDataPath, 'voice-input'), join(__dirnam
   connection: async id => (await requestRuntime('snapshot') as Snapshot).connections.find(connection => connection.id === id),
 })
 const localConfigs = new LocalConfigDiscovery()
+const globalAgentDiscovery = new LocalConfigDiscovery()
 const desktopSettings = new DesktopSettingsStore(join(legacyDataPath, 'desktop-settings.json'), {
   platform: process.platform, packaged: app.isPackaged, executable: process.execPath,
   get: options => app.getLoginItemSettings(options), set: options => app.setLoginItemSettings(options),
@@ -723,6 +725,36 @@ function registerIpc() {
       return materialSources.prepare(value.selectionId, (source, temporary) => requestRuntime('prepareMaterial', { ...request, ...source }, temporary))
     }
     if (method === 'getPendingAutomationNavigation') { z.undefined().parse(input); const target = pendingAutomationNavigation; pendingAutomationNavigation = null; return target }
+    if (method === 'openLocalAgentLogin') {
+      const selected = z.union([
+        z.object({ id: z.string().min(1).max(200), expectedRevision: z.number().int().positive() }).strict(),
+        z.object({ candidateId: z.string().regex(/^[a-f0-9]{64}$/) }).strict(),
+      ]).parse(input)
+      if ('candidateId' in selected) {
+        const draft = globalAgentDiscovery.detectedProfile(selected.candidateId)
+        if (draft.runtimePlugin) {
+          const catalog = await requestRuntime('listRuntimePlugins') as Methods['listRuntimePlugins']['output']
+          if (!catalog.plugins.some(p => p.enabled && p.manifest.id === draft.runtimePlugin!.pluginId && p.packageHash === draft.runtimePlugin!.packageHash)) throw new Error('运行时插件已变化，请重新扫描')
+        }
+        return openLocalAgentLogin(draft)
+      }
+      const { profile, status } = await requestRuntime('getLaunchProfileStatus', { id: selected.id }) as Methods['getLaunchProfileStatus']['output']
+      if (profile.revision !== selected.expectedRevision || status !== 'available') throw new Error('程序或配置已变化，请重新核对')
+      return openLocalAgentLogin(profile)
+    }
+    if (method === 'getDetectedAgentModels' || method === 'restartLocalAgent' && input && typeof input === 'object' && 'candidateId' in input) {
+      const { candidateId } = z.object({ candidateId: z.string().regex(/^[a-f0-9]{64}$/) }).strict().parse(input)
+      const draft = globalAgentDiscovery.detectedProfile(candidateId)
+      const models = await requestRuntime('__detectedAgentModels', { ...draft, hostAccessAcknowledged: true })
+      return method === 'getDetectedAgentModels' ? models : undefined
+    }
+    if (method === 'scanLocalAgents') {
+      z.undefined().parse(input)
+      const catalog = await requestRuntime('listRuntimePlugins') as Methods['listRuntimePlugins']['output']
+      globalAgentDiscovery.setRuntimePlugins(catalog.plugins)
+      const { agents, skippedFiles, truncated } = globalAgentDiscovery.scan({ agentsOnly: true })
+      return { agents, skippedFiles, truncated, logins: [] }
+    }
     if (method === 'scanLocalConnections') {
       const options = z.object({ chooseDirectory: z.boolean().optional() }).strict().parse(input)
       const catalog = await requestRuntime('listRuntimePlugins') as Methods['listRuntimePlugins']['output']; localConfigs.setRuntimePlugins(catalog.plugins)
@@ -739,12 +771,13 @@ function registerIpc() {
       const source = z.object({ id: z.string().optional(), localConfigId: z.string().regex(/^[a-f0-9]{64}$/).optional(), protocol: z.enum(['acp', 'codex-app-server', 'claude-cli','runtime-plugin']).optional() }).passthrough().parse(input)
       if (!source.id && source.localConfigId) {
         if (source.protocol === 'claude-cli' || source.protocol === 'runtime-plugin') throw new Error('Claude程序配置不接受Codex登录来源')
-        localConfigs.launchProfile(source.localConfigId, source.protocol)
+        const discovery = globalAgentDiscovery.hasLogin(source.localConfigId) ? globalAgentDiscovery : localConfigs
+        discovery.launchProfile(source.localConfigId, source.protocol)
       }
     }
     if (method === 'prepareDetectedLocalAgent') {
-      const selected = z.object({ candidateId: z.string().regex(/^[a-f0-9]{64}$/) }).strict().parse(input)
-      const { hostAccessAcknowledged: _, ...draft } = localConfigs.detectedProfile(selected.candidateId)
+      const selected = z.object({ candidateId: z.string().regex(/^[a-f0-9]{64}$/), global: z.boolean().optional() }).strict().parse(input)
+      const { hostAccessAcknowledged: _, ...draft } = (selected.global ? globalAgentDiscovery : localConfigs).detectedProfile(selected.candidateId)
       return draft
     }
     if (method === 'prepareLocalAgent') {

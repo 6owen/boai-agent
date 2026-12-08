@@ -16,6 +16,40 @@ export const localAgentPrograms: readonly { command: string; name: string; proto
   { command: 'omp', name: 'omp' },
 ]
 
+export function localAgentProvider(profile: Pick<LaunchProfile, 'protocol' | 'runtimePlugin'>): 'codex' | 'claude' | 'pi' | 'opencode' | undefined {
+  if (profile.protocol === 'codex-app-server') return 'codex'
+  if (profile.protocol === 'claude-cli') return 'claude'
+  if (profile.protocol !== 'runtime-plugin') return undefined
+  if (profile.runtimePlugin?.pluginId === 'boai.runtime.pi' && profile.runtimePlugin.providerId === 'pi') return 'pi'
+  if (profile.runtimePlugin?.pluginId === 'boai.runtime.opencode' && profile.runtimePlugin.providerId === 'opencode') return 'opencode'
+}
+
+export interface LocalAgentPreferences {
+  promptCacheTtl: 'default' | '1h'
+  compactBeforeExpiry: boolean
+  hiddenModels: string[]
+}
+export type LocalAgentPreferenceChange =
+  | { kind: 'ttl'; value: LocalAgentPreferences['promptCacheTtl'] }
+  | { kind: 'compact'; value: boolean }
+  | { kind: 'models'; models: string[]; visible: boolean }
+
+export function localAgentSettingsKey(profile: Pick<LaunchProfile, 'protocol' | 'runtimePlugin' | 'executable' | 'args'>) {
+  return localAgentProvider(profile) ?? JSON.stringify([profile.protocol ?? 'acp', profile.executable, profile.args])
+}
+
+export function localAgentLogin(profile: Pick<LaunchProfile, 'protocol' | 'runtimePlugin' | 'useExistingLogin' | 'args'>) {
+  if (!profile.useExistingLogin || profile.args.length) return
+  const provider = localAgentProvider(profile)
+  if (!provider) return
+  return {
+    claude: { command: 'claude auth login', args: ['auth', 'login'] },
+    codex: { command: 'codex login', args: ['login'] },
+    pi: { command: '在 Pi 终端输入 /login', args: [] },
+    opencode: { command: 'opencode auth login', args: ['auth', 'login'] },
+  }[provider]
+}
+
 /** Names inside a directory or a longer program name do not identify a protocol. */
 export function localAgentProtocol(command: string): LaunchProfile['protocol'] {
   const name = command.trim().split(/[\\/]/).pop()?.replace(/\.exe$/i, '')
@@ -23,6 +57,7 @@ export function localAgentProtocol(command: string): LaunchProfile['protocol'] {
 }
 
 export interface DetectedLocalAgent {
+  version?: string
   candidateId: string
   name: string
   executable: string

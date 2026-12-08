@@ -18,6 +18,7 @@ function setup() {
   drivers.mockReset()
   drivers.mockImplementation(() => ({
     openSession: vi.fn(async () => ({ sessionId: 'agent', resumeRef: 'durable-ref' })), closeSession: vi.fn(async () => {}),
+    compactableUsage: () => 0, compact: vi.fn(), models: () => [],
     readyToReuse: vi.fn(() => true), finishTurn: async () => {}, updateCliEnvironment: vi.fn(async () => {}),
     submit: vi.fn(async () => ({ text: 'done' })), inspect: vi.fn(), interrupt: vi.fn(), sendInput: vi.fn(),
   }))

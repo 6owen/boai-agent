@@ -38,6 +38,7 @@ export function ComposerModelMenu({ api, agent, snapshot, locked, runs, onSave, 
   const connection = snapshot.connections.find(item => item.id === committed.connectionId)
   const profile = profiles.find(item => item.id === profileId)
   const nativeInfo = runs?.filter(run => run.agentId === committed.id && sameBackendBinding(run.backend, backend) && run.backend?.profileRevision === profile?.revision && run.bootstrap?.configVersion === committed.configVersion).sort((a, b) => b.createdAt.localeCompare(a.createdAt)).find(run => run.backend?.nativeInfo)?.backend?.nativeInfo
+  const localCatalog = !!native && !committed.connectionId && !!profile?.verified
   const source = JSON.stringify([agent.id, backend, connection, profile?.revision, profile?.verified?.checkedAt])
   useEffect(() => {
     if (!open || !native) return
@@ -49,8 +50,8 @@ export function ComposerModelMenu({ api, agent, snapshot, locked, runs, onSave, 
     if (!open || (catalog?.source === source && catalog.revision === revision)) return
     let current = true
     if (!unknown) setError('')
-    const request = backend?.kind === 'codex-local' && !committed.connectionId && profile?.verified
-      ? api.request('getLaunchProfileModelCatalog', { id: profile.id })
+    const request = localCatalog
+      ? api.request('getLaunchProfileModelCatalog', { id: profile!.id })
       : connection?.gateway
         ? api.request('getConnectionModelCatalog', { id: connection.id, baseUrl: connection.baseUrl, gateway: connection.gateway, expectedRevision: connection.revision }).then(value => value.models.map(model => ({ value: model.id, displayName: model.name, supportedEffortLevels: model.reasoningLevels })))
       : (!native || backend?.kind === 'claude-local') && connection && (connection.provider === 'openai-compatible' || connection.gateway)
@@ -63,11 +64,11 @@ export function ComposerModelMenu({ api, agent, snapshot, locked, runs, onSave, 
   }, [api, open, source, revision])
   const effective = committed.modelId || connection?.defaultModel || ''
   const modelMap = new Map<string, ComposerModel>()
-  for (const model of [...(!connection?.gateway ? nativeInfo?.models ?? [] : []), ...(catalog?.source === source ? catalog.models : [])]) modelMap.set(model.value, { ...modelMap.get(model.value), ...model })
-  if (effective && !modelMap.has(effective)) modelMap.set(effective, { value: effective })
+  for (const model of [...(!localCatalog && !connection?.gateway ? nativeInfo?.models ?? [] : []), ...(catalog?.source === source ? catalog.models : [])]) modelMap.set(model.value, { ...modelMap.get(model.value), ...model })
+  if (effective && !localCatalog && !modelMap.has(effective)) modelMap.set(effective, { value: effective })
   const models = [...modelMap.values()]
   const options = native ? [{ value: '', displayName: connection?.gateway ? '使用网关连接默认模型' : '使用本机 Agent 默认模型' }, ...models] : models
-  const canRefresh = connection?.gateway ? true : backend?.kind === 'codex-local' ? !committed.connectionId && Boolean(profile?.verified) : (!native || backend?.kind === 'claude-local') && connection?.provider === 'openai-compatible'
+  const canRefresh = connection?.gateway || localCatalog ? true : (!native || backend?.kind === 'claude-local') && connection?.provider === 'openai-compatible'
   const efforts = composerEfforts(committed, connection, models)
   const effort = native ? committed.nativeOptions?.effort ?? '' : committed.thinkingLevel ?? 'auto'
   const unavailable = native ? !profile?.verified || !!committed.connectionId && !connection : !connection
@@ -84,7 +85,7 @@ export function ComposerModelMenu({ api, agent, snapshot, locked, runs, onSave, 
     } catch (failure) { if (alive.current) { setUnknown(true); setError(`保存结果尚未确认：${errorText(failure)}`) } }
     finally { flight.current = false; if (alive.current) setSaving(false) }
   }
-  return <DropdownMenu open={open} onOpenChange={value => { if (!saving) { if (value) pendingConfigure.current = false; setOpen(value) } }} onOpenChangeComplete={value => {
+  return <DropdownMenu open={open} onOpenChange={value => { if (!saving) { if (value) { pendingConfigure.current = false; if (native) setRevision(n => n + 1) } setOpen(value) } }} onOpenChangeComplete={value => {
     if (value || !pendingConfigure.current) return
     pendingConfigure.current = false
     if (!trigger.current?.getClientRects().length) return

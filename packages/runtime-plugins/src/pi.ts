@@ -7,6 +7,7 @@
 import { mkdir } from 'node:fs/promises'
 import { dirname, join, resolve } from 'node:path'
 import type { RuntimeProbe, RuntimeProvider, RuntimeServices } from '@boai/runtime-plugin-sdk'
+import { piSessionPrefix, savedPiSession } from './pi-session'
 import { launchNative, probePiState } from './transport'
 import { piNativeSourceIdentity } from './native-source'
 import { piGatewaySource } from './gateway-source'
@@ -32,26 +33,30 @@ async function probePi(services: RuntimeServices): Promise<RuntimeProbe> {
   await probePiState(services.launch, services.signal)
   return { name: 'Pi', version, protocolVersion: 1,
     ...(version === '1.3.0' ? { modelSource: { protocols: ['chat', 'responses', 'messages'] as ('chat' | 'responses' | 'messages')[] } } : {}),
-    capabilities: { chat: 'supported', resume: 'unsupported', images: 'unsupported', tools: 'supported', actions: 'supported', steer: 'unsupported', followUp: 'unsupported' } }
+    capabilities: { chat: 'supported', resume: 'supported', images: 'unsupported', tools: 'supported', actions: 'supported', steer: 'unsupported', followUp: 'unsupported' } }
 }
 
 export function createRuntime(services: RuntimeServices): RuntimeProvider {
   const { launch, modelSource } = services
   const gateway = modelSource && piGatewaySource(modelSource)
   const driver = createMastraAcpDriver(services, { async configure(input, toolUrl, executable) {
-    if (input.resumeRef) throw new Error('Mastra ACP 不支持重新加载已关闭的 Pi 会话')
     const bundle = process.env.BOAI_RUNTIME_PLUGIN_BUNDLE || dirname(resolve(process.argv[1]))
     const extension = join(bundle, 'pi-employee-tools.mjs').replace(/app\.asar(?=[/\\])/, 'app.asar.unpacked')
     const sessions = join(launch.privateHome, 'sessions')
     await mkdir(sessions, { recursive: true, mode: 0o700 })
+    const saved = input.resumeRef ? await savedPiSession(sessions, input.resumeRef) : undefined
     const args = ['--session-dir', sessions, '--extension', extension]
+    if (saved) args.push('--session', saved.path)
     if (gateway && modelSource) args.push('--provider', gateway.providerId, '--model', modelSource.modelId)
     else if (launch.modelId) args.push('--model', launch.modelId)
-    return { command: process.execPath, args: [adapterEntry('pi-acp')], prefixInstructions: true, session: { mcpServers: [] },
+    return { command: process.execPath, args: [adapterEntry('pi-acp')], reference: process.env.PI_CACHE_RETENTION === 'long' ? piSessionPrefix : undefined, expectedSession: saved?.id, prefixInstructions: true, session: { mcpServers: [] },
       env: { ...(gateway?.env ?? process.env), ELECTRON_RUN_AS_NODE: '1', PI_ACP_PI_COMMAND: await executable(args),
         BOAI_PI_EMPLOYEE_TOOLS: toolUrl, BOAI_PI_EMPLOYEE_SOURCE: gateway && JSON.stringify({ providerId: gateway.providerId, configuration: gateway.configuration }) } }
   } })
-  return { ...driver, probe: () => probePi(services),
+  return { ...driver,
+    async compactSession() { await driver.compact(services.signal) },
+    async submit(input) { const result = await driver.submit(input); return { ...result, compactableUsage: driver.compactableUsage() } },
+    probe: () => probePi(services),
     async inspectSource() { return { fingerprint: await piNativeSourceIdentity(launch) } },
     async openSession(input) { return { ...await driver.openSession(input), ...(modelSource ? { modelSource: { protocol: modelSource.protocol, modelId: modelSource.modelId } } : {}) } },
   }

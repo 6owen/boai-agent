@@ -364,6 +364,10 @@ import { automationCommands, automationListSchema } from './modules/automations/
 import { aggregateAutomation, belongsToOccurrence } from './modules/automations/automation-results'
 import type { AutomationInput, AutomationDefinition, AutomationOrigin, AutomationOccurrence, AutomationBudgetRenewalInput } from '@boai/shared/domain/automations'
 import { resolveClaudeRuntime, resolveCodexRuntime, resolveEmployeeRuntime } from './modules/backends/runtime-config'
+import { localAgentSettingsKey } from '@boai/shared/domain/local-configs'
+import { LocalAgentSettings, agentSettingsKey, agentPreferenceChange } from './modules/backends/local-agent-preferences'
+import { IdleCompaction } from './adapters/mastra/idle-compaction'
+import { localAgentModels } from './modules/backends/local-agent-models'
 import { LaunchProfiles, profileSchema } from './modules/backends/profiles'
 import { agentUpdateProvider, installedAgentVersion, isNewerAgentVersion, latestAgentVersion, stageAgentUpdate, supportsAgentInstallation, type AgentUpdateProvider } from './modules/backends/agent-updates'
 import type { LaunchProfile } from '@boai/shared/domain/backends'
@@ -378,7 +382,7 @@ import { backendProtocol, isNativeBackend } from '@boai/shared/domain/backends'
 import { assertChannelSourceAccess, channelContentHash, channelReferenceMessage } from './modules/channels/channel-workspace'
 import type { ChannelPublishInput, ChannelDelivery } from '@boai/shared/domain/channels'
 import { mergeRooms } from './modules/conversations/room-migration'
-import { listCodexModels, listCodexModelCatalog, testCodexConnection } from './adapters/codex/turn'
+import { testCodexConnection } from './adapters/codex/turn'
 import { EMPLOYEE_EXECUTION_LIMITS, type EmployeeExecutionDetail, type EmployeeExecutionSummary } from '@boai/shared/domain/employee-executions'
 import { listModelCatalog, modelCatalogUrl, probeMagpie } from './adapters/mastra/model-catalog'
 import { ConnectionCredentials } from './modules/backends/connection-credentials'
@@ -581,6 +585,11 @@ export class AppService {
   private readonly pluginEngines = new Map<string, PluginEmployeeEngine>()
   private readonly codexEngine: CodexEmployeeEngine
   private readonly claudeEngine: ClaudeEmployeeEngine
+  private readonly idleCompaction = new IdleCompaction(async () => {
+    const cache = await this.localSettings.cache()
+    return cache.promptCacheTtl === '1h' && cache.compactBeforeExpiry
+  })
+  private readonly localSettings: LocalAgentSettings
   private readonly profiles: LaunchProfiles
   private externalTests=new Set<AbortController>()
   private readonly requestModelSecrets = new RequestModelSecrets()
@@ -685,6 +694,7 @@ export class AppService {
   constructor(private readonly options: { toolClientPath?: string; applicationHost?: ApplicationHostPort; channelTransport?: ChannelTransportFactory; browserHost?: BrowserHostBridge; dataPath: string; teamPlanner?: TeamPlanner; teamFileCheckpoint?: TeamFileCheckpoint; boboFileCheckpoint?: BoboCollaborationHooks['checkpoint']; skillDiscovery?: SkillDiscoveryOptions; skillDownloads?: DownloadTransport; skillMarketplaceFetch?: typeof fetch; engine: AgentEngine; secrets: SecretStore; emit: (event: AppEvent) => void }) {
     this.dataPath = resolve(options.dataPath)
     this.store = new ProductStore(join(this.dataPath, 'boai.sqlite'))
+    this.localSettings = new LocalAgentSettings(this.store)
     this.connectionCredentials = new ConnectionCredentials(this.store, options.secrets)
     this.contexts = new ContextRepository(this.store)
     this.desktopPlugin = new DesktopPluginService(this.store, this.dataPath, action => this.serialize(async () => { if (this.closing || this.backingUp) fail('服务正在退出或备份'); return action() }))
@@ -1102,6 +1112,24 @@ export class AppService {
     if (!supportsAgentInstallation()) return '当前平台请通过原安装渠道更新'
     if ((provider === 'pi' || provider === 'opencode') && this.agentUpdateEmployees(profileId).some(employee => employee.connectionId)) return '此连接使用网关兼容版本'
     return undefined
+  }
+
+  async detectedAgentModels(input: unknown) {
+    const profile = await this.serialize(() => this.profiles.prepare(profileSchema.parse(input)))
+    return this.readAgentModels(profile, true)
+  }
+  private async readAgentModels(profile: import('@boai/shared/domain/backends').LaunchProfile, discovered = false) {
+    const controller = new AbortController(), directory = join(this.dataPath, 'external-probes', 'models-' + randomUUID())
+    this.externalTests.add(controller)
+    if (profile.id) this.externalProfileTests.set(controller, profile.id)
+    try {
+      const plugin = profile.runtimePlugin ? this.runtimePlugins.resolve(profile.runtimePlugin) : undefined
+      return await localAgentModels(profile, directory, AbortSignal.any([controller.signal, AbortSignal.timeout(30_000)]), discovered, plugin?.contribution.launch?.args)
+    } finally {
+      this.externalTests.delete(controller)
+      this.externalProfileTests.delete(controller)
+      await rm(directory, { recursive: true, force: true })
+    }
   }
 
   async checkAgentUpdates() {
@@ -1669,21 +1697,58 @@ export class AppService {
       })
       return occurrence
     }
-    if (method === 'listLaunchProfileModels' || method === 'getLaunchProfileModelCatalog') {
-      const profile = await this.serialize(async () => this.profiles.get(lookupSchema.parse(input).id))
-      if (profile.protocol !== 'codex-app-server') fail('此启动项不提供 Codex 模型目录')
-      const controller = new AbortController(), directory = join(this.dataPath, 'external-probes', `models-${randomUUID()}`)
-      this.externalTests.add(controller); this.externalProfileTests.set(controller, profile.id)
-      try {
-        const models = await (method === 'getLaunchProfileModelCatalog' ? listCodexModelCatalog : listCodexModels)({ profile, cwd: directory, privateHome: join(directory, 'home'), signal: controller.signal })
-        return await this.serialize(async () => {
-          const current = this.profiles.get(profile.id)
-          if (this.closing || this.backingUp || current.revision !== profile.revision || current.verified?.checkedAt !== profile.verified?.checkedAt) fail('读取期间启动项已变化，请重新获取模型列表')
-          return models
+    if (method === 'getLocalAgentRelease') return latestAgentVersion(z.object({ provider: z.enum(['claude', 'codex', 'pi', 'opencode']) }).strict().parse(input).provider)
+    if (method === 'getLocalAgentPreferences') return this.localSettings.get(z.object({ key: agentSettingsKey }).strict().parse(input).key)
+    if (method === 'changeLocalAgentPreferences') {
+      const { key, change } = z.object({ key: agentSettingsKey, change: agentPreferenceChange }).strict().parse(input)
+      return this.serialize(async () => {
+        const settings = await this.localSettings.change(key, change)
+        if (change.kind !== 'models') await this.idleCompaction.cancel()
+        return settings
+      })
+    }
+    if (method === 'restartLocalAgent') {
+      const { id: profileId, expectedRevision } = z.object({ id, expectedRevision: z.number().int().positive() }).strict().parse(input)
+      const profile = await this.serialize(async () => {
+        const selected = this.profiles.get(profileId)
+        if (selected.revision !== expectedRevision) fail('配置已变化，请返回后重新打开')
+        this.assertAgentUpdateIdle(profileId)
+        for (const agent of this.agentUpdateEmployees(profileId)) await Promise.all([
+          this.idleCompaction.cancel(agent.id), this.claudeEngine.closeEmployee(agent.id), this.codexEngine.closeEmployee(agent.id),
+        ])
+        return selected
+      })
+      const ref = profile.runtimePlugin
+      const installed = ref && this.runtimePlugins.resolve({ pluginId: ref.pluginId, providerId: ref.providerId, config: ref.config })
+      if (ref && installed?.bundled && installed.hash !== ref.packageHash) {
+        const { verified: _verified, observedProgram: _observed, executableHash: _hash, revision, ...fields } = profile
+        const draft = { ...fields, expectedRevision: revision, runtimePlugin: { ...ref, packageHash: installed.hash } }
+        await this.handle('testLaunchProfileDraft', draft)
+        await this.detectedAgentModels(draft)
+        await this.serialize(async () => {
+          this.assertAgentUpdateIdle(profileId)
+          await this.profiles.save(draft, true)
+          this.changed()
         })
-      } finally {
-        try { await rm(directory, { recursive: true, force: true }) } finally { this.externalTests.delete(controller); this.externalProfileTests.delete(controller) }
+      } else {
+        const checked = await this.handle('testLaunchProfile', { id: profileId }) as import('@boai/shared/domain/backends').LaunchProfile
+        if (checked.revision !== expectedRevision) fail('配置已变化，请重新打开')
+        await this.readAgentModels(checked)
       }
+      return
+    }
+    if (method === 'listLaunchProfileModels' || method === 'getLaunchProfileModelCatalog') {
+      const { id: profileId, includeHidden } = z.object({ id, includeHidden: z.boolean().optional() }).strict().parse(input)
+      const profile = await this.serialize(async () => this.profiles.get(profileId))
+      if (!profile.verified) fail('请先测试当前连接')
+      const models = await this.readAgentModels(profile)
+      return this.serialize(async () => {
+        const current = this.profiles.get(profile.id)
+        if (this.closing || this.backingUp || current.revision !== profile.revision || current.verified?.checkedAt !== profile.verified?.checkedAt) fail('读取期间启动项已变化，请重新获取模型列表')
+        const hidden = includeHidden ? [] : (await this.localSettings.get(localAgentSettingsKey(profile))).hiddenModels
+        const visible = models.filter(model => !hidden.includes(model.value))
+        return method === 'listLaunchProfileModels' ? visible.map(model => model.value) : visible
+      })
     }
     if(method==='testLaunchProfileDraft') {
       const controller=new AbortController(),directory=join(this.dataPath,'external-probes',`draft-${randomUUID()}`)
@@ -2395,7 +2460,7 @@ export class AppService {
         travelSnapshot = JSON.stringify(state.base.travel ?? null)
         if (behavior.kind === 'greeting' && (quietTime(profile, Date.now()) || profile.features.fatigue && (state.effective.sleeping || state.effective.fatigue >= 70))) return undefined
         const loaded = await this.homes.load(agent, conversation, memory, 'behavior-' + run.id, { profile, state, scene: behavior.kind === 'follow-up' ? 'greeting' : behavior.kind })
-        const context: EngineContext = { agent, conversation, connection, runtimeProfile, apiKey, modelCatalog: connection ? this.gatewayCatalogs.get(connection) : undefined, resources: this.authorizedResources(agent, conversation), messages, memory, materialRefs: material.refs,
+        const context: EngineContext = { agent, conversation, connection, runtimeProfile, idleCompaction: this.idleCompaction, localAgentCache: runtimeProfile ? await this.localSettings.cache() : undefined, apiKey, modelCatalog: connection ? this.gatewayCatalogs.get(connection) : undefined, resources: this.authorizedResources(agent, conversation), messages, memory, materialRefs: material.refs,
           ...(reflection ? { personalityReflection: { date: reflection.day, conversations: reflection.rooms.map(room => ({ id: room.id, title: room.title, kind: room.kind })),
             emotions: reflection.emotions.map(({ id, conversationId, emotion, sourceMessageIds }) => ({ id, conversationId, emotion, sourceMessageIds })),
             emotionGuidance: 'These are actual source-backed state updates at their recorded timestamps, not a continuous mood timeline. Conversation-scoped updates describe that conversation. Missing periods are unknown; current decay is not a past measurement. Reasons are the agent’s interpretations, not verified facts about the user.',
@@ -2913,6 +2978,7 @@ export class AppService {
     if (this.options.applicationHost?.available) await this.options.applicationHost.request('closeUserWorkspace', { conversationId: id })
     await this.previews.clearConversation(id)
     await this.terminals.clearConversation(id)
+    await this.idleCompaction.cancel(undefined, id)
     await this.claudeEngine.closeConversation(id)
     await this.codexEngine.closeConversation(id)
     const discussions = [...this.conversations.values()].filter(room => room.channelDiscussion?.conversationId === id)
@@ -4846,7 +4912,7 @@ export class AppService {
       webSearchSelection: {}, selectWebSearch: input => this.selectWebSearch(context, input),
       inspectDataSource: sourceId => this.useDataSource(context, sourceId),
       callDataSource: input => this.useDataSource(context, input.sourceId, sourceCallSchema.parse(input)),
-      closeDataSources: async () => { await Promise.all([this.dataSources.closeRun(run.id), this.webSearch.connections.closeRun(run.id), this.desktopPlugin.closeRun(run.id), this.canvas.closeRun(run.id)]) }, groupCoordination, browserAvailable: !!this.options.browserHost && this.options.browserHost.available !== false && isBrowserCapableAgent(agent), artifactRevision: artifactRevision?.request, agent: clone(agent), connection: clone(connection), modelCatalog: connection ? this.gatewayCatalogs.get(connection) : undefined, runtimeProfile: clone(runtimeProfile), apiKey, conversation: clone(conversation), messages, materialRefs: materialContext.refs, materialImages: materialContext.images.filter(image => visibleMessageIds.has(image.messageId)), continuation, resources: clone(snapshot.resources), runId: run.id, signal, ...loaded, memory: combined, memoryContexts: this.memoryContexts(conversation, run.workId), members: conversation.agentIds.map(id => clone(this.getAgent(id))), contributions: await this.authorizedContributions(conversation, agent.id, turn.id, visibleMessageIds), triggerMessageId: turn.triggerMessageId, turnId: turn.id, onDelta: async () => {}, onTool: async () => {}, approveCommand: async () => false,
+      closeDataSources: async () => { await Promise.all([this.dataSources.closeRun(run.id), this.webSearch.connections.closeRun(run.id), this.desktopPlugin.closeRun(run.id), this.canvas.closeRun(run.id)]) }, groupCoordination, browserAvailable: !!this.options.browserHost && this.options.browserHost.available !== false && isBrowserCapableAgent(agent), artifactRevision: artifactRevision?.request, agent: clone(agent), connection: clone(connection), modelCatalog: connection ? this.gatewayCatalogs.get(connection) : undefined, runtimeProfile: clone(runtimeProfile), idleCompaction: this.idleCompaction, localAgentCache: runtimeProfile ? await this.localSettings.cache() : undefined, apiKey, conversation: clone(conversation), messages, materialRefs: materialContext.refs, materialImages: materialContext.images.filter(image => visibleMessageIds.has(image.messageId)), continuation, resources: clone(snapshot.resources), runId: run.id, signal, ...loaded, memory: combined, memoryContexts: this.memoryContexts(conversation, run.workId), members: conversation.agentIds.map(id => clone(this.getAgent(id))), contributions: await this.authorizedContributions(conversation, agent.id, turn.id, visibleMessageIds), triggerMessageId: turn.triggerMessageId, turnId: turn.id, onDelta: async () => {}, onTool: async () => {}, approveCommand: async () => false,
       assertSkillAccess: ids => this.serialize(async () => {
         this.capabilities.assertResourceAccess(ids, context.agent.id)
         const { current, conversation } = await this.assertExecutionAccess(context)
@@ -6545,6 +6611,7 @@ export class AppService {
       for (const work of (await this.works.listInConversation(conversation.id)).filter(work => work.ownerAgentId === agentId)) await this.works.cancelTree(work.id, reason)
     }
     await Promise.all([...this.browserSessions.values()].filter(({session}) => session.lease.agentId===agentId && (!conversationId || session.lease.conversationId===conversationId)).map(({session}) => session.drain()))
+    await this.idleCompaction.cancel(agentId, conversationId)
     await this.claudeEngine.closeEmployee(agentId, conversationId)
     await this.codexEngine.closeEmployee(agentId, conversationId)
     // A completed decision may still hold a speaking candidate after its Run ended.
@@ -6824,6 +6891,7 @@ export class AppService {
     await this.scheduler.close()
     await Promise.allSettled([...this.externalTasks])
     await Promise.allSettled([...this.adapterExits])
+    await this.idleCompaction.cancel()
     await this.claudeEngine.close()
     await this.codexEngine.close()
     await Promise.all([...this.browserSessions.values()].map(({session})=>session.drain()))

@@ -1,5 +1,5 @@
 /*
- * [OUTPUT]: 已核对的原生程序可按文件身份复用有界摘要，扫描及显式测试仍重新读取。
+ * [OUTPUT]: 已核对的原生程序可按文件身份复用有界摘要，全局发现可复用未变文件，显式测试重新读取。
  * [INPUT]: ACP 命令或绝对路径、PATH/标准安装目录及本机程序文件。
  * [OUTPUT]: 不执行程序的命令查找与身份核验；发现/绝对路径均使用调用方明确上限，默认200MiB保持。
  * [POS]: runtime/modules/backends 的程序解析边界，供宿主扫描及启动项仓储复用。
@@ -60,12 +60,12 @@ export function inspectProgram(path: string, maxBytes = 200 * 1024 * 1024, reuse
   } finally { closeSync(fd) }
 }
 
-export function resolveProgram(command: string, paths = programSearchPaths(), maxBytes?: number) {
+export function resolveProgram(command: string, paths = programSearchPaths(), maxBytes?: number, reuse?: 'unchanged') {
   const value = command.trim()
-  if (isAbsolute(value)) return inspectProgram(value, maxBytes)
+  if (isAbsolute(value)) return inspectProgram(value, maxBytes, reuse)
   if (!/^[\w.-]+$/.test(value) || value === '.' || value === '..' || shells.has(value.toLowerCase())) throw new Error('请填写程序名称或绝对路径，启动参数请单独填写。')
   for (const directory of paths.filter(isAbsolute)) {
-    try { return inspectProgram(join(directory, value), maxBytes) } catch { /* Continue through known executable locations. */ }
+    try { return inspectProgram(join(directory, value), maxBytes, reuse) } catch { /* Continue through known executable locations. */ }
   }
   throw new Error(`未找到 ${value}，请先安装该 Agent，或填写程序的绝对路径。`)
 }

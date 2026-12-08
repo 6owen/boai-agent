@@ -246,7 +246,12 @@ export interface Methods extends EmployeeTaskMethods, MessageQueueMethods, Conte
 
   listEmployeeExecutions: { input: import('../domain/employee-executions').EmployeeExecutionQuery; output: import('../domain/employee-executions').EmployeeExecutionPage }
   getEmployeeExecution: { input: { agentId: string; runId: string }; output: import('../domain/employee-executions').EmployeeExecutionDetail }
-  getLaunchProfileModelCatalog: { input: { id: string }; output: NonNullable<import('../domain/execution').NativeAgentInfo['models']> }
+  getLocalAgentPreferences: { input: { key: string }; output: import('../domain/local-configs').LocalAgentPreferences }
+  changeLocalAgentPreferences: { input: { key: string; change: import('../domain/local-configs').LocalAgentPreferenceChange }; output: import('../domain/local-configs').LocalAgentPreferences }
+  getDetectedAgentModels: { input: { candidateId: string }; output: NonNullable<import('../domain/execution').NativeAgentInfo['models']> }
+  getLocalAgentRelease: { input: { provider: 'claude' | 'codex' | 'pi' | 'opencode' }; output: string }
+  restartLocalAgent: { input: { id: string; expectedRevision: number } | { candidateId: string }; output: void }
+  getLaunchProfileModelCatalog: { input: { id: string; includeHidden?: boolean }; output: NonNullable<import('../domain/execution').NativeAgentInfo['models']> }
   listLaunchProfileModels: { input: { id: string }; output: string[] }
   getTaskResult: { input: { workId: string }; output: import('../domain/task-results').TaskResult }
   queryWorkViews: { input: import('../domain/work-views').WorkViewQuery; output: import('../domain/work-views').WorkViewPage }
@@ -388,12 +393,14 @@ export interface Methods extends EmployeeTaskMethods, MessageQueueMethods, Conte
   snapshot: { input: undefined; output: Snapshot }
   saveAgent: { input: AgentInput; output: DigitalAgent }
   deleteAgent: { input: { id: string }; output: void }
+  scanLocalAgents: { input: undefined; output: LocalConfigScanResult }
+  openLocalAgentLogin: { input: { id: string; expectedRevision: number } | { candidateId: string }; output: void }
   scanLocalConnections: { input: { chooseDirectory?: boolean }; output: LocalConfigScanResult | null }
   importLocalConnection: { input: { configId: string; model?: string }; output: Connection }
   testLocalConnection: { input: { configId: string; model?: string }; output: { text: string } }
   importLocalAgent: { input: { configId: string; hostAccessAcknowledged: true }; output: LaunchProfile }
   prepareLocalAgent: { input: { configId: string; protocol?: 'acp' | 'codex-app-server' }; output: Omit<LaunchProfileInput, 'hostAccessAcknowledged'> }
-  prepareDetectedLocalAgent: { input: { candidateId: string }; output: Omit<LaunchProfileInput, 'hostAccessAcknowledged'> }
+  prepareDetectedLocalAgent: { input: { candidateId: string; global?: boolean }; output: Omit<LaunchProfileInput, 'hostAccessAcknowledged'> }
   saveConnection: { input: ConnectionInput; output: Connection }
   getConnectionApiKey: { input: { id: string }; output: string }
   deleteConnection: { input: { id: string }; output: void }

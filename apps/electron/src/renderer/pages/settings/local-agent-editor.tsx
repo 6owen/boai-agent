@@ -13,7 +13,7 @@
  */
 import { useContext, useEffect, useId, useRef, useState, type ReactNode } from 'react'
 import type { RuntimePluginSummary } from '@boai/shared/plugins/runtime-catalog'
-import type { LaunchProfileInput } from '@boai/shared/domain'
+import type { LaunchProfile, LaunchProfileInput } from '@boai/shared/domain'
 import { localAgentProtocol } from '@boai/shared/domain/local-configs'
 import type { DesktopApi } from '@boai/shared/ipc'
 import { notify as toast } from '@boai/ui/sonner'
@@ -31,7 +31,7 @@ import { ConnectionForm, ConnectionSettingRow } from './connection-layout'
 export type LocalAgentDraft = Omit<LaunchProfileInput, 'hostAccessAcknowledged'>
 
 export function LocalAgentEditor({ api, initial, onBack, onSaved, onWorking, leading, details, manual = false, pending = false }: {
-  api: DesktopApi; initial: LocalAgentDraft; onBack: () => void; onSaved: () => Promise<void>; onWorking: (busy: boolean) => void; leading?: ReactNode; details?: ReactNode; manual?: boolean; pending?: boolean
+  api: DesktopApi; initial: LocalAgentDraft; onBack: () => void; onSaved: (profile: LaunchProfile) => Promise<void>; onWorking: (busy: boolean) => void; leading?: ReactNode; details?: ReactNode; manual?: boolean; pending?: boolean
 }) {
   const [form, setForm] = useState({ name: initial.name, executable: initial.executable, args: initial.args, codexHome: initial.codexHome ?? '', useExistingLogin: initial.useExistingLogin, acknowledged: true, protocol: initial.runtimePlugin ? `plugin:${initial.runtimePlugin.pluginId}` : (initial.protocol ?? (initial.id ? 'acp' : 'auto')) as string, config: initial.runtimePlugin?.config ?? {} })
   const [advanced, setAdvanced] = useState(false)
@@ -66,8 +66,7 @@ export function LocalAgentEditor({ api, initial, onBack, onSaved, onWorking, lea
           const verified = await api.request('testLaunchProfileDraft', draft)
           toast.success(`${draft.protocol === 'claude-cli' ? '程序已核对' : '测试成功'} · ${verified.name} ${verified.version}`)
         } else {
-          await api.request('saveLaunchProfile', draft)
-          await onSaved()
+          await onSaved(await api.request('saveLaunchProfile', draft))
         }
       } finally { setOperation(null) }
     })

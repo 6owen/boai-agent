@@ -13,8 +13,9 @@ import { business } from './native-business.mjs'
 if (process.argv.includes('--version')) { process.stdout.write('0.85.1\n'); process.exit(0) }
 const args = process.argv.slice(2), arg = name => args[args.indexOf(name) + 1]
 const pi = args.includes('--mode'), send = value => process.stdout.write(JSON.stringify(value) + '\n')
-const sessionPath = pi ? args.includes('--session') ? arg('--session') : join(args.includes('--session-dir') ? arg('--session-dir') : process.cwd(), `${randomUUID()}.jsonl`) : join(process.cwd(), 'acp-session.json')
-let session = { id: randomUUID(), messages: [] }, running = false, bridge, handlers = new Map(), callbacks = new Map()
+const freshId = randomUUID()
+const sessionPath = pi ? args.includes('--session') ? arg('--session') : join(args.includes('--session-dir') ? arg('--session-dir') : process.cwd(), `${new Date().toISOString().replaceAll(':', '-')}_${freshId}.jsonl`) : join(process.cwd(), 'acp-session.json')
+let session = { id: freshId, messages: [] }, running = false, bridge, handlers = new Map(), callbacks = new Map()
 try {
  const saved = await readFile(sessionPath, 'utf8')
  if (pi) {
@@ -66,6 +67,11 @@ async function handle(frame){
  if(callbacks.has(frame.id)){callbacks.get(frame.id)(frame);callbacks.delete(frame.id);return}
  if(pi){
   if(frame.type==='get_state')return send({type:'response',id:frame.id,command:frame.type,success:true,data:{thinkingLevel:'off',model:{provider:'test',id:'fixture'},sessionId:session.id,sessionFile:sessionPath,messageCount:session.messages.length,isStreaming:running,pendingMessageCount:0}})
+  if(frame.type==='get_session_stats')return send({type:'response',id:frame.id,command:frame.type,success:true,data:{contextUsage:{tokens:110000,contextWindow:200000}}})
+  if(frame.type==='compact'){
+   await appendFile(join(process.cwd(),'compacted.jsonl'),JSON.stringify({id:session.id,retention:process.env.PI_CACHE_RETENTION})+'\n')
+   return send({type:'response',id:frame.id,command:frame.type,success:true,data:{tokensBefore:110000,summary:'fixture'}})
+  }
   if(frame.type==='get_available_thinking_levels')return send({type:'response',id:frame.id,command:frame.type,success:true,data:{levels:['off','low','medium','high']}})
   if(frame.type==='get_commands'||frame.type==='get_available_models'){
    const data=frame.type==='get_commands'?{commands:[]}:{models:[{id:'fixture',name:'Fixture',provider:'test',reasoning:false,input:['text']}]}
