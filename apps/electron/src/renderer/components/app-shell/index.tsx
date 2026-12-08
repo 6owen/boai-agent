@@ -1,4 +1,5 @@
 /*
+ * [OUTPUT]: 选文作为回复字段随草稿或快捷指令发送。
  * [OUTPUT]: 聊天选文独立冻结发送正文，沿原消息请求与回执处理，保留输入器草稿。
  * [OUTPUT]: 资源库左栏沿全局顶栏按钮和侧栏快捷键收起或展开。
  * [OUTPUT]: 窗口顶栏的会话头像玻璃标签已暂停，保留入口供后续调整。
@@ -515,7 +516,7 @@ export function AppShell() {
       const current = drafts.current.get(message.conversationId)
       if (current?.questionReply?.itemId === target.itemId && current.questionReply.questionMessageId === target.questionMessageId && (current.questionReply.occurrenceId ? current.questionReply.occurrenceId === target.occurrenceId : current.questionReply.revision === target.revision)) {
         if (draftContent(current) === message.content && !current.materials?.length && !current.mentionIds.length) drafts.current.delete(message.conversationId)
-        else drafts.current.set(message.conversationId, { ...current, questionReply: undefined, replyId: undefined })
+        else drafts.current.set(message.conversationId, { ...current, questionReply: undefined, replyId: undefined, replyExcerpt: undefined })
         bumpDrafts()
       }
       void refreshSnapshot().catch(failure => toast.error(`补充已提交，列表刷新未完成：${errorText(failure)}`))
@@ -1005,8 +1006,12 @@ export function AppShell() {
     if (!conversationId) return
     const id = conversationId
     if (selection && sendingDraft.submission) return
-    const sent: ChatDraft = selection ? { text: selection.content, replyId: selection.messageId, mentionIds: [] } : sendingDraft
+    const sent: ChatDraft = selection ? { text: selection.content, replyId: selection.messageId, replyExcerpt: selection.excerpt, mentionIds: [] } : sendingDraft
     const sentText = draftContent(sent)
+    if (!sent.submission && sent.replyExcerpt && sentText.length + sent.replyExcerpt.length > 100_000) {
+      toast.error('消息超过 10 万字，请缩短选文或正文。')
+      return
+    }
     const pendingQuestions = Object.values(questionReplies.values).filter(request => request.conversationId === id)
     if (sent.artifactRevision) {
       const target = sent.artifactRevision
@@ -1038,7 +1043,7 @@ export function AppShell() {
       let submission = sent.submission
       if (submission?.status === 'pending') return
       if (!submission) {
-        submission = { kind: 'external', requestId: crypto.randomUUID(), status: 'pending', fingerprint: selection ? undefined : draftFingerprint(sent), input: { content: sentText, mentionIds: [] } }
+        submission = { kind: 'external', requestId: crypto.randomUUID(), status: 'pending', fingerprint: selection ? undefined : draftFingerprint(sent), input: { content: sentText, mentionIds: [], replyToMessageId: sent.replyId, replyExcerpt: sent.replyExcerpt } }
         drafts.current.set(id, { ...sendingDraft, submission }); bumpDrafts()
         if (!persistMessageRequests()) { updateSubmission(id, submission.requestId, 'not_accepted'); return }
       }
@@ -1052,7 +1057,7 @@ export function AppShell() {
         if (!persistMessageRequests()) return
         updateSubmission(id, request.requestId, 'pending')
         onDispatch?.()
-        try { await api.request('sendExternalTask', { conversationId: id, content: request.input.content, requestId: request.requestId }) }
+        try { await api.request('sendExternalTask', { conversationId: id, content: request.input.content, replyToMessageId: request.input.replyToMessageId, replyExcerpt: request.input.replyExcerpt, requestId: request.requestId }) }
         catch (failure) {
           updateSubmission(id, request.requestId, 'unknown')
           let receipt: Message | import('@boai/shared/domain').AutomationOccurrence | null | undefined
@@ -1074,7 +1079,7 @@ export function AppShell() {
       if (items.some(item => item.status !== 'ready' || item.material?.status !== 'ready' || item.busy)) { toast.error('请等待材料就绪；失败材料需要重试或移除后才能发送。'); return }
       if (items.reduce((total, item) => total + (item.material?.format === 'txt' || item.material?.format === 'markdown' ? item.material.characterCount ?? MATERIAL_LIMITS.messageCharacters + 1 : 0), 0) > MATERIAL_LIMITS.messageCharacters) { toast.error(`每条消息的材料正文最多 ${MATERIAL_LIMITS.messageCharacters} 字，请分批发送。`); return }
       if (items.length && sentText.length > MATERIAL_LIMITS.messageTextCharacters) { toast.error(`带材料消息的正文最多 ${MATERIAL_LIMITS.messageTextCharacters} 字，请拆分发送。`); return }
-      submission = { ...(conversation?.employeeTaskId && !steer ? { kind: 'employee-task' as const } : {}), requestId: crypto.randomUUID(), status: 'pending', fingerprint: selection ? undefined : draftFingerprint(sent), input: { ...(steer ? { steer } : {}), ...(draftResourceReferences(sent).length ? { composerReferences: draftResourceReferences(sent) } : {}), ...(sent.channelReference ? { channelReference: sent.channelReference } : {}), ...(sent.browserReference ? {browserReference:{instanceId:sent.browserReference.instanceId,pageVersion:sent.browserReference.pageVersion}}:{}), ...(sent.materialEdit ? { materialReference: sent.materialEdit.reference } : {}), content: sent.materialEdit ? fileEditContent(sentText, sent.materialEdit.annotation) : sentText, mentionIds: sent.materialEdit ? [sent.materialEdit.targetAgentId] : [...sent.mentionIds], replyToMessageId: sent.replyId, materialSelections: items.length ? items.map(item => ({ id: item.material!.id, revision: item.material!.revision })) : undefined } }
+      submission = { ...(conversation?.employeeTaskId && !steer ? { kind: 'employee-task' as const } : {}), requestId: crypto.randomUUID(), status: 'pending', fingerprint: selection ? undefined : draftFingerprint(sent), input: { ...(steer ? { steer } : {}), ...(draftResourceReferences(sent).length ? { composerReferences: draftResourceReferences(sent) } : {}), ...(sent.channelReference ? { channelReference: sent.channelReference } : {}), ...(sent.browserReference ? {browserReference:{instanceId:sent.browserReference.instanceId,pageVersion:sent.browserReference.pageVersion}}:{}), ...(sent.materialEdit ? { materialReference: sent.materialEdit.reference } : {}), content: sent.materialEdit ? fileEditContent(sentText, sent.materialEdit.annotation) : sentText, mentionIds: sent.materialEdit ? [sent.materialEdit.targetAgentId] : [...sent.mentionIds], replyToMessageId: sent.replyId, replyExcerpt: sent.replyExcerpt, materialSelections: items.length ? items.map(item => ({ id: item.material!.id, revision: item.material!.revision })) : undefined } }
       drafts.current.set(id, { ...sendingDraft, submission }); bumpDrafts()
       if (!persistMessageRequests()) { updateSubmission(id, submission.requestId, 'not_accepted'); return }
     }

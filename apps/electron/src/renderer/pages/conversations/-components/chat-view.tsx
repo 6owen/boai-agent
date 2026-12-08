@@ -1,4 +1,5 @@
 /*
+ * [OUTPUT]: 工具条引用与整条回复共用草稿预览和已发送消息卡片。
  * [OUTPUT]: 已发布聊天正文可选择片段并直接发送到本会话。
  * [OUTPUT]: 输入框跟随本会话的运行与调度状态，支持停止当前员工或全群；任务排队、补充与人工答复沿用各自入口。
  * [OUTPUT]: 普通员工回复沿用共享 Message 和消息头像。公开正文结束处显示同一轮的底部元信息。
@@ -193,6 +194,7 @@ function ChatLayout(props: ChatViewProps & { conversation: Conversation }) {
   const canSteer = !channel && !replyMode && !draft.replyId && !draft.browserReference && !draft.channelReference && !draft.mentions?.length && !materialDrafts.length && !sendingLocked && steeringRuns.length === 1 && Boolean(draftContent(draft))
   const steer = canSteer ? () => onSend(() => historyRef.current?.followLatest(), { runId: steeringRuns[0].id, turnId: steeringRuns[0].controller?.turnId ?? steeringRuns[0].backend!.turnId! }) : undefined
   const reply = detail?.messages.find(message => message.id === draft.replyId)
+  const replyPreview = (draft.replyExcerpt ?? reply?.content ?? '原消息已不可用').trim().replace(/\s+/g, ' ').slice(0, 160)
   const external = conversation.kind === 'direct' && members[0]?.executionBackend?.kind === 'acp-local'
   useLayoutEffect(() => { setDraggingFiles(false) }, [conversation.id, pageActive])
   return <div data-conversation-view="chat" data-conversation-id={conversation.id} className={`chat-panel${group ? ' group-chat' : ''}`} onDragOver={event => { if (event.dataTransfer.types.includes('Files')) event.preventDefault() }} onDrop={event => { if (event.dataTransfer.types.includes('Files')) event.preventDefault() }}>
@@ -206,7 +208,7 @@ function ChatLayout(props: ChatViewProps & { conversation: Conversation }) {
       {conversation.employeeTaskId && !channel && !external && <ConversationQueue key={conversation.id} api={api} conversationId={conversation.id} active={pageActive} />}
       {draft.channelReference && <div className="reply-preview"><Button variant="ghost" size="icon-sm" aria-label="移除渠道引用" disabled={sendingLocked} onClick={() => setDraft({ ...draft, channelReference: undefined })}><X size={14} /></Button><span>已引用渠道消息</span></div>}
       {draft.artifactRevision && <div className="reply-preview flex flex-wrap items-center gap-2" aria-label="修改交付文件"><Button variant="ghost" size="icon-sm" aria-label="取消成果修改" disabled={sendingLocked} onClick={() => setDraft({ ...draft, artifactRevision: undefined })}><X size={14} /></Button><span>要求修改：{draft.artifactRevision.name}</span><SelectField aria-label="修改执行员工" className="w-auto max-w-48" size="sm" value={draft.artifactRevision.targetAgentId} disabled={sendingLocked} onValueChange={targetAgentId => setDraft({ ...draft, artifactRevision: { ...draft.artifactRevision!, targetAgentId } })} options={[{ value: '', label: '选择执行员工' }, ...members.map(member => ({ value: member.id, label: member.name, disabled: !artifactRevisionTarget(member, snapshot.connections) }))]} /></div>}
-      {draft.questionReply ? <div className="reply-preview"><Button variant="ghost" size="icon-sm" aria-label="取消问题关联" disabled={sendingLocked} onClick={() => setDraft({ ...draft, replyId: undefined, questionReply: undefined })}><X size={14} /></Button><span>{draft.questionReply.occurrenceId ? '正在补充这一次定时任务' : '正在回复原问题'}{reply && `：${reply.content.trim().replace(/\s+/g, ' ').slice(0, 160)}`}</span></div> : reply && <div className="reply-preview"><Button variant="ghost" size="icon-sm" aria-label="取消引用" disabled={sendingLocked} onClick={() => setDraft({ ...draft, replyId: undefined })}><X size={14} /></Button><span>回复 {messageDisplayName(reply, snapshot.userProfile)}：{reply.content.trim().replace(/\s+/g, ' ').slice(0, 160)}</span></div>}
+      {draft.questionReply ? <div className="reply-preview"><Button variant="ghost" size="icon-sm" aria-label="取消问题关联" disabled={sendingLocked} onClick={() => setDraft({ ...draft, replyId: undefined, replyExcerpt: undefined, questionReply: undefined })}><X size={14} /></Button><span>{draft.questionReply.occurrenceId ? '正在补充这一次定时任务' : '正在回复原问题'}{reply && `：${reply.content.trim().replace(/\s+/g, ' ').slice(0, 160)}`}</span></div> : draft.replyId && <div className="reply-preview"><Button variant="ghost" size="icon-sm" aria-label="取消引用" disabled={sendingLocked} onClick={() => setDraft({ ...draft, replyId: undefined, replyExcerpt: undefined })}><X size={14} /></Button><span>{reply ? `回复 ${messageDisplayName(reply, snapshot.userProfile)}：` : ''}{replyPreview}</span></div>}
       {draft.materialEdit && <div className="reply-preview flex flex-wrap items-center gap-2" aria-label="修改聊天文件"><Button variant="ghost" size="icon-sm" aria-label="取消附件修改" disabled={sendingLocked} onClick={() => setDraft({ ...draft, materialEdit: undefined })}><X size={14} /></Button><span>要求修改：{draft.materialEdit.name} · 原附件</span><SelectField aria-label="修改执行员工" className="w-auto max-w-48" size="sm" value={draft.materialEdit.targetAgentId} disabled={sendingLocked} onValueChange={targetAgentId => setDraft({ ...draft, materialEdit: { ...draft.materialEdit!, targetAgentId } })} options={[{ value: '', label: '选择执行员工' }, ...members.map(member => ({ value: member.id, label: member.name, disabled: !artifactRevisionTarget(member, snapshot.connections) }))]} /></div>}
       {(draft.artifactRevision || draft.materialEdit) && <FileEditNote annotation={(draft.artifactRevision ?? draft.materialEdit)?.annotation} disabled={sendingLocked} onChange={annotation => setDraft(draft.artifactRevision ? { ...draft, artifactRevision: { ...draft.artifactRevision, annotation } } : { ...draft, materialEdit: { ...draft.materialEdit!, annotation } })} />}
       {(draft.questionReply || draft.artifactRevision || draft.materialEdit) && Boolean(materialDrafts.length || draft.mentionIds.length) && <Banner>请先移除材料或成员点名，再发送这条明确回复；也可以取消关联后作为普通消息发送。</Banner>}
@@ -328,13 +330,13 @@ function ChatHistory({ onSendSelection, historyHeader, api, onTasks, onEmployeeT
     </article>
   }
   const mention = (id: string) => { if (!replyMode && !sendingLocked) composerRef.current?.mention(id) }
-  const quote = (messageId: string) => {
+  const quote = (messageId: string, replyExcerpt?: string) => {
     if (sendingLocked || !pageActive) return
-    setDraft({ ...draft, replyId: messageId, questionReply: undefined, artifactRevision: undefined, materialEdit: undefined }); composerRef.current?.focus()
+    setDraft({ ...draft, replyId: messageId, replyExcerpt, questionReply: undefined, artifactRevision: undefined, materialEdit: undefined }); composerRef.current?.focus()
   }
   const restoreRevision = (input: ArtifactRevisionInput, logicalArtifactId: string) => {
     const artifact = detail.artifacts.find(value => value.id === input.artifactId)
-    setDraft({ ...draft, text: draft.text.trim() ? draft.text : input.content, replyId: undefined, questionReply: undefined, materialEdit: undefined, artifactRevision: { artifactId: input.artifactId, logicalArtifactId, contentHash: input.contentHash, contentVersion: artifact?.contentVersion, name: artifact?.name ?? '原成果', targetAgentId: artifactRevisionTarget(members.find(member => member.id === input.targetAgentId), snapshot.connections) ? input.targetAgentId : '' } })
+    setDraft({ ...draft, text: draft.text.trim() ? draft.text : input.content, replyId: undefined, replyExcerpt: undefined, questionReply: undefined, materialEdit: undefined, artifactRevision: { artifactId: input.artifactId, logicalArtifactId, contentHash: input.contentHash, contentVersion: artifact?.contentVersion, name: artifact?.name ?? '原成果', targetAgentId: artifactRevisionTarget(members.find(member => member.id === input.targetAgentId), snapshot.connections) ? input.targetAgentId : '' } })
     composerRef.current?.focus()
   }
   const visibleArtifactIds = new Set([...files.values()].flat().map(value => value.id))
@@ -472,7 +474,7 @@ function ChatHistory({ onSendSelection, historyHeader, api, onTasks, onEmployeeT
       {paging && <div className="chat-history-page-loading" role="status"><span><LoaderCircle size={12} className="spinner" />正在载入更多消息…</span></div>}
       {reading.error && <><Banner>{reading.error}</Banner><Button variant="link" size="sm" onClick={() => void reading.check()}>核对阅读状态</Button></>}
       {onSendSelection && pageActive && !sendingLocked && !historicalChannel && !replyMode &&
-        <ChatSelectionActions root={scrollRef} onSend={message => onSendSelection(message, () => historyRef.current?.followLatest())} />}
+        <ChatSelectionActions root={scrollRef} onQuote={quote} onSend={message => onSendSelection(message, () => historyRef.current?.followLatest())} />}
       {historyHeader}
       {!historyHeader && !messageRows.length && !executionRuns.length && !mirrors.length && (channel ? <IllustratedEmpty kind="conversations" title="暂无渠道消息" /> : <div className="chat-empty"><div className="avatar-stack">{members.map(a => <Avatar key={a.id} name={a.name} seed={a.id} avatar={a.avatar} color={a.color} />)}</div><h2>{conversation.kind === 'group' ? '同事们已在这里' : `与${members[0]?.name ?? '数字员工'}聊一聊`}</h2><p>{conversation.kind === 'group' ? '直接开始交流。每位员工会根据自己的角色判断是否回应。' : '从日常交流到具体工作，都可以直接提出。'}</p></div>)}
       {messageRows.map(({ item, message, preview }, index) => {
@@ -526,7 +528,7 @@ function ChatHistory({ onSendSelection, historyHeader, api, onTasks, onEmployeeT
         const timestamp = <time dateTime={message.createdAt}>{timeText(message.createdAt)}</time>
         const renderMessage = (replyBubbles?: ReactNode, openTrace?: (trigger: HTMLButtonElement) => void) => {
           const body = <>
-            {message.replyToMessageId && <div className="quoted-message">{quoted ? <><strong>回复 {messageDisplayName(quoted, snapshot.userProfile)}：</strong><span>{quoted.content.trim().split('\n')[0].slice(0, 120)}</span></> : '原消息已不可用'}</div>}
+            {message.replyToMessageId && <div className="quoted-message">{quoted && <strong>回复 {messageDisplayName(quoted, snapshot.userProfile)}：</strong>}<span>{(message.replyExcerpt?.replace(/\s+/g, ' ') ?? quoted?.content.trim().split('\n')[0] ?? '原消息已不可用').slice(0, 120)}</span></div>}
             {replyRun ? replyBubbles : showBubble && <div className="message-bubble markdown">{replyContent}{!message.content && (message.status === 'streaming' ? <span className="typing-indicator"><i /><i /><i /></span> : !message.materialIds?.length && !message.channelPublication?.artifacts.length && <span className="muted">暂无公开内容</span>)}</div>}
             {!hasFile && attachments}
             {materialIds.some(id => !attachedMaterials.some(material => material.id === id)) && <p role="status" className="field-hint">部分材料已清理或不可用。</p>}
