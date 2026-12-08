@@ -79,21 +79,23 @@ export function LocalAgents({ api, employees, refresh, active, target }: {
         setProfiles(items => items.filter(item => item.id !== profile.id)); setSelectedId(undefined); reloadProfiles()
         await refresh()
       })} /> :
-      <SettingsLayout title="本机 Agent" aria-label="本机 Agent" actions={<Button variant="secondary" ref={addButton} disabled={busy}
-        onClick={() => choose({ manual: true, draft: { name: '', executable: '', args: [], useExistingLogin: true } })}><Plus />手动添加</Button>}>
-        <SettingsSection first title="已配置" actions={<InputGroup className="max-w-52"><InputGroupAddon><Search /></InputGroupAddon>
-          <InputGroupInput aria-label="搜索已配置的 Agent" placeholder="搜索已配置的 Agent" value={query} onChange={event => setQuery(event.target.value)} /></InputGroup>}>
-          {matching.length ? <Card className="soft-divide-y gap-0 p-0">{matching.map(item =>
-            <button key={item.id} className="local-agent-row" disabled={busy} aria-label={`管理 ${item.name}`} onClick={() => setSelectedId(item.id)}>
-              <AgentBrandIcon name={item.name} executable={item.executable} />
-              <span className="min-w-0 flex-1"><strong className="block truncate">{item.name}</strong>
-                <small className="connection-row-description block truncate">{item.verified ? [item.verified.name, item.verified.version].filter(Boolean).join(' · ') : '尚未核对'}</small></span>
-              <ChevronRight size={16} />
-            </button>)}</Card> : readError ? <Button size="sm" variant="secondary" onClick={reloadProfiles}>重新读取配置</Button> : !loaded ? <Loading /> :
-            <p className="text-ui-secondary text-muted-foreground">{profiles.length ? '没有匹配的 Agent。' : '还没有配置本机 Agent。'}</p>}
-        </SettingsSection>
-        {loaded && <LocalAgentDiscovery busy={busy} run={run} result={scan} onResult={setScan} profiles={profiles} api={api} onChoose={choose} />}
-      </SettingsLayout>}
+      <div className="settings-content page-scroll settings-document-content">
+        <SettingsLayout title="本机 Agent" aria-label="本机 Agent" actions={<Button variant="secondary" ref={addButton} disabled={busy}
+          onClick={() => choose({ manual: true, draft: { name: '', executable: '', args: [], useExistingLogin: true } })}><Plus />手动添加</Button>}>
+          <SettingsSection first title="已配置" actions={<InputGroup className="max-w-52"><InputGroupAddon><Search /></InputGroupAddon>
+            <InputGroupInput aria-label="搜索已配置的 Agent" placeholder="搜索已配置的 Agent" value={query} onChange={event => setQuery(event.target.value)} /></InputGroup>}>
+            {matching.length ? <Card className="soft-divide-y gap-0 p-0">{matching.map(item =>
+              <button key={item.id} className="local-agent-row" disabled={busy} aria-label={`管理 ${item.name}`} onClick={() => setSelectedId(item.id)}>
+                <AgentBrandIcon name={item.name} executable={item.executable} />
+                <span className="min-w-0 flex-1"><strong className="block truncate">{item.name}</strong>
+                  <small className="connection-row-description block truncate">{item.verified ? [item.verified.name, item.verified.version].filter(Boolean).join(' · ') : '尚未核对'}</small></span>
+                <ChevronRight size={16} />
+              </button>)}</Card> : readError ? <Button size="sm" variant="secondary" onClick={reloadProfiles}>重新读取配置</Button> : !loaded ? <Loading /> :
+              <p className="text-ui-secondary text-muted-foreground">{profiles.length ? '没有匹配的 Agent。' : '还没有配置本机 Agent。'}</p>}
+          </SettingsSection>
+          {loaded && <LocalAgentDiscovery busy={busy} run={run} result={scan} onResult={setScan} profiles={profiles} api={api} onChoose={choose} />}
+        </SettingsLayout>
+      </div>}
     {editing && <LocalAgentDialog onScan={setScan} api={api} profiles={profiles} selection={editing} onChoose={setEditing}
       onSaved={async () => { reloadProfiles(); await refresh().catch(error => showErrorToast(errorText(error))) }} onClose={() => setEditing(null)} finalFocus={trigger} />}
   </>
