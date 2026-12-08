@@ -27,7 +27,7 @@ CI 从 PR 获取改动文件。资源库目录自动打开资源库，已识别�
 <!-- boai-screenshot {"clicks":["role=button[name=\"资源库\"]","role=button[name=\"显示资源库分类\"]"],"visible":"role=menuitemcheckbox[name=\"技能\"]"} -->
 ```
 
-本机 Agent 详情以 `nav[aria-label="本机 Agent 导航"]` 为截图目标，隔离环境中会预置一项名为「示例 Agent」的 ACP 配置。
+本机 Agent 列表行以 `role=button[name="管理 示例 Agent"]` 为截图目标，详情使用 `nav[aria-label="本机 Agent 导航"]`。这两个目标都在隔离环境中预置一项「示例 Agent」的 ACP 配置。
 
 数字员工聊天步骤的截图使用研究员单聊，预置一次天气查询及七个工具步骤。点击已发布的答复，再打开步骤摘要，即可截取轨迹弹窗。
 
