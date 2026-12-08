@@ -1,6 +1,6 @@
 /*
  * [OUTPUT]: 稳定态关闭过渡，防止transform/filter归一化为none后再触发第二轮400ms等值动画。
- * [INPUT]: transitions-dev/07-panel-reveal.md 原版片段与设置分类切换状态。
+ * [INPUT]: transitions-dev/07-panel-reveal.md 和 08-page-side-by-side.md，设置分类与服务商列表/详情状态。
  * [OUTPUT]: 仅内容区上移渐显，距离局部设为 8px；结束移除变换上下文，减少动态效果直接显示。
  * [POS]: 设置页面局部动效，由 global.css 加载，不覆盖侧栏/弹窗样式。
  * [PROTOCOL]: 一旦本文件变化，必须同步更新 Header，并上浮检查所属目录 .folder.md。
@@ -47,4 +47,50 @@
 .settings-page-transition > .banner { margin-bottom:17px }
 @media (prefers-reduced-motion: reduce) {
   .settings-page-transition { transform:none;filter:none;will-change:auto }
+}
+
+:root {
+  --page-slide-dur: 250ms;
+  --page-fade-dur: 250ms;
+  --page-slide-distance: 8px;
+  --page-blur: 3px;
+  --page-stagger: 0ms;
+  --page-exit-enabled: 1;
+  --page-slide-ease: cubic-bezier(0.22, 1, 0.36, 1);
+  --page-fade-ease: cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.t-page-slide {
+  position: relative;
+}
+.t-page-slide .t-page[data-page-id="1"] {
+  --t-page-from-x: calc(var(--page-slide-distance) * -1);
+}
+.t-page-slide .t-page[data-page-id="2"] {
+  --t-page-from-x: var(--page-slide-distance);
+}
+.t-page-slide .t-page {
+  position: absolute;
+  inset: 0;
+  opacity: 0;
+  pointer-events: none;
+  transform: translateX(calc(var(--t-page-from-x, 0px) * var(--page-exit-enabled)));
+  filter: blur(calc(var(--page-blur) * var(--page-exit-enabled)));
+  transition:
+    opacity   var(--page-fade-dur)  var(--page-fade-ease),
+    transform var(--page-slide-dur) var(--page-slide-ease),
+    filter    var(--page-slide-dur) var(--page-slide-ease);
+  will-change: opacity, transform, filter;
+}
+.t-page-slide[data-page="1"] .t-page[data-page-id="1"],
+.t-page-slide[data-page="2"] .t-page[data-page-id="2"] {
+  opacity: 1;
+  pointer-events: auto;
+  transform: translateX(0);
+  filter: blur(0);
+  transition-delay: var(--page-stagger);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .t-page-slide .t-page { transition: none !important; }
 }

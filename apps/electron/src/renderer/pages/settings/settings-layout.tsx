@@ -1,6 +1,6 @@
 /*
  * [INPUT]: Settings page titles/actions and section/card/row contents using existing UI components and semantic classes.
- * [OUTPUT]: Shared settings layout without a persistent description slot; action headings share the local-agent heading's 12px bottom gap; contextual help uses icon Tooltips.
+ * [OUTPUT]: Shared settings layout without a persistent description slot; action headings share the local-agent heading's 12px bottom gap; contextual help uses icon Tooltips with optional hover delay.
  * [POS]: Settings presentation primitives; contains no requests, persistence or page-specific state.
  * [PROTOCOL]: Update Header and settings/.folder.md when changed.
  */
@@ -41,9 +41,9 @@ export function SettingsRow({ className, ...props }: ComponentProps<'div'>) {
   return <div {...props} className={cn('appearance-row', className)} />
 }
 
-export function SettingsHelp({ label, children }: { label: string; children: ReactNode }) {
+export function SettingsHelp({ label, delay, children }: { label: string; delay?: number; children: ReactNode }) {
   return <Tooltip>
-    <TooltipTrigger render={<Button type="button" variant="ghost" size="icon-xs" aria-label={label} />}><InfoIcon /></TooltipTrigger>
+    <TooltipTrigger delay={delay} render={<Button type="button" variant="ghost" size="icon-xs" aria-label={label} />}><InfoIcon /></TooltipTrigger>
     <TooltipContent align="start" className="max-w-80 space-y-2 break-words">{children}</TooltipContent>
   </Tooltip>
 }
