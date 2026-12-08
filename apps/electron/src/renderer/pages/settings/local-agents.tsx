@@ -1,9 +1,9 @@
 /*
  * [INPUT]: 本机启动配置、数字员工、DesktopApi、更新通知及员工设置定位。
  * [OUTPUT]: 独立设置页管理已配置和本机发现的 Agent，按启动配置 ID 打开详情或编辑器。
- * [POS]: 设置 > 本机 Agent。
+ * [POS]: 设置 > 服务商，管理本机 Agent。
  */
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { notify as toast } from '@boai/ui/sonner'
 import type { DigitalAgent, LaunchProfile } from '@boai/shared/domain'
 import type { DetectedLocalAgent, LocalConfigScanResult } from '@boai/shared/domain/local-configs'
@@ -16,13 +16,15 @@ import { Card } from '@/components/ui/card'
 import { InputGroup, InputGroupAddon, InputGroupInput } from '@/components/ui/input-group'
 import { LocalAgentDetails } from './local-agent-details'
 import { AgentBrandIcon } from './local-agent-visuals'
-import { LocalAgentDialog, matchesCandidate, profileSelection, type AgentSelection } from './local-connections'
+import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
+import { availableAgentCandidates } from './local-agent-catalog'
+import { LocalAgentDialog, profileSelection, type AgentSelection } from './local-connections'
 import { SettingsLayout, SettingsSection } from './settings-layout'
 
 export interface LocalAgentTarget { profileId: string; requestId: string; profiles: LaunchProfile[] }
 
-export function LocalAgents({ api, employees, refresh, active, target }: {
-  api: DesktopApi; employees: DigitalAgent[]; refresh: () => Promise<void>; active: boolean; target?: LocalAgentTarget
+export function LocalAgents({ api, employees, refresh, active, target, children }: {
+  api: DesktopApi; employees: DigitalAgent[]; refresh: () => Promise<void>; active: boolean; target?: LocalAgentTarget; children?: ReactNode
 }) {
   const inbox = useDesktopNotifications()
   const [profiles, setProfiles] = useState<LaunchProfile[]>([])
@@ -88,8 +90,8 @@ export function LocalAgents({ api, employees, refresh, active, target }: {
   const profile = profiles.find(item => item.id === selectedId)
   const search = query.trim().toLowerCase()
   const matching = profiles.filter(item => [item.name, item.verified?.name, item.executable].some(value => value?.toLowerCase().includes(search)))
-  const discovered = (scan?.agents ?? []).filter(item => !profiles.some(profile => matchesCandidate(profile, item))
-    && [item.name, item.executable].some(value => value.toLowerCase().includes(search)))
+  const discovered = availableAgentCandidates(profiles, scan?.agents ?? []).filter(item =>
+    [item.name, item.executable].some(value => value.toLowerCase().includes(search)))
   const back = () => { setFound(null); setSelectedId(undefined) }
   if (!active) return null
   return <>
@@ -109,13 +111,17 @@ export function LocalAgents({ api, employees, refresh, active, target }: {
         await refresh()
       })} /> :
       <div className="settings-content page-scroll settings-document-content">
-        <SettingsLayout title="本机 Agent" aria-label="本机 Agent" actions={<Button variant="secondary" ref={addButton} disabled={busy}
-          onClick={() => choose({ manual: true, draft: { name: '', executable: '', args: [], useExistingLogin: true } })}><Plus />手动添加</Button>}>
-          <SettingsSection first title="本机程序" actions={<div className="flex items-center gap-2">
+        <SettingsLayout title="服务商" aria-label="服务商">
+          {children}
+          <SettingsSection title="本机 Agent" actions={<div className="flex min-w-0 items-center gap-2">
+            <Button variant="secondary" size="sm" ref={addButton} disabled={busy}
+              onClick={() => choose({ manual: true, draft: { name: '', executable: '', args: [], useExistingLogin: true } })}><Plus />手动添加</Button>
+            <Tooltip><TooltipTrigger delay={500} render={<Button variant="ghost" size="icon-sm" disabled={scanning}
+              aria-label="扫描本机 Agent" onClick={() => setScanRevision(value => value + 1)} />}>
+              <RefreshCw className={scanning ? 'spinner' : undefined} />
+            </TooltipTrigger><TooltipContent>重新扫描</TooltipContent></Tooltip>
             <InputGroup className="max-w-52"><InputGroupAddon><Search /></InputGroupAddon>
               <InputGroupInput aria-label="搜索本机 Agent" placeholder="搜索本机 Agent" value={query} onChange={event => setQuery(event.target.value)} /></InputGroup>
-            <Button variant="ghost" size="sm" disabled={scanning} aria-label="扫描本机 Agent" onClick={() => setScanRevision(value => value + 1)}>
-              <RefreshCw className={scanning ? 'spinner' : undefined} />重新扫描</Button>
           </div>}>
             {(matching.length > 0 || discovered.length > 0) && <Card className="soft-divide-y gap-0 p-0">
               {matching.map(item => <AgentRow key={item.id} label={`管理 ${item.name}`} name={item.name} executable={item.executable}

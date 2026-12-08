@@ -63,7 +63,7 @@ Then('多次重新打开保持同一主窗口和运行进程', async ({ runtime 
 Then('运行设置显示开发环境开机启动不可操作', async ({ runtime }) => {
   await runtime.page.getByRole('button', { name: '我的菜单', exact: true }).click()
   await runtime.page.getByRole('menuitem', { name: '其他配置', exact: true }).click()
-  await runtime.page.getByRole('menuitem', { name: '模型连接', exact: true }).click()
+  await runtime.page.getByRole('menuitem', { name: '服务商', exact: true }).click()
   await runtime.page.getByRole('button', { name: '运行选项', exact: true }).click()
   await expect(runtime.page.getByRole('button', { name: '运行选项', exact: true })).toHaveAttribute('aria-current', 'page')
   await expect(runtime.page.getByRole('switch', { name: '关闭窗口后继续运行' })).toBeChecked()
@@ -98,12 +98,12 @@ When('反复隐藏重开切换设置并在后台处理消息', async ({ runtime 
   const openSettings = async () => {
     await page.getByRole('button', { name: '我的菜单', exact: true }).click()
     await page.getByRole('menuitem', { name: '其他配置', exact: true }).click()
-    await page.getByRole('menuitem', { name: '模型连接', exact: true }).click()
+    await page.getByRole('menuitem', { name: '服务商', exact: true }).click()
   }
   const settingsCycle = async () => {
     await page.getByRole('button', { name: '运行选项', exact: true }).click()
     await expect(page.getByRole('switch', { name: '关闭窗口后继续运行' })).toBeChecked()
-    await page.getByRole('button', { name: '模型连接', exact: true }).click()
+    await page.getByRole('button', { name: '服务商', exact: true }).click()
   }
   const message = async (index: number) => {
     await page.evaluate(({ id, index }) => window.boai.request('sendMessage', { conversationId: id, content: '单聊统一交互验收', mentionIds: [], requestId: `resource-message-${index}` }), { id: fixture.direct.id, index })

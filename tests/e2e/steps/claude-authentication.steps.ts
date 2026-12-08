@@ -52,7 +52,7 @@ Then('Claude拒绝无效API凭据后恢复原来源且不重放失败消息', as
   try {
     await runtime.page.getByRole('button', { name: '我的菜单', exact: true }).click()
     await runtime.page.getByRole('menuitem', { name: '其他配置', exact: true }).click()
-    await runtime.page.getByRole('menuitem', { name: '模型连接', exact: true }).click()
+    await runtime.page.getByRole('menuitem', { name: '服务商', exact: true }).click()
     await runtime.page.getByRole('button', { name: '添加连接', exact: true }).click()
     const dialog = runtime.page.getByRole('dialog')
     await dialog.getByRole('button', { name: /^Anthropic/ }).click()

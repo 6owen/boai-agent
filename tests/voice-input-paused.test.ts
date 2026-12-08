@@ -53,6 +53,7 @@ it('ignores saved enablement and shortcut without reading voice settings or star
 })
 
 it('falls back from a previously selected voice settings page without mounting it', async () => {
+  request.mockImplementation(async (method: string) => method === 'scanLocalAgents' ? { agents: [], logins: [], skippedFiles: 0 } : [])
   await act(async () => root.render(h(SettingsPage, {
     api, snapshot: { connections: [] } as unknown as Snapshot, refresh: async () => {}, divider: null,
     tab: 'voice-input', setTab: vi.fn(), active: true, onOpenSkills: vi.fn(),

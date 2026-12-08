@@ -843,7 +843,7 @@ export function AppShell() {
           const latest = snapshotRef.current.agents.find(item => item.id === agent.id)?.executionBackend
           if (!latest || latest.kind === 'mastra-model' || latest.kind !== backend?.kind || latest.profileId !== profileId) { toast.error('员工运行配置已变化，请重新打开。'); return }
           setLocalAgentTarget({ profileId, profiles, requestId: crypto.randomUUID() })
-          setSettingsSection('local-agents'); applyRoute({ ...origin, page: 'settings' })
+          setSettingsSection('connections'); applyRoute({ ...origin, page: 'settings' })
         } catch (failure) { if (current()) throw failure }
       })
     })
@@ -1321,7 +1321,7 @@ export function AppShell() {
   }
   const openNotification = (target: NotificationTarget) => {
     if (target.kind === 'app-update') openSettings('desktop')
-    else if (target.kind === 'agent-update') openSettings('local-agents')
+    else if (target.kind === 'agent-update') openSettings('connections')
     else if (target.kind === 'employee-task') void Promise.resolve(openEmployeeTask({
       type: 'employee-tasks', id: target.employeeId, taskId: target.taskId, requestId: crypto.randomUUID(),
     })).catch(error => toast.error(errorText(error)))

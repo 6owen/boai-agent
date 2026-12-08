@@ -47,7 +47,7 @@ export function LocalAgentDetails({ api, profile, found, employees, update, busy
       <Breadcrumb aria-label="本机 Agent 导航" className="pointer-events-auto min-w-0">
         <BreadcrumbList className="flex-nowrap">
           <BreadcrumbItem className="shrink-0">
-            <Button variant="ghost" size="content" className="-mx-1 px-1 py-1 text-muted-foreground" aria-label="返回本机 Agent" onClick={onBack}>本机 Agent</Button>
+            <Button variant="ghost" size="content" className="-mx-1 px-1 py-1 text-muted-foreground" aria-label="返回服务商" onClick={onBack}>服务商</Button>
           </BreadcrumbItem>
           <BreadcrumbSeparator />
           <BreadcrumbItem className="min-w-0"><BreadcrumbPage className="truncate font-medium" title={program.name}>{program.name}</BreadcrumbPage></BreadcrumbItem>

@@ -32,10 +32,10 @@ async function openModelImport(runtime: Desktop) {
   await runtime.page.getByRole('button', { name: '添加连接', exact: true }).click()
   await runtime.page.getByRole('button', { name: /导入本机配置/ }).click()
 }
-async function settings(runtime: Desktop, name = '模型连接') {
+async function settings(runtime: Desktop) {
   await runtime.page.getByRole('button', { name: '我的菜单', exact: true }).click()
   await runtime.page.getByRole('menuitem', { name: '其他配置', exact: true }).click()
-  await runtime.page.getByRole('menuitem', { name, exact: true }).click()
+  await runtime.page.getByRole('menuitem', { name: '服务商', exact: true }).click()
 }
 
 Given('本地配置导入使用独立的 Codex 和 Claude 配置', async ({ runtime, localConfigState }) => {
@@ -46,6 +46,9 @@ Given('本地配置导入使用独立的 Codex 和 Claude 配置', async ({ runt
   const program = join(runtime.root, 'bin/codex-acp')
   await writeFile(program, `#!/usr/bin/env node\nprocess.argv.push('--require-codex-home');await import(${JSON.stringify(pathToFileURL(resolve('tests/fixtures/acp-agent.mjs')).href)});\n`)
   await chmod(program, 0o755)
+  const nativeProgram = join(runtime.root, 'bin/codex')
+  await writeFile(nativeProgram, '#!/usr/bin/env node\nconsole.log("codex-cli 0.160.0")\n')
+  await chmod(nativeProgram, 0o755)
   localConfigState.source = 'model="fixture-model"\nmodel_provider="relay"\n[model_providers.relay]\nbase_url="https://relay.example/v1"\nwire_api="responses"\nrequires_openai_auth=true'
   await writeFile(join(runtime.root, 'codex/config.toml'), localConfigState.source)
   await writeFile(join(runtime.root, 'codex/auth.json'), JSON.stringify({ auth_mode: 'apikey', OPENAI_API_KEY: 'bdd-codex-secret' }))
@@ -54,6 +57,50 @@ Given('本地配置导入使用独立的 Codex 和 Claude 配置', async ({ runt
   await runtime.start()
   await configureScan(runtime)
   await settings(runtime)
+})
+
+Given('本机同时安装了 Claude 程序和独立 ACP 桥接程序', async ({ runtime }) => {
+  await mkdir(join(runtime.root, 'bin'))
+  for (const name of ['claude', 'claude-code-acp']) {
+    const path = join(runtime.root, 'bin', name)
+    await writeFile(path, '#!/usr/bin/env node\nconsole.log("2.1.337 (Claude Code)")\n')
+    await chmod(path, 0o755)
+  }
+  await runtime.start()
+  await configureScan(runtime)
+  await settings(runtime)
+  const local = runtime.page.getByRole('region', { name: '本机 Agent', exact: true })
+  await expect(local.getByRole('button', { name: 'Claude 配置', exact: true })).toBeVisible()
+  await expect(local.getByRole('button', { name: 'Claude Code ACP 配置', exact: true })).toHaveCount(0)
+  expect(await runtime.page.evaluate(() => window.boai.request('listLaunchProfiles', undefined))).toHaveLength(0)
+})
+
+When('从通讯录直接选择发现的 Claude 创建员工', async ({ runtime }) => {
+  const { page } = runtime
+  await page.getByRole('navigation', { name: '主导航' }).getByRole('button', { name: '通讯录', exact: true }).click()
+  await page.getByRole('complementary', { name: '通讯录列表' }).getByRole('button', { name: '新建', exact: true }).click()
+  await page.getByRole('menuitem', { name: '新建员工', exact: true }).click()
+  const dialog = page.getByRole('dialog', { name: '新建数字员工' })
+  await dialog.getByRole('textbox', { name: '名称', exact: true }).fill('发现的 Claude 员工')
+  await dialog.getByRole('combobox', { name: '运行方式', exact: true }).click()
+  await page.getByRole('option', { name: '本机 Agent', exact: true }).click()
+  await dialog.getByRole('combobox', { name: '本机 Agent', exact: true }).click()
+  await page.getByRole('option', { name: 'Claude', exact: true }).click()
+  await dialog.getByRole('button', { name: '创建员工', exact: true }).click()
+  await expect(dialog).toBeHidden()
+})
+
+Then('员工绑定同一个已验证的 Claude 服务商', async ({ runtime }) => {
+  const { page } = runtime
+  const profiles = await page.evaluate(() => window.boai.request('listLaunchProfiles', undefined))
+  expect(profiles).toHaveLength(1)
+  expect(profiles[0]).toMatchObject({ name: 'Claude', verified: { version: '2.1.337' } })
+  const snapshot = await page.evaluate(() => window.boai.request('snapshot', undefined))
+  expect(snapshot.agents.find(agent => agent.name === '发现的 Claude 员工')?.executionBackend).toEqual({ kind: 'claude-local', profileId: profiles[0].id })
+  await settings(runtime)
+  const local = page.getByRole('region', { name: '本机 Agent', exact: true })
+  await expect(local.getByRole('button', { name: '管理 Claude', exact: true })).toBeVisible()
+  await expect(local.getByRole('button', { name: 'Claude 配置', exact: true })).toHaveCount(0)
 })
 
 When('从添加连接中扫描本机模型配置', async ({ runtime }) => {
@@ -126,12 +173,12 @@ Then('编辑和重启后仍保留导入连接且重复导入不新增', async ({
 
 When('选择其他配置目录并遇到 Codex 网页登录', async ({ runtime }) => {
   await runtime.page.getByRole('button', { name: '关闭模型连接配置', exact: true }).click()
-  await runtime.page.getByRole('navigation', { name: '设置分类' }).getByRole('button', { name: '本机 Agent', exact: true }).click()
-  const installed = runtime.page.getByRole('button', { name: 'Codex ACP 配置', exact: true })
+  const installed = runtime.page.getByRole('button', { name: 'Codex 配置', exact: true })
   await expect(installed).toBeVisible()
+  await expect(runtime.page.getByRole('button', { name: 'Codex ACP 配置', exact: true })).toHaveCount(0)
   await installed.click()
-  await expect(runtime.page.getByRole('navigation', { name: '本机 Agent 导航' })).toContainText('Codex ACP')
-  await runtime.page.getByRole('button', { name: '返回本机 Agent' }).click()
+  await expect(runtime.page.getByRole('navigation', { name: '本机 Agent 导航' })).toContainText('Codex')
+  await runtime.page.getByRole('button', { name: '返回服务商' }).click()
   await expect(runtime.page.getByRole('button', { name: 'Claude Code 配置', exact: true })).toHaveCount(0)
   await runtime.app.evaluate(({ dialog }, directory) => {
     dialog.showOpenDialog = async () => ({ canceled: false, filePaths: [directory] })
@@ -187,7 +234,7 @@ When('接入 Codex 并测试现有登录', async ({ runtime, localConfigState })
   const details = page.getByRole('region', { name: '本机 Agent 详情', exact: true })
   await expect(details).toContainText('程序可用')
   await expect(details).toContainText('1.0.0')
-  await details.getByRole('button', { name: '返回本机 Agent' }).click()
+  await details.getByRole('button', { name: '返回服务商' }).click()
   await expect(agents).toContainText('boai-protocol-fixture')
   await page.screenshot({ path: test.info().outputPath('codex-local-agent.png'), animations: 'disabled' })
 })
@@ -208,7 +255,7 @@ Then('本地 Agent 可以执行任务且重启后不会重复导入', async ({ r
   expect(JSON.stringify(detail)).not.toMatch(/bdd-oauth-secret|bdd-refresh-secret|PRIVATE_THOUGHT/)
   await runtime.restart()
   await configureScan(runtime)
-  await settings(runtime, '本机 Agent')
+  await settings(runtime)
   const agents = runtime.page.getByRole('region', { name: '本机 Agent', exact: true })
   await expect(agents).toContainText('1.0.0')
   await expect(agents).toContainText('boai-protocol-fixture')
@@ -236,7 +283,7 @@ Given('本机目录协议使用独立的网页登录和双协议程序', async (
   await writeFile(acp, localConfigState.legacyProgramSource)
   await writeFile(codex, `#!/usr/bin/env node\nimport { appendFileSync } from 'node:fs';appendFileSync(${JSON.stringify(localConfigState.nativeStarts)}, 'start\\n');await import(${JSON.stringify(pathToFileURL(resolve('tests/fixtures/codex-app-server.mjs')).href)});\n`)
   await chmod(acp, 0o755); await chmod(codex, 0o755)
-  await runtime.start(); await configureScan(runtime); await settings(runtime, '本机 Agent')
+  await runtime.start(); await configureScan(runtime); await settings(runtime)
   await runtime.app.evaluate(({ dialog }, directory) => { dialog.showOpenDialog = async () => ({ canceled: false, filePaths: [directory] }) }, join(runtime.root, 'oauth'))
   const scanned = await runtime.page.evaluate(() => window.boai.request('scanLocalConnections', { chooseDirectory: true }))
   const configId = scanned!.logins.find(item => item.authType === 'oauth')!.configId
@@ -311,7 +358,7 @@ Then('原生目录草稿在测试和保存前拒绝换账号并独立于旧 ACP'
 
 Then('重启后目录中的原生配置复用自身且旧导入仍为 ACP', async ({ runtime, localConfigState }) => {
   const starts = await readFile(localConfigState.nativeStarts!, 'utf8')
-  await runtime.restart(); await configureScan(runtime); await settings(runtime, '本机 Agent')
+  await runtime.restart(); await configureScan(runtime); await settings(runtime)
   expect(await readFile(localConfigState.nativeStarts!, 'utf8')).toBe(starts)
   await runtime.app.evaluate(({ dialog }, directory) => { dialog.showOpenDialog = async () => ({ canceled: false, filePaths: [directory] }) }, join(runtime.root, 'oauth'))
   await runtime.page.getByRole('button', { name: '手动添加', exact: true }).click()

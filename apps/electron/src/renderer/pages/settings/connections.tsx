@@ -6,13 +6,13 @@
  * [OUTPUT]: 本机Magpie发现仅填充已识别地址的草稿，明确保存前不修改连接或密钥。
  * [OUTPUT]: 新增Magpie预设、独立只读服务检测、三协议/认证和模型目录，保存保留原稿及revision核对。
  * [OUTPUT]: 列表与编辑器的测试、保存反馈沿 Sonner，模型和地址保留在连接行。
- * [OUTPUT]: 此设置页管理模型 API 连接；本机 Agent 使用独立设置入口。
+ * [OUTPUT]: 此设置页管理模型 API 连接；同页下方展示本机 Agent。
  * [INPUT]: 共用连接弹窗/横向表单布局、无独立弹窗的本机模型 API 导入内容、模型连接领域类型、DesktopApi、模型目录选择控件、毛绒步骤插图、Lobe Icons 本地品牌 SVG、未保存守卫、统一 UI/离线图标及 soft-card/共享分割线皮肤。
  * [OUTPUT]: 选择服务的默认值作为草稿基准，真实修改在返回/关闭时确认，放弃后清除，保存后更新基准；本机 API 导入与兼容接口在同一 Dialog 内切换第二步，共用 620px 尺寸、标题/步骤和横向卡片布局；不卸载弹窗重开，扫描/详情的返回居左；与 ACP 扫描分开；OpenAI、Anthropic 和兼容接口统一使用兼容接口的二级布局，官方自定义地址改为同组横向行；移除连接测试说明文案；我的连接标题右侧添加入口与列表布局；下拉字段统一使用 shadcn Select；保留模型 API 本机配置导入和 OpenAI 接口协议的编辑、与外观共用文档布局、无页面副标题/数量提示的连接列表；带服务品牌标志的无副标题两步配置弹窗、步骤箭头及等宽纯图标测试加载；编辑时回填真实密钥并支持显隐与清空、兼容接口固定服务分组、模型选择/手动编辑、旧宿主重启提示，保存位于最右侧；放弃草稿仅关闭弹窗并保留当前设置页。
  * [POS]: apps/electron/apps/electron/src/renderer/pages/settings/connections.tsx；模型连接设置的界面与交互，按当前服务初始化草稿基准，返回/关闭前保护真实修改，放弃后清理草稿。
  * [PROTOCOL]: 一旦本文件变化，必须同步更新 Header，并上浮检查所属目录 .folder.md。
  */
-import { SettingsLayout, SettingsSection } from './settings-layout'
+import { SettingsSection } from './settings-layout'
 import { showErrorToast } from '@/components/common/error-feedback'
 import { notify as toast } from '@boai/ui/sonner'
 import { useContext, useId, useRef, useState, type RefObject } from 'react'
@@ -66,8 +66,8 @@ export function ConnectionSettings({ connections, api, refresh }: { connections:
     toast.success('连接测试成功')
   })
 
-  return <SettingsLayout title="模型连接" titleId="connections-heading" aria-labelledby="connections-heading" className="connection-settings">
-    <SettingsSection first title="我的连接" actions={<Button ref={addButton} variant="secondary" disabled={busy} onClick={() => setEditing('new')}><Plus />添加连接</Button>}>
+  return <>
+    <SettingsSection first title="模型连接" className="connection-settings" actions={<Button ref={addButton} variant="secondary" disabled={busy} onClick={() => setEditing('new')}><Plus />添加连接</Button>}>
     <Card className="connection-rows soft-divide-y gap-0 p-0">
       {connections.length ? connections.map(connection => {
         return <div className="connection-row" key={connection.id}>
@@ -92,7 +92,7 @@ export function ConnectionSettings({ connections, api, refresh }: { connections:
     <p className="connection-footnote"><ShieldCheck size={14} />密钥保存在本机，不会显示在聊天消息中。</p>
     </SettingsSection>
     {editing && <ConnectionEditor key={editing === 'new' ? 'new' : editing.connection.id} connections={connections} connection={editing === 'new' ? undefined : editing.connection} initialApiKey={editing === 'new' ? '' : editing.apiKey} api={api} onSaved={refresh} onCancel={() => setEditing(null)} finalFocus={addButton} />}
-  </SettingsLayout>
+  </>
 }
 
 function ConnectionEditor({ connections, connection, initialApiKey, api, onSaved, onCancel, finalFocus }: { connections: Connection[]; connection?: Connection; initialApiKey: string; api: DesktopApi; onSaved: () => Promise<void>; onCancel: () => void; finalFocus: RefObject<HTMLButtonElement | null> }) {

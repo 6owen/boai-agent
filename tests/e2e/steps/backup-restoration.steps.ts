@@ -79,7 +79,7 @@ When('我取消一次备份再从数据与备份界面实际导出', async ({ ru
   const page = runtime.page
   await page.getByRole('button', { name: '我的菜单', exact: true }).click()
   await page.getByRole('menuitem', { name: '其他配置', exact: true }).click()
-  await page.getByRole('menuitem', { name: '模型连接', exact: true }).click()
+  await page.getByRole('menuitem', { name: '服务商', exact: true }).click()
   await page.getByRole('button', { name: '数据与备份', exact: true }).click()
   await runtime.app.evaluate(({ dialog }) => {
     const original = dialog.showOpenDialog

@@ -30,7 +30,7 @@ When('用户为Claude换绑核对准备不同模型ID和独立本机配置', asy
   const source = before.connections.find(value => value.id === agent.connectionId)!
   await page.getByRole('button', { name: '我的菜单', exact: true }).click()
   await page.getByRole('menuitem', { name: '其他配置', exact: true }).click()
-  await page.getByRole('menuitem', { name: '本机 Agent', exact: true }).click()
+  await page.getByRole('menuitem', { name: '服务商', exact: true }).click()
   await page.getByRole('button', { name: '手动添加', exact: true }).click()
   const dialog = page.getByRole('dialog', { name: '手动添加 Agent', exact: true }), name = '本场独立Claude配置'
   await dialog.getByRole('textbox', { name: 'Agent 名称', exact: true }).fill(name)
@@ -61,7 +61,7 @@ When('用户为Claude换绑核对建立独立模型来源', async ({ runtime, cl
   const source = before.connections.find(value => value.id === claudeEmployee.connectionId)!
   await page.getByRole('button', { name: '我的菜单', exact: true }).click()
   await page.getByRole('menuitem', { name: '其他配置', exact: true }).click()
-  await page.getByRole('menuitem', { name: '模型连接', exact: true }).click()
+  await page.getByRole('menuitem', { name: '服务商', exact: true }).click()
   await page.getByRole('button', { name: '添加连接', exact: true }).click()
   const dialog = page.getByRole('dialog'), name = '本场换绑目标'
   await dialog.getByRole('button', { name: /^Anthropic/ }).click()

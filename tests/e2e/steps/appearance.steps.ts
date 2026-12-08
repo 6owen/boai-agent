@@ -53,7 +53,7 @@ async function prepareAppearance(runtime: Desktop) {
   const open = async () => {
     await runtime.page.getByRole('button', { name: '我的菜单', exact: true }).click()
     await runtime.page.getByRole('menuitem', { name: '其他配置', exact: true }).press('ArrowRight')
-    await runtime.page.getByRole('menuitem', { name: '模型连接', exact: true }).press('Enter')
+    await runtime.page.getByRole('menuitem', { name: '服务商', exact: true }).press('Enter')
     await runtime.page.getByRole('button', { name: '外观', exact: true }).click()
   }
   const zoom = () => runtime.app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].webContents.getZoomFactor())
@@ -118,7 +118,7 @@ async function resizeAndZoom(previous: Awaited<ReturnType<typeof prepareAppearan
 async function customizeAppearance(previous: Awaited<ReturnType<typeof resizeAndZoom>>) {
   let { runtime, app, page, errors, launch, open, zoom, expectWindowFilled } = previous
   await page!.getByLabel('搜索设置').fill('外观')
-  await expect(page!.getByRole('button', { name: '模型连接', exact: true })).toHaveCount(0)
+  await expect(page!.getByRole('button', { name: '服务商', exact: true })).toHaveCount(0)
   await page!.getByLabel('搜索设置').fill('')
   await page!.getByRole('button', { name: '浅色', exact: true }).click()
   await selectAppearance(page!, '浅色配色', 'VS Code Plus')

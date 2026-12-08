@@ -14,6 +14,7 @@ import { Input } from '@/components/ui/input'
 import { ChevronRight, FolderOpen, LoaderCircle } from '@/components/icons/index'
 import { GuardContext, useMutation } from '@/components/common/index'
 import { AgentBrandIcon, LocalAgentIllustration } from './local-agent-visuals'
+import { matchesCandidate } from './local-agent-catalog'
 import { LocalAgentEditor, type LocalAgentDraft } from './local-agent-editor'
 import { ConnectionDialogLayout, ConnectionSettingRow } from './connection-layout'
 
@@ -23,13 +24,6 @@ export type AgentSelection = { draft: LocalAgentDraft; manual?: boolean; source?
 export function profileSelection(profile: LaunchProfile): AgentSelection {
   const { revision, executableHash: _, verified: _verified, observedProgram: _observed, hostAccessAcknowledged: _ack, ...fields } = profile
   return { draft: { ...fields, expectedRevision: revision } }
-}
-
-export function matchesCandidate(profile: LaunchProfile, item: DetectedLocalAgent) {
-  return (profile.protocol ?? 'acp') === item.protocol
-    && profile.runtimePlugin?.pluginId === item.runtimePlugin?.pluginId
-    && profile.runtimePlugin?.providerId === item.runtimePlugin?.providerId
-    && (item.localConfigId ? profile.localConfigId === item.localConfigId : !profile.localConfigId && profile.executable === item.executable)
 }
 
 function CandidateRows({ result, profiles, api, onChoose, busy, run }: {

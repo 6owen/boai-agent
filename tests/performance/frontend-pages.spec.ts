@@ -48,7 +48,7 @@ async function settingsPage(page: Page) {
   if (await page.locator('.app-shell').getAttribute('data-page') === 'settings') return
   await page.getByRole('button', { name: '我的菜单', exact: true }).click()
   await page.getByRole('menuitem', { name: '其他配置', exact: true }).click()
-  await page.getByRole('menuitem', { name: '模型连接', exact: true }).click()
+  await page.getByRole('menuitem', { name: '服务商', exact: true }).click()
   await expect(page.locator('.app-shell')).toHaveAttribute('data-page', 'settings')
   await animations(page)
 }

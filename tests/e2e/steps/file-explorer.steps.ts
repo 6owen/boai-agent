@@ -52,7 +52,7 @@ async function plugins(runtime: Desktop) {
   const page = runtime.page
   await page.getByRole('button', { name: '我的菜单', exact: true }).click()
   await page.getByRole('menuitem', { name: '其他配置', exact: true }).click()
-  await page.getByRole('menuitem', { name: '模型连接', exact: true }).click()
+  await page.getByRole('menuitem', { name: '服务商', exact: true }).click()
   await page.getByRole('button', { name: '插件', exact: true }).click()
   return page.getByRole('switch', { name: '文件浏览器', exact: true })
 }

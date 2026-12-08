@@ -26,7 +26,7 @@ const { Given, When, Then } = createBdd(test)
 async function appearance(runtime: Desktop) {
   await runtime.page.getByRole('button', { name: '我的菜单', exact: true }).click()
   await runtime.page.getByRole('menuitem', { name: '其他配置', exact: true }).click()
-  await runtime.page.getByRole('menuitem', { name: '模型连接', exact: true }).click()
+  await runtime.page.getByRole('menuitem', { name: '服务商', exact: true }).click()
   await runtime.page.getByRole('navigation', { name: '设置分类', exact: true }).getByRole('button', { name: '外观', exact: true }).click()
 }
 const iconStatus = (runtime: Desktop) => runtime.page.evaluate(() => window.boai.request('getAppIconStatus', undefined))
