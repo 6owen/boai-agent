@@ -1,9 +1,10 @@
 /*
  * [INPUT]: 本机启动配置、数字员工、DesktopApi、更新通知及员工设置定位。
- * [OUTPUT]: 服务商列表与本机程序详情以双页切换，列表与详情共用连接测试、版本检查和启停操作。
+ * [OUTPUT]: 服务商列表与本机程序详情共享标题转场，列表与详情共用连接测试、版本检查和启停操作。
  * [POS]: 设置 > 服务商，管理本机 Agent。
  */
 import { useEffect, useRef, useState, type ReactNode } from 'react'
+import { flushSync } from 'react-dom'
 import { notify as toast } from '@boai/ui/sonner'
 import type { DigitalAgent, LaunchProfile } from '@boai/shared/domain'
 import { localAgentProvider, type DetectedLocalAgent, type LocalConfigScanResult } from '@boai/shared/domain/local-configs'
@@ -23,6 +24,10 @@ import { SettingsLayout, SettingsSection } from './settings-layout'
 
 export interface LocalAgentTarget { profileId: string; requestId: string; profiles: LaunchProfile[] }
 
+function rowKey(agent: LaunchProfile | DetectedLocalAgent) {
+  return 'candidateId' in agent ? `candidate-${agent.candidateId}` : `profile-${agent.id}`
+}
+
 export function LocalAgents({ api, employees, refresh, active, target, children }: {
   api: DesktopApi; employees: DigitalAgent[]; refresh: () => Promise<void>; active: boolean; target?: LocalAgentTarget; children?: ReactNode
 }) {
@@ -32,6 +37,7 @@ export function LocalAgents({ api, employees, refresh, active, target, children 
   const [readError, setReadError] = useState(false)
   const [reload, setReload] = useState(0)
   const [selectedId, setSelectedId] = useState<string>()
+  const [transitionRow, setTransitionRow] = useState<string>()
   const [editing, setEditing] = useState<AgentSelection | null>(null)
   const [scan, setScan] = useState<LocalConfigScanResult | null>(null)
   const [found, setFound] = useState<(AgentSelection & { source: DetectedLocalAgent }) | null>(null)
@@ -127,7 +133,19 @@ export function LocalAgents({ api, employees, refresh, active, target, children 
   })
   const selected = profile ?? found?.source
   const provider = selected && localAgentProvider(selected)
-  const back = () => { setFound(null); setSelectedId(undefined) }
+  const navigate = (agent: LaunchProfile | DetectedLocalAgent, changePage: () => void) => {
+    if (!document.startViewTransition || window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
+      changePage()
+      return
+    }
+    // The old snapshot needs the selected row before React swaps the active page.
+    flushSync(() => setTransitionRow(rowKey(agent)))
+    document.startViewTransition({
+      types: selected ? ['local-agent-title', 'local-agent-back'] : ['local-agent-title'],
+      update: () => flushSync(changePage),
+    })
+  }
+
   if (!active) return null
   return <>
     <div className="t-page-slide min-h-0 min-w-0 flex-1 overflow-hidden" data-page={selected ? '2' : '1'}>
@@ -143,17 +161,17 @@ export function LocalAgents({ api, employees, refresh, active, target, children 
               onClick={() => choose({ manual: true, draft: { name: '', executable: '', args: [], useExistingLogin: true } })}><Plus />手动添加</Button>
           </div>}>
             {(profiles.length > 0 || discovered.length > 0) && <Card className="soft-divide-y gap-0 p-0">
-              {profiles.map(item => <AgentRow key={item.id} label={`管理 ${item.name}`} name={item.name} executable={item.executable}
+              {profiles.map(item => <AgentRow key={item.id} sharedTitle={transitionRow === rowKey(item)} label={`管理 ${item.name}`} name={item.name} executable={item.executable}
                 description={[item.disabled ? '已停用' : '已配置', item.verified?.name !== item.name ? item.verified?.name : undefined, item.observedProgram?.version ?? item.verified?.version].filter(Boolean).join(' · ')}
                 disabled={busy} enabled={!item.disabled} onTest={() => testConnection(item)}
-                onCheckUpdate={localAgentProvider(item) ? () => checkUpdate(item) : undefined} onToggle={() => toggleEnabled(item, !!item.disabled)} onEdit={() => setSelectedId(item.id)} />)}
-              {discovered.map(item => <AgentRow key={item.candidateId} label={item.name + ' 配置'} name={item.name} executable={item.executable}
+                onCheckUpdate={localAgentProvider(item) ? () => checkUpdate(item) : undefined} onToggle={() => toggleEnabled(item, !!item.disabled)} onEdit={() => navigate(item, () => setSelectedId(item.id))} />)}
+              {discovered.map(item => <AgentRow key={item.candidateId} sharedTitle={transitionRow === rowKey(item)} label={item.name + ' 配置'} name={item.name} executable={item.executable}
                 description={item.disabled ? '已停用' : item.availability === 'available' ? '在这台电脑上可用' : '已发现程序 · 当前未接入'}
                 disabled={busy || scanning || item.availability !== 'available'} enabled={!item.disabled} onTest={() => testConnection(item)}
                 onCheckUpdate={localAgentProvider(item) ? () => checkUpdate(item) : undefined} onToggle={() => toggleEnabled(item, !!item.disabled)} onEdit={() => void run(async () => {
                   const epoch = listEpoch.current
                   const draft = await api.request('prepareDetectedLocalAgent', { candidateId: item.candidateId, global: true, ...(item.disabled && { viewOnly: true }) })
-                  if (epoch === listEpoch.current) setFound({ draft, source: item })
+                  if (epoch === listEpoch.current) navigate(item, () => setFound({ draft, source: item }))
                 })} />)}
             </Card>}
             {readError && <Button size="sm" variant="secondary" onClick={reloadProfiles}>重新读取配置</Button>}
@@ -167,7 +185,7 @@ export function LocalAgents({ api, employees, refresh, active, target, children 
         {selected && <LocalAgentDetails key={profile ? profile.id + ':' + profile.revision : found!.source.candidateId}
           api={api} profile={profile} found={profile ? undefined : found!} employees={employees} busy={busy}
           update={profile && updates?.find(item => item.profileId === profile.id && item.profileRevision >= profile.revision)}
-          onReload={reloadProfiles} onBack={back} onEdit={() => choose(profile ? profileSelection(profile) : found!)}
+          onReload={reloadProfiles} onBack={() => navigate(selected, () => { setFound(null); setSelectedId(undefined) })} onEdit={() => choose(profile ? profileSelection(profile) : found!)}
           release={provider && releases[provider]} onCheckUpdate={provider ? () => checkUpdate(selected) : undefined}
           onTest={() => testConnection(selected)} onEnabledChange={enabled => toggleEnabled(selected, enabled)} />}
       </div>
@@ -181,13 +199,13 @@ export function LocalAgents({ api, employees, refresh, active, target, children 
   </>
 }
 
-function AgentRow({ label, name, executable, description, disabled, enabled, onEdit, onTest, onCheckUpdate, onToggle }: {
-  label: string; name: string; executable: string; description: string
+function AgentRow({ sharedTitle, label, name, executable, description, disabled, enabled, onEdit, onTest, onCheckUpdate, onToggle }: {
+  sharedTitle: boolean; label: string; name: string; executable: string; description: string
   disabled: boolean; enabled: boolean; onEdit(): void; onTest(): void; onCheckUpdate?: () => void; onToggle(): void
 }) {
   return <div className="local-agent-row">
     <AgentBrandIcon name={name} executable={executable} />
-    <span className="min-w-0 flex-1"><strong className="block truncate">{name}</strong>
+    <span className="min-w-0 flex-1"><strong data-agent-transition-title={sharedTitle || undefined} className="block w-fit max-w-full truncate">{name}</strong>
       <small className="connection-row-description block truncate" title={executable}>{description}</small></span>
     <DropdownMenu>
       <DropdownMenuTrigger render={<Button variant="ghost" size="icon" disabled={disabled} aria-label={label} />}><MoreHorizontal /></DropdownMenuTrigger>
