@@ -1,12 +1,13 @@
 /*
  * [OUTPUT]: 2026-10-20文字尺寸与行高接入共享字体角色，随外观设置即时缩放。
+ * [OUTPUT]: 消息模式提供引用、五项快捷指令及自定义发送。
  * [INPUT]: Beautiful UI SelectionActions原版操作条、Button/iconoir/foundation；宿主真实选区和请求。
  * [OUTPUT]: 保留原版横向展开/输入切换与动效；24px按钮；员工Select作为同排动作，无位置/员工下方表单。
  * [POS]: @boai/ui共享实现；原归属： 直接迁用registry源（原件与差异见reviews/2026-10-15-file-selection-popover/upstream）；仅移除演示与模拟执行，接入Base UI定位/真实状态并隔离token。
  * [PROTOCOL]: 修改时同步Header和所属.folder.md。
  */
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
-import { ArrowUp, ChatBubbleQuestion, EmojiSatisfied, NavArrowRight, Scissor, Spark, TextBox } from "iconoir-react";
+import { ArrowUp, ChatBubbleQuestion, EmojiSatisfied, NavArrowRight, Quote, Scissor, Spark, TextBox } from "iconoir-react";
 import { Popover } from "@base-ui/react/popover";
 import { SelectionActionButton as Button } from "./selection-actions-button";
 import { SelectionActionsShimmer as Shimmer } from "./selection-actions-shimmer";
@@ -34,29 +35,40 @@ const DEFAULT_ACTIONS: SelectionActionSet = {
     { id: "语法", icon: icons.grammar, action: "修正选中内容的语法和错别字，其余内容保持不变。" },
   ],
 };
+const CHAT_ACTIONS: SelectionActionSet = {
+  primary: [
+    { id: "解释", icon: icons.explain, action: "请解释这段话。" },
+    { id: "优化", icon: icons.improve, action: "请优化这段话的表达，保留原意。" },
+  ],
+  more: [
+    { id: "精简", icon: icons.shorten, action: "请精简这段话，保留关键信息。" },
+    { id: "语气", icon: icons.tone, action: "请把这段话的语气调整得更自然。" },
+    { id: "语法", icon: icons.grammar, action: "请修正这段话中的语法和错别字。" },
+  ],
+};
 type Mode = "idle" | "thinking";
-export function SelectionActions({ anchor, open, onOpenChange, prompt, onPromptChange, onAction, disabled, pending, busy, employeeSelector, employeeRequired, children }: {
+export function SelectionActions({ anchor, open, onOpenChange, prompt, onPromptChange, onAction, onQuote, disabled, pending, busy, employeeSelector, employeeRequired, children }: {
   anchor: DOMRect; open: boolean; onOpenChange(open: boolean): void;
   prompt: string; onPromptChange(prompt: string): void; onAction(instruction: string): void;
-  disabled?: boolean; pending?: boolean; busy?: boolean; employeeSelector?: ReactNode; employeeRequired?: boolean; children?: ReactNode;
+  onQuote?(): void; disabled?: boolean; pending?: boolean; busy?: boolean; employeeSelector?: ReactNode; employeeRequired?: boolean; children?: ReactNode;
 }) {
   return <Popover.Root open={open} onOpenChange={onOpenChange}>
     <Popover.Portal>
       <Popover.Positioner anchor={{ getBoundingClientRect: () => anchor }} align="center" sideOffset={8} collisionPadding={16} className="isolate z-50">
-        <Popover.Popup data-file-preview-actions className="beautiful-selection-actions flex w-fit max-w-[calc(100vw-32px)] flex-col items-center gap-2 outline-none" aria-label="选文修改操作" initialFocus={false} finalFocus={false}>
-          <SelectionActionsBar prompt={prompt} onPromptChange={onPromptChange} onAction={onAction} disabled={disabled} pending={pending} busy={busy} employeeSelector={employeeSelector} employeeRequired={employeeRequired} />
+        <Popover.Popup data-file-preview-actions={onQuote ? undefined : true} data-chat-selection-actions={onQuote ? true : undefined} className="beautiful-selection-actions flex w-fit max-w-[calc(100vw-32px)] flex-col items-center gap-2 outline-none" aria-label={onQuote ? "选文快捷发送" : "选文修改操作"} initialFocus={false} finalFocus={false}>
+          <SelectionActionsBar prompt={prompt} onPromptChange={onPromptChange} onAction={onAction} onQuote={onQuote} disabled={disabled} pending={pending} busy={busy} employeeSelector={employeeSelector} employeeRequired={employeeRequired} />
           {children && <div data-file-edit-result className="max-h-[min(320px,50vh)] w-80 max-w-[calc(100vw-32px)] overflow-auto rounded-(--radius-card) bg-bui-surface p-3 text-bui-ink shadow-bui-overlay">{children}</div>}
         </Popover.Popup>
       </Popover.Positioner>
     </Popover.Portal>
   </Popover.Root>;
 }
-function SelectionActionsBar({ prompt, onPromptChange, onAction, disabled, pending, busy, employeeSelector, employeeRequired }: {
+function SelectionActionsBar({ prompt, onPromptChange, onAction, onQuote, disabled, pending, busy, employeeSelector, employeeRequired }: {
   prompt: string; onPromptChange(prompt: string): void; onAction(instruction: string): void;
-  disabled?: boolean; pending?: boolean; busy?: boolean; employeeSelector?: ReactNode; employeeRequired?: boolean;
+  onQuote?(): void; disabled?: boolean; pending?: boolean; busy?: boolean; employeeSelector?: ReactNode; employeeRequired?: boolean;
 }) {
   const mode: Mode = busy || pending ? "thinking" : "idle";
-  const actions = DEFAULT_ACTIONS;
+  const actions = onQuote ? CHAT_ACTIONS : DEFAULT_ACTIONS;
   const [typingWidth, setTypingWidth] = useState<number | null>(null);
   const [expanded, setExpanded] = useState(!!employeeRequired);
   const barRef = useRef<HTMLDivElement>(null);
@@ -181,8 +193,8 @@ function SelectionActionsBar({ prompt, onPromptChange, onAction, disabled, pendi
                         }
                         onPromptChange(next);
                       }}
-                      aria-label="文件修改要求"
-                      placeholder="描述修改…"
+                      aria-label={onQuote ? "说明改动" : "文件修改要求"}
+                      placeholder={onQuote ? "说明改动" : "描述修改…"}
                       className="h-[24px] w-full bg-transparent pr-2.5 pl-3 text-[length:var(--text-ui-control)] text-bui-ink placeholder:text-bui-ink-3"
                     />
                   </form>
@@ -192,7 +204,7 @@ function SelectionActionsBar({ prompt, onPromptChange, onAction, disabled, pendi
                   className="flex min-w-0 items-center gap-0.5 overflow-hidden transition-[max-width,opacity,transform] duration-400"
                   inert={hasPrompt}
                   style={{
-                    maxWidth: hasPrompt ? 0 : expanded ? (employeeSelector ? 590 : 462) : 224,
+                    maxWidth: hasPrompt ? 0 : expanded ? (employeeSelector ? 590 : 520) : onQuote ? 320 : 224,
                     opacity: hasPrompt ? 0 : 1,
                     transform: hasPrompt ? "translateX(-8px)" : "translateX(0)",
                     transitionTimingFunction: "cubic-bezier(0.23,1,0.32,1)",
@@ -201,6 +213,9 @@ function SelectionActionsBar({ prompt, onPromptChange, onAction, disabled, pendi
                   {!expanded && (
                     <span className="mx-1 h-4 w-px shrink-0 bg-bui-line-strong" />
                   )}
+                  {onQuote && <Button type="button" variant="quiet" size="xs" className="shrink-0" disabled={disabled} onClick={onQuote}>
+                    <Quote {...iconProps} />引用
+                  </Button>}
                   {actions.primary.map((item) => (
                     <Button
                       key={item.id}
@@ -277,7 +292,7 @@ function SelectionActionsBar({ prompt, onPromptChange, onAction, disabled, pendi
                   <button
                     data-slot="selection-actions-button"
                     type="button"
-                    aria-label="发送文件修改"
+                    aria-label={onQuote ? "发送选文要求" : "发送文件修改"}
                     disabled={disabled || !hasPrompt}
                     onClick={() => run(prompt.trim())}
                     className="flex size-[24px] shrink-0 items-center justify-center rounded-full bg-bui-ink text-bui-surface transition-[opacity,transform] duration-200 active:scale-[0.94]"

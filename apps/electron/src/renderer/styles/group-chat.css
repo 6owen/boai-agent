@@ -1,4 +1,5 @@
 /*
+ * [OUTPUT]: 选区工具条输入时仍可辨认引用的正文。
  * [OUTPUT]: 执行步骤摘要紧凑排列，悬停或键盘聚焦时在摘要旁显示停止按钮；展开明细限高滚动。
  * [OUTPUT]: 流式回复头像随正文底边平滑移动；已结束回复的步骤行随悬停或键盘焦点显示。
  * [OUTPUT]: 员工回复将思考、工具活动和整轮轨迹收进正文下方的 message-meta。
@@ -332,3 +333,7 @@
 @media (prefers-reduced-motion: reduce) {
   .t-dropdown { transition: none !important; }
 }
+
+::highlight(chat-selection) { background-color: Highlight; color: HighlightText }
+
+.chat-panel .message-content:has([data-active-selection]) > .message-tools { visibility: hidden }
