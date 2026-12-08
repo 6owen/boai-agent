@@ -1,6 +1,6 @@
 /*
  * [INPUT]: Beautiful UI foundation.json 与 shadow-plugin 2.1.1原版token/动画。
- * [OUTPUT]: 原值加bui命名空间，仅SelectionActions生效；输入无聚焦线，不改全局主题。
+ * [OUTPUT]: 聊天选文工具条沿全局主题，文件选文使用上游的独立配色。
  * [POS]: selection-actions.tsx的上游样式依赖。原件、MIT许可与差异见本轮review/upstream。
  * [PROTOCOL]: 同步Header和.folder.md。
  */
@@ -23,7 +23,7 @@
   --shadow-bui-hairline: var(--bui-shadow-hairline);
 }
 
-.beautiful-selection-actions {
+.beautiful-selection-actions[data-file-preview-actions] {
 
   --bui-shadow-xs: 0 0 4px 0 rgba(0, 0, 0, 0.04);
   --bui-shadow-sm: 0 18px 47px 0 rgba(0, 0, 0, 0.03), 0 7.5px 19px 0 rgba(0, 0, 0, 0.02),
@@ -93,7 +93,7 @@
   --bui-shadow-overlay: 0 0 0 1px var(--bui-line), var(--bui-shadow-lg);
   --bui-shadow-inset-field: inset 0 1px 2px oklch(0 0 0 / 0.12);
 }
-.dark .beautiful-selection-actions {
+.dark .beautiful-selection-actions[data-file-preview-actions] {
 
   --bui-page: oklch(0.209 0.004 264.477);
   --bui-canvas: oklch(0.231 0.004 264.487);
@@ -165,8 +165,17 @@
 }
 
 
-/* The app's global squircle/control baseline does not belong to the upstream pill. */
-.beautiful-selection-actions [data-selection-actions-bar],
+/* Chat controls follow the active BOAI theme, including body-level portals. */
+.beautiful-selection-actions[data-chat-selection-actions] {
+  --bui-ink: var(--foreground);
+  --bui-ink-2: var(--muted-foreground);
+  --bui-ink-3: var(--muted-foreground);
+  --bui-hover: var(--accent);
+  --bui-line: var(--border);
+  --bui-line-strong: var(--border);
+}
+
+.beautiful-selection-actions[data-file-preview-actions] [data-selection-actions-bar],
 .beautiful-selection-actions [data-slot="selection-actions-button"] { corner-shape: round; }
 .beautiful-selection-actions [data-slot="selection-actions-input"] { border: 0; border-radius: 0; box-shadow: none; outline: none; }
 .beautiful-selection-actions [data-slot="selection-actions-button"]:focus-visible { outline: 1px solid var(--bui-ink-3); outline-offset: -2px; }
