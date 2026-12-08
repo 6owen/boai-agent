@@ -1,4 +1,5 @@
 /*
+ * [OUTPUT]: 服务商列表中的模型连接与本机 Agent 名称共用 550 字重。
  * [OUTPUT]: 本机 Agent 行的悬停与键盘焦点高亮由外层卡片沿自身轮廓裁切。
  * [OUTPUT]: 会话执行轨迹在独立弹窗中共用节点标签、等宽时间轴及单时刻标记。
  * [OUTPUT]: 置顶空态先稳定落点高度，再短渐显，拖过时不逐帧移动目标。
@@ -135,7 +136,8 @@
 :is(img,svg).connection-brand-icon { background:none;object-fit:contain }
 .connection-row-body { min-width:0;flex:1 }
 .connection-row-title { display:flex;align-items:center;gap:10px;min-width:0 }
-.connection-row-title strong { min-width:0;font-weight:550;overflow:hidden;text-overflow:ellipsis;white-space:nowrap }
+.connection-row-title strong,.local-agent-row strong { font-weight:550 }
+.connection-row-title strong { min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap }
 .connection-state { display:inline-flex;align-items:center;flex-shrink:0;gap:5px;font-size:var(--text-ui-caption);color:var(--muted-foreground);white-space:nowrap }
 .connection-state::before { content:'';width:5px;height:5px;border-radius:50%;background:var(--warning) }
 .connection-state[data-ready=true]::before { background:var(--success) }
