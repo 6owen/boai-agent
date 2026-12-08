@@ -1,6 +1,6 @@
 /*
  * [OUTPUT]: 稳定态关闭过渡，防止transform/filter归一化为none后再触发第二轮400ms等值动画。
- * [INPUT]: transitions-dev/07-panel-reveal.md 和 08-page-side-by-side.md，设置分类与服务商列表/详情状态。
+ * [INPUT]: transitions-dev/07-panel-reveal.md 和 08-page-side-by-side.md、原生 View Transition，设置分类与服务商列表/详情状态。
  * [OUTPUT]: 仅内容区上移渐显，距离局部设为 8px；结束移除变换上下文，减少动态效果直接显示。
  * [POS]: 设置页面局部动效，由 global.css 加载，不覆盖侧栏/弹窗样式。
  * [PROTOCOL]: 一旦本文件变化，必须同步更新 Header，并上浮检查所属目录 .folder.md。
@@ -93,4 +93,41 @@
 
 @media (prefers-reduced-motion: reduce) {
   .t-page-slide .t-page { transition: none !important; }
+}
+
+/* Capture settled page geometry so the breadcrumb and row are exact endpoints. */
+:root:active-view-transition-type(local-agent-title) {
+  view-transition-name: none;
+}
+:root:active-view-transition-type(local-agent-title) .t-page-slide > .t-page {
+  transition: none;
+}
+:root:active-view-transition-type(local-agent-title) .t-page:not([inert]) {
+  view-transition-name: local-agent-page;
+}
+:root:active-view-transition-type(local-agent-title) .t-page:not([inert]) [data-agent-transition-title] {
+  view-transition-name: local-agent-title;
+}
+::view-transition-group(local-agent-page) {
+  --agent-enter-x: var(--page-slide-distance);
+}
+:root:active-view-transition-type(local-agent-back)::view-transition-group(local-agent-page) {
+  --agent-enter-x: calc(-1 * var(--page-slide-distance));
+}
+::view-transition-old(local-agent-page) {
+  animation: agent-page-out var(--page-slide-dur) var(--page-slide-ease) both;
+}
+::view-transition-new(local-agent-page) {
+  animation: agent-page-in var(--page-slide-dur) var(--page-slide-ease) both;
+}
+@keyframes agent-page-out {
+  to { opacity: 0; transform: translateX(calc(-1 * var(--agent-enter-x))); filter: blur(var(--page-blur)) }
+}
+@keyframes agent-page-in {
+  from { opacity: 0; transform: translateX(var(--agent-enter-x)); filter: blur(var(--page-blur)) }
+}
+::view-transition-group(local-agent-title) {
+  z-index: 1;
+  animation-duration: var(--page-slide-dur);
+  animation-timing-function: var(--page-slide-ease);
 }

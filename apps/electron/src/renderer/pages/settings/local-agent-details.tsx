@@ -1,6 +1,6 @@
 /*
  * [INPUT]: 已保存的启动配置、实际程序状态、绑定员工与桌面更新通知。
- * [OUTPUT]: 顶栏面包屑及关闭按钮返回服务商列表；状态标签及使用开关反映当前启停状态，启用时可管理运行时和模型。
+ * [OUTPUT]: 顶栏面包屑共享当前行名称的转场，关闭按钮返回服务商列表；状态标签及使用开关反映当前启停状态，启用时可管理运行时和模型。
  * [POS]: 本机 Agent 设置详情。
  */
 import { useEffect, useState } from 'react'
@@ -61,7 +61,7 @@ export function LocalAgentDetails({ api, profile, found, employees, update, rele
             <Button variant="ghost" size="content" className="-mx-1 px-1 py-1 text-muted-foreground" aria-label="返回服务商" onClick={onBack}>服务商</Button>
           </BreadcrumbItem>
           <BreadcrumbSeparator />
-          <BreadcrumbItem className="min-w-0"><BreadcrumbPage className="truncate font-medium" title={program.name}>{program.name}</BreadcrumbPage></BreadcrumbItem>
+          <BreadcrumbItem className="min-w-0"><BreadcrumbPage data-agent-transition-title className="truncate font-medium" title={program.name}>{program.name}</BreadcrumbPage></BreadcrumbItem>
         </BreadcrumbList>
       </Breadcrumb>
       <Button variant="ghost" size="icon-sm" className="pointer-events-auto shrink-0" aria-label="关闭本机 Agent 详情" onClick={onBack}><X /></Button>
