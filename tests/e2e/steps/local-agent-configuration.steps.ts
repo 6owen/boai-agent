@@ -204,7 +204,7 @@ Then('原员工正常更换独立本机配置并切回后只执行明确新交�
     const originalAgent = await agent()
     await runtime.page.getByRole('button', { name: '我的菜单', exact: true }).click()
     await runtime.page.getByRole('menuitem', { name: '其他配置', exact: true }).click()
-    await runtime.page.getByRole('menuitem', { name: '本机 Agent', exact: true }).click()
+    await runtime.page.getByRole('menuitem', { name: '服务商', exact: true }).click()
     await runtime.page.getByRole('button', { name: '手动添加', exact: true }).click()
     const dialog = runtime.page.getByRole('dialog', { name: '手动添加 Agent', exact: true }), name = kind === 'codex-local' ? '本场正常换绑Codex配置' : '本场正常换绑Claude配置'
     await dialog.getByRole('textbox', { name: 'Agent 名称', exact: true }).fill(name)

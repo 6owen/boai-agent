@@ -14,7 +14,7 @@ export async function addNativeConnection(runtime: Desktop, kind: 'Codex' | 'Cla
   const page = runtime.page, before = await page.evaluate(() => window.boai.request('listLaunchProfiles', undefined))
   await page.getByRole('button', { name: '我的菜单', exact: true }).click()
   await page.getByRole('menuitem', { name: '其他配置', exact: true }).click()
-  await page.getByRole('menuitem', { name: '模型连接', exact: true }).click()
+  await page.getByRole('menuitem', { name: '服务商', exact: true }).click()
   await page.getByRole('button', { name: '扫描本机 Agent', exact: true }).click()
   await page.getByRole('button', { name: '手动添加 填写启动命令，或从目录加载', exact: true }).click()
   const dialog = page.getByRole('dialog', { name: '手动添加 Agent', exact: true })

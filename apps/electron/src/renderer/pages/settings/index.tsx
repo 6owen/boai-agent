@@ -12,7 +12,7 @@
  * [OUTPUT]: 设置增加内置插件管理，沿原分类/文档布局与启停真源。
  * [OUTPUT]: 运行选项入口接后台常驻与真实系统登录项状态。
  * [OUTPUT]: 分类成功切换后仅内容区播放 transitions-dev panel reveal；首次/后台不播放，结束释放变换，不重挂当前表单。
- * [OUTPUT]: 模型连接与本机 Agent 独立导航；本机 Agent 子页管理详情顶栏与滚动区。
+ * [OUTPUT]: 服务商页依次展示模型连接与本机 Agent；本机 Agent 子页管理详情顶栏与滚动区。
  * [INPUT]: 设置子页、领域类型、DesktopApi、Shell 共用分栏拖拽线、统一导航图标与公共组件、统一 UI 基础组件。
  * [OUTPUT]: 个人资料分类、受控当前分类及活跃读取标记；设置包含个人资料、模型连接、外观、数据与备份，移除独立外部 Agent 分类；设置分类与内容使用共用可调分栏；与会话共用标题栏和搜索图标尺寸、搜索后独立滚动的设置分类；外观/模型连接共用文档留白，委托子页管理内容与配置弹窗。
  * [POS]: apps/electron/apps/electron/src/renderer/pages/settings/index.tsx。
@@ -38,10 +38,10 @@ import type { DesktopApi } from '@boai/shared/ipc'
 import { Banner, GuardContext, useMutation } from '@/components/common/index'
 import { ConnectionSettings } from './connections'
 import { LocalAgents, type LocalAgentTarget } from './local-agents'
-export type SettingsTab = 'profile' | 'connections' | 'local-agents' | 'data' | 'appearance' | 'shortcuts' | 'desktop' | 'desktop-activity' | 'plugins' | 'web-search' | 'voice-input'
+export type SettingsTab = 'profile' | 'connections' | 'data' | 'appearance' | 'shortcuts' | 'desktop' | 'desktop-activity' | 'plugins' | 'web-search' | 'voice-input'
 export function SettingsPage({ api, snapshot, refresh, divider, tab: requestedTab, setTab, active, onOpenSkills, localAgentTarget }: { api: DesktopApi; snapshot: Snapshot; refresh: () => Promise<void>; divider: ReactNode; tab: SettingsTab; setTab: (tab: SettingsTab) => void; active: boolean; onOpenSkills: () => void; localAgentTarget?: LocalAgentTarget }) {
   const tab = requestedTab === 'voice-input' ? 'connections' : requestedTab
-  const localAgents = tab === 'local-agents'
+  const providers = tab === 'connections'
   const [search, setSearch] = useState('')
   const guard = useContext(GuardContext)
   const { busy, error, run } = useMutation()
@@ -80,12 +80,13 @@ export function SettingsPage({ api, snapshot, refresh, divider, tab: requestedTa
       return items.length > 0 && <div className="settings-nav-group" key={group.label}><p>{group.label}</p>{items.map(item => <Button variant="ghost" size="content" key={item.id} className={tab === item.id ? 'selected' : ''} aria-current={tab === item.id ? 'page' : undefined} onClick={() => guard.navigate(() => { setTab(item.id) })}><item.icon size={16} />{item.label}</Button>)}</div>
     })}
     {!matches.length && <p className="settings-search-empty">没有匹配的设置</p>}</div>
-  </nav>{divider}<div className={localAgents ? 'flex min-w-0 flex-1 flex-col' : 'settings-content page-scroll settings-document-content'}>
-    <div ref={content} className={'settings-page-transition t-panel-slide' + (localAgents ? ' flex min-h-0 flex-1 flex-col' : '')} data-open="true" data-settled="true">
+  </nav>{divider}<div className={providers ? 'flex min-w-0 flex-1 flex-col' : 'settings-content page-scroll settings-document-content'}>
+    <div ref={content} className={'settings-page-transition t-panel-slide' + (providers ? ' flex min-h-0 flex-1 flex-col' : '')} data-open="true" data-settled="true">
     {error && <Banner>{error}</Banner>}
     {tab === 'profile' && <ProfileSettings api={api} profile={snapshot.userProfile} active={active} refresh={refresh} onOpenSkills={onOpenSkills} />}
-    {tab === 'connections' && <ConnectionSettings connections={snapshot.connections} api={api} refresh={refresh} />}
-    {localAgents && <LocalAgents api={api} employees={snapshot.agents} refresh={refresh} active={active} target={localAgentTarget} />}
+    {providers && <LocalAgents api={api} employees={snapshot.agents} refresh={refresh} active={active} target={localAgentTarget}>
+      <ConnectionSettings connections={snapshot.connections} api={api} refresh={refresh} />
+    </LocalAgents>}
     {tab === 'appearance' && <AppearanceSettings active={active} />}
     {tab === 'shortcuts' && <ShortcutSettings active={active} />}
     {tab === 'desktop' && <DesktopSettingsPage api={api} active={active} />}

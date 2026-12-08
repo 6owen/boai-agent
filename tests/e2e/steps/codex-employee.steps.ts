@@ -566,7 +566,7 @@ Then('本机员工备份恢复到{string}后新建会话且原聊天保持', asy
   await runtime.app.evaluate(({ dialog }, path) => { dialog.showOpenDialog = async () => ({ canceled: false, filePaths: [path] }) }, exportRoot)
   await runtime.page.getByRole('button', { name: '我的菜单', exact: true }).click()
   await runtime.page.getByRole('menuitem', { name: '其他配置', exact: true }).click()
-  await runtime.page.getByRole('menuitem', { name: '模型连接', exact: true }).click()
+  await runtime.page.getByRole('menuitem', { name: '服务商', exact: true }).click()
   await runtime.page.getByRole('button', { name: '数据与备份', exact: true }).click()
   await runtime.page.getByRole('button', { name: '导出备份', exact: true }).click()
   await expect(runtime.page.getByText(/^备份已导出：/)).toBeVisible({ timeout: 30000 })

@@ -90,7 +90,7 @@ async function customizeThemeAndBackground(previous: Awaited<ReturnType<typeof p
   let { runtime, root, desktop, page, errors, port, launch } = previous
   await page!.getByRole('button', { name: '我的菜单', exact: true }).click()
   await page!.getByRole('menuitem', { name: '其他配置', exact: true }).click()
-  await page!.getByRole('menuitem', { name: '模型连接', exact: true }).click()
+  await page!.getByRole('menuitem', { name: '服务商', exact: true }).click()
   await page!.getByRole('button', { name: '外观', exact: true }).click()
   await page!.getByRole('button', { name: '深色', exact: true }).click()
   await expect(page!.locator('html')).toHaveAttribute('data-theme', 'dark')

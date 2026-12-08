@@ -52,7 +52,7 @@ export async function createApp() {
       if (where === 'settings') {
         await page.getByRole('button', { name: '我的菜单', exact: true }).click()
         await page.getByRole('menuitem', { name: '其他配置', exact: true }).click()
-        await page.getByRole('menuitem', { name: '模型连接', exact: true }).click()
+        await page.getByRole('menuitem', { name: '服务商', exact: true }).click()
       } else {
         const name = { chat: '会话', contacts: '通讯录', schedules: '定时任务', resources: '资源库' }[where]!
         await page.getByRole('navigation', { name: '主导航', exact: true }).getByRole('button', { name, exact: true }).click()

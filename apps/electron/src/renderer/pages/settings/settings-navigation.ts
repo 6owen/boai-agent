@@ -6,7 +6,7 @@
  * [POS]: Personal settings shortcut metadata; navigation remains with each caller.
  * [PROTOCOL]: Update Header and owning .folder.md on change.
  */
-import { Palette, Keyboard, Power, Monitor, Sparkles, Terminal, Search, Plug, HardDrive } from '@/components/icons/index'
+import { Palette, Keyboard, Power, Monitor, Sparkles, Search, Plug, HardDrive } from '@/components/icons/index'
 export const personalSettingsShortcuts = [
   { id: 'appearance', label: '外观', icon: Palette },
   { id: 'shortcuts', label: '快捷键', icon: Keyboard },
@@ -15,8 +15,7 @@ export const personalSettingsShortcuts = [
 ] as const
 
 export const configurationSettingsShortcuts = [
-  { id: 'connections', label: '模型连接', icon: Sparkles },
-  { id: 'local-agents', label: '本机 Agent', icon: Terminal },
+  { id: 'connections', label: '服务商', icon: Sparkles },
   { id: 'web-search', label: '网页检索', icon: Search },
   // 暂缓开发：恢复时同时重新启用插件注册和设置页面。
   // { id: 'voice-input', label: '语音输入', icon: Mic },

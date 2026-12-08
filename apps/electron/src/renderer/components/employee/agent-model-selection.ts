@@ -45,7 +45,7 @@ export function changeAgentRunMode(value: AgentModelSelection, mode: 'api' | 'lo
   return { ...value, executionBackend: mode === 'api' ? { kind: 'mastra-model' } : { kind: 'codex-local', profileId: '' } }
 }
 
-export function selectAgentProfile(value: AgentModelSelection, profile: LaunchProfile): AgentModelSelection {
+export function selectAgentProfile(value: AgentModelSelection, profile: LaunchProfile): AgentModelSelection & { executionBackend: ExecutionBackend } {
   if (profile.protocol === 'runtime-plugin' && profile.runtimePlugin) return { executionBackend: {kind:'runtime-plugin',profileId:profile.id,pluginId:profile.runtimePlugin.pluginId,providerId:profile.runtimePlugin.providerId}, connectionId:'',modelId:'' }
   const kind = profile.protocol === 'codex-app-server' ? 'codex-local' : profile.protocol === 'claude-cli' ? 'claude-local' : 'acp-local'
   return { ...(kind === 'codex-local' || kind === 'claude-local' ? { executionPermission: undefined, nativeOptions: { ...value.nativeOptions, useNativePermissions: true } } : {}), executionBackend: { kind, profileId: profile.id }, connectionId: kind === 'claude-local' && !profile.useExistingLogin ? value.connectionId : '', modelId: kind === 'claude-local' ? value.modelId : '' }

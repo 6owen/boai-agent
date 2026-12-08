@@ -86,7 +86,7 @@ When('用户打开UI基准场景 {string}', async ({ runtime, uiRegression }, ca
   } else if (scene === 'settings' || scene === 'shortcuts' || scene === 'voice-settings') {
     await page.getByRole('button', { name: '我的菜单', exact: true }).click()
     await page.getByRole('menuitem', { name: '其他配置', exact: true }).click()
-    await page.getByRole('menuitem', { name: '模型连接', exact: true }).click()
+    await page.getByRole('menuitem', { name: '服务商', exact: true }).click()
     await page.getByRole('navigation', { name: '设置分类', exact: true }).getByRole('button', { name: scene === 'shortcuts' ? '快捷键' : scene === 'voice-settings' ? '语音输入' : '外观', exact: true }).click()
   } else if (scene === 'resources') {
     await page.getByRole('navigation', { name: '主导航', exact: true }).getByRole('button', { name: '资源库', exact: true }).click()
@@ -464,7 +464,7 @@ async function checkUserMenu(runtime: import('../support/desktop').Desktop) {
   await expect(menu.getByRole('menuitem', { name: /^(分享|设置|帮助)$/ })).toHaveCount(0)
   for (const label of destinations) {
     await menu.getByRole('menuitem', { name: label, exact: true }).click()
-    if (label === '其他配置') await page.getByRole('menuitem', { name: '模型连接', exact: true }).click()
+    if (label === '其他配置') await page.getByRole('menuitem', { name: '服务商', exact: true }).click()
     await expect(page.getByRole('navigation', { name: '设置分类', exact: true }).getByRole('button', { name: label === '其他配置' ? '模型连接' : label, exact: true })).toHaveAttribute('aria-current', 'page')
     await page.getByRole('button', { name: '我的菜单', exact: true }).click()
   }

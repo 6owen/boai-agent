@@ -111,7 +111,7 @@ Then('旧式ACP记录经原界面切到本机Codex后保留原文件并只为新
   const native = await agent()
   await page.getByRole('button', { name: '我的菜单', exact: true }).click()
   await page.getByRole('menuitem', { name: '其他配置', exact: true }).click()
-  await page.getByRole('menuitem', { name: '本机 Agent', exact: true }).click()
+  await page.getByRole('menuitem', { name: '服务商', exact: true }).click()
   await page.getByRole('button', { name: '手动添加', exact: true }).click()
   const dialog = page.getByRole('dialog', { name: '手动添加 Agent', exact: true })
   await dialog.getByRole('textbox', { name: 'Agent 名称', exact: true }).fill('旧式 ACP 验收连接')

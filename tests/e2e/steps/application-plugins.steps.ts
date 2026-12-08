@@ -24,7 +24,7 @@ const futureBytes = JSON.stringify({ schemaVersion: 99, revision: 17, disabledId
 async function openPlugins(runtime: Desktop) {
   await runtime.page.getByRole('button', { name: '我的菜单', exact: true }).click()
   await runtime.page.getByRole('menuitem', { name: '其他配置', exact: true }).click()
-  await runtime.page.getByRole('menuitem', { name: '模型连接', exact: true }).click()
+  await runtime.page.getByRole('menuitem', { name: '服务商', exact: true }).click()
   await runtime.page.getByRole('button', { name: '插件', exact: true }).click()
   await expect(runtime.page.getByRole('region', { name: '内置插件', exact: true })).toBeVisible()
 }

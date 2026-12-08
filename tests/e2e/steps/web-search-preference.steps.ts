@@ -17,7 +17,7 @@ const { Given, When, Then } = createBdd(test)
 async function openSearchSettings(page: Page) {
   await page.getByRole('button', { name: '我的菜单', exact: true }).click()
   await page.getByRole('menuitem', { name: '其他配置', exact: true }).click()
-  await page.getByRole('menuitem', { name: '模型连接', exact: true }).click()
+  await page.getByRole('menuitem', { name: '服务商', exact: true }).click()
   await page.getByRole('navigation', { name: '设置分类' }).getByRole('button', { name: '网页检索', exact: true }).click()
 }
 Given('从全局网页检索页面配置{string}', async ({ runtime, search }, provider: string) => {

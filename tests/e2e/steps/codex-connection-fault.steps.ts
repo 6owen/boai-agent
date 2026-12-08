@@ -26,7 +26,7 @@ Then('连接停用现有登录后拒绝执行且重新验证不重放原消息',
   const settings = async () => {
     await runtime.page.getByRole('button', { name: '我的菜单', exact: true }).click()
     await runtime.page.getByRole('menuitem', { name: '其他配置', exact: true }).click()
-    await runtime.page.getByRole('menuitem', { name: '本机 Agent', exact: true }).click()
+    await runtime.page.getByRole('menuitem', { name: '服务商', exact: true }).click()
   }
   const editor = async () => {
     await runtime.page.getByRole('region', { name: '本机 Agent', exact: true }).getByRole('button', { name: `管理 ${original.name}`, exact: true }).click()
@@ -107,7 +107,7 @@ Then('已验证连接遇到{string}后保留原失败且恢复程序不自动重
   const settings = async () => {
     await runtime.page.getByRole('button', { name: '我的菜单', exact: true }).click()
     await runtime.page.getByRole('menuitem', { name: '其他配置', exact: true }).click()
-    await runtime.page.getByRole('menuitem', { name: '本机 Agent', exact: true }).click()
+    await runtime.page.getByRole('menuitem', { name: '服务商', exact: true }).click()
   }
   await settings()
   await runtime.page.getByRole('region', { name: '本机 Agent', exact: true }).getByRole('button', { name: '管理 本机 Codex', exact: true }).click()

@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 /*
  * [INPUT]: 本机启动配置、扫描候选、员工和隔离的 DesktopApi。
- * [OUTPUT]: 验证 API 与本机 Agent 的入口隔离、按需发现和按 ID 定位/编辑配置。
+ * [OUTPUT]: 验证 服务商页的 API 与本机 Agent 分区、按需发现和按 ID 定位/编辑配置。
  * [POS]: 设置组件交互回归。
  */
 import { act, createElement } from 'react'
@@ -9,6 +9,8 @@ import { createRoot, type Root } from 'react-dom/client'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import type { DigitalAgent, LaunchProfile } from '@boai/shared/domain'
 import type { DesktopApi } from '@boai/shared/ipc'
+import { availableAgentCandidates } from '../apps/electron/src/renderer/pages/settings/local-agent-catalog'
+import type { DetectedLocalAgent } from '@boai/shared/domain/local-configs'
 import { LocalAgents } from '../apps/electron/src/renderer/pages/settings/local-agents'
 import { ConnectionSettings } from '../apps/electron/src/renderer/pages/settings/connections'
 import { configurationSettingsShortcuts } from '../apps/electron/src/renderer/pages/settings/settings-navigation'
@@ -51,15 +53,16 @@ async function click(label: string) {
 }
 const renderAgents = () => act(async () => root.render(createElement(LocalAgents, { active: true, api, employees, refresh })))
 
-it('opens independent settings and keeps model API rows and local discovery apart', async () => {
-  expect(configurationSettingsShortcuts.filter(item => ['模型连接', '本机 Agent'].includes(item.label)).map(item => item.id)).toEqual(['connections', 'local-agents'])
-  await act(async () => root.render(createElement(ConnectionSettings, { api, connections: [], refresh })))
+it('lists API connections above local agents under one provider destination', async () => {
+  expect(configurationSettingsShortcuts.filter(item => item.id === 'connections').map(item => item.label)).toEqual(['服务商'])
+  expect(configurationSettingsShortcuts.map(item => item.label)).not.toContain('本机 Agent')
+  await act(async () => root.render(createElement(LocalAgents, { active: true, api, employees, refresh },
+    createElement(ConnectionSettings, { api, connections: [], refresh }))))
+  expect([...host.querySelectorAll('h3.settings-section-title')].map(el => el.textContent)).toEqual(['模型连接', '本机 Agent'])
   expect(host.textContent).toContain('添加连接')
-  expect(host.textContent).not.toContain('在本机发现')
-  expect(request).not.toHaveBeenCalled()
-  await renderAgents()
   expect(host.textContent).toContain('我的 Claude')
-  expect(host.textContent).not.toContain('添加连接')
+  const toolbar = host.querySelector('[aria-label="扫描本机 Agent"]')!.parentElement!
+  expect(toolbar.lastElementChild?.querySelector('input')?.placeholder).toBe('搜索本机 Agent')
   expect(request.mock.calls.map(([method]) => method)).toEqual(['listLaunchProfiles', 'scanLocalAgents'])
   expect(findButton('我的 ACP 配置')).toBeDefined()
   await click('扫描本机 Agent')
@@ -80,14 +83,14 @@ it('opens the exact runtime and lists only employees bound to it', async () => {
   expect(request).toHaveBeenCalledWith('getLaunchProfileStatus', { id: 'a' })
   const breadcrumb = host.querySelector('header nav[aria-label="本机 Agent 导航"]')
   expect(breadcrumb?.querySelector('[aria-current="page"]')?.textContent).toBe(profile.name)
-  expect(breadcrumb?.querySelector('button')?.textContent).toBe('本机 Agent')
+  expect(breadcrumb?.querySelector('button')?.textContent).toBe('服务商')
   for (const label of [profile.executable, '程序可用', '使用本机已有配置', '写手']) expect(host.textContent).toContain(label)
   expect(host.textContent).not.toContain('另一个员工')
   await click('重新连接')
   expect(request).toHaveBeenCalledWith('openLocalAgentLogin', { id: 'a', expectedRevision: 1 })
   await click('测试连接')
   expect(request).toHaveBeenCalledWith('testLaunchProfile', { id: 'a' })
-  await click('返回本机 Agent')
+  await click('返回服务商')
   expect(findButton('手动添加')).toBeDefined()
   await click('手动添加')
   expect(document.querySelector('[role=dialog]')?.textContent).toContain('手动添加 Agent')
@@ -108,7 +111,7 @@ it('adds a discovered program only after save and refreshes the configured list'
   expect(savingApi.request).toHaveBeenCalledWith('saveLaunchProfile', expect.objectContaining({ protocol: 'acp', executable: '/bin/native', hostAccessAcknowledged: true }))
   expect(refresh).toHaveBeenCalledTimes(1)
   expect(host.querySelector('[aria-current=page]')?.textContent).toBe('我的 ACP')
-  await click('返回本机 Agent')
+  await click('返回服务商')
   expect(findButton('管理 我的 ACP')).toBeDefined()
   expect(findButton('我的 ACP 配置')).toBeUndefined()
   expect(document.querySelector('[role=dialog]')).toBeNull()
@@ -139,7 +142,7 @@ it('reconnects a globally discovered Pi without saving it or launching login dur
   expect(req.mock.calls.map(([method]) => method)).not.toContain('openLocalAgentLogin')
   await click('重新连接')
   expect(req).toHaveBeenCalledWith('openLocalAgentLogin', { candidateId: 'pi-found' })
-  await click('返回本机 Agent')
+  await click('返回服务商')
   expect(req.mock.calls.filter(([method]) => method === 'scanLocalAgents')).toHaveLength(1)
   expect(req.mock.calls.map(([method]) => method)).not.toContain('saveLaunchProfile')
 })
@@ -157,4 +160,15 @@ it('keeps manual addition available after a failed scan and retries on rescan', 
   fail = false
   await click('扫描本机 Agent')
   expect(findButton('我的 ACP 配置')).toBeDefined()
+})
+
+it('prefers the native install for each login and preserves standalone bridges and custom profiles', () => {
+  const native: DetectedLocalAgent = { candidateId: 'cli', name: 'Codex', executable: '/global/codex', protocol: 'codex-app-server', availability: 'available', localConfigId: 'login' }
+  const bridge: DetectedLocalAgent = { ...native, candidateId: 'bridge', name: 'Codex ACP', executable: '/global/codex-acp', protocol: 'acp' }
+  const other = { ...bridge, candidateId: 'second', localConfigId: 'second-login' }
+  const managed = { ...profile, protocol: native.protocol, executable: '/managed/codex', localConfigId: native.localConfigId }
+  expect(availableAgentCandidates([], [bridge, native, other])).toEqual([native, other])
+  expect(availableAgentCandidates([managed], [bridge, native, other])).toEqual([other])
+  expect(availableAgentCandidates([{ ...managed, useExistingLogin: false }], [bridge, native])).toEqual([native])
+  expect(availableAgentCandidates([], [bridge])).toEqual([bridge])
 })

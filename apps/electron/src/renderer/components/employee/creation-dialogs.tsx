@@ -1,4 +1,5 @@
 /*
+ * [OUTPUT]: 创建员工共用服务商的本机程序目录，首次选择后验证并保存启动配置。
  * [OUTPUT]: 2026-11-09 创建员工可设项目目录，留空使用工作区。
  * [OUTPUT]: 创建仅持久原请求/会话请求ID；关闭重开可核对已创建员工并继续打开原会话，未知不重复创建。
  * [OUTPUT]: 助手创建使用shared稳定ID及版本，保留旧数字预填输入；原员工/会话回执与原生执行选择保持。
@@ -37,6 +38,9 @@ import { GroupMemberSelection } from './group-member-selection'
 import { resolveEmployeePreset } from '@boai/shared/domain/agent-presets'
 import { SourcePicker } from '@/pages/sources/source-picker'
 import { AvatarPicker } from './avatar-picker'
+import type { DetectedLocalAgent } from '@boai/shared/domain/local-configs'
+import { availableAgentCandidates } from '@/pages/settings/local-agent-catalog'
+import { selectAgentProfile } from './agent-model-selection'
 import { AgentModelFields, agentModelSelectionReady } from './agent-model-fields'
 import { AgentPermissionField } from './agent-permission-field'
 import type { ExecutionPermission } from '@boai/shared/domain/execution'
@@ -61,9 +65,24 @@ export function CreateAgentDialog({ api, snapshot, template, onClose, onCreated 
   const [unresolved, setUnresolved] = useState(Boolean(creationIdentity.current))
   const pending = useRef<ApplicationRequest | null>(null)
   const sessionRequest = useRef(creationIdentity.current?.sessionRequestId ?? crypto.randomUUID())
-  const [profiles, setProfiles] = useState<LaunchProfile[]>([])
+  const [loadedProfiles, setProfiles] = useState<LaunchProfile[]>()
+  const profiles = loadedProfiles ?? []
   const [profileError, setProfileError] = useState('')
   useEffect(() => { let active = true; void api.request('listLaunchProfiles', undefined).then(value => { if (active) setProfiles(value) }, () => { if (active) setProfileError('本机连接读取失败，请重新打开员工创建窗口。') }); return () => { active = false } }, [api])
+  const local = form.executionBackend.kind !== 'mastra-model'
+  const [detected, setDetected] = useState<DetectedLocalAgent[]>([])
+  const [scanError, setScanError] = useState('')
+  const [pendingProfileId, setPendingProfileId] = useState<string>()
+  useEffect(() => {
+    if (!local) return
+    let current = true
+    setScanError('')
+    void api.request('scanLocalAgents', undefined).then(result => {
+      if (current) setDetected(result.agents ?? [])
+    }, () => { if (current) setScanError('未能扫描本机程序，可在设置 → 服务商中重新扫描。') })
+    return () => { current = false }
+  }, [api, local])
+  const candidates = loadedProfiles ? availableAgentCandidates(loadedProfiles, detected).filter(item => item.availability === 'available') : []
   const [uploading, setUploading] = useState(false)
   const nameInput = useRef<HTMLInputElement>(null)
   const created = useRef<DigitalAgent | null>(null)
@@ -71,6 +90,26 @@ export function CreateAgentDialog({ api, snapshot, template, onClose, onCreated 
   const modelReady = agentModelSelectionReady(form, snapshot.connections, profiles)
   useDirty(form)
   const close = () => { if (!busy && !uploading) guard.navigate(onClose) }
+  const connectAgent = (item: DetectedLocalAgent | LaunchProfile) => {
+    void run(async () => {
+      setPendingProfileId('candidateId' in item ? 'candidate:' + item.candidateId : item.id)
+      setForm(previous => ({ ...previous, executionBackend: { kind: 'codex-local', profileId: '' }, modelId: '', connectionId: '' }))
+      try {
+        let saved: LaunchProfile
+        if ('candidateId' in item) {
+          const found = await api.request('prepareDetectedLocalAgent', { candidateId: item.candidateId, global: true })
+          const draft = { ...found, hostAccessAcknowledged: true } as const
+          await api.request('testLaunchProfileDraft', draft)
+          saved = await api.request('saveLaunchProfile', draft)
+        } else {
+          saved = await api.request('testLaunchProfile', { id: item.id })
+        }
+        setProfiles(previous => [...(previous ?? []).filter(profile => profile.id !== saved.id), saved])
+        if (!saved.verified) throw new Error('该配置尚未通过核对，请重新选择并验证。')
+        setForm(previous => ({ ...previous, ...selectAgentProfile(previous, saved) }))
+      } finally { setPendingProfileId(undefined) }
+    })
+  }
   const submit = (event: FormEvent) => {
     event.preventDefault()
     if (uploading || !unresolved && !created.current && (!form.name.trim() || !modelReady)) return
@@ -116,7 +155,7 @@ export function CreateAgentDialog({ api, snapshot, template, onClose, onCreated 
             </div>
           </div>
           <EmployeeFormSection title="模型与权限">
-            <AgentModelFields api={api} value={form} connections={snapshot.connections} profiles={profiles} profileError={profileError} disabled={busy || uploading || unresolved || Boolean(created.current)} onChange={selection => setForm(current => ({ ...current, ...selection, executionBackend: selection.executionBackend ?? { kind: 'mastra-model' } }))} />
+            <AgentModelFields api={api} value={form} connections={snapshot.connections} profiles={profiles} profileError={profileError || scanError} discovery={{ candidates, pendingId: pendingProfileId, select: connectAgent }} disabled={busy || uploading || unresolved || Boolean(created.current)} onChange={selection => setForm(current => ({ ...current, ...selection, executionBackend: selection.executionBackend ?? { kind: 'mastra-model' } }))} />
             {form.executionBackend.kind === 'mastra-model' && <AgentPermissionField value={form.executionPermission} onChange={executionPermission => setForm(current => ({ ...current, executionPermission, allowCommands: executionPermission !== 'read-only' }))} disabled={busy || uploading || unresolved || Boolean(created.current)} />}
           </EmployeeFormSection>
           <ContactProfileSection title="项目目录"><div className="flex gap-2"><Input aria-label="项目目录" value={form.defaultProjectDirectory} onChange={event => setForm(current => ({ ...current, defaultProjectDirectory: event.target.value }))} placeholder="工作区" /><Button type="button" variant="secondary" size="sm" onClick={() => { void run(async () => { const directory = await api.request('chooseEmployeeDirectory', undefined); if (directory) setForm(current => ({ ...current, defaultProjectDirectory: directory })) }) }}>选择</Button></div></ContactProfileSection>

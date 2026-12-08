@@ -46,7 +46,7 @@ Then('Claude程序遇到{string}后明确修复且只执行新消息', async ({ 
   const settings = async () => {
     await runtime.page.getByRole('button', { name: '我的菜单', exact: true }).click()
     await runtime.page.getByRole('menuitem', { name: '其他配置', exact: true }).click()
-    await runtime.page.getByRole('menuitem', { name: '本机 Agent', exact: true }).click()
+    await runtime.page.getByRole('menuitem', { name: '服务商', exact: true }).click()
   }
   const chat = async () => {
     await runtime.page.getByRole('navigation', { name: '主导航', exact: true }).getByRole('button', { name: '会话', exact: true }).click()

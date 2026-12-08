@@ -32,7 +32,7 @@ Given('CLI安装验收已打开隔离桌面的运行设置', async ({ runtime, i
   await writeFile(join(runtime.root, 'business-original.txt'), 'KEEP_ORIGINAL_BUSINESS_FILE')
   await runtime.page.getByRole('button', { name: '我的菜单', exact: true }).click()
   await runtime.page.getByRole('menuitem', { name: '其他配置', exact: true }).click()
-  await runtime.page.getByRole('menuitem', { name: '模型连接', exact: true }).click()
+  await runtime.page.getByRole('menuitem', { name: '服务商', exact: true }).click()
   await runtime.page.getByRole('button', { name: '运行选项', exact: true }).click()
   await expect(runtime.page.getByRole('region', { name: '命令行工具' }).getByRole('button', { name: '安装命令行工具', exact: true })).toBeEnabled()
 })
@@ -122,7 +122,7 @@ Then('重开桌面后可卸载命令而保留原业务数据', async ({ runtime,
   }
   await runtime.page.getByRole('button', { name: '我的菜单', exact: true }).click()
   await runtime.page.getByRole('menuitem', { name: '其他配置', exact: true }).click()
-  await runtime.page.getByRole('menuitem', { name: '模型连接', exact: true }).click()
+  await runtime.page.getByRole('menuitem', { name: '服务商', exact: true }).click()
   await runtime.page.getByRole('button', { name: '运行选项', exact: true }).click()
   const card = runtime.page.getByRole('region', { name: '命令行工具' })
   if (relocated) {
