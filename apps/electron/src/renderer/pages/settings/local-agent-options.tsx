@@ -4,6 +4,8 @@ import { localAgentProvider, localAgentSettingsKey, type LocalAgentPreferences, 
 import type { NativeAgentInfo } from '@boai/shared/domain/execution'
 import type { DesktopApi } from '@boai/shared/ipc'
 import { errorText, showErrorToast, useMutation } from '@/components/common'
+import { RefreshCw } from '@/components/icons'
+import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { SelectField } from '@/components/ui/select-field'
@@ -52,10 +54,17 @@ export function LocalAgentOptions({ api, program, profile, candidateId }: {
         <Switch aria-label="在缓存过期前压缩" checked={settings?.compactBeforeExpiry ?? true} disabled={!settings || save.busy}
           onCheckedChange={value => change({ kind: 'compact', value })} /></SettingsRow>
     </SettingsCard></SettingsSection>}
-    <SettingsSection title="模型" actions={<Button size="sm" variant="ghost" disabled={loading || (!candidateId && !profile?.verified)} onClick={() => setAttempt(n => n + 1)}>刷新模型</Button>}>
+    <SettingsSection title={<span className="flex flex-wrap items-baseline gap-x-2">模型
+      {!!models?.length && settings && <small className="text-ui-caption font-normal text-muted-foreground">{models.length} 个模型中有 {visibleCount} 个显示在模型选择器中</small>}
+    </span>} actions={<div className="flex shrink-0 items-center gap-1">
+      <Tooltip><TooltipTrigger delay={500} render={<Button size="icon-sm" variant="ghost" aria-label="刷新模型"
+        disabled={loading || (!candidateId && !profile?.verified)} onClick={() => setAttempt(n => n + 1)} />}>
+        <RefreshCw className={loading ? 'spinner' : undefined} />
+      </TooltipTrigger><TooltipContent>刷新模型</TooltipContent></Tooltip>
+      {!!models?.length && <Button size="sm" variant="ghost" disabled={!settings || save.busy}
+        onClick={() => change({ kind: 'models', models: models.map(m => m.value), visible: !visibleCount })}>{visibleCount ? '全部隐藏' : '全部显示'}</Button>}
+    </div>}>
       {models?.length ? <>
-        <div className="mb-2 flex items-center justify-between gap-2 text-sm text-muted-foreground"><span>{models.length} 个模型中有 {visibleCount} 个显示在模型选择器中</span>
-          <Button size="sm" variant="ghost" disabled={!settings || save.busy} onClick={() => change({ kind: 'models', models: models.map(m => m.value), visible: !visibleCount })}>{visibleCount ? '全部隐藏' : '全部显示'}</Button></div>
         <Input aria-label="搜索模型" placeholder="搜索模型" value={query} onChange={event => setQuery(event.target.value)} className="mb-2" />
         <SettingsCard>{models.filter(m => (m.value + ' ' + (m.displayName ?? '')).toLowerCase().includes(needle)).map(model =>
           <SettingsRow key={model.value}><div className="min-w-0 break-all">{model.displayName || model.value}{model.displayName && model.displayName !== model.value && <small className="ml-2 text-muted-foreground">{model.value}</small>}</div>

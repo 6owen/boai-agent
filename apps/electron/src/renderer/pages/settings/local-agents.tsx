@@ -1,16 +1,16 @@
 /*
  * [INPUT]: 本机启动配置、数字员工、DesktopApi、更新通知及员工设置定位。
- * [OUTPUT]: 服务商以静态列表展示本机程序，行末菜单负责编辑、停用与启用。
+ * [OUTPUT]: 服务商以静态列表展示本机程序，列表与详情共用连接测试、版本检查和启停操作。
  * [POS]: 设置 > 服务商，管理本机 Agent。
  */
 import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { notify as toast } from '@boai/ui/sonner'
 import type { DigitalAgent, LaunchProfile } from '@boai/shared/domain'
-import type { DetectedLocalAgent, LocalConfigScanResult } from '@boai/shared/domain/local-configs'
+import { localAgentProvider, type DetectedLocalAgent, type LocalConfigScanResult } from '@boai/shared/domain/local-configs'
 import type { DesktopApi } from '@boai/shared/ipc'
 import { errorText, Loading, showErrorToast, useMutation } from '@/components/common'
 import { useDesktopNotifications } from '@/components/app-shell/notification-center'
-import { MoreHorizontal, Pencil, Plus, Power, RefreshCw } from '@/components/icons'
+import { MoreHorizontal, Pencil, Plug, Plus, Power, RefreshCw } from '@/components/icons'
 import { Button } from '@/components/ui/button'
 import { Card } from '@/components/ui/card'
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from '@/components/ui/dropdown-menu'
@@ -37,6 +37,7 @@ export function LocalAgents({ api, employees, refresh, active, target, children 
   const [found, setFound] = useState<(AgentSelection & { source: DetectedLocalAgent }) | null>(null)
   const [directory, setDirectory] = useState<LocalConfigScanResult | null>(null)
   const [scanRevision, setScanRevision] = useState(0)
+  const [releases, setReleases] = useState<Partial<Record<NonNullable<ReturnType<typeof localAgentProvider>>, string>>>({})
   const [scanning, setScanning] = useState(false)
   const [scanFailed, setScanFailed] = useState(false)
   const pendingScan = useRef<{ revision: number; api: DesktopApi; promise: Promise<LocalConfigScanResult> }>(undefined)
@@ -88,35 +89,53 @@ export function LocalAgents({ api, employees, refresh, active, target, children 
   const reloadProfiles = () => setReload(value => value + 1)
   const profile = profiles.find(item => item.id === selectedId)
   const discovered = availableAgentCandidates(profiles, scan?.agents ?? [])
-  const toggleEnabled = (item: LaunchProfile | DetectedLocalAgent) => void run(async () => {
-    const enabled = !!item.disabled
+  const testConnection = (item: LaunchProfile | DetectedLocalAgent) => void run(async () => {
+    if ('candidateId' in item) {
+      const draft = await api.request('prepareDetectedLocalAgent', { candidateId: item.candidateId, global: true })
+      const verified = await api.request('testLaunchProfileDraft', { ...draft, hostAccessAcknowledged: true })
+      setFound(current => current?.source.candidateId === item.candidateId
+        ? { ...current, source: { ...current.source, version: verified.version } } : current)
+      toast.success(`程序已核对 · ${verified.name} ${verified.version}`)
+      return
+    }
+    try {
+      await api.request('testLaunchProfile', { id: item.id })
+      toast.success(item.protocol === 'claude-cli' ? '程序已核对' : '连接测试成功')
+    } finally { reloadProfiles() }
+  })
+  const checkUpdate = (item: LaunchProfile | DetectedLocalAgent) => {
+    const provider = localAgentProvider(item)
+    if (!provider) return
+    void run(async () => {
+      const latest = await api.request('getLocalAgentRelease', { provider })
+      setReleases(current => ({ ...current, [provider]: latest }))
+      toast.success(`${item.name} 最新版本 · ${latest}`)
+    })
+  }
+  const toggleEnabled = (item: LaunchProfile | DetectedLocalAgent, enabled: boolean) => void run(async () => {
     if ('candidateId' in item) {
       await api.request('setLocalAgentEnabled', { candidateId: item.candidateId, enabled })
+      const source: DetectedLocalAgent = { ...item, disabled: enabled ? undefined : true }
+      setFound(current => current?.source.candidateId === item.candidateId ? { ...current, source } : current)
+      setScan(current => current && { ...current, agents: current.agents?.map(agent => agent.candidateId === item.candidateId ? source : agent) })
       setScanRevision(value => value + 1)
     } else {
       await api.request('setLocalAgentEnabled', { profileId: item.id, expectedRevision: item.revision, enabled })
-      reloadProfiles()
+      setProfiles(await api.request('listLaunchProfiles', undefined))
     }
     toast.success(enabled ? '本机 Agent 已启用' : '本机 Agent 已停用')
   })
+  const selected = profile ?? found?.source
+  const provider = selected && localAgentProvider(selected)
   const back = () => { setFound(null); setSelectedId(undefined) }
   if (!active) return null
   return <>
-    {profile || found ? <LocalAgentDetails key={profile ? profile.id + ':' + profile.revision : found!.source.candidateId}
+    {selected ? <LocalAgentDetails key={profile ? profile.id + ':' + profile.revision : found!.source.candidateId}
       api={api} profile={profile} found={profile ? undefined : found!} employees={employees} busy={busy}
       update={profile && updates?.find(item => item.profileId === profile.id && item.profileRevision >= profile.revision)}
       onReload={reloadProfiles} onBack={back} onEdit={() => choose(profile ? profileSelection(profile) : found!)}
-      onTest={() => void run(async () => {
-        if (!profile) return
-        try { await api.request('testLaunchProfile', { id: profile.id }); toast.success(profile.protocol === 'claude-cli' ? '程序已核对' : '连接测试成功') }
-        finally { reloadProfiles() }
-      })}
-      onDelete={() => void run(async () => {
-        if (!profile) return
-        await api.request('deleteLaunchProfile', { id: profile.id })
-        setProfiles(items => items.filter(item => item.id !== profile.id)); back(); reloadProfiles()
-        await refresh()
-      })} /> :
+      release={provider && releases[provider]} onCheckUpdate={provider ? () => checkUpdate(selected) : undefined}
+      onTest={() => testConnection(selected)} onEnabledChange={enabled => toggleEnabled(selected, enabled)} /> :
       <div className="settings-content page-scroll settings-document-content">
         <SettingsLayout title="服务商" aria-label="服务商">
           {children}
@@ -131,10 +150,12 @@ export function LocalAgents({ api, employees, refresh, active, target, children 
             {(profiles.length > 0 || discovered.length > 0) && <Card className="soft-divide-y gap-0 p-0">
               {profiles.map(item => <AgentRow key={item.id} label={`管理 ${item.name}`} name={item.name} executable={item.executable}
                 description={[item.disabled ? '已停用' : '已配置', item.verified?.name !== item.name ? item.verified?.name : undefined, item.observedProgram?.version ?? item.verified?.version].filter(Boolean).join(' · ')}
-                disabled={busy} enabled={!item.disabled} onToggle={() => toggleEnabled(item)} onEdit={() => setSelectedId(item.id)} />)}
+                disabled={busy} enabled={!item.disabled} onTest={() => testConnection(item)}
+                onCheckUpdate={localAgentProvider(item) ? () => checkUpdate(item) : undefined} onToggle={() => toggleEnabled(item, !!item.disabled)} onEdit={() => setSelectedId(item.id)} />)}
               {discovered.map(item => <AgentRow key={item.candidateId} label={item.name + ' 配置'} name={item.name} executable={item.executable}
                 description={item.disabled ? '已停用' : item.availability === 'available' ? '在这台电脑上可用' : '已发现程序 · 当前未接入'}
-                disabled={busy || scanning || item.availability !== 'available'} enabled={!item.disabled} onToggle={() => toggleEnabled(item)} onEdit={() => void run(async () => {
+                disabled={busy || scanning || item.availability !== 'available'} enabled={!item.disabled} onTest={() => testConnection(item)}
+                onCheckUpdate={localAgentProvider(item) ? () => checkUpdate(item) : undefined} onToggle={() => toggleEnabled(item, !!item.disabled)} onEdit={() => void run(async () => {
                   const epoch = listEpoch.current
                   const draft = await api.request('prepareDetectedLocalAgent', { candidateId: item.candidateId, global: true, ...(item.disabled && { viewOnly: true }) })
                   if (epoch === listEpoch.current) setFound({ draft, source: item })
@@ -156,9 +177,9 @@ export function LocalAgents({ api, employees, refresh, active, target, children 
   </>
 }
 
-function AgentRow({ label, name, executable, description, disabled, enabled, onEdit, onToggle }: {
+function AgentRow({ label, name, executable, description, disabled, enabled, onEdit, onTest, onCheckUpdate, onToggle }: {
   label: string; name: string; executable: string; description: string
-  disabled: boolean; enabled: boolean; onEdit(): void; onToggle(): void
+  disabled: boolean; enabled: boolean; onEdit(): void; onTest(): void; onCheckUpdate?: () => void; onToggle(): void
 }) {
   return <div className="local-agent-row">
     <AgentBrandIcon name={name} executable={executable} />
@@ -168,6 +189,8 @@ function AgentRow({ label, name, executable, description, disabled, enabled, onE
       <DropdownMenuTrigger render={<Button variant="ghost" size="icon" disabled={disabled} aria-label={label} />}><MoreHorizontal /></DropdownMenuTrigger>
       <DropdownMenuContent align="end">
         <DropdownMenuItem onClick={onEdit}><Pencil />编辑</DropdownMenuItem>
+        <DropdownMenuItem disabled={!enabled} onClick={onTest}><Plug />测试连接</DropdownMenuItem>
+        <DropdownMenuItem disabled={!onCheckUpdate} onClick={onCheckUpdate}><RefreshCw />检查更新</DropdownMenuItem>
         <DropdownMenuSeparator />
         <DropdownMenuItem variant={enabled ? 'destructive' : 'default'} onClick={onToggle}><Power />{enabled ? '停用' : '启用'}</DropdownMenuItem>
       </DropdownMenuContent>

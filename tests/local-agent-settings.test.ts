@@ -54,7 +54,7 @@ async function click(label: string) {
 async function editFromMenu(label: string) {
   await click(label)
   const items = [...document.querySelectorAll<HTMLElement>('[role="menuitem"]')]
-  expect(items.map(item => item.textContent)).toEqual(['编辑', '停用'])
+  expect(items.map(item => item.textContent)).toEqual(['编辑', '测试连接', '检查更新', '停用'])
   await act(async () => items[0]!.click())
 }
 const renderAgents = () => act(async () => root.render(createElement(LocalAgents, { active: true, api, employees, refresh })))
@@ -92,7 +92,8 @@ it('opens the exact runtime and lists only employees bound to it', async () => {
   const breadcrumb = host.querySelector('header nav[aria-label="本机 Agent 导航"]')
   expect(breadcrumb?.querySelector('[aria-current="page"]')?.textContent).toBe(profile.name)
   expect(breadcrumb?.querySelector('button')?.textContent).toBe('服务商')
-  for (const label of [profile.executable, '程序可用', '使用本机已有配置', '写手']) expect(host.textContent).toContain(label)
+  for (const label of [profile.executable, '使用本机已有配置', '写手']) expect(host.textContent).toContain(label)
+  expect(host.querySelector('[data-slot=badge]')?.textContent).toBe('可用')
   expect(host.textContent).not.toContain('另一个员工')
   await click('重新连接')
   expect(request).toHaveBeenCalledWith('openLocalAgentLogin', { id: 'a', expectedRevision: 1 })
@@ -102,6 +103,54 @@ it('opens the exact runtime and lists only employees bound to it', async () => {
   expect(findButton('手动添加')).toBeDefined()
   await click('手动添加')
   expect(document.querySelector('[role=dialog]')?.textContent).toContain('手动添加 Agent')
+})
+
+it('checks releases and tests the selected program directly from its list menu', async () => {
+  const req = vi.fn(async (method: string, input?: unknown) => {
+    if (method === 'getLocalAgentRelease') return '2.5'
+    if (method === 'testLaunchProfileDraft') return profile.verified
+    return request(method, input)
+  })
+  await act(async () => root.render(createElement(LocalAgents, { api: { request: req } as unknown as DesktopApi, active: true, employees, refresh })))
+  const menuAction = async (label: string, action: string) => {
+    await click(label)
+    const item = [...document.querySelectorAll<HTMLElement>('[role=menuitem]')].find(element => element.textContent === action)!
+    await act(async () => item.click())
+  }
+  await menuAction('管理 我的 Claude', '测试连接')
+  expect(req).toHaveBeenCalledWith('testLaunchProfile', { id: profile.id })
+  await menuAction('管理 我的 Claude', '检查更新')
+  expect(req).toHaveBeenCalledWith('getLocalAgentRelease', { provider: 'claude' })
+  await menuAction('我的 ACP 配置', '测试连接')
+  expect(req).toHaveBeenCalledWith('testLaunchProfileDraft', expect.objectContaining({ executable: '/bin/native', hostAccessAcknowledged: true }))
+  expect(host.querySelector('[aria-current=page]')).toBeNull()
+  expect(req.mock.calls.map(([method]) => method)).not.toContain('saveLaunchProfile')
+  await editFromMenu('管理 我的 Claude')
+  expect(host.textContent).toContain('2.0 · 最新版本 2.5')
+})
+
+it('groups model counts, refresh and bulk visibility in the model header', async () => {
+  let hiddenModels: string[] = []
+  const models = [{ value: 'one' }, { value: 'two' }]
+  const req = vi.fn(async (method: string, input?: unknown) => {
+    if (method === 'getLaunchProfileModelCatalog') return models
+    if (method === 'changeLocalAgentPreferences') {
+      const { change } = input as { change: { visible: boolean; models: string[] } }
+      hiddenModels = change.visible ? [] : change.models
+      return { hiddenModels }
+    }
+    return request(method, input)
+  })
+  await act(async () => root.render(createElement(LocalAgents, { api: { request: req } as unknown as DesktopApi, active: true, employees, refresh })))
+  await editFromMenu('管理 我的 Claude')
+  const header = findButton('全部隐藏')?.closest('.settings-section-heading')
+  expect(header?.querySelector('h3')?.textContent).toContain('2 个模型中有 2 个显示')
+  expect(header?.querySelector('[aria-label=刷新模型]')).toBeTruthy()
+  await click('全部隐藏')
+  expect(header?.querySelector('h3')?.textContent).toContain('2 个模型中有 0 个显示')
+  await click('刷新模型'); await click('全部显示')
+  expect(req.mock.calls.filter(([method]) => method === 'getLaunchProfileModelCatalog')).toHaveLength(2)
+  expect(header?.querySelector('h3')?.textContent).toContain('2 个模型中有 2 个显示')
 })
 
 it('adds a discovered program only after save and refreshes the configured list', async () => {
