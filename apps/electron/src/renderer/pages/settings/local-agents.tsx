@@ -1,6 +1,6 @@
 /*
  * [INPUT]: 本机启动配置、数字员工、DesktopApi、更新通知及员工设置定位。
- * [OUTPUT]: 服务商以静态列表展示本机程序，列表与详情共用连接测试、版本检查和启停操作。
+ * [OUTPUT]: 服务商列表与本机程序详情以双页切换，列表与详情共用连接测试、版本检查和启停操作。
  * [POS]: 设置 > 服务商，管理本机 Agent。
  */
 import { useEffect, useRef, useState, type ReactNode } from 'react'
@@ -130,13 +130,8 @@ export function LocalAgents({ api, employees, refresh, active, target, children 
   const back = () => { setFound(null); setSelectedId(undefined) }
   if (!active) return null
   return <>
-    {selected ? <LocalAgentDetails key={profile ? profile.id + ':' + profile.revision : found!.source.candidateId}
-      api={api} profile={profile} found={profile ? undefined : found!} employees={employees} busy={busy}
-      update={profile && updates?.find(item => item.profileId === profile.id && item.profileRevision >= profile.revision)}
-      onReload={reloadProfiles} onBack={back} onEdit={() => choose(profile ? profileSelection(profile) : found!)}
-      release={provider && releases[provider]} onCheckUpdate={provider ? () => checkUpdate(selected) : undefined}
-      onTest={() => testConnection(selected)} onEnabledChange={enabled => toggleEnabled(selected, enabled)} /> :
-      <div className="settings-content page-scroll settings-document-content">
+    <div className="t-page-slide min-h-0 min-w-0 flex-1 overflow-hidden" data-page={selected ? '2' : '1'}>
+      <div className="t-page settings-content page-scroll settings-document-content" data-page-id="1" inert={!!selected}>
         <SettingsLayout title="服务商" aria-label="服务商">
           {children}
           <SettingsSection title="本机 Agent" actions={<div className="flex min-w-0 items-center gap-2">
@@ -167,7 +162,16 @@ export function LocalAgents({ api, employees, refresh, active, target, children 
             {!!scan?.skippedFiles && <p className="text-ui-caption text-muted-foreground">部分登录配置未能读取。</p>}
           </SettingsSection>
         </SettingsLayout>
-      </div>}
+      </div>
+      <div className="t-page flex min-h-0 min-w-0 flex-col" data-page-id="2" inert={!selected}>
+        {selected && <LocalAgentDetails key={profile ? profile.id + ':' + profile.revision : found!.source.candidateId}
+          api={api} profile={profile} found={profile ? undefined : found!} employees={employees} busy={busy}
+          update={profile && updates?.find(item => item.profileId === profile.id && item.profileRevision >= profile.revision)}
+          onReload={reloadProfiles} onBack={back} onEdit={() => choose(profile ? profileSelection(profile) : found!)}
+          release={provider && releases[provider]} onCheckUpdate={provider ? () => checkUpdate(selected) : undefined}
+          onTest={() => testConnection(selected)} onEnabledChange={enabled => toggleEnabled(selected, enabled)} />}
+      </div>
+    </div>
     {editing && <LocalAgentDialog directory={directory} onDirectory={setDirectory} api={api} profiles={profiles} selection={editing} onChoose={setEditing}
       onSaved={async saved => {
         setProfiles(items => [...items.filter(item => item.id !== saved.id), saved])

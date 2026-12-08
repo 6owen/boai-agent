@@ -1,4 +1,5 @@
 /*
+ * [OUTPUT]: 服务商详情支持悬停查看登录命令，从顶栏关闭返回原列表。
  * [OUTPUT]: 设置入口沿本人菜单的其他配置二级菜单选择模型连接，原业务断言保持。
  * [OUTPUT]: 模型连接从本人菜单“其他配置”进入，原行为断言保持。
  * [OUTPUT]: 新原生目录场景以realpath固定程序和所选登录目录的规范路径，四处严格路径断言保持；旧ACP步骤不改。
@@ -94,9 +95,15 @@ Then('从菜单停用并重新启用发现的程序', async ({ runtime }) => {
   await usage.click()
   await expect(usage).toBeChecked()
   await expect(page.getByRole('button', { name: '测试连接' })).toBeEnabled()
+  const help = page.getByRole('button', { name: '登录命令说明' })
+  const tooltip = page.getByText('claude auth login', { exact: true })
+  await expect(tooltip).toBeHidden()
+  await help.hover()
+  await expect(tooltip).toBeVisible()
+  await page.screenshot({ path: test.info().outputPath('local-agent-login-help.png'), animations: 'disabled' })
   await usage.click()
   await expect(usage).not.toBeChecked()
-  await page.getByRole('button', { name: '返回服务商' }).click()
+  await page.getByRole('button', { name: '关闭本机 Agent 详情' }).click()
   await row.getByRole('button').click()
   await page.getByRole('menuitem', { name: '启用', exact: true }).click()
   await expect(row).toContainText('在这台电脑上可用')

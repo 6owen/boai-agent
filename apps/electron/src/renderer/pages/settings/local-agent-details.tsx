@@ -1,6 +1,6 @@
 /*
  * [INPUT]: 已保存的启动配置、实际程序状态、绑定员工与桌面更新通知。
- * [OUTPUT]: 固定面包屑顶栏返回本机 Agent 列表；状态标签及使用开关反映当前启停状态，启用时可管理运行时和模型。
+ * [OUTPUT]: 顶栏面包屑及关闭按钮返回服务商列表；状态标签及使用开关反映当前启停状态，启用时可管理运行时和模型。
  * [POS]: 本机 Agent 设置详情。
  */
 import { useEffect, useState } from 'react'
@@ -13,13 +13,13 @@ import { LocalAgentOptions } from './local-agent-options'
 import { localAgentLogin, localAgentProvider, type DetectedLocalAgent } from '@boai/shared/domain/local-configs'
 import type { AgentSelection } from './local-connections'
 import { AgentBrandIcon } from './local-agent-visuals'
-import { Pencil } from '@/components/icons'
+import { X } from '@/components/icons'
 import { Breadcrumb, BreadcrumbItem, BreadcrumbList, BreadcrumbPage, BreadcrumbSeparator } from '@/components/ui/breadcrumb'
 import { Button } from '@/components/ui/button'
 import { Badge } from '@/components/ui/badge'
 import { Switch } from '@/components/ui/switch'
 import { AgentUpdateButton } from '@/components/app-shell/notification-center'
-import { SettingsCard, SettingsRow, SettingsSection } from './settings-layout'
+import { SettingsCard, SettingsHelp, SettingsRow, SettingsSection } from './settings-layout'
 
 const programStates = {
   available: { label: '可用', color: 'bg-chart-2/10 text-chart-2' },
@@ -64,6 +64,7 @@ export function LocalAgentDetails({ api, profile, found, employees, update, rele
           <BreadcrumbItem className="min-w-0"><BreadcrumbPage className="truncate font-medium" title={program.name}>{program.name}</BreadcrumbPage></BreadcrumbItem>
         </BreadcrumbList>
       </Breadcrumb>
+      <Button variant="ghost" size="icon-sm" className="pointer-events-auto shrink-0" aria-label="关闭本机 Agent 详情" onClick={onBack}><X /></Button>
     </header>
     <div className="settings-content page-scroll settings-document-content pt-6">
       <div className="appearance-settings settings-document">
@@ -76,8 +77,8 @@ export function LocalAgentDetails({ api, profile, found, employees, update, rele
         </div>
         {!disabled && <>
           <SettingsSection title="登录"><SettingsCard>
-            <SettingsRow><div><span>{program.useExistingLogin ? '使用本机已有配置' : '使用独立配置'}</span>
-              {login && <small className="block text-muted-foreground">{login.command}</small>}</div>
+            <SettingsRow><div className="flex min-w-0 items-center gap-1"><span>{program.useExistingLogin ? '使用本机已有配置' : '使用独立配置'}</span>
+              {login && <SettingsHelp label="登录命令说明" delay={500}>{login.command}</SettingsHelp>}</div>
               {login && <Button size="sm" variant="secondary" disabled={operation.busy || busy || (!!profile && status !== 'available')}
                 onClick={() => void operation.run(async () => {
                   await api.request('openLocalAgentLogin', profile ? { id: profile.id, expectedRevision: profile.revision } : { candidateId: found!.source.candidateId })
@@ -85,12 +86,12 @@ export function LocalAgentDetails({ api, profile, found, employees, update, rele
                 })}>重新连接</Button>}</SettingsRow>
             {program.codexHome && <SettingsRow><span>配置目录</span><code className="local-agent-value">{program.codexHome}</code></SettingsRow>}
           </SettingsCard></SettingsSection>
-          <SettingsSection title="运行时" actions={<Button variant="secondary" size="sm" aria-label={profile ? '编辑 Agent 配置' : '添加配置'} disabled={busy || operation.busy} onClick={onEdit}><Pencil />{profile ? '编辑配置' : '添加配置'}</Button>}>
+          <SettingsSection title="运行时" actions={<Button variant="ghost" size="sm" aria-label={profile ? '编辑 Agent 配置' : '添加配置'} disabled={busy || operation.busy} onClick={onEdit}>{profile ? '编辑配置' : '添加配置'}</Button>}>
             <SettingsCard>
               <SettingsRow><span>启动程序</span><code className="local-agent-value">{program.executable}</code></SettingsRow>
               {program.args.length > 0 && <SettingsRow><span>启动参数</span><code className="local-agent-value">{program.args.map(arg => JSON.stringify(arg)).join(' ')}</code></SettingsRow>}
               <SettingsRow>
-                <div>版本<small className="block text-muted-foreground">{version || '尚未记录'}{latest && latest !== version && ` · 最新版本 ${latest}`}</small></div>
+                <div className="flex min-w-0 flex-wrap items-baseline gap-x-2"><span className="font-medium">版本</span><small className="text-muted-foreground">{version || '尚未记录'}{latest && latest !== version && ` · 最新版本 ${latest}`}</small></div>
                 <div className="appearance-row-controls">
                   {onCheckUpdate && <Button size="sm" variant="secondary" className={actionSize} disabled={operation.busy || busy} onClick={onCheckUpdate}>检查更新</Button>}
                   {update && <AgentUpdateButton item={update} />}
