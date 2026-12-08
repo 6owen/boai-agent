@@ -1,4 +1,5 @@
 /*
+ * [OUTPUT]: 发送消息与外部任务可随回复目标携带选文。
  * [OUTPUT]: 阅读、搜索和锚点 IPC 共用 domain/reading 的输入校验与推导类型。
  * [OUTPUT]: 主窗通知收件箱及私有 Agent 更新进度。
  * [OUTPUT]: localSkillCli 定义主窗专用的本机技能检查、单项/全局更新及停止检查，回传可更新技能与实时终端进度。
@@ -372,7 +373,7 @@ export interface Methods extends EmployeeTaskMethods, MessageQueueMethods, Conte
   deleteLaunchProfile: { input: { id: string }; output: void }
   testLaunchProfile: { input: { id: string }; output: LaunchProfile }
   testLaunchProfileDraft: { input: LaunchProfileInput; output: NonNullable<LaunchProfile['verified']> }
-  sendExternalTask: { input: { conversationId: string; content: string; requestId: string }; output: Message }
+  sendExternalTask: { input: { conversationId: string; content: string; requestId: string; replyToMessageId?: string; replyExcerpt?: string }; output: Message }
   getExternalTaskReceipt: { input: { conversationId: string; requestId: string }; output: Message | null }
   getShortcutSettings: { input: undefined; output: ShortcutSnapshot }
   updateShortcutSettings: { input: ShortcutUpdate; output: ShortcutSnapshot }
@@ -439,7 +440,7 @@ export interface Methods extends EmployeeTaskMethods, MessageQueueMethods, Conte
   getMessageExecution: { input: { requestId: string }; output: import('../domain/message-execution').MessageExecution | null }
   cancelMessageExecution: { input: { requestId: string }; output: import('../domain/message-execution').MessageExecution }
   referenceBrowserPage: { input: Record<string, never>; output: import('./browser').BrowserPageReference }
-  sendMessage: { input: { diagnosisTarget?: import('../domain/task-diagnosis').TaskDiagnosisTarget; steer?: import('../domain/execution').NativeSteeringTarget; expectedExecutionPermission?: import('../domain/execution').ExecutionPermission; materialUploads?: import('../domain/material-upload').SubmittedMaterial[]; apiModel?: import('../domain/model-source').ApiModelOverride; expectedProjectRevision?: number; workingDirectory?: string; composerReferences?: import('../domain/composer-references').ComposerReference[]; channelReference?: import('../domain/channels').ChannelMessageReference; materialReference?: import('../domain/materials').MaterialReadRef; conversationId: string; content: string; browserReference?: Pick<import('./browser').BrowserPageReference, 'instanceId' | 'pageVersion'>; materialSelections?: MaterialSelection[]; mentionIds: string[]; requestId: string; replyToMessageId?: string; stopPrevious?: boolean }; output: Message }
+  sendMessage: { input: { diagnosisTarget?: import('../domain/task-diagnosis').TaskDiagnosisTarget; steer?: import('../domain/execution').NativeSteeringTarget; expectedExecutionPermission?: import('../domain/execution').ExecutionPermission; materialUploads?: import('../domain/material-upload').SubmittedMaterial[]; apiModel?: import('../domain/model-source').ApiModelOverride; expectedProjectRevision?: number; workingDirectory?: string; composerReferences?: import('../domain/composer-references').ComposerReference[]; channelReference?: import('../domain/channels').ChannelMessageReference; materialReference?: import('../domain/materials').MaterialReadRef; conversationId: string; content: string; browserReference?: Pick<import('./browser').BrowserPageReference, 'instanceId' | 'pageVersion'>; materialSelections?: MaterialSelection[]; mentionIds: string[]; requestId: string; replyToMessageId?: string; replyExcerpt?: string; stopPrevious?: boolean }; output: Message }
   setMessageReaction: { input: { conversationId: string; messageId: string; emoji: string; active: boolean }; output: Message }
   getCancellationTargets: { input: { conversationId: string }; output: import('../domain/run-cancellation').CancellationTarget[] }
   getRunCancellation: { input: { conversationId: string; runId: string }; output: import('../domain/run-cancellation').RunCancellation }

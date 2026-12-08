@@ -1,4 +1,5 @@
 /*
+ * [OUTPUT]: 聊天回复预览截图从选文工具条点击引用。
  * [OUTPUT]: 聊天选文截图复用真实拖选操作。
  * [OUTPUT]: Claude 聊天步骤摘要和轨迹详情截图共用同一轮已完成的单聊。
  * [INPUT]: 隔离桌面与 CI 选定的导航、悬停及可见元素。
@@ -55,6 +56,10 @@ Then('打开本次 PR 的目标并保存一张截图', async ({ runtime }) => {
   }
   for (const selector of target.clicks) await runtime.page.locator(selector).click()
   if (target.visible === '[data-chat-selection-actions]') await selectChatExcerpt(runtime.page)
+  if (target.visible === '.reply-preview:has([aria-label="取消引用"])') {
+    const toolbar = await selectChatExcerpt(runtime.page)
+    await toolbar.getByRole('button', { name: '引用', exact: true }).click()
+  }
   if (target.hover) await runtime.page.locator(target.hover).hover()
   const visible = runtime.page.locator(target.visible)
   await expect(visible).toBeVisible()

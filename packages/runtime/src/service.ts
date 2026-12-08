@@ -1,4 +1,5 @@
 /*
+ * [OUTPUT]: 普通消息与外部任务保存回复选文，在员工输入中附上原文。
  * [OUTPUT]: 本机连接测试和执行按 ACP 错误码识别登录状态，兼容 Mastra 内部的 SDK 实例。
  * [OUTPUT]: 聊天步骤沿原运行权限读取公开证据摘要与变更游标。
  * [OUTPUT]: Claude 的工具和独立正文块标记在原运行上，供历史聊天按需读取同一执行时间线。
@@ -331,7 +332,7 @@ import { MaterialRepository } from './modules/materials/material-repository'
 import { ArtifactRepository } from './modules/workspaces/artifact-repository'
 import { ARTIFACT_LIMITS, type ArtifactRevisionInput, type ArtifactRevisionRequest } from '@boai/shared/domain/artifacts'
 import { isConversationMaterialVisible, MATERIAL_LIMITS, type ConversationMaterial, type MaterialReadRef } from '@boai/shared/domain/materials'
-import { contextWindow } from './modules/conversations/message-context'
+import { contextWindow, messageContentWithExcerpt } from './modules/conversations/message-context'
 import type { TeamFileCheckpoint } from './modules/teams/team-files'
 import { TeamGenerationService } from './modules/teams/team-generation'
 import { planTeam } from './adapters/mastra/team-planner'
@@ -513,7 +514,12 @@ const artifactAdoptionSchema = z.object({ artifactId: id, contentHash: artifactH
 const artifactAcceptanceSchema = z.object({ artifactId: id, logicalArtifactId: id, contentVersion: z.number().int().positive(), contentHash: artifactHash, expectedAcceptanceRevision: z.number().int().nonnegative(), requestId: id }).strict()
 const materialReferenceSchema = z.object({ id, conversationId: id, revision: z.number().int().positive(), contentHash: artifactHash, parseVersion: z.enum(['text-v1', 'binary-v1']) }).strict()
 const channelReferenceSchema = z.object({ conversationId: id, messageId: id, contentHash: artifactHash }).strict()
-const sendSchema = z.object({ diagnosisTarget: taskDiagnosisTargetSchema.optional(), steer: z.object({ runId: id, turnId: id }).strict().optional(), expectedExecutionPermission: executionPermissionSchema.optional(), materialUploads: submittedMaterialsSchema.optional(), apiModel: apiModelOverrideSchema.optional(), expectedProjectRevision: z.number().int().nonnegative().optional(), workingDirectory: directoryGrantSchema.shape.path.optional(), composerReferences: composerReferencesSchema.optional(), channelReference: channelReferenceSchema.optional(), materialReference: materialReferenceSchema.optional(), conversationId: id, content: z.string().trim().max(100000), browserReference:z.object({instanceId:id,pageVersion:z.string().min(1).max(200)}).strict().optional(), artifactRevision: artifactRevisionSourceSchema.optional(), materialSelections: z.array(z.object({ id, revision: z.number().int().positive() }).strict()).max(MATERIAL_LIMITS.perMessage).optional(), mentionIds: ids, requestId: id, replyToMessageId: id.optional(), stopPrevious: z.boolean().optional() }).strict().refine(input => !!input.content || !!input.materialSelections?.length || !!input.materialUploads?.length, '请输入消息或添加就绪材料').refine(input => !(input.materialSelections?.length && input.materialUploads?.length), '材料选择和上传来源不能同时提供')
+const replyFields = { replyToMessageId: id.optional(), replyExcerpt: text(100_000).optional() }
+const validReplyExcerpt = (input: { replyToMessageId?: string; replyExcerpt?: string; content: string }) =>
+  !input.replyExcerpt || Boolean(input.replyToMessageId && input.content.length + input.replyExcerpt.length <= 100_000)
+const externalTaskSchema = z.object({ conversationId: id, content: text(100_000), requestId: id, ...replyFields }).strict()
+  .refine(validReplyExcerpt, '引用选文需要原消息，正文与选文合计最多 10 万字')
+const sendSchema = z.object({ diagnosisTarget: taskDiagnosisTargetSchema.optional(), steer: z.object({ runId: id, turnId: id }).strict().optional(), expectedExecutionPermission: executionPermissionSchema.optional(), materialUploads: submittedMaterialsSchema.optional(), apiModel: apiModelOverrideSchema.optional(), expectedProjectRevision: z.number().int().nonnegative().optional(), workingDirectory: directoryGrantSchema.shape.path.optional(), composerReferences: composerReferencesSchema.optional(), channelReference: channelReferenceSchema.optional(), materialReference: materialReferenceSchema.optional(), conversationId: id, content: z.string().trim().max(100000), browserReference:z.object({instanceId:id,pageVersion:z.string().min(1).max(200)}).strict().optional(), artifactRevision: artifactRevisionSourceSchema.optional(), materialSelections: z.array(z.object({ id, revision: z.number().int().positive() }).strict()).max(MATERIAL_LIMITS.perMessage).optional(), mentionIds: ids, requestId: id, ...replyFields, stopPrevious: z.boolean().optional() }).strict().refine(validReplyExcerpt, '引用选文需要原消息，正文与选文合计最多 10 万字').refine(input => !!input.content || !!input.materialSelections?.length || !!input.materialUploads?.length, '请输入消息或添加就绪材料').refine(input => !(input.materialSelections?.length && input.materialUploads?.length), '材料选择和上传来源不能同时提供')
 type MessageReceipt = { id: string; fingerprint: string; conversationId: string; messageId?: string; cleared?: true }
 const lookupSchema = z.object({ id }).strict()
 const memoryQuerySchema = z.object({ agentId: id, scope: z.enum(['profile', 'conversation', 'employee']), conversationId: id.optional(), kind: z.enum(['long_term', 'experience', 'temporary']).optional(), status: z.enum(['active', 'history', 'all']).optional(), sourceConversationId: id.optional(), before: z.object({ createdAt: z.string().max(100), id }).strict().optional(), limit: z.number().int().min(1).max(40).optional(), search: z.string().max(200).optional() }).strict()
@@ -1855,7 +1861,7 @@ export class AppService {
         case 'deleteLaunchProfile': return this.deleteLaunchProfile(lookupSchema.parse(input).id)
         case 'saveLaunchProfile': { const value=profileSchema.parse(input);const existing=!value.id&&value.localConfigId?this.profiles.list().find(p=>p.localConfigId===value.localConfigId&&(p.protocol??'acp')===(value.protocol??'acp')):undefined;if(existing)return existing;const p=await this.profiles.save(value);for(const a of this.employees.values())if(a.executionBackend&&a.executionBackend.kind!=='mastra-model'&&a.executionBackend.profileId===p.id)await this.cancelEmployee(a.id,'外部启动配置已更新');this.changed();return p }
         case 'getExternalTaskReceipt': { const value = z.object({ conversationId: id, requestId: id }).strict().parse(input); return this.externalTaskReceipt(value.conversationId, value.requestId) }
-        case 'sendExternalTask': return this.sendExternalTask(z.object({conversationId:id,content:text(100000),requestId:id}).strict().parse(input))
+        case 'sendExternalTask': return this.sendExternalTask(externalTaskSchema.parse(input))
         case 'snapshot': z.undefined().parse(input); this.automations.observe(); return this.snapshot()
         case 'updateUserProfile': { const profile = await this.userProfile.update(input as import('@boai/shared/domain/profile').UserProfileInput); this.changed(); return profile }
         case 'getProfileActivity': return this.userProfile.activity(input)
@@ -3825,6 +3831,7 @@ export class AppService {
     if (input.materialUploads) message.attachmentInputs = input.materialUploads.map(({ selectionId: _temporary, ...file }) => file)
     await this.projectDirectories.prepareMessage(conversation, input, message)
     if (input.composerReferences?.length) message.composerReferences = input.composerReferences
+    if (input.replyExcerpt) message.replyExcerpt = input.replyExcerpt
     message.mentionIds = input.mentionIds; message.replyToMessageId = input.replyToMessageId
     const materialSelections = input.materialUploads ? await this.prepareSubmittedMaterials(conversation, input.materialUploads, input.requestId) : input.materialSelections
     if (materialSelections?.length) message.materialIds = materialSelections.map(selection => selection.id)
@@ -3856,7 +3863,7 @@ export class AppService {
         if (input.materialReference) await this.materials.validateRefsInTransaction(tx, [input.materialReference], input.mentionIds[0], conversation.id)
         if (materialSelections?.length) await this.materials.attach(tx, conversation.id, message.id, materialSelections)
         if (input.steer) nativeResponse = await this.steering.prepare(tx, input.steer, message)
-        if (nativeInput) nativeResponse = await this.executions.answerMessage(tx, nativeInput.id, message)
+        if (nativeInput) nativeResponse = await this.executions.answerMessage(tx, nativeInput.id, { ...message, content: messageContentWithExcerpt(message) })
         if (questionReply) {
           const current = await questionSource(tx, questionReply.question.id)
           await this.materials.validateRefsInTransaction(tx, current.message.materialSources ?? [], current.agentId, conversation.id)
@@ -4124,9 +4131,12 @@ export class AppService {
       return clone(message!)
     })
   }
-  private async sendExternalTask(input: {conversationId:string;content:string;requestId:string}) {
+  private async sendExternalTask(input: Methods['sendExternalTask']['input']) {
     const fingerprint=JSON.stringify({kind:'external-task',...input}),existing=await this.externalTaskReceipt(input.conversationId,input.requestId)
-    if(existing){if(existing.content!==input.content)fail('requestId 已用于不同请求');return existing}
+    if (existing) {
+      if (existing.content !== input.content || existing.replyToMessageId !== input.replyToMessageId || existing.replyExcerpt !== input.replyExcerpt) fail('requestId 已用于不同请求')
+      return existing
+    }
     const conversation=this.getConversation(input.conversationId),agent=await this.employees.reconcile(conversation.agentIds[0]!)
     if(conversation.kind!=='direct'||agent.executionBackend?.kind!=='acp-local'||!agent.active)fail('请选择已启用的外部员工单聊')
     if([...this.runs.values()].some(r=>r.conversationId===conversation.id&&(!terminal.has(r.status)||this.externalRuns.has(r.id))))fail('本会话已有任务，请先停止或等待完成')
@@ -4134,6 +4144,11 @@ export class AppService {
     const profile=this.profiles.active((agent.executionBackend as {profileId:string}).profileId)
     const verified=profile.verified??fail('请先在设置中测试外部启动项')
     const message=this.nextMessage(conversation.id,{senderType:'user',senderId:'user',senderName:(await this.userProfile.get()).displayName,content:input.content,status:'completed'})
+    if (input.replyToMessageId) {
+      if (this.messages.get(input.replyToMessageId)?.conversationId !== conversation.id) fail('引用消息不属于当前会话')
+      message.replyToMessageId = input.replyToMessageId
+      if (input.replyExcerpt) message.replyExcerpt = input.replyExcerpt
+    }
     const run=this.newRun(conversation,agent.id,message.id);run.responseKind='task';run.status='running';run.backend={program:{name:verified.name,version:verified.version,executableHash:profile.executableHash},kind:'acp-local',profileId:profile.id,profileRevision:profile.revision,externalInvocations:1,sessionPolicy:'fresh',toolControl:'external'}
     const request={id:input.requestId,fingerprint,messageId:message.id},controller=new AbortController()
     const receipt:MessageReceipt={...request,conversationId:conversation.id}
@@ -4146,7 +4161,7 @@ export class AppService {
     const deadline=setTimeout(()=>controller.abort(new Error('外部任务超过 15 分钟，已停止')),15*60_000),signal=controller.signal
     try{
       const cwd=this.externalWorkspace(run).runPath;await mkdir(cwd,{recursive:true});this.runDirectories.set(run.id,cwd)
-      const result=await runAcp({profile,cwd,privateHome:join(this.dataPath,'external-runtime',run.id),signal,prompt:`员工工作规则：\n${agent.instructions}\n\n本次明确任务：\n${trigger.content}`,approve:description=>this.requestApproval(run,controller,description,cwd,true,'command',undefined,agent.configVersion),onTool:async event=>{if(signal.aborted||terminal.has(run.status))return;const index=run.toolEvents.findIndex(t=>t.id===event.id);if(index<0)run.toolEvents.push(event);else run.toolEvents[index]=event;await this.store.write([record('runs',run)]);this.changed(run.conversationId)}})
+      const result=await runAcp({profile,cwd,privateHome:join(this.dataPath,'external-runtime',run.id),signal,prompt:`员工工作规则：\n${agent.instructions}\n\n本次明确任务：\n${messageContentWithExcerpt(trigger)}`,approve:description=>this.requestApproval(run,controller,description,cwd,true,'command',undefined,agent.configVersion),onTool:async event=>{if(signal.aborted||terminal.has(run.status))return;const index=run.toolEvents.findIndex(t=>t.id===event.id);if(index<0)run.toolEvents.push(event);else run.toolEvents[index]=event;await this.store.write([record('runs',run)]);this.changed(run.conversationId)}})
       await this.serialize(async()=>{signal.throwIfAborted();if(terminal.has(run.status)||this.closing)fail('任务已结束');const completedRun={...run,status:'completed' as const,finishedAt:now(),backend:{...run.backend!,sessionId:result.sessionId}};const message=this.nextMessage(run.conversationId,{id:run.messageId,senderType:'agent',senderId:agent.id,senderName:agent.name+' · 外部运行报告',content:result.text,status:'completed',runId:run.id});await this.store.transaction(async tx=>{await tx.put(record('runs',completedRun));await tx.put(record('messages',message));await this.reading.recordCompletion(tx,message)});Object.assign(run,completedRun);this.messages.set(message.id,message);this.emit({type:'message',message});this.changed(run.conversationId)})
     }catch(error){const message=this.errorMessage(error);run.failureKind=isAcpAuthRequired(error)?'auth_required':message.includes('UNSUPPORTED')?'unsupported':message.includes('refusal')?'input_required':/max_tokens|max_turn|超过/.test(message)?'budget_exhausted':'transport';if(!terminal.has(run.status))await this.finishRun(run,signal.aborted?(this.closing?'interrupted':'cancelled'):'failed',run.failureKind==='auth_required'?'外部程序需要登录，请在程序自身完成认证后重新测试。':message)}
     finally{clearTimeout(deadline);await this.clearApprovals(run.id);this.runControllers.delete(run.id)}
@@ -4195,7 +4210,7 @@ export class AppService {
     const materialSource = conversation.channelDiscussion ? this.getConversation(conversation.channelDiscussion.conversationId) : conversation
     const materials = new Map([...await this.materials.list(conversation.id), ...(materialSource.id !== conversation.id ? await this.materials.list(materialSource.id) : [])].map(material => [material.id, material]))
     const forgotten = await this.memory.forgottenMessageIds(agentId)
-    const base = (await this.contextMessages(conversation, triggerMessageId, throughSequence)).filter(message => !forgotten.has(message.id)).map(message => ({ ...message, content: message.content || (message.materialIds?.length ? '用户发送了聊天材料。' : '') }))
+    const base = (await this.contextMessages(conversation, triggerMessageId, throughSequence)).filter(message => !forgotten.has(message.id)).map(message => ({ ...message, content: messageContentWithExcerpt(message) || (message.materialIds?.length ? '用户发送了聊天材料。' : '') }))
     const messages: Message[] = [], images: NonNullable<EngineContext['materialImages']> = []
     const native = isNativeBackend(this.getAgent(agentId).executionBackend)
     for (const message of native ? base : contextWindow(base, conversation.id)) {

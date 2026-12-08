@@ -1,4 +1,5 @@
 /*
+ * [OUTPUT]: 选文回复在消息历史与员工输入中分别保留显示正文和引用上下文。
  * [OUTPUT]: 宿主执行与工具批准归 authorization；旧命令授权沿原事务与配置撤销。
  * [OUTPUT]: 用户手动改名在写入成功时使待生成标题的原请求失效，失败保留原状态和显式重试。
  * [OUTPUT]: 真实快照每次只扫描一次已加载消息，保留现有会话排序和已完成预览。
@@ -136,6 +137,24 @@ describe('run context ownership', () => {
 })
 
 describe('local product service', () => {
+  it('stores the reply excerpt separately and gives the employee the selected passage', async () => {
+    const { service, engine } = await fixture()
+    await configure(service)
+    const room = await conversation(service)
+    engine.decisionHandler = async context => ({ action: 'pass', observedThroughSequence: context.participation!.observedThroughSequence })
+    const source = await send(service, room, '第一段。\n第二段。\n第三段。', 'excerpt-source')
+    await idle(service, room, 0)
+    const input = { conversationId: room.id, content: '请解释', mentionIds: [], replyToMessageId: source.id, replyExcerpt: '第二段。\n第三段。', requestId: 'excerpt-reply' }
+    const reply = await service.handle('sendMessage', input) as Message
+    await idle(service, room, 0)
+    expect((await detail(service, room)).messages.find(message => message.id === reply.id)).toMatchObject({ content: input.content, replyExcerpt: input.replyExcerpt, replyToMessageId: source.id })
+    expect(engine.decisions.at(-1)?.messages.find(message => message.id === reply.id)?.content).toBe('请解释\n\n> 第二段。\n> 第三段。')
+    expect((await service.handle('sendMessage', input) as Message).id).toBe(reply.id)
+    await expect(service.handle('sendMessage', { ...input, replyExcerpt: '第一段。' })).rejects.toThrow('不同请求')
+    await expect(service.handle('sendMessage', { ...input, requestId: 'missing-source', replyToMessageId: undefined })).rejects.toThrow()
+    await expect(service.handle('sendMessage', { ...input, requestId: 'wrong-source', replyToMessageId: 'other-message' })).rejects.toThrow('不属于当前会话')
+  })
+
   it.each(['bobo', 'researcher'])('allows %s chat decisions and repeat feedback without granting execution tools', async agentId => {
     const { service, engine } = await fixture(); await configure(service, [agentId])
     engine.decisionHandler = async context => {

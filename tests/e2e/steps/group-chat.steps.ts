@@ -1,4 +1,5 @@
 /*
+ * [OUTPUT]: 选文引用先写入可取消的回复草稿，手动发送后显示同一引用样式。
  * [OUTPUT]: 原生鼠标选区可展开快捷发送；用原 IPC 核对消息来源与草稿。
  * [OUTPUT]: 单聊标题与消息头像打开同一员工资料，群聊拼图展开成员后查看个人资料。
  * [OUTPUT]: 草稿往返后以真实全选/Backspace清空原子编辑器，原点名清空断言保留并核空正文/引用已移除；不以fill返回替代用户编辑结果。
@@ -689,10 +690,12 @@ Then('选中片段可直接发送精简要求且保留输入草稿', async ({ ru
   await expect(toolbar).toHaveCount(0)
   const messages = () => page.evaluate(async id => (await window.boai.request('getConversation', { id })).messages
     .filter(message => message.senderType === 'user' && message.replyToMessageId === 'history-continuation')
-    .map(message => message.content), groupDesign.fixture!.group.id)
-  await expect.poll(messages).toEqual(['请精简这段话，保留关键信息。\n\n> 实际使用截图'])
+    .map(({ content, replyExcerpt }) => ({ content, replyExcerpt })), groupDesign.fixture!.group.id)
+  await expect.poll(messages).toEqual([{ content: '请精简这段话，保留关键信息。', replyExcerpt: '实际使用截图' }])
   await expect(draft).toHaveText('还在编辑的草稿')
-  await expect(page.locator('.message-row.user blockquote').last()).toHaveText('实际使用截图')
+  const row = page.locator('.message-row.user').filter({ hasText: '请精简这段话，保留关键信息。' })
+  await expect(row.locator('.quoted-message span')).toHaveText('实际使用截图')
+  await expect(row.locator('.message-bubble')).toHaveText('请精简这段话，保留关键信息。')
   await page.screenshot({ path: test.info().outputPath('sent-selection.png'), animations: 'disabled' })
 })
 
@@ -703,5 +706,36 @@ Then('在选文工具条输入自定义要求后回车只发送该片段', async
   await custom.getByRole('textbox', { name: '说明改动' }).press('Enter')
   await expect.poll(() => page.evaluate(async id => (await window.boai.request('getConversation', { id })).messages
     .filter(message => message.senderType === 'user' && message.replyToMessageId === 'history-continuation')
-    .map(message => message.content), groupDesign.fixture!.group.id)).toEqual(['用一句话概括\n\n> 实际使用截图'])
+    .map(({ content, replyExcerpt }) => ({ content, replyExcerpt })), groupDesign.fixture!.group.id)).toEqual([{ content: '用一句话概括', replyExcerpt: '实际使用截图' }])
+})
+
+Then('选文引用保留草稿并在手动发送后显示一条回复', async ({ runtime, groupDesign }) => {
+  const page = runtime.page
+  const draft = page.getByRole('textbox', { name: '消息内容', exact: true })
+  const body = '我想问这一段'
+  const sent = () => page.evaluate(async id => (await window.boai.request('getConversation', { id })).messages
+    .filter(message => message.senderType === 'user' && message.replyToMessageId === 'history-continuation')
+    .map(({ content, replyExcerpt }) => ({ content, replyExcerpt })), groupDesign.fixture!.group.id)
+  const quoteSelection = async () => {
+    const toolbar = await selectChatExcerpt(page)
+    await toolbar.getByRole('button', { name: '引用', exact: true }).click()
+    await expect(toolbar).toHaveCount(0)
+    await expect(page.locator('.reply-preview span')).toHaveText('回复 写手：实际使用截图')
+    await expect(draft).toBeFocused()
+    await expect(draft).toHaveText(body)
+    expect(await sent()).toEqual([])
+  }
+
+  await draft.fill(body)
+  await quoteSelection()
+  await page.getByRole('button', { name: '取消引用', exact: true }).click()
+  await expect(page.locator('.reply-preview')).toHaveCount(0)
+  await expect(draft).toHaveText(body)
+  await quoteSelection()
+  await draft.press('Enter')
+  await expect.poll(sent).toEqual([{ content: body, replyExcerpt: '实际使用截图' }])
+  const row = page.locator('.message-row.user').filter({ hasText: body })
+  await expect(row.locator('.message-card .quoted-message')).toHaveText('回复 写手：实际使用截图')
+  await expect(row.locator('.message-bubble')).toHaveText(body)
+  await expect(page.locator('.reply-preview')).toHaveCount(0)
 })

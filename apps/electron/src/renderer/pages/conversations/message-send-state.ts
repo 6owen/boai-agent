@@ -1,4 +1,5 @@
 /*
+ * [OUTPUT]: 重启核对消息时按原请求恢复选文和回复目标。
  * [OUTPUT]: 未决消息持久保留项目版本及明确目录；重启仍只核对原请求，不改用新的默认目录。
  * [OUTPUT]: 冻结和恢复employee-task消息类型，未知回执不自动重发。
  * [OUTPUT]: 补充目标随未决请求持久冻结，重启只核对原回执。
@@ -24,7 +25,7 @@ const identity = (value: unknown): value is string => typeof value === 'string' 
 const invalid = () => new Error('未决消息记录不完整或版本不支持，请保留本地存储并核对原请求。')
 
 export function draftFingerprint(draft: ChatDraft) {
-  return JSON.stringify({ channelReference: draft.channelReference, materialEdit: draft.materialEdit, browserReference: draft.browserReference ? {instanceId:draft.browserReference.instanceId,pageVersion:draft.browserReference.pageVersion}:undefined, text: draft.text, mentionIds: draft.mentionIds, mentions: draft.mentions, replyId: draft.replyId, questionReply: draft.questionReply, artifactRevision: draft.artifactRevision, materials: draft.materials?.map(item => [item.material?.id, item.material?.revision]) })
+  return JSON.stringify({ channelReference: draft.channelReference, materialEdit: draft.materialEdit, browserReference: draft.browserReference ? {instanceId:draft.browserReference.instanceId,pageVersion:draft.browserReference.pageVersion}:undefined, text: draft.text, mentionIds: draft.mentionIds, mentions: draft.mentions, replyId: draft.replyId, replyExcerpt: draft.replyExcerpt, questionReply: draft.questionReply, artifactRevision: draft.artifactRevision, materials: draft.materials?.map(item => [item.material?.id, item.material?.revision]) })
 }
 
 function messageInput(value: unknown): Submission['input'] {
@@ -67,6 +68,10 @@ function messageInput(value: unknown): Submission['input'] {
   }
   if (!input.content.trim() && !input.materialSelections?.length) throw invalid()
   if (value.replyToMessageId !== undefined) { if (!identity(value.replyToMessageId)) throw invalid(); input.replyToMessageId = value.replyToMessageId }
+  if (value.replyExcerpt !== undefined) {
+    if (!input.replyToMessageId || typeof value.replyExcerpt !== 'string' || !value.replyExcerpt.trim() || value.replyExcerpt.length + input.content.length > 100_000) throw invalid()
+    input.replyExcerpt = value.replyExcerpt
+  }
   if (input.steer && (input.composerReferences?.length || input.channelReference || input.materialReference || input.browserReference || input.materialSelections?.length || input.replyToMessageId || value.stopPrevious)) throw invalid()
   if (value.stopPrevious !== undefined) { if (typeof value.stopPrevious !== 'boolean') throw invalid(); input.stopPrevious = value.stopPrevious }
   return input
@@ -94,9 +99,9 @@ export function restorePendingMessageDrafts(value: unknown): Map<string, ChatDra
       if (!identity(id) || !object(item) || !identity(item.requestId) || item.schemaVersion !== 2 || !['message', 'external', 'employee-task'].includes(String(item.kind))) throw invalid()
       kind = item.kind === 'external' || item.kind === 'employee-task' ? item.kind : undefined
       input = messageInput(item.input)
-      if (kind === 'external' && (input.steer || !input.content.trim() || input.mentionIds.length || input.materialSelections?.length || input.replyToMessageId || input.stopPrevious || input.materialReference || input.channelReference || input.composerReferences?.length)) throw invalid()
+      if (kind === 'external' && (input.steer || !input.content.trim() || input.mentionIds.length || input.materialSelections?.length || input.stopPrevious || input.materialReference || input.channelReference || input.composerReferences?.length)) throw invalid()
     }
-    const draft: ChatDraft = { text: input.content, mentionIds: [...input.mentionIds], ...(input.channelReference ? { channelReference: input.channelReference } : {}), ...(input.replyToMessageId ? { replyId: input.replyToMessageId } : {}) }
+    const draft: ChatDraft = { text: input.content, mentionIds: [...input.mentionIds], ...(input.channelReference ? { channelReference: input.channelReference } : {}), ...(input.replyToMessageId ? { replyId: input.replyToMessageId, replyExcerpt: input.replyExcerpt } : {}) }
     draft.submission = { ...(kind ? { kind } : {}), requestId: item.requestId as string, status: 'unknown', fingerprint: draftFingerprint(draft), input }
     drafts.set(id, draft)
   }
