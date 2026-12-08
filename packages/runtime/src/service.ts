@@ -610,7 +610,7 @@ export class AppService {
       target: async (tx, agent, conversation) => {
         const backend = agent.executionBackend
         if (!isNativeBackend(backend)) throw new Error('首版交接投递仅支持已验证的原生执行能力；API历史仍保留')
-        const profile = this.profiles.get(backend.profileId)
+        const profile = this.profiles.active(backend.profileId)
         const runtime = backend.kind === 'codex-local' ? await resolveCodexRuntime(agent, profile, this.connections.get(agent.connectionId))
           : backend.kind === 'claude-local' ? resolveClaudeRuntime(agent, profile, this.connections.get(agent.connectionId))
             : resolvePluginRuntime(agent, profile, this.connections.get(agent.connectionId))
@@ -1710,7 +1710,7 @@ export class AppService {
     if (method === 'restartLocalAgent') {
       const { id: profileId, expectedRevision } = z.object({ id, expectedRevision: z.number().int().positive() }).strict().parse(input)
       const profile = await this.serialize(async () => {
-        const selected = this.profiles.get(profileId)
+        const selected = this.profiles.active(profileId)
         if (selected.revision !== expectedRevision) fail('配置已变化，请返回后重新打开')
         this.assertAgentUpdateIdle(profileId)
         for (const agent of this.agentUpdateEmployees(profileId)) await Promise.all([
@@ -1739,7 +1739,7 @@ export class AppService {
     }
     if (method === 'listLaunchProfileModels' || method === 'getLaunchProfileModelCatalog') {
       const { id: profileId, includeHidden } = z.object({ id, includeHidden: z.boolean().optional() }).strict().parse(input)
-      const profile = await this.serialize(async () => this.profiles.get(profileId))
+      const profile = await this.serialize(async () => this.profiles.active(profileId))
       if (!profile.verified) fail('请先测试当前连接')
       const models = await this.readAgentModels(profile)
       return this.serialize(async () => {
@@ -1754,7 +1754,7 @@ export class AppService {
       const controller=new AbortController(),directory=join(this.dataPath,'external-probes',`draft-${randomUUID()}`)
       this.externalTests.add(controller)
       try {
-        const profile=await this.serialize(async()=>{const prepared=await this.profiles.prepare(profileSchema.parse(input));this.profiles.forgetDraftVerification(prepared);if(prepared.id)this.externalProfileTests.set(controller,prepared.id);return prepared})
+        const profile=await this.serialize(async()=>{const prepared=await this.profiles.prepare(profileSchema.parse(input));if(prepared.disabled)fail('本机 Agent 已停用，请在服务商中启用');this.profiles.forgetDraftVerification(prepared);if(prepared.id)this.externalProfileTests.set(controller,prepared.id);return prepared})
         const result=profile.protocol==='runtime-plugin'
           ? await runPlugin(this.runtimePlugins,profile,{cwd:directory,privateHome:join(directory,'home')},controller.signal)
           : profile.protocol==='codex-app-server'
@@ -1771,7 +1771,7 @@ export class AppService {
       const controller=new AbortController();this.externalTests.add(controller)
       let tested:{id:string;revision:number}|undefined
       try {
-        const profile=await this.serialize(async()=>{const value=this.profiles.get(lookupSchema.parse(input).id);this.externalProfileTests.set(controller,value.id);return value})
+        const profile=await this.serialize(async()=>{const value=this.profiles.active(lookupSchema.parse(input).id);this.externalProfileTests.set(controller,value.id);return value})
         tested=profile
         const probeDirectory=join(this.dataPath,'external-probes',profile.id)
         const result=profile.protocol==='runtime-plugin'
@@ -1839,6 +1839,17 @@ export class AppService {
         case 'getRuntimeVersions': z.undefined().parse(input); return runtimeVersions(this.profiles, this.runtimePlugins, this.employees.values())
         case 'setRuntimePluginEnabled': { const value=z.object({id,enabled:z.boolean(),expectedRevision:z.number().int().nonnegative()}).strict().parse(input);return this.runtimePlugins.setEnabled(value.id,value.enabled,value.expectedRevision) }
         case 'uninstallRuntimePlugin': { const value=z.object({id,expectedRevision:z.number().int().nonnegative()}).strict().parse(input);return this.runtimePlugins.uninstall(value.id,value.expectedRevision) }
+        case 'getDisabledLocalAgentCandidates': z.undefined().parse(input); return this.localSettings.disabledCandidates()
+        case 'setLocalAgentEnabled': {
+          const target = z.union([
+            z.object({ profileId: id, expectedRevision: z.number().int().positive(), enabled: z.boolean() }).strict(),
+            z.object({ candidateId: z.string().regex(/^[a-f0-9]{64}$/), enabled: z.boolean() }).strict(),
+          ]).parse(input)
+          if ('profileId' in target) await this.profiles.setEnabled(target.profileId, target.expectedRevision, target.enabled)
+          else await this.localSettings.setCandidateEnabled(target.candidateId, target.enabled)
+          this.changed()
+          return
+        }
         case 'listLaunchProfiles': z.undefined().parse(input); return this.profiles.list()
         case 'getLaunchProfileStatus': return this.profiles.status(lookupSchema.parse(input).id)
         case 'deleteLaunchProfile': return this.deleteLaunchProfile(lookupSchema.parse(input).id)
@@ -1855,7 +1866,7 @@ export class AppService {
           this.dataSources.validateBindings(value.sourceIds ?? previous?.sourceIds ?? [], backend.kind)
           value.webSearch = this.webSearch.normalizePreference(value.webSearch, previous)
           if (backend.kind !== 'mastra-model') {
-            const profile = this.profiles.get(backend.profileId)
+            const profile = this.profiles.active(backend.profileId)
             if (backendProtocol(backend.kind) !== (profile.protocol ?? 'acp')) fail('员工运行方式与本机连接协议不一致')
             if (backend.kind === 'codex-local' && !profile.verified) fail('请先测试本机 Codex 连接，再创建员工')
             if (value.id && [...this.conversations.values()].some(c => c.kind === 'group' && c.agentIds.includes(value.id!) && backend.kind === 'acp-local')) fail('此运行方式尚不支持该群，请先将员工移出群聊')
@@ -2441,7 +2452,7 @@ export class AppService {
         const agent = await this.employees.reconcile(run.agentId), conversation = this.getConversation(run.conversationId)
         const profile = await this.agentProfiles.get(agent.id)
         if (!agent.active || profile.revision !== run.profileRevision || !conversation.agentIds.includes(agent.id) || conversation.channel || conversation.list?.hidden || this.clearingConversations.has(conversation.id)) fail('员工行为来源已失效')
-        const backend = agent.executionBackend, runtimeProfile = isNativeBackend(backend) ? this.profiles.get(backend.profileId) : undefined
+        const backend = agent.executionBackend, runtimeProfile = isNativeBackend(backend) ? this.profiles.active(backend.profileId) : undefined
         const connection = runtimeProfile && (!agent.connectionId && backend?.kind !== 'claude-local' || runtimeProfile.useExistingLogin) ? undefined : this.getConnection(agent.connectionId || (isCoreAgent(agent) ? [...this.connections.values()].find(item => item.defaultModel)?.id ?? '' : ''))
         if (backend?.kind === 'codex-local') await resolveCodexRuntime(agent, runtimeProfile, connection)
         if (backend?.kind === 'claude-local') resolveClaudeRuntime(agent, runtimeProfile, connection)
@@ -4120,7 +4131,7 @@ export class AppService {
     if(conversation.kind!=='direct'||agent.executionBackend?.kind!=='acp-local'||!agent.active)fail('请选择已启用的外部员工单聊')
     if([...this.runs.values()].some(r=>r.conversationId===conversation.id&&(!terminal.has(r.status)||this.externalRuns.has(r.id))))fail('本会话已有任务，请先停止或等待完成')
     if(this.externalTasks.size>=2)fail('同时最多运行两个外部任务')
-    const profile=this.profiles.get((agent.executionBackend as {profileId:string}).profileId)
+    const profile=this.profiles.active((agent.executionBackend as {profileId:string}).profileId)
     const verified=profile.verified??fail('请先在设置中测试外部启动项')
     const message=this.nextMessage(conversation.id,{senderType:'user',senderId:'user',senderName:(await this.userProfile.get()).displayName,content:input.content,status:'completed'})
     const run=this.newRun(conversation,agent.id,message.id);run.responseKind='task';run.status='running';run.backend={program:{name:verified.name,version:verified.version,executableHash:profile.executableHash},kind:'acp-local',profileId:profile.id,profileRevision:profile.revision,externalInvocations:1,sessionPolicy:'fresh',toolControl:'external'}
@@ -4721,7 +4732,7 @@ export class AppService {
     if(agent.executionBackend?.kind==='acp-local')fail('UNSUPPORTED：外部任务后端不支持聊天、决策或记忆阶段')
     if (!agent.active || !conversation.agentIds.includes(agent.id)) fail('员工已停用或移出会话')
     const backend = agent.executionBackend
-    const runtimeProfile = isNativeBackend(backend) ? this.profiles.get(backend.profileId) : undefined
+    const runtimeProfile = isNativeBackend(backend) ? this.profiles.active(backend.profileId) : undefined
     signal.throwIfAborted()
     const forgotten = await this.memory.forgottenMessageIds(agent.id)
     const materialContext = await this.materialMessages(conversation, turn.triggerMessageId, agent.id, throughSequence)

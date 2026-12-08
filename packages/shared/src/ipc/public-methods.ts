@@ -125,6 +125,8 @@ const methods = {
   deleteAutomationOccurrence: true,
   deleteConnection: true,
   deleteConversation: true,
+  setLocalAgentEnabled: true,
+  getDisabledLocalAgentCandidates: true,
   deleteLaunchProfile: true,
   deleteMemory: true,
   discardMaterial: true,

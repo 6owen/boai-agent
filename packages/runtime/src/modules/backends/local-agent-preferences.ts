@@ -15,6 +15,17 @@ const defaults: Cache = { promptCacheTtl: 'default', compactBeforeExpiry: true }
 
 export class LocalAgentSettings {
   constructor(private readonly store: ProductStore) {}
+  async disabledCandidates(): Promise<string[]> {
+    return await this.store.get<string[]>(collection, 'disabled-candidates') ?? []
+  }
+  async setCandidateEnabled(id: string, enabled: boolean) {
+    await this.store.transaction(async tx => {
+      const disabled = new Set(await tx.get<string[]>(collection, 'disabled-candidates'))
+      if (enabled) disabled.delete(id)
+      else disabled.add(id)
+      await tx.put({ collection, id: 'disabled-candidates', value: [...disabled] })
+    })
+  }
   async cache(): Promise<Cache> { return await this.store.get<Cache>(collection, cacheId) ?? defaults }
   async get(key: string): Promise<LocalAgentPreferences> {
     const [cache, hiddenModels] = await Promise.all([this.cache(), this.store.get<string[]>(collection, 'models:' + key)])

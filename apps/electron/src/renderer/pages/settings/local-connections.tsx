@@ -22,7 +22,7 @@ type Operation = Pick<ReturnType<typeof useMutation>, 'busy' | 'run'>
 export type AgentSelection = { draft: LocalAgentDraft; manual?: boolean; source?: DetectedLocalAgent }
 
 export function profileSelection(profile: LaunchProfile): AgentSelection {
-  const { revision, executableHash: _, verified: _verified, observedProgram: _observed, hostAccessAcknowledged: _ack, ...fields } = profile
+  const { revision, executableHash: _, verified: _verified, observedProgram: _observed, disabled: _disabled, hostAccessAcknowledged: _ack, ...fields } = profile
   return { draft: { ...fields, expectedRevision: revision } }
 }
 
@@ -34,7 +34,7 @@ function CandidateRows({ result, profiles, api, onChoose, busy, run }: {
   const items = result.agents ?? []
   return <>
     {items.length ? <Card className="soft-divide-y gap-0 p-0">{items.map(item =>
-      <button type="button" key={item.candidateId} className="local-agent-row" disabled={busy || item.availability !== 'available'}
+      <button type="button" key={item.candidateId} className="local-agent-candidate" disabled={busy || item.availability !== 'available'}
         aria-label={item.name + ' 配置'} onClick={() => void run(async () => {
           const profile = profiles.find(value => matchesCandidate(value, item))
           const selected = profile ? profileSelection(profile) : { draft: await api.request('prepareDetectedLocalAgent', { candidateId: item.candidateId }) }

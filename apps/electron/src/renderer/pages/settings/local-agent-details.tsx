@@ -41,7 +41,8 @@ export function LocalAgentDetails({ api, profile, found, employees, update, busy
   }, [api, profile])
   const members = employees.filter(({ executionBackend }) => executionBackend && 'profileId' in executionBackend && executionBackend.profileId === profile?.id)
   const version = update?.currentVersion ?? profile?.observedProgram?.version ?? profile?.verified?.version ?? probe?.version ?? found?.source.version
-  const programState = found ? '在这台电脑上可用' : status && { available: '程序可用', changed: '程序已变化', unavailable: '程序不可用' }[status.status]
+  const disabled = !!(profile?.disabled || found?.source.disabled)
+  const programState = disabled ? '已停用' : found ? '在这台电脑上可用' : status && { available: '程序可用', changed: '程序已变化', unavailable: '程序不可用' }[status.status]
   return <section aria-label="本机 Agent 详情" className="@container flex min-h-0 min-w-0 flex-1 flex-col">
     <header className="chat-header static px-6 @max-[480px]:px-4">
       <Breadcrumb aria-label="本机 Agent 导航" className="pointer-events-auto min-w-0">
@@ -66,33 +67,33 @@ export function LocalAgentDetails({ api, profile, found, employees, update, busy
         <SettingsSection title="登录"><SettingsCard>
           <SettingsRow><div><span>{program.useExistingLogin ? '使用本机已有配置' : '使用独立配置'}</span>
             {login && <small className="block text-muted-foreground">{login.command}</small>}</div>
-            {login && <Button size="sm" variant="secondary" disabled={operation.busy || busy || (!!profile && status?.status !== 'available')}
+            {login && <Button size="sm" variant="secondary" disabled={disabled || operation.busy || busy || (!!profile && status?.status !== 'available')}
               onClick={() => void operation.run(async () => {
                 await api.request('openLocalAgentLogin', profile ? { id: profile.id, expectedRevision: profile.revision } : { candidateId: found!.source.candidateId })
                 toast.success('已打开登录终端')
               })}>重新连接</Button>}</SettingsRow>
           {program.codexHome && <SettingsRow><span>配置目录</span><code className="local-agent-value">{program.codexHome}</code></SettingsRow>}
         </SettingsCard></SettingsSection>
-        <SettingsSection title="运行时" actions={<Button variant="secondary" size="sm" aria-label={profile ? '编辑 Agent 配置' : '添加配置'} disabled={busy} onClick={onEdit}><Pencil />{profile ? '编辑配置' : '添加配置'}</Button>}>
+        <SettingsSection title="运行时" actions={<Button variant="secondary" size="sm" aria-label={profile ? '编辑 Agent 配置' : '添加配置'} disabled={disabled || busy} onClick={onEdit}><Pencil />{profile ? '编辑配置' : '添加配置'}</Button>}>
           <SettingsCard>
             <SettingsRow><span>启动程序</span><code className="local-agent-value">{program.executable}</code></SettingsRow>
             {program.args.length > 0 && <SettingsRow><span>启动参数</span><code className="local-agent-value">{program.args.map(arg => JSON.stringify(arg)).join(' ')}</code></SettingsRow>}
-            <SettingsRow><span>版本</span><div className="appearance-row-controls"><small>{version || '尚未记录'}{release ? ' · 最新版本 ' + release : update?.latestVersion && ' → ' + update.latestVersion}</small>{provider && <Button size="sm" variant="secondary" disabled={operation.busy} onClick={() => void operation.run(async () => setRelease(await api.request('getLocalAgentRelease', { provider })))}>检查更新</Button>}{update && <AgentUpdateButton item={update} />}</div></SettingsRow>
-            <SettingsRow><span>连接测试</span><Button size="sm" variant="secondary" disabled={busy || operation.busy} onClick={profile ? onTest : () => void operation.run(async () => {
+            <SettingsRow><span>版本</span><div className="appearance-row-controls"><small>{version || '尚未记录'}{release ? ' · 最新版本 ' + release : update?.latestVersion && ' → ' + update.latestVersion}</small>{provider && <Button size="sm" variant="secondary" disabled={operation.busy} onClick={() => void operation.run(async () => setRelease(await api.request('getLocalAgentRelease', { provider })))}>检查更新</Button>}{!disabled && update && <AgentUpdateButton item={update} />}</div></SettingsRow>
+            <SettingsRow><span>连接测试</span><Button size="sm" variant="secondary" disabled={disabled || busy || operation.busy} onClick={profile ? onTest : () => void operation.run(async () => {
               const verified = await api.request('testLaunchProfileDraft', { ...found!.draft, hostAccessAcknowledged: true })
               setProbe(verified); toast.success(`程序已核对 · ${verified.name} ${verified.version}`)
             })}>测试连接</Button></SettingsRow>
-            {found && provider && <SettingsRow><span>按需启动的运行时</span><Button size="sm" variant="secondary" disabled={operation.busy || busy} onClick={() => void operation.run(async () => {
+            {found && provider && <SettingsRow><span>按需启动的运行时</span><Button size="sm" variant="secondary" disabled={disabled || operation.busy || busy} onClick={() => void operation.run(async () => {
               await api.request('restartLocalAgent', { candidateId: found.source.candidateId }); toast.success('新的运行时已通过连接测试')
             })}>重启</Button></SettingsRow>}
-            {profile && <SettingsRow><span>重启运行时</span><Button variant="secondary" size="sm" disabled={operation.busy || busy} onClick={() => void operation.run(async () => {
+            {profile && <SettingsRow><span>重启运行时</span><Button variant="secondary" size="sm" disabled={disabled || operation.busy || busy} onClick={() => void operation.run(async () => {
               await api.request('restartLocalAgent', { id: profile.id, expectedRevision: profile.revision })
               onReload(); toast.success('运行时已重新启动并通过连接测试')
             })}>重启</Button></SettingsRow>}
             {update?.blocked && <SettingsRow><span>更新说明</span><small>{update.blocked}</small></SettingsRow>}
           </SettingsCard>
         </SettingsSection>
-        <LocalAgentOptions api={api} profile={profile} program={program} candidateId={found?.source.candidateId} />
+        {!disabled && <LocalAgentOptions api={api} profile={profile} program={program} candidateId={found?.source.candidateId} />}
         {profile && <div className="mt-8"><Popconfirm open={confirmDelete} onOpenChange={setConfirmDelete} destructive pending={busy}
           trigger={<Button variant="outline" size="sm" disabled={busy}>删除连接</Button>}
           title={`删除「${profile.name}」的启动配置？`} confirmLabel="确认删除"

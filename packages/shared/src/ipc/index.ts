@@ -367,6 +367,8 @@ export interface Methods extends EmployeeTaskMethods, MessageQueueMethods, Conte
   listLaunchProfiles: { input: undefined; output: LaunchProfile[] }
   getLaunchProfileStatus: { input: { id: string }; output: LaunchProfileStatus }
   saveLaunchProfile: { input: LaunchProfileInput; output: LaunchProfile }
+  setLocalAgentEnabled: { input: ({ profileId: string; expectedRevision: number } | { candidateId: string }) & { enabled: boolean }; output: void }
+  getDisabledLocalAgentCandidates: { input: undefined; output: string[] }
   deleteLaunchProfile: { input: { id: string }; output: void }
   testLaunchProfile: { input: { id: string }; output: LaunchProfile }
   testLaunchProfileDraft: { input: LaunchProfileInput; output: NonNullable<LaunchProfile['verified']> }
@@ -400,7 +402,7 @@ export interface Methods extends EmployeeTaskMethods, MessageQueueMethods, Conte
   testLocalConnection: { input: { configId: string; model?: string }; output: { text: string } }
   importLocalAgent: { input: { configId: string; hostAccessAcknowledged: true }; output: LaunchProfile }
   prepareLocalAgent: { input: { configId: string; protocol?: 'acp' | 'codex-app-server' }; output: Omit<LaunchProfileInput, 'hostAccessAcknowledged'> }
-  prepareDetectedLocalAgent: { input: { candidateId: string; global?: boolean }; output: Omit<LaunchProfileInput, 'hostAccessAcknowledged'> }
+  prepareDetectedLocalAgent: { input: { candidateId: string; global?: boolean; viewOnly?: true }; output: Omit<LaunchProfileInput, 'hostAccessAcknowledged'> }
   saveConnection: { input: ConnectionInput; output: Connection }
   getConnectionApiKey: { input: { id: string }; output: string }
   deleteConnection: { input: { id: string }; output: void }

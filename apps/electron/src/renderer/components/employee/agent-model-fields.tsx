@@ -53,7 +53,7 @@ export function AgentModelFields({ api, value, connections, profiles, onChange, 
         const candidate = discovery?.candidates.find(item => 'candidate:' + item.candidateId === id)
         if (candidate && discovery) { discovery.select(candidate); return }
         const selected = profiles.find(item => item.id === id)
-        if (!selected || (!allowTaskOnly && (selected.protocol ?? 'acp') === 'acp')) return
+        if (!selected || selected.disabled || (!allowTaskOnly && (selected.protocol ?? 'acp') === 'acp')) return
         if (selected.verified) onChange(selectAgentProfile(value, selected))
         else discovery?.select(selected)
       }} options={[
@@ -65,7 +65,8 @@ export function AgentModelFields({ api, value, connections, profiles, onChange, 
           let status = taskOnly ? ' · 仅显式任务' : ''
           if (!item.verified) status = discovery ? ' · 待验证' : ' · 请先测试'
           if (restricted) status = ' · 不适用于当前员工'
-          return { value: item.id, label: item.name + status, disabled: restricted || (!item.verified && !discovery) }
+          if (item.disabled) status = ' · 已停用'
+          return { value: item.id, label: item.name + status, disabled: !!item.disabled || restricted || (!item.verified && !discovery) }
         }),
         ...(discovery?.candidates ?? []).map(item => ({ value: 'candidate:' + item.candidateId, label: item.name + (item.protocol === 'acp' ? ' · 仅显式任务' : ''), disabled: !allowTaskOnly && item.protocol === 'acp' })),
       ]} />

@@ -57,6 +57,7 @@ export function localAgentProtocol(command: string): LaunchProfile['protocol'] {
 }
 
 export interface DetectedLocalAgent {
+  disabled?: true
   version?: string
   candidateId: string
   name: string

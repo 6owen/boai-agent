@@ -528,6 +528,11 @@ async function handleBrowserHostRequest(child: RuntimeHandle, method: keyof Brow
   }
 }
 
+async function assertCandidateEnabled(candidateId: string) {
+  const disabled = await requestRuntime('getDisabledLocalAgentCandidates') as string[]
+  if (disabled.includes(candidateId)) throw new Error('本机 Agent 已停用，请在服务商中启用')
+}
+
 async function requestRuntime(method: string, input?: unknown, waitForCompletion = false) {
   await startRuntime()
   return requestCurrentRuntime(runtime!, method, input, waitForCompletion)
@@ -731,6 +736,7 @@ function registerIpc() {
         z.object({ candidateId: z.string().regex(/^[a-f0-9]{64}$/) }).strict(),
       ]).parse(input)
       if ('candidateId' in selected) {
+        await assertCandidateEnabled(selected.candidateId)
         const draft = globalAgentDiscovery.detectedProfile(selected.candidateId)
         if (draft.runtimePlugin) {
           const catalog = await requestRuntime('listRuntimePlugins') as Methods['listRuntimePlugins']['output']
@@ -744,6 +750,7 @@ function registerIpc() {
     }
     if (method === 'getDetectedAgentModels' || method === 'restartLocalAgent' && input && typeof input === 'object' && 'candidateId' in input) {
       const { candidateId } = z.object({ candidateId: z.string().regex(/^[a-f0-9]{64}$/) }).strict().parse(input)
+      await assertCandidateEnabled(candidateId)
       const draft = globalAgentDiscovery.detectedProfile(candidateId)
       const models = await requestRuntime('__detectedAgentModels', { ...draft, hostAccessAcknowledged: true })
       return method === 'getDetectedAgentModels' ? models : undefined
@@ -753,7 +760,8 @@ function registerIpc() {
       const catalog = await requestRuntime('listRuntimePlugins') as Methods['listRuntimePlugins']['output']
       globalAgentDiscovery.setRuntimePlugins(catalog.plugins)
       const { agents, skippedFiles, truncated } = globalAgentDiscovery.scan({ agentsOnly: true })
-      return { agents, skippedFiles, truncated, logins: [] }
+      const disabled = new Set(await requestRuntime('getDisabledLocalAgentCandidates') as string[])
+      return { agents: (agents ?? []).map(agent => disabled.has(agent.candidateId) ? { ...agent, disabled: true } : agent), skippedFiles, truncated, logins: [] }
     }
     if (method === 'scanLocalConnections') {
       const options = z.object({ chooseDirectory: z.boolean().optional() }).strict().parse(input)
@@ -776,7 +784,8 @@ function registerIpc() {
       }
     }
     if (method === 'prepareDetectedLocalAgent') {
-      const selected = z.object({ candidateId: z.string().regex(/^[a-f0-9]{64}$/), global: z.boolean().optional() }).strict().parse(input)
+      const selected = z.object({ candidateId: z.string().regex(/^[a-f0-9]{64}$/), global: z.boolean().optional(), viewOnly: z.literal(true).optional() }).strict().parse(input)
+      if (!selected.viewOnly) await assertCandidateEnabled(selected.candidateId)
       const { hostAccessAcknowledged: _, ...draft } = (selected.global ? globalAgentDiscovery : localConfigs).detectedProfile(selected.candidateId)
       return draft
     }

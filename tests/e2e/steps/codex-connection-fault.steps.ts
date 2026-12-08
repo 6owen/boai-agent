@@ -30,6 +30,7 @@ Then('连接停用现有登录后拒绝执行且重新验证不重放原消息',
   }
   const editor = async () => {
     await runtime.page.getByRole('region', { name: '本机 Agent', exact: true }).getByRole('button', { name: `管理 ${original.name}`, exact: true }).click()
+    await runtime.page.getByRole('menuitem', { name: '编辑', exact: true }).click()
     await runtime.page.getByRole('button', { name: '编辑 Agent 配置', exact: true }).click()
     const dialog = runtime.page.getByRole('dialog', { name: '配置本机 Agent', exact: true })
     await dialog.getByRole('button', { name: '高级设置', exact: true }).click()
@@ -111,6 +112,7 @@ Then('已验证连接遇到{string}后保留原失败且恢复程序不自动重
   }
   await settings()
   await runtime.page.getByRole('region', { name: '本机 Agent', exact: true }).getByRole('button', { name: '管理 本机 Codex', exact: true }).click()
+  await runtime.page.getByRole('menuitem', { name: '编辑', exact: true }).click()
   await runtime.page.getByRole('button', { name: '编辑 Agent 配置', exact: true }).click()
   const dialog = runtime.page.getByRole('dialog', { name: '配置本机 Agent', exact: true })
   await dialog.getByRole('button', { name: '高级设置', exact: true }).click()
@@ -132,6 +134,7 @@ Then('已验证连接遇到{string}后保留原失败且恢复程序不自动重
   expect((await profiles())[0]).toEqual(profile)
   const testConnection = async () => {
     await runtime.page.getByRole('region', { name: '本机 Agent', exact: true }).getByRole('button', { name: `管理 ${profile.name}`, exact: true }).click()
+    await runtime.page.getByRole('menuitem', { name: '编辑', exact: true }).click()
     await runtime.page.getByRole('button', { name: '测试连接', exact: true }).click()
   }
   await testConnection()

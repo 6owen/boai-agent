@@ -46,7 +46,7 @@ Then('打开本次 PR 的目标并保存一张截图', async ({ runtime }) => {
       if (['.message-row:has([data-slot="message-steps-toggle"])', '[data-slot="message-trace-dialog"]'].includes(target.visible)) await seedClaudeChatPreview(store, setup.direct.id)
     },
   })
-  if (target.visible === 'nav[aria-label="本机 Agent 导航"]' || target.visible === 'role=button[name="管理 示例 Agent"]') {
+  if (target.visible === 'nav[aria-label="本机 Agent 导航"]' || target.visible === 'role=button[name="管理 示例 Agent"]' || target.clicks.includes('role=button[name="管理 示例 Agent"]')) {
     await runtime.page.evaluate(({ executable, fixture }) => window.boai.request('saveLaunchProfile', {
       name: '示例 Agent', executable, args: [fixture], protocol: 'acp', useExistingLogin: false, hostAccessAcknowledged: true,
     }), { executable: process.execPath, fixture: resolve('tests/fixtures/acp-agent.mjs') })

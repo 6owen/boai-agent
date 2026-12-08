@@ -38,7 +38,7 @@ export function ComposerModelMenu({ api, agent, snapshot, locked, runs, onSave, 
   const connection = snapshot.connections.find(item => item.id === committed.connectionId)
   const profile = profiles.find(item => item.id === profileId)
   const nativeInfo = runs?.filter(run => run.agentId === committed.id && sameBackendBinding(run.backend, backend) && run.backend?.profileRevision === profile?.revision && run.bootstrap?.configVersion === committed.configVersion).sort((a, b) => b.createdAt.localeCompare(a.createdAt)).find(run => run.backend?.nativeInfo)?.backend?.nativeInfo
-  const localCatalog = !!native && !committed.connectionId && !!profile?.verified
+  const localCatalog = !!native && !committed.connectionId && !profile?.disabled && !!profile?.verified
   const source = JSON.stringify([agent.id, backend, connection, profile?.revision, profile?.verified?.checkedAt])
   useEffect(() => {
     if (!open || !native) return
@@ -71,7 +71,7 @@ export function ComposerModelMenu({ api, agent, snapshot, locked, runs, onSave, 
   const canRefresh = connection?.gateway || localCatalog ? true : (!native || backend?.kind === 'claude-local') && connection?.provider === 'openai-compatible'
   const efforts = composerEfforts(committed, connection, models)
   const effort = native ? committed.nativeOptions?.effort ?? '' : committed.thinkingLevel ?? 'auto'
-  const unavailable = native ? !profile?.verified || !!committed.connectionId && !connection : !connection
+  const unavailable = native ? !profile?.verified || !!profile.disabled || !!committed.connectionId && !connection : !connection
   const disabled = locked || saving || unknown || unavailable
   const save = async (patch: ComposerModelPatch) => {
     if (disabled || flight.current) return

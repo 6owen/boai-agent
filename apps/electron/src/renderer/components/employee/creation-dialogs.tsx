@@ -82,7 +82,7 @@ export function CreateAgentDialog({ api, snapshot, template, onClose, onCreated 
     }, () => { if (current) setScanError('未能扫描本机程序，可在设置 → 服务商中重新扫描。') })
     return () => { current = false }
   }, [api, local])
-  const candidates = loadedProfiles ? availableAgentCandidates(loadedProfiles, detected).filter(item => item.availability === 'available') : []
+  const candidates = loadedProfiles ? availableAgentCandidates(loadedProfiles, detected).filter(item => item.availability === 'available' && !item.disabled) : []
   const [uploading, setUploading] = useState(false)
   const nameInput = useRef<HTMLInputElement>(null)
   const created = useRef<DigitalAgent | null>(null)
