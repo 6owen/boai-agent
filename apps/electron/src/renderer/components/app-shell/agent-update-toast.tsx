@@ -8,7 +8,6 @@ import type { AgentUpdate } from '@boai/shared/ipc/notifications'
 import { AgentBrandIcon } from '@/pages/settings/local-agent-visuals'
 import { Button } from '@/components/ui/button'
 import { Progress } from '@/components/ui/progress'
-import './agent-update-toast.css'
 
 export const agentToastId = (item: AgentUpdate) => `agent:${item.profileId}:${item.latestVersion}`
 export const isUpdating = (item: AgentUpdate) => item.phase === 'installing' || item.phase === 'verifying'
