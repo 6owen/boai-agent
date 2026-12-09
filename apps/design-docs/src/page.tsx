@@ -1,5 +1,5 @@
 /*
- * [OUTPUT]: 源码组件与 Token 全量目录、工具类检索及官方代码高亮。
+ * [OUTPUT]: Spacious 页面容器承载组件、Token 目录与官方代码高亮。
  * [OUTPUT]: 页面按示例目录直接装配 Preview。
  * [OUTPUT]: 展示实际共享设置Card、全量组件/API、Token目录及BOAI MDX表格/分割适配。
  * [INPUT]: 白名单Fumadocs编译文档、共享组件和真实交互示例。
@@ -9,7 +9,7 @@
  */
 import { SourceCatalog, IconCatalog } from './source-catalog'
 import { mdxComponents } from './mdx-components'
-import { DocsBody, DocsDescription, DocsPage, DocsTitle } from 'fumadocs-ui/layouts/docs/page'
+import { DocsBody, DocsDescription, DocsPage, DocsTitle } from 'fumadocs-ui/layouts/spacious/page'
 import { Badge, Button, Card, CardDescription, CardHeader, CardTitle, Separator } from '@boai/ui'
 import type { DesignPage as Page } from 'virtual:boai-design-content'
 import { documents } from 'virtual:boai-design-content'

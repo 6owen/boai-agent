@@ -1,5 +1,5 @@
 /*
- * [OUTPUT]: 源码组件与 Token 全量目录、工具类检索及官方代码高亮。
+ * [OUTPUT]: 加载官方 Spacious 面板布局样式，保持共享组件和 Token 表。
  * [OUTPUT]: Fumadocs默认刻度与BOAI语义圆角/字体独立，预览iframe、Token表和组件索引共享表面。
  * [INPUT]: Fumadocs预设、Tailwind v4与BOAI共享语义变量。
  * [OUTPUT]: Fumadocs默认圆角、指定SVG标志与精简标题；BOAI预览保留Soft圆角和共享字号。
@@ -7,6 +7,7 @@
  * [PROTOCOL]: 一旦本文件变化，必须同步更新Header，并上浮检查所属目录.folder.md。
  */
 @import 'tailwindcss';
+@import 'fumadocs-ui/css/generated/spacious.css';
 @import 'fumadocs-ui/css/neutral.css';
 @import 'fumadocs-ui/css/preset.css';
 @import '@boai/ui/styles.css';
@@ -184,7 +185,7 @@ button,input,textarea,select { font-family:inherit }
 .source-catalog .example-row { margin-block:16px }
 .icon-catalog { display:grid;grid-template-columns:repeat(auto-fit,minmax(min(210px,100%),1fr));gap:20px }
 .icon-catalog>div { padding:20px;border-bottom:1px solid var(--border);display:flex;flex-direction:column;align-items:flex-start;gap:12px;min-width:0;scroll-margin-top:100px }
-.icon-catalog .app-icon { font-size:24px }
+.icon-catalog .app-icon { width:24px;height:24px }
 .icon-catalog details { max-width:100%;width:100% }
 .token-browser [data-slot=table] { min-width:900px }
 .scoped-tokens { margin-top:24px }

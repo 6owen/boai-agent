@@ -1,5 +1,5 @@
 /*
- * [OUTPUT]: 独立preview路由使用强制主题，Fumadocs壳保持默认圆角与用户SVG。
+ * [OUTPUT]: 使用官方 Spacious 布局，文档在内嵌面板滚动，保留独立预览与导航。
  * [INPUT]: 公开目录、Fumadocs布局/翻译Provider和React Router。
  * [OUTPUT]: 使用指定SVG标志的中文文档导航、移动侧栏、主题和搜索，不展示预览版本说明。
  * [POS]: 设计站应用壳；组件示例仍消费BOAI共享包。
@@ -7,7 +7,7 @@
  */
 import { useLayoutEffect } from 'react'
 import { useLocation } from 'react-router'
-import { DocsLayout } from 'fumadocs-ui/layouts/docs'
+import { DocsLayout } from 'fumadocs-ui/layouts/spacious'
 import { RootProvider } from 'fumadocs-ui/provider/react-router'
 import { i18nProvider, uiTranslations } from 'fumadocs-ui/i18n'
 import { defineTranslations } from 'fumadocs-core/i18n'
@@ -27,6 +27,8 @@ const tree: Root = {
   })),
 }
 const translations = defineTranslations().extend(uiTranslations()).add({
+  'Options(aria-label)': '更多选项',
+  'Theme(site menu)': '外观',
   'Search(search trigger)': '搜索文档',
   'Open Search(search trigger)(aria-label)': '搜索文档',
   'Search(search dialog)': '搜索文档',
@@ -58,6 +60,7 @@ function SiteContent() {
   const path = pathname.replace(/\/+$/, '') || '/'
   const page = content.pages.find(page => page.path === path)
   useLayoutEffect(() => {
+    // Spacious remounts its desktop scroll panel per pathname; reset the mobile window too.
     if (!hash) window.scrollTo({ top: 0 })
   }, [pathname, hash])
 
@@ -69,7 +72,6 @@ function SiteContent() {
       githubUrl="https://github.com/6owen/boai-agent"
       themeSwitch={{ mode: 'light-dark-system' }}
       links={[{ text: 'Agent 文档', url: '/llms.txt', external: true }, { text: '组件索引', url: '/components.json', external: true }]}
-      containerProps={{ className: 'boai-design-docs' }}
     >
       {page ? <DesignPage key={page.slug} page={page} /> : <main className="docs-not-found"><title>页面不存在 · BOAI Design</title><h1>页面不存在</h1><a href="/">返回概览</a></main>}
     </DocsLayout>
