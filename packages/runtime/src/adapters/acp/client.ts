@@ -22,13 +22,17 @@ interface ExternalRequest {
   onTool(event: ToolEvent): Promise<void>
 }
 
-/** Run the verified external program under its selected login and filesystem scope. */
+type AcpResult = { text: string; sessionId: string }
+type Verified = NonNullable<LaunchProfile['verified']>
+
+/** An explicit connection test also records program metadata. Ordinary turns open one ACP connection. */
+export function runAcp(input: ExternalRequest & { prompt?: undefined }): Promise<AcpResult & { verified: Verified }>
+export function runAcp(input: ExternalRequest & { prompt: string }): Promise<AcpResult>
 export async function runAcp(input: ExternalRequest) {
   const { profile, cwd, signal } = input
   signal.throwIfAborted()
   if (process.platform === 'win32') throw new Error('UNSUPPORTED：外部进程树取消尚未在 Windows 开放')
   const file = await executableIdentity(profile.executable)
-  if (file.hash !== profile.executableHash) throw new Error('外部程序已更新，请重新保存并测试启动项。')
   await mkdir(cwd, { recursive: true })
   const home = profile.useExistingLogin ? process.env.HOME : input.privateHome ?? cwd + '.home'
   if (home && !profile.useExistingLogin) await mkdir(home, { recursive: true })
@@ -39,16 +43,16 @@ export async function runAcp(input: ExternalRequest) {
     ...(profile.useExistingLogin && profile.codexHome && { CODEX_HOME: profile.codexHome }),
     ...(node && { ELECTRON_RUN_AS_NODE: '1' }),
   }
-  const { name, version, protocolVersion } = await probeAcp({
-    launch: { executable: file.path, args: profile.args, runtime: profile.runtime, cwd, privateHome: home ?? cwd, config: {} },
-    signal: AbortSignal.any([signal, AbortSignal.timeout(15000)]),
-    emit() {},
-    async tool() { throw new Error('外部连接核对此时不可调用工具') },
-    async action() { return {} },
-  }, env)
-  const verified = { name, version, protocolVersion, checkedAt: new Date().toISOString() }
-  if (input.prompt !== undefined && (profile.verified?.name !== name || profile.verified.version !== version)) {
-    throw new Error('外部 Agent 版本变化，请先测试启动项')
+  let verified: Verified | undefined
+  if (input.prompt === undefined) {
+    const { name, version, protocolVersion } = await probeAcp({
+      launch: { executable: file.path, args: profile.args, runtime: profile.runtime, cwd, privateHome: home ?? cwd, config: {} },
+      signal: AbortSignal.any([signal, AbortSignal.timeout(15000)]),
+      emit() {},
+      async tool() { throw new Error('连接核对期间无法调用工具') },
+      async action() { return {} },
+    }, env)
+    verified = { name, version, protocolVersion, checkedAt: new Date().toISOString() }
   }
   const agent = new AcpAgent({
     id: 'boai-external-task', description: 'BOAI external employee task', cwd, initialize: { clientCapabilities: {} },
@@ -91,7 +95,7 @@ export async function runAcp(input: ExternalRequest) {
     }
     signal.throwIfAborted()
     if (!text.trim()) throw new Error('外部程序没有返回可见运行报告')
-    return { sessionId, verified, text }
+    return { sessionId, text }
   } finally {
     signal.removeEventListener('abort', abort)
     agent.connection.disconnect()

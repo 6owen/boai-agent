@@ -15,7 +15,6 @@ export function createRuntime(services: RuntimeServices): RuntimeProvider {
   const runtime = createAcpRuntime(services, { ...gateway, ...(source ? { modelSource: { protocol: source.protocol, modelId: source.modelId } } : {}) })
   return { ...runtime, async inspectSource() { return { fingerprint: await opencodeNativeSourceIdentity(services.launch) } }, async probe() {
     const result = await runtime.probe()
-    if (source && result.version !== '1.19.3') throw new Error('明确网关来源需要已核对的OpenCode 1.19.3')
-    return { ...result, ...(result.version === '1.19.3' ? { modelSource: { protocols: ['chat', 'responses', 'messages'] as ('chat' | 'responses' | 'messages')[] } } : {}) }
+    return { ...result, modelSource: { protocols: ['chat', 'responses', 'messages'] } }
   } }
 }

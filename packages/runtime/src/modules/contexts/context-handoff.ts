@@ -173,7 +173,6 @@ export class ContextHandoffRepository {
       if (transfer.status === 'pending' || transfer.status === 'unknown' || transfer.status === 'delivered') return { transfer, shouldDeliver: false }
       if (transfer.revision !== revision) throw new HandoffConflictError()
       if (transfer.status === 'cancelled') throw new HandoffConflictError('交接已取消')
-      if (transfer.attempts.length >= 8) throw new HandoffConflictError('交接投递尝试已达上限')
       const now = new Date().toISOString()
       const attempt: HandoffAttempt = { id: randomUUID(), target, payloadHash: transfer.payloadHash, status: 'pending', startedAt: now }
       const next: ContextHandoff = { ...transfer, target, status: 'pending', revision: transfer.revision + 1, attempts: [...transfer.attempts, attempt], updatedAt: now }

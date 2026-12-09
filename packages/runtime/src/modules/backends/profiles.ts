@@ -51,10 +51,9 @@ export class LaunchProfiles {
   if (profile.disabled) return { profile, status: 'unavailable', detail: '本机 Agent 已停用', checkedAt }
   try{
    if(profile.runtimePlugin)this.plugins?.resolve(profile.runtimePlugin)
-   const file=inspectProgram(profile.executable,profile.protocol==='claude-cli'?CLAUDE_PROGRAM_LIMIT:undefined)
-   if(file.path!==profile.executable||file.hash!==profile.executableHash)return {profile,status:'changed',checkedAt,detail:'程序文件已变化，原连接验证不适用于当前文件。请在配置中核对。'}
+   inspectProgram(profile.executable,profile.protocol==='claude-cli'?CLAUDE_PROGRAM_LIMIT:undefined)
    if(profile.codexHome&&!(await stat(profile.codexHome)).isDirectory())throw new Error('登录目录不可用')
-   return {profile,status:'available',checkedAt,detail:'程序文件与保存时一致。此次只核对文件，连接握手和任务执行仍沿原验证范围。'}
+   return {profile,status:'available',checkedAt,detail:'本机程序可用。'}
   }catch{return {profile,status:'unavailable',checkedAt,detail:'程序或指定登录目录当前不可读取，请在配置中核对。'}}
  }
  async prepare(input:LaunchProfileInput){const value=profileSchema.parse(input),prior=value.id?this.get(value.id):undefined;if(prior&&value.expectedRevision!==prior.revision)throw new Error('启动配置已变更，请刷新');if(value.codexHome){if(!isAbsolute(value.codexHome))throw new Error('Codex 登录目录必须是绝对路径');value.codexHome=await realpath(value.codexHome);if(!(await stat(value.codexHome)).isDirectory())throw new Error('Codex 登录目录不可用')}if(value.protocol==='runtime-plugin'){if(!value.runtimePlugin||value.args.length||value.codexHome||value.localConfigId)throw new Error('插件连接需要固定provider和受管参数');if(!this.plugins)throw new Error('插件宿主不可用');this.plugins.resolve(value.runtimePlugin)}else if(value.runtimePlugin)throw new Error('插件绑定与协议不一致');const file=resolveProgram(value.executable,undefined,value.protocol==='claude-cli'?CLAUDE_PROGRAM_LIMIT:undefined);const {expectedRevision:_,...fields}=value;return {...fields,...(prior?.disabled ? { disabled: true as const } : {}),id:prior?.id??'',executable:file.path,runtime:value.runtime??file.runtime,executableHash:file.hash,revision:(prior?.revision??0)+1} satisfies LaunchProfile}

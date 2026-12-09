@@ -217,7 +217,7 @@ it('reads one saved program identity without changing verification or executing 
   const before = await f.service.handle('snapshot', undefined)
   expect(await f.service.handle('getLaunchProfileStatus', { id: saved.id })).toMatchObject({ profile: verified, status: 'available' })
   await writeFile(f.executable, '#!/usr/bin/env node\nthrow new Error("VIEW_MUST_NOT_EXECUTE");\n')
-  expect(await f.service.handle('getLaunchProfileStatus', { id: saved.id })).toMatchObject({ profile: verified, status: 'changed' })
+  expect(await f.service.handle('getLaunchProfileStatus', { id: saved.id })).toMatchObject({ profile: verified, status: 'available' })
   await rm(f.executable)
   expect(await f.service.handle('getLaunchProfileStatus', { id: saved.id })).toMatchObject({ profile: verified, status: 'unavailable' })
   expect(await f.service.handle('listLaunchProfiles', undefined)).toEqual([verified])

@@ -1,5 +1,5 @@
 /*
- * [INPUT]: Verified Pi 0.85.1+ launch, employee tools and an optional private Pi 1.3.0 source.
+ * [INPUT]: Local Pi executable, employee tools and optional explicit model source.
  * [OUTPUT]: Native version probe, scoped tool registration and Mastra ACP sessions.
  * [POS]: Bundled Pi Runtime API v2 provider. Pi retains its own model, tool loop and memory.
  * [PROTOCOL]: Update src/.folder.md and verify against the pinned Pi ACP APIs on version changes.
@@ -27,12 +27,9 @@ async function probePi(services: RuntimeServices): Promise<RuntimeProbe> {
   })
   version = version.trim()
   if (!/^\d+\.\d+\.\d+$/.test(version)) throw new Error('Pi未返回有效版本')
-  const [major, minor, patch] = version.split('.').map(Number)
-  if (major === 0 && (minor < 85 || minor === 85 && patch < 1)) throw new Error('Pi插件需要0.85.1或更新版本的agent_settled事件')
-  if (services.modelSource && version !== '1.3.0') throw new Error('明确网关来源需要已核对的Pi 1.3.0')
   await probePiState(services.launch, services.signal)
   return { name: 'Pi', version, protocolVersion: 1,
-    ...(version === '1.3.0' ? { modelSource: { protocols: ['chat', 'responses', 'messages'] as ('chat' | 'responses' | 'messages')[] } } : {}),
+    modelSource: { protocols: ['chat', 'responses', 'messages'] },
     capabilities: { chat: 'supported', resume: 'supported', images: 'unsupported', tools: 'supported', actions: 'supported', steer: 'unsupported', followUp: 'unsupported' } }
 }
 

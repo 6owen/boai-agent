@@ -116,7 +116,7 @@ export function ComposerToolbar(props: Props) {
       </Tooltip>}
       {props.voice}
       {!group && primary && <ComposerModelMenu key={primary.id} api={props.api} agent={primary} snapshot={snapshot} runs={props.runs} locked={Boolean(busy || active || configurationLocked || !primary.active || running)} onSave={props.onChangeAgent} onConfigure={props.onConfigureAgent} />}
-      {props.primaryAction || <Button variant={external ? 'ink' : 'default'} size={external ? 'sm' : 'icon-sm'} round={!external} aria-label={external ? '执行外部任务' : '发送消息'} disabled={busy || !props.canSend} onClick={() => props.onSend()}>{busy ? <LoaderCircle className="spinner" /> : external ? '执行外部任务' : <ArrowUp />}</Button>}
+      {props.primaryAction || <Button size="icon-sm" round aria-label="发送消息" disabled={busy || !props.canSend} onClick={() => props.onSend()}>{busy ? <LoaderCircle className="spinner" /> : <ArrowUp />}</Button>}
     </ChatComposerActions>
   </ChatComposerFooter>
 }

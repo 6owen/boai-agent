@@ -9,7 +9,7 @@ import { afterEach, expect, test, vi } from 'vitest'
 import { mkdtemp, realpath, readFile, writeFile, copyFile, chmod, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
-import { claudeProvider, assertClaudeGatewayVersion } from '../packages/shared/src/domain/claude-provider'
+import { claudeProvider } from '../packages/shared/src/domain/claude-provider'
 import { claudeGatewayEnvironment } from '../packages/runtime/src/adapters/claude/gateway-source'
 import { AppService } from '../packages/runtime/src/service'
 import { agentModelSelectionReady } from '../apps/electron/src/renderer/components/employee/agent-model-selection'
@@ -42,13 +42,12 @@ test('explicit gateway routing removes competing ambient providers while retaini
   expect(second.ANTHROPIC_MODEL).toBe('other/model'); expect(second).not.toHaveProperty('CLAUDE_CODE_EFFORT_LEVEL'); expect(first.ANTHROPIC_MODEL).toBe('group/work')
 })
 
-test('explicit gateway binding rejects an unverified/older Claude host-routing version in the UI and shared contract', () => {
+test('explicit gateway binding allows the configured Claude version in the UI and shared contract', () => {
   const connection = source(), profile: LaunchProfile = { id: 'claude', name: 'Claude', executable: '/fixture', executableHash: 'fixture', args: [], protocol: 'claude-cli', useExistingLogin: false, hostAccessAcknowledged: true, revision: 1, verified: { name: 'Claude', version: '2.1.302', protocolVersion: 1, checkedAt: 'fixed' } }
   const selection = { executionBackend: { kind: 'claude-local' as const, profileId: profile.id }, connectionId: connection.id, modelId: '' }
   expect(agentModelSelectionReady(selection, [connection], [profile])).toBe(true)
   for (const version of ['2.1.214', 'fixture', '3.0.0']) {
-    expect(() => assertClaudeGatewayVersion(connection, version)).toThrow('2.1.302')
-    expect(agentModelSelectionReady(selection, [connection], [{ ...profile, verified: { ...profile.verified!, version } }])).toBe(false)
+    expect(agentModelSelectionReady(selection, [connection], [{ ...profile, verified: { ...profile.verified!, version } }])).toBe(true)
   }
 })
 

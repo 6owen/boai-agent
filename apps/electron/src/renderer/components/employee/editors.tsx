@@ -160,7 +160,7 @@ export function AgentEditor({ api, snapshot, agent, template, onClose, onSaved, 
     if (!active || locked) return
     guard.navigate(() => { onClose(); resourceNavigation(target) }, { resetOnDiscard: false })
   } : undefined
-  const allowTaskOnly = !core && !form.skillIds.length && !form.knowledgeIds.length && !form.sourceIds?.length && !form.allowCommands && !snapshot.conversations.some(conversation => conversation.kind === 'group' && agent && conversation.agentIds.includes(agent.id))
+  const allowTaskOnly = !core && !form.skillIds.length && !form.knowledgeIds.length && !form.sourceIds?.length && !form.allowCommands
   const modelReady = Boolean(section && section !== 'model') || agentModelSelectionReady(form, snapshot.connections, profiles, allowTaskOnly)
   const readCommittedConfiguration = async () => {
     if (!agent) return

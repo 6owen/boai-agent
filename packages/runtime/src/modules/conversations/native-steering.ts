@@ -11,11 +11,10 @@ import type { ProductStore, RecordTransaction } from '../../adapters/storage/pro
 
 type Prepared = { content: string; commit(): void; rollback(): Promise<void> }
 type Binding = {
-  run: AgentRun; signal: AbortSignal; pendingMessageId?: string
+  run: AgentRun; signal: AbortSignal
   validate(): Promise<unknown>
   prepare(tx: RecordTransaction, message: Message): Promise<Prepared>
   send(messageId: string, content: string): Promise<void>
-  fail(error: Error): void
 }
 export class NativeSteering {
   private bindings = new Map<string, Binding>()
@@ -38,12 +37,11 @@ export class NativeSteering {
   }
   async prepare(tx: RecordTransaction, target: NativeSteeringTarget, message: Message) {
     const binding = this.current(target, message.conversationId, message.mentionIds)
-    if ((await tx.list<{ runId: string; status: string }>('nativeActions', { status: 'pending' })).some(action => action.runId === target.runId && action.status === 'pending')) throw new Error('请先回应原生执行中的批准或提问')
-    if (binding.pendingMessageId) throw new Error('上一条补充尚未确认，请先核对原消息')
+    const pendingActions = await tx.list<{ runId: string; status: string }>('nativeActions', { status: 'pending' })
+    if (pendingActions.some(action => action.runId === target.runId && action.status === 'pending')) throw new Error('请先回应原生执行中的批准或提问')
     const prepared = await binding.prepare(tx, message)
     message.nativeSteering = { ...target, delivery: 'accepted' }
-    binding.pendingMessageId = message.id
-    return { rollback: async () => { if (binding.pendingMessageId === message.id) delete binding.pendingMessageId; await prepared.rollback() }, deliver: async () => {
+    return { rollback: prepared.rollback, deliver: async () => {
       prepared.commit()
       this.pending.set(message.id, { binding, content: prepared.content })
     } }
@@ -62,9 +60,7 @@ export class NativeSteering {
         if (current !== pending.binding) throw new Error('原生执行已替换，未投递补充')
         await current.send(message.id, pending.content)
         delivery = 'submitted'
-      } catch {
-        pending.binding.fail(new Error('补充指令的原生接收结果未确认，已停止原执行；请核对原消息，未自动重发'))
-      }
+      } catch { /* Delivery is unknown; the running agent still owns its current turn. */ }
       const saved = await this.store.transaction(async tx => {
         const value = await tx.get<Message>('messages', message.id)
         if (!value?.nativeSteering || await tx.get('conversationCleanup', message.conversationId)) return undefined
@@ -76,7 +72,7 @@ export class NativeSteering {
       return saved ?? message
     })()
     this.deliveries.set(message.id, operation)
-    try { return await operation } finally { this.deliveries.delete(message.id); if (pending.binding.pendingMessageId === message.id) delete pending.binding.pendingMessageId }
+    try { return await operation } finally { this.deliveries.delete(message.id) }
   }
   async recover() {
     await this.store.transaction(async tx => {

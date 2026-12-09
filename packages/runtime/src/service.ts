@@ -1114,23 +1114,22 @@ export class AppService {
     if ([...this.runs.values()].some(run => (employeeIds.has(run.agentId) || run.backend?.profileId === profileId) && (!terminal.has(run.status) || active.has(run.id)))) fail('员工仍在使用此 Agent，请等任务结束后重试')
   }
 
-  private agentUpdateBlock(profileId: string, provider: AgentUpdateProvider) {
+  private agentUpdateBlock() {
     if (!supportsAgentInstallation()) return '当前平台请通过原安装渠道更新'
-    if ((provider === 'pi' || provider === 'opencode') && this.agentUpdateEmployees(profileId).some(employee => employee.connectionId)) return '此连接使用网关兼容版本'
     return undefined
   }
 
   async detectedAgentModels(input: unknown) {
     const profile = await this.serialize(() => this.profiles.prepare(profileSchema.parse(input)))
-    return this.readAgentModels(profile, true)
+    return this.readAgentModels(profile)
   }
-  private async readAgentModels(profile: import('@boai/shared/domain/backends').LaunchProfile, discovered = false) {
+  private async readAgentModels(profile: import('@boai/shared/domain/backends').LaunchProfile) {
     const controller = new AbortController(), directory = join(this.dataPath, 'external-probes', 'models-' + randomUUID())
     this.externalTests.add(controller)
     if (profile.id) this.externalProfileTests.set(controller, profile.id)
     try {
       const plugin = profile.runtimePlugin ? this.runtimePlugins.resolve(profile.runtimePlugin) : undefined
-      return await localAgentModels(profile, directory, AbortSignal.any([controller.signal, AbortSignal.timeout(30_000)]), discovered, plugin?.contribution.launch?.args)
+      return await localAgentModels(profile, directory, AbortSignal.any([controller.signal, AbortSignal.timeout(30_000)]), plugin?.contribution.launch?.args)
     } finally {
       this.externalTests.delete(controller)
       this.externalProfileTests.delete(controller)
@@ -1153,7 +1152,7 @@ export class AppService {
       const latest = await request
       const latestVersion = latest && isNewerAgentVersion(latest, currentVersion) ? latest : undefined
       return { profileId: profile.id, profileRevision: profile.revision, name: profile.name, provider, currentVersion,
-        latestVersion, blocked: latestVersion ? this.agentUpdateBlock(profile.id, provider) : undefined }
+        latestVersion, blocked: latestVersion ? this.agentUpdateBlock() : undefined }
     }))
     const unavailable = new Set<AgentUpdateProvider>()
     for (const [provider, request] of requests) if (!(await request)) unavailable.add(provider)
@@ -1170,7 +1169,7 @@ export class AppService {
       const provider = agentUpdateProvider(value) ?? fail('此 Agent 暂无内置更新渠道')
       const current = installedAgentVersion(value)
       if (value.revision !== input.profileRevision || !current || !isNewerAgentVersion(input.version, current)) fail('Agent 版本或连接已变化，请重新检查')
-      const blocked = this.agentUpdateBlock(value.id, provider)
+      const blocked = this.agentUpdateBlock()
       if (blocked) fail(blocked)
       this.assertAgentUpdateIdle(value.id)
       if ([...this.externalProfileTests.values()].includes(value.id)) fail('此 Agent 正在核对或更新，请稍后重试')
@@ -1200,7 +1199,7 @@ export class AppService {
         if (this.closing || this.backingUp) fail('服务正在退出或备份')
         this.assertAgentUpdateIdle(value.id)
         if ([...this.externalProfileTests].some(([other, id]) => other !== controller && id === value.id)) fail('此 Agent 正在核对，请稍后重试')
-        const blocked = this.agentUpdateBlock(value.id, profile.provider)
+        const blocked = this.agentUpdateBlock()
         if (blocked) fail(blocked)
         for (const employee of this.agentUpdateEmployees(value.id)) {
           const connection = this.connections.get(employee.connectionId)
@@ -1747,7 +1746,6 @@ export class AppService {
     if (method === 'listLaunchProfileModels' || method === 'getLaunchProfileModelCatalog') {
       const { id: profileId, includeHidden } = z.object({ id, includeHidden: z.boolean().optional() }).strict().parse(input)
       const profile = await this.serialize(async () => this.profiles.active(profileId))
-      if (!profile.verified) fail('请先测试当前连接')
       const models = await this.readAgentModels(profile)
       return this.serialize(async () => {
         const current = this.profiles.get(profile.id)
@@ -1770,7 +1768,7 @@ export class AppService {
           : await runAcp({profile,cwd:directory,privateHome:join(directory,'home'),signal:controller.signal,approve:async()=>false,onTool:async()=>{}})
         return await this.serialize(async()=>{if(this.closing||this.backingUp)fail('服务正在退出或备份，请重新测试');this.profiles.recordDraftVerification(profile,result.verified);return result.verified})
       } catch(error) {
-        if(isAcpAuthRequired(error))throw new Error('外部程序需要登录，请在程序自身完成认证后重新测试。')
+        if(isAcpAuthRequired(error))throw new Error('外部程序需要登录，请在该程序中完成认证。')
         throw error
       } finally { try { await rm(directory,{recursive:true,force:true}) } finally { this.externalTests.delete(controller);this.externalProfileTests.delete(controller) } }
     }
@@ -1790,7 +1788,7 @@ export class AppService {
         return await this.serialize(()=>{if(this.closing||this.backingUp)fail('服务正在退出或备份，请重新测试');return this.profiles.verified(profile.id,profile.revision,result.verified)})
       } catch(error) {
         if(!this.closing&&!this.backingUp&&tested)await this.serialize(()=>this.profiles.failedVerification(tested!.id,tested!.revision))
-        if(isAcpAuthRequired(error))throw new Error('外部程序需要登录，请在程序自身完成认证后重新测试。')
+        if(isAcpAuthRequired(error))throw new Error('外部程序需要登录，请在该程序中完成认证。')
         throw error
       } finally { this.externalTests.delete(controller);this.externalProfileTests.delete(controller) }
     }
@@ -1875,8 +1873,6 @@ export class AppService {
           if (backend.kind !== 'mastra-model') {
             const profile = this.profiles.active(backend.profileId)
             if (backendProtocol(backend.kind) !== (profile.protocol ?? 'acp')) fail('员工运行方式与本机连接协议不一致')
-            if (backend.kind === 'codex-local' && !profile.verified) fail('请先测试本机 Codex 连接，再创建员工')
-            if (value.id && [...this.conversations.values()].some(c => c.kind === 'group' && c.agentIds.includes(value.id!) && backend.kind === 'acp-local')) fail('此运行方式尚不支持该群，请先将员工移出群聊')
             if (backend.kind === 'codex-local') await resolveCodexRuntime({ ...value, executionBackend: backend }, profile, this.connections.get(value.connectionId))
             if (backend.kind === 'runtime-plugin') { resolvePluginRuntime({ ...value, executionBackend: backend }, profile, this.connections.get(value.connectionId)); this.runtimePlugins.resolve(profile.runtimePlugin!) }
             if (backend.kind === 'claude-local') {
@@ -3199,7 +3195,7 @@ export class AppService {
     }
     onAdmission?.('preparing')
     assertExpectedExecutionPermission(owner, input.expectedExecutionPermission)
-    if (!core && (!owner.active || owner.executionBackend?.kind === 'acp-local')) fail('此员工当前不支持开启聊天话题')
+    if (!core && !owner.active) fail('此员工当前不支持开启聊天话题')
     if (!core && ![...this.conversations.values()].some(room => isEmployeeMainChat(room, employeeId))) fail('请先打开员工主聊天，再新建话题')
     const agent = core && !input.apiModel ? await this.ensureCoreConnection() : owner
     const conversationId = randomUUID(), timestamp = now()
@@ -3378,10 +3374,9 @@ export class AppService {
       if (input.kind === 'group' && agent.executionBackend?.kind === 'claude-local') {
         resolveClaudeRuntime(agent, this.profiles.get(agent.executionBackend.profileId), this.connections.get(agent.connectionId))
       }
-      if (input.kind === 'group' && agent.executionBackend?.kind === 'acp-local') fail('旧 ACP 任务员工暂不支持自主群聊，请使用单聊任务入口')
       if (input.kind === 'group' && agent.executionBackend?.kind === 'codex-local') {
         const profile = this.profiles.get(agent.executionBackend.profileId)
-        if (profile.protocol !== 'codex-app-server' || !profile.verified) fail('请先测试本机 Codex 连接，再加入群聊')
+        if (profile.protocol !== 'codex-app-server') fail('本机 Codex 启动配置不匹配')
         await resolveCodexRuntime(agent, profile, this.connections.get(agent.connectionId))
       }
     }
@@ -3770,7 +3765,6 @@ export class AppService {
       await this.materials.validateRefsInTransaction(tx, source.message.materialSources ?? [], source.agentId, source.conversation.id)
       return source
     })
-    if (this.conversationBusy(source.conversation.id) || [...this.activeAdapters].some(id => this.runs.get(id)?.conversationId === source.conversation.id)) fail('原聊天仍有实际执行，请稍后补充')
     return this.sendMessage({ conversationId: source.conversation.id, content: input.content, requestId: input.requestId, mentionIds: [source.agentId], replyToMessageId: source.message.id }, undefined, undefined, false, undefined, source)
   }
   private async sendMessage(input: z.infer<typeof sendSchema>, origin?: AutomationOrigin, commit?: (message: Message, records: StoredRecord[]) => Promise<void>, humanReply = false, renewBudget?: AutomationBudgetRenewalInput, questionReply?: QuestionSource, automationQuestionReply?: InboxReplyRelation, channelSource?: ChannelMessageSource, channelUserName?: string) {
@@ -3816,7 +3810,6 @@ export class AppService {
     }
     if ((input.materialSelections?.length || input.materialUploads?.length) && input.content.length > MATERIAL_LIMITS.messageTextCharacters) fail(`带材料消息的正文最多 ${MATERIAL_LIMITS.messageTextCharacters} 个字符，请拆分发送`)
     if (commit && (input.materialSelections?.length || input.materialUploads?.length)) fail('自动化材料提交尚未获得专用合同授权')
-    if(conversation.agentIds.some(id=>this.getAgent(id).executionBackend?.kind==='acp-local'))fail('此外部员工只支持显式任务，请点击执行外部任务。')
     for (const member of input.mentionIds) if (!conversation.agentIds.includes(member)) fail('@ 的员工不是当前会话的有效成员')
     if (input.replyToMessageId && this.messages.get(input.replyToMessageId)?.conversationId !== conversation.id) fail('引用消息不属于当前会话')
     if (input.stopPrevious) await this.cancelConversation(conversation.id)
@@ -4140,32 +4133,51 @@ export class AppService {
     }
     const conversation=this.getConversation(input.conversationId),agent=await this.employees.reconcile(conversation.agentIds[0]!)
     if(conversation.kind!=='direct'||agent.executionBackend?.kind!=='acp-local'||!agent.active)fail('请选择已启用的外部员工单聊')
-    if([...this.runs.values()].some(r=>r.conversationId===conversation.id&&(!terminal.has(r.status)||this.externalRuns.has(r.id))))fail('本会话已有任务，请先停止或等待完成')
-    if(this.externalTasks.size>=2)fail('同时最多运行两个外部任务')
     const profile=this.profiles.active((agent.executionBackend as {profileId:string}).profileId)
-    const verified=profile.verified??fail('请先在设置中测试外部启动项')
+    const verified=profile.verified
     const message=this.nextMessage(conversation.id,{senderType:'user',senderId:'user',senderName:(await this.userProfile.get()).displayName,content:input.content,status:'completed'})
     if (input.replyToMessageId) {
       if (this.messages.get(input.replyToMessageId)?.conversationId !== conversation.id) fail('引用消息不属于当前会话')
       message.replyToMessageId = input.replyToMessageId
       if (input.replyExcerpt) message.replyExcerpt = input.replyExcerpt
     }
-    const run=this.newRun(conversation,agent.id,message.id);run.responseKind='task';run.status='running';run.backend={program:{name:verified.name,version:verified.version,executableHash:profile.executableHash},kind:'acp-local',profileId:profile.id,profileRevision:profile.revision,externalInvocations:1,sessionPolicy:'fresh',toolControl:'external'}
+    const run=this.newRun(conversation,agent.id,message.id);run.responseKind='task';run.status='running';run.backend={program:verified && {name:verified.name,version:verified.version,executableHash:profile.executableHash},kind:'acp-local',profileId:profile.id,profileRevision:profile.revision,externalInvocations:1,sessionPolicy:'fresh',toolControl:'external'}
     const request={id:input.requestId,fingerprint,messageId:message.id},controller=new AbortController()
     const receipt:MessageReceipt={...request,conversationId:conversation.id}
     await this.store.write([record('messages',message),record('runs',run),record('requests',request),record('messageReceipts',receipt)])
     this.runControllers.set(run.id,controller);this.messages.set(message.id,message);this.runs.set(run.id,run);this.requests.set(request.id,request);this.changed(conversation.id)
-    const task=this.executeExternal(run,clone(agent),profile,message,controller).catch(error=>this.emit({type:'runtime-error',error:this.errorMessage(error)}));this.externalTasks.add(task);this.externalRuns.set(run.id,task);void task.finally(()=>{this.externalTasks.delete(task);this.externalRuns.delete(run.id)})
+    void this.trackExternal(run.id, this.executeExternal(run, clone(agent), profile, message, controller))
+      .catch(error => this.emit({ type: 'runtime-error', error: this.errorMessage(error) }))
     return clone(message)
   }
-  private async executeExternal(run:AgentRun,agent:DigitalAgent,profile:import('@boai/shared/domain/backends').LaunchProfile,trigger:Message,controller:AbortController){
-    const deadline=setTimeout(()=>controller.abort(new Error('外部任务超过 15 分钟，已停止')),15*60_000),signal=controller.signal
+  private async trackExternal(runId: string, task: Promise<void>) {
+    this.externalTasks.add(task)
+    this.externalRuns.set(runId, task)
+    try { await task }
+    finally { this.externalTasks.delete(task); this.externalRuns.delete(runId) }
+  }
+  private async executeExternal(run:AgentRun,agent:DigitalAgent,profile:import('@boai/shared/domain/backends').LaunchProfile,trigger:Message,controller:AbortController, publish?: PublishReply){
+    const signal = controller.signal
     try{
       const cwd=this.externalWorkspace(run).runPath;await mkdir(cwd,{recursive:true});this.runDirectories.set(run.id,cwd)
-      const result=await runAcp({profile,cwd,privateHome:join(this.dataPath,'external-runtime',run.id),signal,prompt:`员工工作规则：\n${agent.instructions}\n\n本次明确任务：\n${messageContentWithExcerpt(trigger)}`,approve:description=>this.requestApproval(run,controller,description,cwd,true,'command',undefined,agent.configVersion),onTool:async event=>{if(signal.aborted||terminal.has(run.status))return;const index=run.toolEvents.findIndex(t=>t.id===event.id);if(index<0)run.toolEvents.push(event);else run.toolEvents[index]=event;await this.store.write([record('runs',run)]);this.changed(run.conversationId)}})
-      await this.serialize(async()=>{signal.throwIfAborted();if(terminal.has(run.status)||this.closing)fail('任务已结束');const completedRun={...run,status:'completed' as const,finishedAt:now(),backend:{...run.backend!,sessionId:result.sessionId}};const message=this.nextMessage(run.conversationId,{id:run.messageId,senderType:'agent',senderId:agent.id,senderName:agent.name+' · 外部运行报告',content:result.text,status:'completed',runId:run.id});await this.store.transaction(async tx=>{await tx.put(record('runs',completedRun));await tx.put(record('messages',message));await this.reading.recordCompletion(tx,message)});Object.assign(run,completedRun);this.messages.set(message.id,message);this.emit({type:'message',message});this.changed(run.conversationId)})
-    }catch(error){const message=this.errorMessage(error);run.failureKind=isAcpAuthRequired(error)?'auth_required':message.includes('UNSUPPORTED')?'unsupported':message.includes('refusal')?'input_required':/max_tokens|max_turn|超过/.test(message)?'budget_exhausted':'transport';if(!terminal.has(run.status))await this.finishRun(run,signal.aborted?(this.closing?'interrupted':'cancelled'):'failed',run.failureKind==='auth_required'?'外部程序需要登录，请在程序自身完成认证后重新测试。':message)}
-    finally{clearTimeout(deadline);await this.clearApprovals(run.id);this.runControllers.delete(run.id)}
+      const result=await runAcp({profile,cwd,privateHome:join(this.dataPath,'external-runtime',run.id),signal,prompt:`员工工作规则：\n${agent.instructions}\n\n${publish ? '用户消息' : '本次明确任务'}：\n${messageContentWithExcerpt(trigger)}`,approve:description=>this.requestApproval(run,controller,description,cwd,true,'command',undefined,agent.configVersion),onTool:async event=>{if(signal.aborted||terminal.has(run.status))return;const index=run.toolEvents.findIndex(t=>t.id===event.id);if(index<0)run.toolEvents.push(event);else run.toolEvents[index]=event;await this.store.write([record('runs',run)]);this.changed(run.conversationId)}})
+      await this.serialize(async () => {
+        signal.throwIfAborted()
+        if (terminal.has(run.status) || this.closing) fail('任务已结束')
+        const completedRun = { ...run, status: 'completed' as const, finishedAt: now(), backend: { ...run.backend!, sessionId: result.sessionId } }
+        const message = this.nextMessage(run.conversationId, { id: run.messageId, senderType: 'agent', senderId: agent.id,
+          senderName: publish ? agent.name : agent.name + ' · 外部运行报告', content: result.text, status: 'completed', runId: run.id })
+        if (run.turnId) message.turnId = run.turnId
+        const records = [record('runs', completedRun), record('messages', message)]
+        if (publish) await publish(message, records)
+        else await this.store.transaction(async tx => { for (const row of records) await tx.put(row); await this.reading.recordCompletion(tx, message) })
+        Object.assign(run, completedRun)
+        this.messages.set(message.id, message)
+        this.emit({ type: 'message', message })
+        this.changed(run.conversationId)
+      })
+    }catch(error){const message=this.errorMessage(error);run.failureKind=isAcpAuthRequired(error)?'auth_required':message.includes('UNSUPPORTED')?'unsupported':message.includes('refusal')?'input_required':/max_tokens|max_turn|超过/.test(message)?'budget_exhausted':'transport';if(!terminal.has(run.status))await this.finishRun(run,signal.aborted?(this.closing?'interrupted':'cancelled'):'failed',run.failureKind==='auth_required'?'外部程序需要登录，请在该程序中完成认证。':message)}
+    finally{await this.clearApprovals(run.id);this.runControllers.delete(run.id)}
   }
 
   private assertCapabilityRuntime(agent: DigitalAgent) {
@@ -5136,7 +5148,6 @@ export class AppService {
     if (!runtimeProfile && !origin && run.turnId) context.registerControllerInput = async send => {
       const unregister = this.steering.register(run, signal, {
         validate: () => this.assertRunAccess(context, run.phase), send,
-        fail: error => this.runControllers.get(run.id)?.abort(error),
         prepare: async (tx, message) => {
           signal.throwIfAborted()
           const saved = await tx.get<RunSnapshot>('snapshots', run.id)
@@ -5188,7 +5199,6 @@ export class AppService {
       }
       context.registerNativeSteering = send => this.steering.register(run, signal, {
         validate: () => this.assertRunAccess(context, run.phase), prepare: prepareNativeMessage, send,
-        fail: error => this.runControllers.get(run.id)?.abort(error),
       })
       context.requestNativeAction = async (action, localSignal) => {
         const publicAction = publicNativeRecord(action, apiKey)
@@ -5542,7 +5552,8 @@ export class AppService {
       if (work.ownerAgentId !== delivery.agentId || work.status !== 'ready' || work.requiresReview) fail('原工作已变化，不能开始补充接续')
       return { action: 'reply' as const, responseKind: 'task' as const, work: { key: work.key, scope: work.scope, deliverable: work.deliverable, workId: work.id, expectedVersion: work.version }, observedThroughSequence: delivery.observedThroughSequence }
     }
-    if (isNativeBackend(this.getAgent(delivery.agentId).executionBackend)) {
+    const backend = this.getAgent(delivery.agentId).executionBackend
+    if (isNativeBackend(backend) || backend?.kind === 'acp-local') {
       signal.throwIfAborted()
       const addressed = !event.recipientAgentIds?.length || event.recipientAgentIds.includes(delivery.agentId)
       const admitted = addressed && (event.type === 'user_message' || event.type === 'work_ready' || event.type === 'handoff' || event.type === 'dependency_resolved' || event.type === 'collaboration_start' && delivery.agentId === 'bobo' || event.recipientAgentIds?.includes(delivery.agentId))
@@ -5590,7 +5601,7 @@ export class AppService {
     const conversation = this.getConversation(turn.conversationId), run = this.newRun(conversation, decision.agentId, turn.triggerMessageId, turn.id)
     const native = isNativeBackend(this.getAgent(decision.agentId).executionBackend)
     run.responseKind = !native && decision.responseKind === 'task' && ['reply', 'ask'].includes(decision.action) ? 'task' : 'chat'
-    run.status = run.responseKind === 'task' || native ? 'queued' : 'running'; this.runs.set(run.id, run)
+    run.status = run.responseKind === 'task' ? 'queued' : 'running'; this.runs.set(run.id, run)
     const controller = new AbortController(), effective = AbortSignal.any([controller.signal, signal]); this.runControllers.set(run.id, controller)
     const abort = () => controller.abort(signal.reason); signal.addEventListener('abort', abort, { once: true })
     let key = ''
@@ -5600,7 +5611,18 @@ export class AppService {
     let releaseTask: (() => void) | undefined
     try {
       await this.store.write([record('runs', run)]); this.changed(run.conversationId)
-      if (run.responseKind === 'task' || native) {
+      const employee = this.getAgent(run.agentId)
+      if (employee.executionBackend?.kind === 'acp-local') {
+        const profile = this.profiles.active(employee.executionBackend.profileId)
+        const trigger = this.messages.get(event.messageId ?? turn.triggerMessageId)
+        if (!trigger || trigger.conversationId !== conversation.id) throw new Error('原消息已不可用')
+        run.backend = { kind: 'acp-local', profileId: profile.id, profileRevision: profile.revision, externalInvocations: 1, sessionPolicy: 'fresh', toolControl: 'external' }
+        await this.store.write([record('runs', run)])
+        await this.trackExternal(run.id, this.executeExternal(run, employee, profile, trigger, controller, publish))
+        if (run.error) throw new Error(run.error)
+        return
+      }
+      if (run.responseKind === 'task') {
         const queuedAt = Date.now()
         try { releaseTask = await this.taskAdmission.acquire(false, effective, `${conversation.id}:${run.agentId}`) }
         finally { run.taskQueueMs = Date.now() - queuedAt }
@@ -5618,7 +5640,6 @@ export class AppService {
         await this.store.write([record('turns', turn), record('runs', run), record('decisions', decision)])
       })
       const context = await this.engineContext(run, turn, effective, run.responseKind === 'chat' ? undefined : decision.observedThroughSequence); key = context.apiKey
-      if (native && progress) context.progressFeedback = await progressBoundary({ ...context, connection: undefined, onAdditionalModelCall: undefined }, progress)
       context.approveOperation = operation => this.requestApproval(run, controller, operation.description, this.runDirectories.get(run.id) ?? '', true, operation.kind)
       const source = this.messages.get(turn.triggerMessageId)
       const stateProfile = await this.agentProfiles.get(context.agent.id)
@@ -6349,7 +6370,7 @@ export class AppService {
     let attemptUsage: ModelUsage = {}, started = false
     let reservedCallId = context.modelCallId
     const deadline = new AbortController(), signal = AbortSignal.any([context.signal, deadline.signal])
-    const execution = this.modelCapacity.run(context.connection?.id ?? `codex:${context.runtimeProfile!.id}`, signal, async () => {
+    const execution = this.modelCapacity.run(context.runtimeProfile ? undefined : context.connection?.id, signal, async () => {
       await this.serialize(async () => { signal.throwIfAborted(); await this.assertMaterialRefs(context) })
       if (started) for (const field of ['inputTokens', 'outputTokens', 'totalTokens'] as const) if (attemptUsage[field] !== undefined) earlierAttempts[field] = (earlierAttempts[field] ?? 0) + attemptUsage[field]!
       if (context.memory && !await this.memory.recallValid(context.memory)) fail('记忆已失效，旧模型请求被阻止')

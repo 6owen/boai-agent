@@ -58,7 +58,7 @@ export class ModelCapacity {
     if (!lane.active && !lane.waiting.length && this.lanes.get(connectionId) === lane) this.lanes.delete(connectionId)
   }
 
-  async run<T>(connectionId: string, signal: AbortSignal, operation: () => Promise<T>, options: {
+  async run<T>(connectionId: string | undefined, signal: AbortSignal, operation: () => Promise<T>, options: {
     retryRateLimit?: boolean
     reserveRetry?(): Promise<unknown>
     timing?(timing: ModelTiming): Promise<void>
@@ -67,14 +67,14 @@ export class ModelCapacity {
     try {
       for (;;) {
         const queued = Date.now()
-        let release: () => void
-        try { release = await this.acquire(connectionId, signal) }
+        let release: (() => void) | undefined
+        try { if (connectionId !== undefined) release = await this.acquire(connectionId, signal) }
         finally { timing.queueMs += Date.now() - queued }
         const started = Date.now()
         let failure: unknown
         try { signal.throwIfAborted(); return await operation() }
         catch (error) { failure = error }
-        finally { timing.executionMs += Date.now() - started; release() }
+        finally { timing.executionMs += Date.now() - started; release?.() }
         signal.throwIfAborted()
         if (!options.retryRateLimit || !isRateLimit(failure) || timing.rateLimitRetries >= this.retryDelays.length) throw failure
         // A failed request still consumed an attempt; retries must use the original turn/work budget.
