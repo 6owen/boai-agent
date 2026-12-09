@@ -151,7 +151,7 @@ Fumadocs负责文档布局、导航、搜索、目录和MDX渲染；文档表格
 
 文档壳采用 Fumadocs 官方 Spacious Layout：`fumadocs-ui` 固定别名到 `@fumadocs/base-ui@16.17.7`，布局和页面分别从 `layouts/spacious`、`layouts/spacious/page` 导入，样式额外加载 `css/generated/spacious.css`。桌面正文在侧栏旁的圆角面板内滚动；移动端使用官方导航。组件预览仍直接消费共享 BOAI UI。
 
-先查[基础组件](/components)、[页面组件](/patterns)、[完整组件索引](/inventory)和[设计 Token 总表](/foundations/tokens)。源码清单覆盖共享 UI、Electron renderer、文件浏览器和画板插件的 TSX 值导出模块，兼容入口单独标注；分组预览与仅索引模块分别显示。图标从[共享离线图标库](/icons)发现。
+先查[基础组件](/components)、[页面组件](/patterns)、[完整组件索引](/inventory.json)和[设计 Token 总表](/foundations/tokens)。源码清单覆盖共享 UI、Electron renderer、文件浏览器和画板插件的 TSX 值导出模块，兼容入口单独标注；分组预览与仅索引模块分别显示。图标从[共享离线图标库](/icons)发现。
 
 全局 Token 表由 `packages/tokens/src` 的明暗主题、`packages/ui/src/theme.css` 的 Tailwind 别名、共享工具类和锁定 Tailwind 默认标尺生成。表格同时保留两种主题，搜索支持变量、用途和工具类；`--color-primary` 与 `--primary` 互相可查。框架标尺与项目语义按来源区分。表末保留扫描到的组件 CSS 变量及选择器、媒体条件与行号；这些局部声明不等于全局默认值，运行时注入值也不属于静态默认值。
 
