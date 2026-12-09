@@ -1,9 +1,11 @@
 /*
+ * [OUTPUT]: 源码组件与 Token 全量目录、工具类检索及官方代码高亮。
  * [INPUT]: 公共示例目录、BOAI组件及共享字体/主题。
  * [OUTPUT]: 按需加载的独立文档预览与真实源码。
  * [POS]: 设计站展示层，无业务API。
  * [PROTOCOL]: 修改时同步Header与所属目录.folder.md。
  */
+import { DynamicCodeBlock } from 'fumadocs-ui/components/dynamic-codeblock'
 import { useEffect, useRef, useState } from 'react'
 import { Button } from '@boai/ui/button'
 import { typographyControls, type TypographyGroup } from '@boai/tokens'
@@ -15,7 +17,7 @@ export async function copyText(text: string) {
  catch { toast.error('复制失败，请选中内容后手动复制。') }
 }
 export function CodeSample({ code, label = 'React' }: { code: string; label?: string }) {
- return <div className="code-sample"><div className="code-header"><span>{label}</span><Button variant="ghost" size="sm" onClick={() => void copyText(code)}>复制</Button></div><pre><code>{code}</code></pre></div>
+ return <div className="code-sample"><span>{label}</span><DynamicCodeBlock lang={label.startsWith('终端') ? 'bash' : 'tsx'} code={code} /></div>
 }
 function PreviewFrame({ url, mode, label }: { url: string; mode: string; label: string }) {
  const frame = useRef<HTMLIFrameElement>(null), [height,setHeight] = useState(480)

@@ -6,7 +6,7 @@
 -->
 # Tokens
 
-全部默认值来自 `@boai/tokens` 的 foundationVariables。浏览器、下载 JSON、CSS 和 Agent Markdown 共同读取这份定义，不复制另一份色板。
+项目明暗默认值来自 `@boai/tokens` 的 foundationVariables；表内同时枚举共享 UI 的 Tailwind 别名和锁定 Tailwind 默认标尺。按来源可筛选项目语义、映射或框架标尺，浅色与深色始终并列。组件作用域 CSS 声明在表末单独查看，不冒充全局默认值。
 
 ## 使用语义变量
 
@@ -18,8 +18,8 @@
 
 ## 导出
 
-- [tokens.json](/tokens.json)：完整变量、用途、类型、来源和引用。
-- [foundation.css](/foundation.css)：由相同变量生成的明暗主题 CSS。
+- [tokens.json](/tokens.json)：完整全局变量、别名、工具类、用途、来源和局部声明。
+- [foundation.css](/foundation.css)：仅项目 foundation 变量生成的明暗主题 CSS；不包含 Tailwind 默认标尺与局部声明。
 - [Token Markdown](/foundations/tokens.md)：包含完整数值表，供人和 Agent 阅读。
 - [DESIGN.md](/DESIGN.md)：简明设计规则。
 

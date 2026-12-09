@@ -27,7 +27,7 @@
     },
     {
       "slug": "foundations/tokens",
-      "title": "Tokens",
+      "title": "设计 Token",
       "section": "设计基础",
       "description": "所有默认变量、明暗主题、引用关系与可下载定义。",
       "file": "tokens.md",
@@ -56,6 +56,22 @@
       "description": "细边缘、高光与轻阴影构成有分寸的Soft界面。",
       "file": "shape.md",
       "example": "surfaces"
+    },
+    {
+      "slug": "inventory",
+      "title": "源码组件与布局",
+      "section": "组件",
+      "description": "全部 TSX 导出模块、直接使用位置与预览覆盖。",
+      "file": "inventory.md",
+      "example": "inventory"
+    },
+    {
+      "slug": "icons",
+      "title": "图标库",
+      "section": "设计基础",
+      "description": "共享离线图标、完整标识与可复制调用。",
+      "file": "icons.md",
+      "example": "icons"
     },
     {
       "slug": "components",

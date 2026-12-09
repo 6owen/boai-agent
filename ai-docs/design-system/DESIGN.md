@@ -8,7 +8,7 @@
 
 BOAI是面向日常工作和Agent协作的界面。设计语言以中性色、紧凑布局、细边缘、轻高光和就近操作为基础。内容决定层级，组件保持熟悉且稳定的形状。
 
-本指南定义如何沿用BOAI的外观与交互，不代替组件API和Token源码。数值表是2026-10-22源码基线的说明快照；实际默认值从`@boai/tokens`生成，预览中的字号或主题调整不改变这些默认值。公开组件入口与示例见组件索引；包仍为工作区预览，未发布到 npm。
+本指南定义如何沿用BOAI的外观与交互，不代替组件API和Token源码。本指南内的简表是说明快照；实际默认值从`@boai/tokens`生成，预览中的字号或主题调整不改变这些默认值。公开组件入口与示例见组件索引；包仍为工作区预览，未发布到 npm。
 
 ## 1. 视觉原则
 
@@ -145,3 +145,14 @@ Fumadocs负责文档布局、导航、搜索、目录和MDX渲染；正文中的
 修改视觉值应回到Token真源，修改组件样式应回到共享组件/皮肤。文档、示例、CSS与JSON输出同步更新；生成文件不是第二个编辑入口。新展示必须对应真实导出和实际交互，说明尚未支持的范围。
 
 本指南以BOAI源码为依据。组织方式参考第三方[design-bites的Vercel设计分析](https://github.com/educlopez/design-bites/blob/754ddd2934531744e841bf1fd95194b16dc28d21/design-mds/vercel.com/DESIGN.md)；该文件是自动提取与分析结果，并非Vercel官方规范。Vercel官方系统见[Geist](https://vercel.com/geist/introduction)。本文没有引入Vercel的颜色、尺寸或品牌规则。
+
+
+## 11. 全量目录与维护入口
+
+文档壳采用 Fumadocs 官方 Spacious Layout：`fumadocs-ui` 固定别名到 `@fumadocs/base-ui@16.17.7`，布局和页面分别从 `layouts/spacious`、`layouts/spacious/page` 导入，样式额外加载 `css/generated/spacious.css`。桌面正文在侧栏旁的圆角面板内滚动；移动端使用官方导航。组件预览仍直接消费共享 BOAI UI。
+
+先查[组件总览](/components)、[源码组件与布局](/inventory)和[设计 Token 总表](/foundations/tokens)。源码清单覆盖共享 UI、Electron renderer、文件浏览器和画板插件的 TSX 值导出模块，兼容入口单独标注；分组预览与仅索引模块分别显示。图标从[共享离线图标库](/icons)发现。
+
+全局 Token 表由 `packages/tokens/src` 的明暗主题、`packages/ui/src/theme.css` 的 Tailwind 别名、共享工具类和锁定 Tailwind 默认标尺生成。表格同时保留两种主题，搜索支持变量、用途和工具类；`--color-primary` 与 `--primary` 互相可查。框架标尺与项目语义按来源区分。表末保留扫描到的组件 CSS 变量及选择器、媒体条件与行号；这些局部声明不等于全局默认值，运行时注入值也不属于静态默认值。
+
+新增公开组件仍在 `catalog.json` 登记用途和演示分组；源码索引、图标名称及 Token 值由 `scripts/design-inventory.mjs` 重新发现。组件修改同步实际页面与预览，不以索引覆盖冒充独立交互验收。开发入口 `pnpm dev:design`，默认 http://127.0.0.1:5190；静态站点用 `pnpm build:design` 生成。完整机器清单为 `/inventory.json`，可读导出为 `/inventory-export.md`。

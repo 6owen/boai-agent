@@ -1,5 +1,5 @@
 /*
- * [OUTPUT]: 保留原路径/搜索/草稿/外部消费断言，补全量预览、浮层隔离、Composer、Token和默认圆角检查；云端执行。
+ * [OUTPUT]: Spacious 布局保留原路径/搜索/草稿/外部消费断言，补全量预览、浮层隔离、Composer、Token和默认圆角检查；云端执行。
  * [INPUT]: Fumadocs静态设计站、独立tarball消费者和CI Chromium。
  * [OUTPUT]: Fumadocs语义标题/原组件浏览器验收、独立消费、稳定截图与即时运行异常原件。
  * [POS]: Web设计站专项验证，不替代原Electron BDD或UI基准。
@@ -46,7 +46,7 @@ try {
     expect((await fetch(`${url}/ai-docs/spec/README.md`)).status).toBe(404)
   })
   browser = await chromium.launch({ headless: true })
-  page = await browser.newPage({ viewport: { width: 1280, height: 900 }, colorScheme: 'light' })
+  page = await browser.newPage({ viewport: { width: 1440, height: 900 }, colorScheme: 'light' })
   const runtimeErrors = report.browserErrors
   page.on('pageerror', error => {
     runtimeErrors.push(error.stack ?? error.message)
@@ -54,7 +54,7 @@ try {
   })
   await check('Homepage mounts without desktop host and shared styles are present', async () => {
     await page.goto(url)
-    await expect(page.locator('#nd-docs-layout')).toBeVisible()
+    await expect(page.locator('#fd-spacious-layout')).toBeVisible()
     await expect(page.getByRole('heading', { level: 1 })).toContainText('为专注而设计')
     await expect(page.locator('body')).not.toContainText('[PROTOCOL]')
     expect(await page.evaluate(() => 'boai' in window)).toBe(false)
@@ -121,7 +121,9 @@ try {
   })
   await check('Theme switch and narrow-screen navigation render without page overflow', async () => {
     await page.goto(url)
-    await page.getByRole('button', { name: '深色', exact: true }).click()
+    await page.getByRole('button', { name: '更多选项', exact: true }).click()
+    await page.getByRole('menuitemradio', { name: '深色', exact: true }).click()
+    await page.keyboard.press('Escape')
     await expect(page.locator('html')).toHaveClass('dark')
     await expect(page.frameLocator('.preview-frame iframe').getByRole('textbox', { name: '名称', exact: true })).toHaveCSS('background-color', 'rgb(33, 33, 33)')
     await expect(page.locator('.page-actions .soft-button-secondary')).toHaveCSS('color', 'rgb(255, 255, 255)')
