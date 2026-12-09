@@ -68,7 +68,8 @@ describe('employee overview capability truth', () => {
     const fact = employeeCapabilityFacts(external, snapshot, home, next, checked('available', next))[0]
     expect(fact.status).toBe('当前配置未验证')
     expect(fact.detail).toContain('配置版本 5')
-    expect(fact.detail).toContain('配置修改后不能继续使用旧验证')
+    expect(fact.detail).toContain('发送消息时会打开 ACP 会话')
+    expect(fact.detail).not.toContain(profile.verified!.version)
   })
   it('does not combine a current profile with another identity or revision check', () => {
     for (const other of [{ ...profile, id: 'other' }, { ...profile, revision: 3 }, { ...profile, executableHash: 'other-hash' }]) {

@@ -144,6 +144,12 @@ describe.each(['pi','opencode'] as const)('%s runtime plugin',provider=>{
  test('unknown after a side effect is retained over restart with zero replay',async()=>{
   const f=await setup(provider),first=await f.wait(await f.send('PLUGIN_UNKNOWN'));expect(first.runs.at(-1)?.status).toBe('failed')
   await f.restart();await f.restart();expect(await readFile(join(f.work,'plugin-effects.txt'),'utf8')).toBe('once\n');expect((await f.detail()).runs).toHaveLength(1)
+  const fresh=await f.send('fresh followup'),followup=await f.wait(fresh)
+  const frames=(await readFile(join(f.work,'plugin-submissions.jsonl'),'utf8')).trim().split('\n').map(line=>JSON.parse(line))
+  expect(frames).toHaveLength(2)
+  expect(frames[1].input.messages.map((message: Message)=>message.id)).toEqual([fresh.id])
+  expect(followup.runs.at(-1)?.status, followup.runs.at(-1)?.error).toBe('completed')
+  expect(await readFile(join(f.work,'plugin-effects.txt'),'utf8')).toBe('once\n')
  },60000)
  test('disable drains the current execution; new calls are blocked and stop waits for process release',async()=>{
   const f=await setup(provider),message=await f.send('PLUGIN_WAIT')

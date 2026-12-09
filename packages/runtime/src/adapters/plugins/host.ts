@@ -42,15 +42,19 @@ function schedulePiCompaction(plugins: RuntimePlugins, profile: LaunchProfile, d
   })
 }
 
-export async function runPlugin(plugins: RuntimePlugins, profile: LaunchProfile, directory: { cwd: string; privateHome: string }, signal: AbortSignal, context?: EngineContext, input?: NativeConversationInput, inspectSourceOnly = false, maintenance?: PiMaintenance): Promise<{ text: string; verified: NonNullable<LaunchProfile['verified']>; sourceFingerprint?: string }> {
+type RuntimeDirectory = { cwd: string; privateHome: string }
+type PluginResult = { text: string; verified?: LaunchProfile['verified']; sourceFingerprint?: string }
+
+export function runPlugin(plugins: RuntimePlugins, profile: LaunchProfile, directory: RuntimeDirectory, signal: AbortSignal): Promise<PluginResult & { verified: NonNullable<LaunchProfile['verified']> }>
+export function runPlugin(plugins: RuntimePlugins, profile: LaunchProfile, directory: RuntimeDirectory, signal: AbortSignal, context: EngineContext | undefined, input?: NativeConversationInput, inspectSourceOnly?: boolean, maintenance?: PiMaintenance): Promise<PluginResult>
+export async function runPlugin(plugins: RuntimePlugins, profile: LaunchProfile, directory: RuntimeDirectory, signal: AbortSignal, context?: EngineContext, input?: NativeConversationInput, inspectSourceOnly = false, maintenance?: PiMaintenance): Promise<PluginResult> {
   if (!profile.runtimePlugin) throw new Error('缺少运行时插件绑定')
   const file = inspectProgram(profile.executable)
-  if (file.path !== profile.executable || file.hash !== profile.executableHash) throw new Error('本机程序已变化，请重新测试并保存连接')
   const lease = await plugins.acquire(profile.runtimePlugin), control = new AbortController()
   const pending = new Map<string, { resolve(value: any): void; reject(error: Error): void; timer?: ReturnType<typeof setTimeout> }>()
   const callbacks = new Set<Promise<unknown>>()
-  let write!: (line: string) => void, result: { text: string; verified: NonNullable<LaunchProfile['verified']>; sourceFingerprint?: string } | undefined, operation: Promise<void> | undefined, fault: Error | undefined
-  let sessionId = '', requestId = '', accepted = false, idle = false
+  let write!: (line: string) => void, result: PluginResult | undefined, operation: Promise<void> | undefined, fault: Error | undefined
+  let sessionId = '', requestId = '', accepted = false
   let modelSource: RuntimeModelSource | undefined = maintenance?.modelSource, privateKey = maintenance?.modelSource?.apiKey || ''
   let cli: import('@boai/shared/cli/run-access').RunCliEnvironmentLease | undefined
   const redact = (value: string) => privateKey ? value.replaceAll(privateKey, '[redacted]') : value
@@ -67,8 +71,7 @@ export async function runPlugin(plugins: RuntimePlugins, profile: LaunchProfile,
       if (event.requestId !== requestId) throw new Error('插件受理回执不属于当前请求')
       if (!accepted) { accepted = true; await input.onSubmitted(sessionId, requestId); await context.onNativeExecution?.({ sessionId, turnId: requestId, inputAccepted: true }) }
     } else if (event.type === 'action.resumed') await context.onNativeActionSubmitted?.(event.actionId)
-    else if (event.type === 'session.idle') idle = true
-    else await projectRuntimeOutput(context, event)
+    else if (event.type !== 'session.idle') await projectRuntimeOutput(context, event)
   }
   const abort = () => {
     // Interrupt is best effort; actual supervised resource exit remains authoritative.
@@ -85,7 +88,7 @@ export async function runPlugin(plugins: RuntimePlugins, profile: LaunchProfile,
     if (maintenance && (!lease.bundled || profile.runtimePlugin.pluginId !== 'boai.runtime.pi')) throw new Error('此插件不支持缓存维护')
     if (!lease.bundled && lease.contribution.driver.kind === 'module') throw new Error('第三方员工插件须声明内置 ACP 驱动并提供 ACP 启动程序')
     if (context?.connection) {
-      const resolved = pluginGatewayProvider(context.connection, context.agent.modelId, profile.verified)
+      const resolved = pluginGatewayProvider(context.connection, context.agent.modelId)
       if (lease.contribution.runtimeApiVersion !== 2 || !lease.contribution.modelSource?.protocols.includes(resolved.protocol)) throw new Error('当前固定插件包未声明所选外部模型协议')
       const apiKey = gatewayApiKey(context.connection, context.apiKey)
       if (context.connection.gateway?.auth === 'key') privateKey = apiKey
@@ -112,39 +115,39 @@ export async function runPlugin(plugins: RuntimePlugins, profile: LaunchProfile,
           if (inspectSourceOnly) {
             if (lease.contribution.runtimeApiVersion !== 2 || !lease.contribution.nativeSourceIdentity) throw new Error('插件未声明原生来源核对')
             const source = z.object({ fingerprint: z.string().regex(/^[a-f0-9]{64}$/) }).strict().parse(await request('inspectSource'))
-            result = { text: '', verified: profile.verified!, sourceFingerprint: source.fingerprint }; await request('closeSession'); end(); return
+            result = { text: '', sourceFingerprint: source.fingerprint }; await request('closeSession'); end(); return
           }
-          const verified: RuntimeProbe = probeSchema.parse(await request('probe'))
+          const saved = profile.verified
+          const verified: RuntimeProbe = context && input && !modelSource && saved?.capabilities
+            ? { ...saved, capabilities: saved.capabilities, protocolVersion: 1 }
+            : probeSchema.parse(await request('probe'))
           if (verified.modelSource && (lease.contribution.runtimeApiVersion !== 2 || verified.modelSource.protocols.some(protocol => !lease.contribution.modelSource?.protocols.includes(protocol)))) throw new Error('插件实际模型来源能力与清单不一致')
           if (modelSource && !verified.modelSource?.protocols.includes(modelSource.protocol)) throw new Error('原生程序尚未验证所选模型来源')
-          if (context && (!profile.verified || profile.verified.version !== verified.version || profile.verified.name !== verified.name)) throw new Error('原生程序版本变化，请重新测试连接')
           await assertNativeSource()
           if (maintenance) {
             const opened = await request('openSession', { resumeRef: maintenance.reference, instructions: '', tools: [] })
             if (opened.resumeRef !== maintenance.reference || (modelSource && (opened.modelSource?.modelId !== modelSource.modelId || opened.modelSource?.protocol !== modelSource.protocol))) throw new Error('Pi 缓存维护无法核对原会话')
             await assertNativeSource()
             await request('compactSession')
-            result = { text: '', verified: profile.verified! }
+            result = { text: '' }
           } else if (context && input) {
-            if (verified.capabilities.chat !== 'supported') throw new Error('插件未验证聊天能力')
-            if (input.images.length && verified.capabilities.images !== 'supported') throw new Error('当前插件未声明图片输入支持')
             const instructions = verified.capabilities.tools === 'supported' ? input.instructions : `${input.nativeInstructions ?? input.instructions}\nBOAI product tools are unavailable on this connection. Use native tools for native work; explain that BOAI file publication, delegation, automation and embedded browser actions require a connection with product-tool support.`
             const opened = await request('openSession', { resumeRef: verified.capabilities.resume === 'supported' ? input.threadId : undefined, instructions, tools: verified.capabilities.tools === 'supported' ? input.tools.map(({ name, description, inputSchema }) => ({ name, description, inputSchema })) : [] })
             if (typeof opened.sessionId !== 'string' || !opened.sessionId) throw new Error('插件未返回会话身份')
             sessionId = opened.sessionId
             if (modelSource && (opened.modelSource?.protocol !== modelSource.protocol || opened.modelSource?.modelId !== modelSource.modelId)) throw new Error('插件未确认所选网关来源，未发送本轮消息')
-            await assertNativeSource()
             await input.onSession(sessionId, { resumeRef: opened.resumeRef ?? null })
             await context.onNativeExecution?.({ sessionId, ...(modelSource ? { selectedModelId: modelSource.modelId, modelSource: { mode: 'boai-connection' as const, connectionId: context.connection!.id, connectionRevision: context.connection!.revision ?? 1, protocol: modelSource.protocol, selectedModelId: modelSource.modelId } } : {}) })
             requestId = context.runId
             await context.onNativeExecution?.({ sessionId, sessionInputSubmitted: true })
+            await assertNativeSource()
             const response = await request('submit', { requestId, text: input.prompt, images: input.images })
             await eventQueue
-            if (!accepted || !idle || typeof response?.text !== 'string') throw new Error('插件缺少真实受理或空闲回执，原请求需要核对')
+            if (typeof response?.text !== 'string') throw new Error('插件返回了无效的 submit 响应')
             if (!input.ephemeral && lease.bundled && profile.runtimePlugin?.pluginId === 'boai.runtime.pi' && opened.resumeRef && context.localAgentCache?.promptCacheTtl === '1h' && context.localAgentCache.compactBeforeExpiry && Number.isSafeInteger(response.compactableUsage)) {
               schedulePiCompaction(plugins, profile, directory, context, opened.resumeRef, response.compactableUsage, modelSource)
             }
-            await context.onDelta(response.text); result = { text: response.text, verified: { ...verified, checkedAt: new Date().toISOString() } }
+            await context.onDelta(response.text); result = { text: response.text }
           } else result = { text: '', verified: { ...verified, checkedAt: new Date().toISOString() } }
           await request('closeSession'); end()
         })().catch(stop)

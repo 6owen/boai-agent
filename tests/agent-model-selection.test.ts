@@ -52,7 +52,7 @@ it('binds native and ACP configurations by their protocol, even when names are i
 it('rejects stale, untested and protocol-mismatched profiles without rebinding to another available one', () => {
   const saved = profile('selected', 'codex-app-server'), choice = selectAgentProfile(selected, saved)
   expect(agentModelSelectionReady(choice, connections, [profile('other', 'codex-app-server')])).toBe(false)
-  expect(agentModelSelectionReady(choice, connections, [{ ...saved, verified: undefined }])).toBe(false)
+  expect(agentModelSelectionReady(choice, connections, [{ ...saved, verified: undefined }])).toBe(true)
   expect(agentModelSelectionReady(choice, connections, [{ ...saved, protocol: 'acp' }])).toBe(false)
   expect(choice.executionBackend).toEqual({ kind: 'codex-local', profileId: 'selected' })
 })

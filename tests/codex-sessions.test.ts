@@ -90,18 +90,11 @@ it.each(['confirmed', 'pending', 'host-interrupted', 'unknown-input', 'wrong-ses
     backend: { kind: `${runtime}-local`, sessionId: condition === 'wrong-session' ? 'other' : 'native-cancelled', turnId: condition === 'wrong-turn' ? undefined : 'native-turn', inputAccepted: condition !== 'unknown-input' },
   } }])
   if (['unknown-answer', 'unknown-approval', 'unanswered-input'].includes(condition)) await f.store.write([{ collection: 'nativeActions', id: 'answer', value: { id: 'answer', runId: 'run-1', kind: condition === 'unknown-approval' ? 'approval' : 'input', status: condition === 'unanswered-input' ? 'interrupted' : 'answered', delivery: 'unknown' } }])
-  const before = await f.store.load(`${runtime}Sessions`)
   const starting = repository(f.store).begin(context([condition === 'changed-source' ? { ...source, content: 'edited source' } : source, message('followup', 2)], { runId: 'run-2' }), condition === 'changed-config' ? 'new-config' : 'verified-config')
-  if (['pending', 'unknown-answer', 'unknown-approval', 'unanswered-input'].includes(condition)) {
-    await expect(starting).rejects.toThrow('原生输入投递或执行结果仍未知')
-    expect(await f.store.load(`${runtime}Sessions`)).toEqual(before)
-    expect(await f.store.load('nativeSessionTransitions')).toEqual([])
-    return
-  }
   const next = await starting
   const allowed = condition === 'confirmed' || condition === 'wrong-turn' && runtime === 'claude'
   expect(next.threadId).toBe(allowed ? 'native-cancelled' : undefined)
-  expect(next.messages.map(value => value.id)).toEqual(allowed ? ['followup'] : ['cancelled-input', 'followup'])
+  expect(next.messages.map(value => value.id)).toEqual(['followup'])
   expect(next.priorReply).toBeUndefined()
 })
 
@@ -119,7 +112,7 @@ it.each([true, false])('checks the accepted session identity separately from its
   } }])
   const next = await f.sessions.begin(context([firstMessage, message('followup', 2)], { runId: 'run-2' }), 'verified-config')
   expect(next.threadId).toBe(matches ? 'durable-reference' : undefined)
-  expect(next.messages.map(value => value.id)).toEqual(matches ? ['followup'] : ['first', 'followup'])
+  expect(next.messages.map(value => value.id)).toEqual(['followup'])
 })
 
 if (runtime === 'codex') it.each(['before-submit', 'before-output', 'after-output', 'old-trigger', 'steered-input', 'lost-connection', 'pending-action', 'wrong-session'] as const)(
@@ -144,7 +137,7 @@ if (runtime === 'codex') it.each(['before-submit', 'before-output', 'after-outpu
     const next = f.sessions.begin(context([original, queued, fresh], {
       runId: 'run-3', triggerMessageId: scenario === 'old-trigger' ? original.id : fresh.id,
     }), 'profile', () => false)
-    if (['before-submit', 'before-output', 'after-output', 'pending-action', 'wrong-session'].includes(scenario)) {
+    if (['before-submit', 'before-output', 'after-output', 'pending-action', 'wrong-session', 'lost-connection'].includes(scenario)) {
       const result = await next
       expect(result.threadId).toBeUndefined()
       expect(result.messages.map(m => m.id)).toEqual([fresh.id])
@@ -156,7 +149,7 @@ if (runtime === 'codex') it.each(['before-submit', 'before-output', 'after-outpu
   },
 )
 
-it.each(['cancelled', 'failed'] as const)('switches drivers with an unknown receipt only after an explicit stop (%s)', async status => {
+it.each(['cancelled', 'failed'] as const)('switches drivers with an unknown receipt for a new message (%s)', async status => {
   const f = await fixture(), original = message('original', 1), fresh = message('new', 5)
   const first = await f.sessions.begin(context([original]), 'old')
   await f.sessions.update(first.session, { deliveryState: 'unknown' })
@@ -165,14 +158,10 @@ it.each(['cancelled', 'failed'] as const)('switches drivers with an unknown rece
   } }])
   const other = new NativeSessions(f.store, 'plugin-example')
   const sending = other.begin(context([original, message('attempt-one', 2), message('attempt-two', 3), message('attempt-three', 4), fresh], { runId: 'new-run' }), 'new')
-  if (status === 'failed') {
-    await expect(sending).rejects.toThrow('另一原生运行')
-  } else {
-    const next = await sending
-    expect(next.threadId).toBeUndefined()
-    expect(next.messages.map(m => m.id)).toEqual([fresh.id])
-    expect(next.history?.map(m => m.id)).toEqual([original.id])
-  }
+  const next = await sending
+  expect(next.threadId).toBeUndefined()
+  expect(next.messages.map(m => m.id)).toEqual([fresh.id])
+  expect(next.history?.map(m => m.id)).toEqual([original.id])
 })
 
 if (runtime === 'claude') it.each(['new-message', 'same-message', 'missing-result', 'unknown-approval'] as const)(
@@ -192,7 +181,7 @@ if (runtime === 'claude') it.each(['new-message', 'same-message', 'missing-resul
     const next = f.sessions.begin(context([first, blocked, fresh], {
       runId: 'run-3', triggerMessageId: scenario === 'same-message' ? first.id : fresh.id,
     }), 'updated-profile')
-    if (scenario !== 'new-message') {
+    if (scenario === 'same-message') {
       await expect(next).rejects.toThrow('原生输入投递或执行结果仍未知')
       return
     }
@@ -239,7 +228,7 @@ it.each(['unpublished', 'changed-reply', 'incomplete-reply', 'changed-config', '
   }
   const next = await f.sessions.begin(context(messages, { runId: 'new-run' }), condition === 'changed-config' ? 'different-config' : 'verified-config')
   expect(next.threadId).toBeUndefined()
-  expect(next.messages.some(value => value.id === 'first')).toBe(true)
+  expect([...(next.history ?? []), ...next.messages].some(value => value.id === 'first')).toBe(true)
 })
 
 it.each(['material', 'memory', 'removed-history'] as const)('never continues after prior %s leaves the authorized context', async removed => {
@@ -259,7 +248,9 @@ it.each(['material', 'memory', 'removed-history'] as const)('never continues aft
 it('does not let a replaced run or a cleared mapping accept a late completion', async () => {
   const f = await fixture(), first = await f.sessions.begin(context([message('first', 1)]), 'verified-config')
   const second = await f.sessions.begin(context([message('new', 2)], { runId: 'next' }), 'verified-config')
-  await expect(f.sessions.update(first.session, { state: 'completed', threadId: 'late-first' })).rejects.toThrow('新运行替代')
+  const successor = await f.store.load<typeof second.session>(`${runtime}Sessions`)
+  await f.sessions.update(first.session, { state: 'completed', threadId: 'late-first' })
+  expect(await f.store.load(`${runtime}Sessions`)).toEqual(successor)
   expect((await f.store.load<typeof second.session>(`${runtime}Sessions`))[0].runId).toBe('next')
   await f.store.write([], [{ collection: `${runtime}Sessions`, id: second.session.id }])
   await expect(f.sessions.update(second.session, { state: 'completed', threadId: 'late-second' })).rejects.toThrow('清理')

@@ -14,7 +14,3 @@ export function codexGatewayProvider(connection: Connection | undefined, selecte
   if (!validModelId(model)) throw new Error('请选择有效的网关模型')
   return { baseUrl: gatewayEndpoint(connection.baseUrl, 'v1'), model }
 }
-
-export function assertCodexGatewayVersion(version: string | undefined) {
-  if (version !== '0.162.1' && version !== '0.174.0') throw new Error('明确网关来源目前要求已核对的 Codex 0.162.1 或 0.174.0；请重新测试程序版本')
-}

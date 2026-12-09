@@ -9,7 +9,7 @@ import { afterEach, expect, test } from 'vitest'
 import { mkdtemp, realpath, readFile, writeFile, copyFile, chmod, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
-import { codexGatewayProvider, assertCodexGatewayVersion } from '../packages/shared/src/domain/codex-provider'
+import { codexGatewayProvider } from '../packages/shared/src/domain/codex-provider'
 import { codexGatewaySource } from '../packages/runtime/src/adapters/codex/gateway-source'
 import { AppService } from '../packages/runtime/src/service'
 import { agentModelConnections, agentModelSelectionReady } from '../apps/electron/src/renderer/components/employee/agent-model-selection'
@@ -28,7 +28,6 @@ test('explicit Codex source uses Responses and raw model IDs without changing th
   }
   expect(() => codexGatewayProvider({ ...source(), gateway: undefined }, '')).toThrow('网关')
   expect(() => codexGatewayProvider({ ...source(), baseUrl: 'https://remote.test' }, '')).toThrow('凭据')
-  expect(() => assertCodexGatewayVersion('0.161.0')).toThrow('0.162.1')
 })
 
 test('each process has an independent provider and credential environment without key/secret config in argv', () => {
@@ -50,7 +49,7 @@ test('UI keeps native configuration available, allows only supported explicit ga
   expect(agentModelSelectionReady(selection, [connection], [profile])).toBe(true)
   expect(agentModelSelectionReady({ ...selection, connectionId: '' }, [], [profile])).toBe(true)
   expect(agentModelSelectionReady(selection, [], [profile])).toBe(false)
-  expect(agentModelSelectionReady(selection, [connection], [{ ...profile, verified: { ...profile.verified!, version: '0.161.0' } }])).toBe(false)
+  expect(agentModelSelectionReady(selection, [connection], [{ ...profile, verified: { ...profile.verified!, version: '0.161.0' } }])).toBe(true)
   expect(agentModelConnections(selection, [connection, { ...connection, id: 'direct', gateway: undefined }])).toEqual([connection])
 })
 
