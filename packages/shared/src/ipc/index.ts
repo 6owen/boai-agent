@@ -111,7 +111,7 @@ import type { StartCoreConversationInput } from '../domain/core-agent'
 import type { BrowserControlInput, BrowserWindowState, BrowserManualOpenInput } from './browser'
 import type { ConversationMaterial, MaterialSelection, MaterialPreview } from '../domain/materials'
 import type { SkillMarketplaceListRequest, SkillMarketplaceDetailRequest, SkillMarketplaceListResult, SkillMarketplaceItem, SkillMarketplaceProvider, MarketplaceResult } from '../domain/skill-marketplace'
-import type { AutomationDraftRequest, AutomationDraftResult, AutomationBudgetRenewalInput, AutomationHistoryPage, AutomationHistoryQuery, AutomationInput, AutomationDefinition, AutomationOccurrence, AutomationsView } from '../domain/automations'
+import type { AutomationDraftRequest, AutomationDraftResult, AutomationHistoryPage, AutomationHistoryQuery, AutomationInput, AutomationDefinition, AutomationOccurrence, AutomationsView } from '../domain/automations'
 import type { LaunchProfile, LaunchProfileInput, LaunchProfileStatus } from '../domain/backends'
 import type { ConversationListChange } from '../domain/conversation-list'
 import type { ContactListAction, ContactListPreferences } from '../domain/contact-list'
@@ -364,13 +364,11 @@ export interface Methods extends EmployeeTaskMethods, MessageQueueMethods, Conte
   deleteAutomation: { input: {id:string}; output: void }
   runAutomation: { input: {id:string;requestId:string}; output: AutomationOccurrence }
   stopAutomation: { input: {id:string}; output: void }
-  replyAutomation: { input: {occurrenceId:string;content:string;requestId:string;question?:{expectedVersion:number;questionMessageId:string};renewBudget?:AutomationBudgetRenewalInput}; output: Message }
+  replyAutomation: { input: {occurrenceId:string;content:string;requestId:string;question?:{expectedVersion:number;questionMessageId:string}}; output: Message }
   previewAutomation: { input: Pick<AutomationInput, 'frequency' | 'time' | 'weekday' | 'daysOfWeek' | 'timezone' | 'startsOn' | 'dayOfMonth'>; output: {nextTimes:string[]} }
   listLaunchProfiles: { input: undefined; output: LaunchProfile[] }
   getLaunchProfileStatus: { input: { id: string }; output: LaunchProfileStatus }
   saveLaunchProfile: { input: LaunchProfileInput; output: LaunchProfile }
-  setLocalAgentEnabled: { input: ({ profileId: string; expectedRevision: number } | { candidateId: string }) & { enabled: boolean }; output: void }
-  getDisabledLocalAgentCandidates: { input: undefined; output: string[] }
   deleteLaunchProfile: { input: { id: string }; output: void }
   testLaunchProfile: { input: { id: string }; output: LaunchProfile }
   testLaunchProfileDraft: { input: LaunchProfileInput; output: NonNullable<LaunchProfile['verified']> }
@@ -404,7 +402,7 @@ export interface Methods extends EmployeeTaskMethods, MessageQueueMethods, Conte
   testLocalConnection: { input: { configId: string; model?: string }; output: { text: string } }
   importLocalAgent: { input: { configId: string; hostAccessAcknowledged: true }; output: LaunchProfile }
   prepareLocalAgent: { input: { configId: string; protocol?: 'acp' | 'codex-app-server' }; output: Omit<LaunchProfileInput, 'hostAccessAcknowledged'> }
-  prepareDetectedLocalAgent: { input: { candidateId: string; global?: boolean; viewOnly?: true }; output: Omit<LaunchProfileInput, 'hostAccessAcknowledged'> }
+  prepareDetectedLocalAgent: { input: { candidateId: string; global?: boolean }; output: Omit<LaunchProfileInput, 'hostAccessAcknowledged'> }
   saveConnection: { input: ConnectionInput; output: Connection }
   getConnectionApiKey: { input: { id: string }; output: string }
   deleteConnection: { input: { id: string }; output: void }

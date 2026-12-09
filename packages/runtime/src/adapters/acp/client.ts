@@ -18,6 +18,7 @@ interface ExternalRequest {
   privateHome?: string
   signal: AbortSignal
   prompt?: string
+  executionPermission?: import('@boai/shared/domain/execution').ExecutionPermission
   approve(description: string): Promise<boolean>
   onTool(event: ToolEvent): Promise<void>
 }
@@ -65,7 +66,8 @@ export async function runAcp(input: ExternalRequest) {
     async onPermissionRequest(request) {
       const option = request.options.find(item => item.kind === 'allow_once')
       if (!signal.aborted && option && request.sessionId === agent.connection.sessionId
-        && await input.approve(request.toolCall.title ?? '外部工具请求') && !signal.aborted) {
+        && input.executionPermission !== 'read-only'
+        && (input.executionPermission === 'full-access' || await input.approve(request.toolCall.title ?? '外部工具请求')) && !signal.aborted) {
         return { outcome: { outcome: 'selected', optionId: option.optionId } }
       }
       return { outcome: { outcome: 'cancelled' } }

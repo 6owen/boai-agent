@@ -8,6 +8,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import type { RuntimeServices } from '@boai/runtime-plugin-sdk'
+import { requestAcpPermission } from '../packages/runtime-plugins/src/acp-turn'
 import { createMastraAcpDriver } from '@boai/runtime-plugins/mastra-acp'
 import { ClaudeEmployeeEngine } from '../packages/runtime/src/adapters/claude/engine'
 import type { ProductStore } from '../packages/runtime/src/adapters/storage/product-store'
@@ -73,6 +74,15 @@ it.each([
   expect(input.onSession).toHaveBeenCalledWith('opened', { resumeRef: 'reference' })
   expect(input.onSubmitted).toHaveBeenCalledWith('opened', 'test-run')
   expect(release).not.toHaveBeenCalled()
+})
+
+it.each(['read-only', 'ask', 'full-access'] as const)('answers an ACP approval with the %s employee setting', async permission => {
+  const action = vi.fn(async () => ({ option: 'this-call' })), emit = vi.fn()
+  const request = { sessionId: 's', toolCall: { toolCallId: 'call', title: 'Write' }, options: [{ kind: 'allow_once' as const, name: '允许本次', optionId: 'this-call' }] }
+  const answer = await requestAcpPermission({ launch: { executable: 'pi', cwd: root, privateHome: root, args: [], config: {}, executionPermission: permission }, action, emit, signal: new AbortController().signal, tool: vi.fn() }, request)
+  expect(answer.outcome).toEqual(permission === 'read-only' ? { outcome: 'cancelled' } : { outcome: 'selected', optionId: 'this-call' })
+  expect(action).toHaveBeenCalledTimes(permission === 'ask' ? 1 : 0)
+  expect(emit).toHaveBeenCalledTimes(permission === 'ask' ? 1 : 0)
 })
 
 it('blocks employee input before launch if its bound native capability ownership cannot be verified', async () => {

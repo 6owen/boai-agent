@@ -234,25 +234,29 @@ it('reports an unavailable configured login directory read-only without clearing
   expect(await f.service.handle('listLaunchProfiles', undefined)).toEqual([verified])
 })
 
-it('rejects new external tasks while disabled and keeps the same verified profile for re-enabling', async () => {
+it('starts a saved ACP employee from a legacy disabled profile after restart', async () => {
   const f = await fixture()
   const saved = await f.service.handle('saveLaunchProfile', f.discovery.launchProfile(f.scan().logins[0].configId)) as LaunchProfile
-  const profile = await f.service.handle('testLaunchProfile', { id: saved.id }) as LaunchProfile
-  const { agents } = await f.service.handle('snapshot', undefined) as Snapshot
-  const { configVersion, workspaceRef, memoryNamespace, policyVersion, ...input } = agents[0]
-  const backend = { kind: 'acp-local', profileId: saved.id }
-  const employee = await f.service.handle('saveAgent', { ...input, executionBackend: backend, connectionId: '' }) as DigitalAgent
-  const chat = await f.service.handle('createConversation', { kind: 'direct', title: '保留绑定', agentIds: [employee.id] }) as Conversation
-  await f.service.handle('setLocalAgentEnabled', { profileId: saved.id, expectedRevision: profile.revision, enabled: false })
-  await expect(f.service.handle('sendExternalTask', { conversationId: chat.id, content: '停用后新任务', requestId: 'disabled-task' })).rejects.toThrow('已停用')
-  await expect(f.service.handle('setLocalAgentEnabled', { profileId: saved.id, expectedRevision: profile.revision, enabled: true })).rejects.toThrow('已变更')
+  await f.service['store'].write([{ collection: 'launchProfiles', id: saved.id, value: { ...saved, disabled: true } }])
   await f.restart()
-  const [disabled] = await f.service.handle('listLaunchProfiles', undefined) as LaunchProfile[]
-  expect(disabled).toMatchObject({ id: saved.id, disabled: true, verified: profile.verified })
-  await f.service.handle('setLocalAgentEnabled', { profileId: saved.id, expectedRevision: disabled.revision, enabled: true })
   const status = await f.service.handle('getLaunchProfileStatus', { id: saved.id }) as LaunchProfileStatus
-  expect(status).toMatchObject({ status: 'available', profile: { id: saved.id, verified: profile.verified } })
+  expect(status.status).toBe('available')
   expect(status.profile.disabled).toBeUndefined()
+  const result = await runAcp({ profile: status.profile, cwd: join(f.root, 'legacy-task'), signal: new AbortController().signal, prompt: 'test', approve: async () => false, onTool: async () => {} })
+  expect(result.text).toBeTruthy()
+})
+
+it.each(['read-only', 'ask', 'full-access'] as const)('applies the employee %s policy to an ACP permission request', async permission => {
+  const f = await fixture()
+  const profile = await f.service.handle('saveLaunchProfile', f.discovery.launchProfile(f.scan().logins[0].configId)) as LaunchProfile
+  const cwd = join(f.root, 'approval')
+  const approve = vi.fn(async () => true)
+  const turn = runAcp({ profile, cwd, signal: new AbortController().signal, prompt: 'PERMISSION', executionPermission: permission, approve, onTool: async () => {} })
+  if (permission === 'read-only') await expect(turn).rejects.toThrow('refusal')
+  else await turn
+  expect(approve).toHaveBeenCalledTimes(permission === 'ask' ? 1 : 0)
+  if (permission === 'read-only') await expect(readFile(join(cwd, 'report.txt'))).rejects.toMatchObject({ code: 'ENOENT' })
+  else expect(await readFile(join(cwd, 'report.txt'), 'utf8')).toBeTruthy()
 })
 
 it('deletes only the saved launch profile, retaining employee identity, chats and external files across restart', async () => {

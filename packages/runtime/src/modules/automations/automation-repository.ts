@@ -22,7 +22,7 @@
  * [POS]: 自动化产品账本；内存与 Mastra 日程均为投影，不是认领权威。
  * [PROTOCOL]: 一旦本文件变化，必须同步更新 Header，并上浮检查所属目录 .folder.md。
  */
-import { checkWorkBudget, newWorkBudget, WorkUnavailableError } from '@boai/shared/domain/work'
+import { newWorkBudget, WorkUnavailableError } from '@boai/shared/domain/work'
 import { compareQueuedOccurrences, isOngoingOccurrence } from '@boai/shared/domain/automations'
 import { linkEmployeeTask, syncEmployeeTask } from './employee-task-records'
 import { isNativeBackend } from '@boai/shared/domain/backends'
@@ -81,7 +81,6 @@ export async function resumeAutomationExecution(tx: RecordTransaction, origin: A
   if (!o || o.automationId !== origin.automationId || o.conversationId !== conversationId || o.cancellationRequestedAt && !elapsedLimit || !['failed', 'running', 'waiting_work', 'waiting_user', 'waiting_approval', ...(continuedByUser ? ['interrupted'] : []), ...(elapsedLimit ? ['cancelled'] : [])].includes(o.status)) throw new Error('本次自动化已停止或需要核对，请从计划明确发起新一轮')
   const budget = o.budgetId && await tx.get<WorkBudget>('workBudgets', o.budgetId)
   if (!budget || budget.accounting !== 'model-calls-v1') throw new Error('旧自动化没有可信的原始调用预算，请明确发起新一轮')
-  if (!o.budgetScope) checkWorkBudget(budget)
   const others = (await tx.list<AutomationOccurrence>('automationOccurrences')).filter(item => item.id !== o.id && isOngoingOccurrence(item.status))
   if (others.some(item => activeOccurrence.has(item.status) && sharesTaskExecutor(item, o)) || others.filter(item => activeOccurrence.has(item.status)).length >= MAX_ACTIVE_AUTOMATIONS) throw new Error('其他自动化正在执行或等待，不能继续本次运行')
   if (elapsedLimit) { delete o.cancellationRequestedAt; delete o.cancellationCause }
@@ -428,7 +427,6 @@ export class AutomationRepository {
       if (!o || o.status !== 'admitted' || o.cancellationRequestedAt || intent?.status !== 'pending' || !intent.definition || !d || d.deletedAt || d.taskKind !== 'monitor' || !d.monitor || d.executionRevision !== intent.definition.executionRevision || d.authorizedFingerprint !== intent.definition.authorizedFingerprint) throw new Error('监控未获得当前执行许可')
       const budget = o.budgetId && await tx.get<WorkBudget>('workBudgets', o.budgetId)
       if (!budget) throw new Error('监控缺少原始预算')
-      checkWorkBudget(budget)
       o.status = 'running'; o.stateVersion++; o.taskKind = 'monitor'; intent.status = 'started'
       await syncEmployeeTask(tx, o); await tx.put(row('automationOccurrences', o)); await tx.put(row('automationDispatches', intent)); return o
     })
@@ -441,7 +439,6 @@ export class AutomationRepository {
       if (!o || o.stateVersion !== stateVersion || o.status !== 'running' || o.cancellationRequestedAt || intent?.status !== 'started' || !policy || !d || d.deletedAt || d.taskKind !== 'monitor' || !d.monitor || d.executionRevision !== intent.definition!.executionRevision || d.authorizedFingerprint !== intent.definition!.authorizedFingerprint || monitorPolicyFingerprint(d.monitor) !== monitorPolicyFingerprint(policy)) throw new Error('监控配置或运行状态已变化，本次不推进检查点')
       const budget = o.budgetId && await tx.get<WorkBudget>('workBudgets', o.budgetId)
       if (!budget) throw new Error('监控缺少原始预算')
-      checkWorkBudget(budget)
       const checkedAt = timestamp(), prior = await tx.get<AutomationMonitorCheckpoint>('automationMonitorCheckpoints', d.id)
       const { result, checkpoint } = compareMonitorObservation(policy, 'observation' in read ? read.observation : undefined, prior, { automationId: d.id, occurrenceId: o.id, checkedAt })
       if ('error' in read) result.reason = read.error.slice(0, 2000)

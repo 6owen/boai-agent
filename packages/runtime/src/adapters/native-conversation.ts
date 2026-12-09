@@ -66,7 +66,7 @@ export interface NativeConversationInput {
   instructions: string; nativeInstructions?: string; prompt: string; threadId?: string; ephemeral?: boolean; images: string[]; tools: NativeTool[]
   cancelProducts?(): void
   /** An omitted resumeRef uses the native session ID. Null explicitly marks an unresumable session. */
-  onSession(sessionId: string, options?: { resumeRef?: string | null; preparedSourceFingerprint?: string }): Promise<void>
+  onSession(sessionId: string, options?: { resumeRef?: string | null }): Promise<void>
   onSubmitted(threadId: string, turnId: string): Promise<void>
 }
 export abstract class NativeConversationEngine {
@@ -74,13 +74,12 @@ export abstract class NativeConversationEngine {
   constructor(store: ProductStore, private readonly runtime: string) { this.sessions = new NativeSessions(store, runtime) }
   async recover(dataPath: string) { await recoverNativeProcesses(dataPath,this.runtime); return this.sessions.recover(dataPath) }
   protected abstract conversation(context: EngineContext, input: NativeConversationInput): Promise<{ text: string }>
-  protected sourceFingerprint(_context: EngineContext): Promise<string | undefined> { return Promise.resolve(undefined) }
+  protected checkCapabilities(_context: EngineContext): void {}
   async runBehavior(context: EngineContext, input: { instruction: string; maxModelCalls: number }) {
     const { agentBehaviorResultSchema } = await import('@boai/shared/domain/agent-profile')
     const { z } = await import('zod')
     const { parseJson } = await import('../modules/employees/phase-protocol')
-    const source = await this.sourceFingerprint(context)
-    if (source) context = { ...context, nativeSourceFingerprint: source }
+    this.checkCapabilities(context)
     const { createWebSearchOperations } = await import('./mastra/web-search-tools')
     const tools = [...createApplicationTools(context), ...createWebSearchOperations(context)].map(tool => ({ name: tool.name, description: tool.description, inputSchema: { ...z.toJSONSchema(tool.schema, { io: 'input' }), type: 'object' }, execute: async (input: unknown) => tool.execute(input) }))
     const behaviorContext = behaviorModelContext(context)
@@ -110,10 +109,8 @@ export abstract class NativeConversationEngine {
       const target = await workingDirectoryTarget(context.workingDirectory, context.protectedProjectRoots)
       context = { ...context, nativeProjectTarget: target, runtimeDirectory: { ...context.runtimeDirectory, cwd: target.path } }
     }
-    const nativeSourceFingerprint = await this.sourceFingerprint(context)
-    if (nativeSourceFingerprint) context = { ...context, nativeSourceFingerprint }
-    const fingerprintFor = (source: string | undefined) => digest(['native-conversation-v2', ...(context.capabilityPackageFingerprint ? ['capability-packages-v1', context.capabilityPackageFingerprint] : []), ...(context.workingDirectory ? ['business-cwd-v1', context.runtimeDirectory?.cwd] : []), launchProfileConfiguration(context.runtimeProfile), context.connection, context.agent.modelId, context.agent.nativeOptions, (context.agent.configVersion - (context.agent.projectDefaultChanges ?? 0)), context.bootstrap?.hashes, context.bootstrap?.promptEvidence?.capabilityHash, context.memory?.invalidationEpoch, context.environment?.knowledge.map(version => [version.resource.id, version.hash, version.resource.path, version.resource.knowledge?.copyId, version.resource.knowledge?.revision]), ...(source ? ['native-source-v1', source] : []), ...(this.runtime === 'claude' && !context.runtimeProfile?.useExistingLogin && context.connection?.gateway ? ['claude-magpie-source-v1'] : []), ...(this.runtime === 'codex' && context.connection?.gateway ? ['codex-magpie-source-v1'] : [])])
-    const fingerprint = fingerprintFor(nativeSourceFingerprint)
+    this.checkCapabilities(context)
+    const fingerprint = digest(['native-conversation-v2', ...(context.capabilityPackageFingerprint ? ['capability-packages-v1', context.capabilityPackageFingerprint] : []), ...(context.workingDirectory ? ['business-cwd-v1', context.runtimeDirectory?.cwd] : []), launchProfileConfiguration(context.runtimeProfile), context.connection, context.agent.modelId, context.agent.nativeOptions, (context.agent.configVersion - (context.agent.projectDefaultChanges ?? 0)), context.bootstrap?.hashes, context.bootstrap?.promptEvidence?.capabilityHash, context.memory?.invalidationEpoch, context.environment?.knowledge.map(version => [version.resource.id, version.hash, version.resource.path, version.resource.knowledge?.copyId, version.resource.knowledge?.revision]), ...(this.runtime === 'claude' && !context.runtimeProfile?.useExistingLogin && context.connection?.gateway ? ['claude-magpie-source-v1'] : []), ...(this.runtime === 'codex' && context.connection?.gateway ? ['codex-magpie-source-v1'] : [])])
     await context.idleCompaction?.cancel(context.agent.id, context.conversation.id)
     const { session, threadId, messages, priorReply, history } = await this.sessions.begin(context, fingerprint, ref => this.canResume(ref))
     const publicReplies: { messageId: string; content: string }[] = []
@@ -166,10 +163,7 @@ export abstract class NativeConversationEngine {
         cancelProducts: () => productController.abort(new Error('原生插件已退出')),
         onSession: async (sessionId, options = {}) => {
           const resumeRef = options.resumeRef === undefined ? sessionId : options.resumeRef
-          if (resumeRef || options.preparedSourceFingerprint) {
-            await this.sessions.update(session, { ...(resumeRef ? { threadId: resumeRef } : {}),
-              ...(options.preparedSourceFingerprint ? { fingerprint: fingerprintFor(options.preparedSourceFingerprint) } : {}) })
-          }
+          if (resumeRef) await this.sessions.update(session, { threadId: resumeRef })
           await context.nativeHandoff?.bindSession(sessionId)
           openedSessionId = sessionId
         }, onSubmitted: async (nativeThreadId, id) => {

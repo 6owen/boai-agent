@@ -154,8 +154,6 @@ export interface EngineContext {
     accepted(threadId: string, turnId: string): Promise<void>
     unknown(reason: string): Promise<void>
   }
-  /** Private native configuration fence; never a provider URL/key or public capability claim. */
-  nativeSourceFingerprint?: string
   /** Source-matched metadata only; refreshing it never changes employee or connection identity. */
   modelCatalog?: import('@boai/shared/domain/model-gateway').ModelCatalog
   canvasEnabled?: boolean

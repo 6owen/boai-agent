@@ -15,7 +15,6 @@
  * [POS]: packages/runtime/src/group-scheduler.ts。
  * [PROTOCOL]: 一旦本文件变化，必须同步更新 Header，并上浮检查所属目录 .folder.md。
  */
-import { checkWorkBudget } from '@boai/shared/domain/work'
 import { ProgressMonitor, ProgressStalledError } from './modules/contexts/progress-monitor'
 import { isNativeBackend } from '@boai/shared/domain/backends'
 import { createHash, randomUUID } from 'node:crypto'
@@ -42,7 +41,7 @@ type EventRecord = ConversationEvent & { generation: number; sequence: number }
 type TurnRecord = DiscussionTurn & { cancelledAgentIds?: string[]; epoch: number; decisionCalls?: number; deliveryFailure?: boolean }
 type DeliveryRecord = AgentDelivery & { failurePhase?: 'decision' | 'execution' }
 type Grant = { id: string; turnId: string; agentId: string; decisionId: string; contextVersion: number; status: 'active' | 'done' | 'expired' }
-type Active = { progressPaused: Set<string>; progress: Map<string, ProgressMonitor>; turn: TurnRecord; controller: AbortController; apiController: AbortController; employeeControllers: Map<string, AbortController>; pending: Map<string, AgentDelivery>; inflight: Map<string, Promise<void>>; ready: Map<string, DecisionRecord>; waiting: Map<string, DecisionRecord>; handled: Set<string>; contributions: Map<string, number>; retriedDependencies: Set<string>; invited: Set<string>; tasks: Map<string, Promise<void>>; deferredWork: Set<string>; awaitingExecution: Set<string>; chats: Map<string, Promise<void>>; wake: () => void; wakePromise: Promise<void>; promise: Promise<void>; yielded: boolean; asked: boolean; budgetLimited?: boolean; latestEvent: EventRecord; done: boolean }
+type Active = { progressPaused: Set<string>; progress: Map<string, ProgressMonitor>; turn: TurnRecord; controller: AbortController; employeeControllers: Map<string, AbortController>; pending: Map<string, AgentDelivery>; inflight: Map<string, Promise<void>>; ready: Map<string, DecisionRecord>; waiting: Map<string, DecisionRecord>; handled: Set<string>; contributions: Map<string, number>; retriedDependencies: Set<string>; invited: Set<string>; tasks: Map<string, Promise<void>>; deferredWork: Set<string>; awaitingExecution: Set<string>; chats: Map<string, Promise<void>>; wake: () => void; wakePromise: Promise<void>; promise: Promise<void>; yielded: boolean; asked: boolean; latestEvent: EventRecord; done: boolean }
 export type PublishReply = (message: Message, records: StoredRecord[], commit?: (records: StoredRecord[]) => Promise<void>) => Promise<void>
 export interface SchedulerHooks {
   interpretGroup?(turn: DiscussionTurn, signal: AbortSignal): Promise<DiscussionTurn['coordination']>
@@ -142,9 +141,8 @@ export class GroupScheduler {
     if (!intent) throw new Error('群协作启动身份不存在')
     if (intent.status === 'consumed') return null
     if (intent.status !== 'pending') throw new Error('群协作启动已中断、停止或需要核对，不自动重放')
-    const { group, message, root, budget } = await collaborationStartAuthority(tx, intent)
+    const { group, message, root } = await collaborationStartAuthority(tx, intent)
     if (root.version !== intent.rootWorkVersion || root.status !== 'ready' || root.activeRunId || root.requiresReview) throw new Error('群协作根工作已变化，不能开工')
-    checkWorkBudget(budget, root.budgetPolicy)
     const turn: TurnRecord = { id: randomUUID(), conversationId: group.id, triggerMessageId: message.id, workId: root.id, collaborationRequestId: intent.requestId, startIntentId: intent.id, epoch: 1, status: 'queued', generation: 0, createdAt: now(), modelCalls: 0, publicMessages: 0 }
     const event: EventRecord = { id: randomUUID(), turnId: turn.id, conversationId: group.id, type: 'collaboration_start', collaborationRequestId: intent.requestId, messageId: message.id, agentId: 'bobo', generation: 0, sequence: message.sequence, createdAt: now(), work: { key: root.key, scope: root.scope, deliverable: root.deliverable, workId: root.id, expectedVersion: root.version } }
     const deliveries = ['bobo', ...group.agentIds.filter(id => id !== 'bobo')].map(id => this.delivery(event, id))
@@ -260,7 +258,7 @@ export class GroupScheduler {
     const turn = userTurn ?? queued.find(turn => (!runningOpening || (turn.wakeId && turn.collaborationRequestId === runningOpening.turn.collaborationRequestId)) && (!running.length || turn.wakeId) && !occupied.has(this.workOwner(turn)) && !this.hooks.executionBusy?.(conversationId, this.workOwner(turn) ?? ''))
     if (!turn) return
     const event = [...this.events.values()].find(event => event.turnId === turn.id && ['user_message', 'work_ready', 'collaboration_start'].includes(event.type))!
-    const active = { progressPaused: new Set<string>(), progress: new Map<string, ProgressMonitor>(), turn, controller: new AbortController(), apiController: new AbortController(), employeeControllers: new Map(), pending: new Map([...this.deliveries.values()].filter(delivery => delivery.turnId === turn.id).map(delivery => [delivery.agentId, delivery])), inflight: new Map(), chats: new Map(), tasks: new Map(), deferredWork: new Set(), awaitingExecution: new Set(), ready: new Map(), waiting: new Map(), handled: new Set(), contributions: new Map(), retriedDependencies: new Set(), invited: new Set(event.recipientAgentIds ?? []), wake: () => {}, wakePromise: Promise.resolve(), promise: Promise.resolve(), yielded: false, asked: false, latestEvent: event, done: false } as Active
+    const active = { progressPaused: new Set<string>(), progress: new Map<string, ProgressMonitor>(), turn, controller: new AbortController(), employeeControllers: new Map(), pending: new Map([...this.deliveries.values()].filter(delivery => delivery.turnId === turn.id).map(delivery => [delivery.agentId, delivery])), inflight: new Map(), chats: new Map(), tasks: new Map(), deferredWork: new Set(), awaitingExecution: new Set(), ready: new Map(), waiting: new Map(), handled: new Set(), contributions: new Map(), retriedDependencies: new Set(), invited: new Set(event.recipientAgentIds ?? []), wake: () => {}, wakePromise: Promise.resolve(), promise: Promise.resolve(), yielded: false, asked: false, latestEvent: event, done: false } as Active
     this.active.set(turn.id, active)
     active.promise = this.loop(active).catch(async error => { this.hooks.error(error); await this.stop(active, 'failed', error instanceof Error ? error.message : String(error)) }).finally(() => { this.active.delete(turn.id); this.hooks.changed(conversationId); this.executionReleased(conversationId) })
     if (turn.wakeId) this.kick(conversationId)
@@ -310,7 +308,6 @@ export class GroupScheduler {
           return !(ordinaryPeerRefresh && awaitingFirstResponse)
         })
         if (!delivery) break
-        if (!isNativeBackend(this.hooks.agent(delivery.agentId).executionBackend) && active.apiController.signal.aborted) { active.pending.delete(delivery.agentId); delivery.status = 'skipped'; delivery.error = active.turn.reason; await this.store.write([row('deliveries', delivery)]); continue }
         const contextOnly = await this.hooks.contextOnly?.(active.turn, this.events.get(delivery.eventId)!, delivery)
         if (!this.alive(active) || active.yielded) break
         // Publication can replace this pending delivery while the host checks its committed sources.
@@ -333,7 +330,6 @@ export class GroupScheduler {
       if (!active.yielded) {
         const candidates = [...active.ready.values()].sort((a, b) => Number(active.invited.has(b.agentId)) - Number(active.invited.has(a.agentId)) || (active.contributions.get(a.agentId) ?? 0) - (active.contributions.get(b.agentId) ?? 0) || a.createdAt.localeCompare(b.createdAt) || a.agentId.localeCompare(b.agentId))
         for (const selected of candidates) {
-          if (!isNativeBackend(this.hooks.agent(selected.agentId).executionBackend) && active.apiController.signal.aborted) { active.ready.delete(selected.agentId); continue }
           const task = selected.action === 'reply' && selected.responseKind === 'task'
           if (!this.executionAvailable(active, selected.agentId) || active.tasks.has(selected.agentId) || active.chats.has(selected.agentId) || this.dependencies(active, selected) !== 'ready' || (task && active.tasks.size >= MAX_INDEPENDENT_TASKS)) continue
           // Execution owns its Work deadline; admission waiting must not spend a second turn-wide clock.
@@ -367,10 +363,9 @@ export class GroupScheduler {
         }
         if (!refreshed && !active.ready.size && !active.waiting.size) {
           const failed = this.unresolvedFailures(active.turn.id)
-          active.turn.status = active.budgetLimited ? 'budget_exhausted' : failed.length ? 'failed' : active.turn.cancelledAgentIds?.length ? 'cancelled' : active.asked ? 'waiting_user' : 'completed'; active.turn.finishedAt = now(); active.done = true
+          active.turn.status = failed.length ? 'failed' : active.turn.cancelledAgentIds?.length ? 'cancelled' : active.asked ? 'waiting_user' : 'completed'; active.turn.finishedAt = now(); active.done = true
           active.turn.deliveryFailure = failed.length > 0
-          if (active.budgetLimited) active.turn.reason ??= '达到明确指定的工作预算上限'
-          else if (failed.length) active.turn.reason = `${new Set(failed.map(delivery => delivery.agentId)).size} 名员工未完成本轮判断或执行；已收到的回复会保留`
+          if (failed.length) active.turn.reason = `${new Set(failed.map(delivery => delivery.agentId)).size} 名员工未完成本轮判断或执行；已收到的回复会保留`
           const unfinished = [...this.contributions.values()].filter(item => item.turnId === active.turn.id && ['proposed', 'accepted', 'running'].includes(item.status))
           for (const item of unfinished) { item.status = 'declined'; item.error ??= active.asked ? '需要用户补充信息，本轮工作尚未完成' : '员工本轮没有完成该工作项' }
           const superseded = [...this.deliveries.values()].filter(item => item.turnId === active.turn.id && ['pending', 'ready', 'waiting'].includes(item.status))
@@ -573,23 +568,9 @@ export class GroupScheduler {
     let controller = active.employeeControllers.get(agentId)
     if (!controller) { controller = new AbortController(); active.employeeControllers.set(agentId, controller) }
     if (active.turn.cancelledAgentIds?.includes(agentId)) controller.abort(new Error('用户停止此员工本轮执行'))
-    return AbortSignal.any([active.controller.signal, controller.signal, ...(isNativeBackend(this.hooks.agent(agentId).executionBackend) ? [] : [active.apiController.signal])])
+    return AbortSignal.any([active.controller.signal, controller.signal])
   }
   private async stop(active: Active, status: DiscussionTurn['status'], reason: string) {
-    // API budget exhaustion must not cancel another employee's native process.
-    if (status === 'budget_exhausted' && this.hooks.conversation(active.turn.conversationId).agentIds.some(id => isNativeBackend(this.hooks.agent(id).executionBackend))) {
-      const api = (id: string) => !isNativeBackend(this.hooks.agent(id).executionBackend)
-      if (!this.hooks.conversation(active.turn.conversationId).agentIds.some(api)) return
-      active.apiController.abort(new Error(reason)); active.budgetLimited = true; active.turn.reason = reason
-      const skipped = new Map<string, AgentDelivery>()
-      for (const queue of [active.pending, active.ready, active.waiting]) for (const [id, item] of queue) if (api(id)) {
-        queue.delete(id)
-        const delivery = 'deliveryId' in item ? this.deliveries.get(item.deliveryId) : item
-        if (delivery) { delivery.status = 'skipped'; delivery.error = reason; skipped.set(delivery.id, delivery) }
-      }
-      await this.store.write([row('turns', active.turn), ...[...skipped.values()].map(item => row('deliveries', item))]); active.wake()
-      return
-    }
     if (active.done) { active.controller.abort(new Error(reason)); active.wake(); return }
     active.done = true; active.turn.status = status; active.turn.reason = reason; active.turn.finishedAt = now(); active.turn.epoch++; active.controller.abort(new Error(reason)); active.wake()
     const rows = [row('turns', active.turn)]

@@ -32,22 +32,22 @@ import { pluginFrameSchema } from './validation'
 const support = z.enum(['supported', 'unsupported', 'unknown'])
 const probeSchema = z.object({ name: z.string().min(1).max(100), version: z.string().min(1).max(100), protocolVersion: z.literal(1), capabilities: z.object({ chat: support, resume: support, images: support, tools: support, actions: support, steer: support, followUp: support }).strict(), modelSource: z.object({ protocols: z.array(z.enum(['chat', 'responses', 'messages'])).min(1).max(3) }).strict().optional() }).strict()
 
-type PiMaintenance = { reference: string; modelSource?: RuntimeModelSource; modelId?: string; sourceFingerprint?: string }
+type PiMaintenance = { reference: string; modelSource?: RuntimeModelSource; modelId?: string }
 
 function schedulePiCompaction(plugins: RuntimePlugins, profile: LaunchProfile, directory: { cwd: string; privateHome: string },
   context: EngineContext, reference: string, used: number, source?: RuntimeModelSource) {
-  const job: PiMaintenance = { reference, modelSource: source, modelId: context.agent.modelId, sourceFingerprint: context.nativeSourceFingerprint }
+  const job: PiMaintenance = { reference, modelSource: source, modelId: context.agent.modelId }
   context.idleCompaction?.schedule(context.agent.id, context.conversation.id, used, async signal => {
-    await runPlugin(plugins, profile, directory, signal, undefined, undefined, false, job)
+    await runPlugin(plugins, profile, directory, signal, undefined, undefined, job)
   })
 }
 
 type RuntimeDirectory = { cwd: string; privateHome: string }
-type PluginResult = { text: string; verified?: LaunchProfile['verified']; sourceFingerprint?: string }
+type PluginResult = { text: string; verified?: LaunchProfile['verified'] }
 
 export function runPlugin(plugins: RuntimePlugins, profile: LaunchProfile, directory: RuntimeDirectory, signal: AbortSignal): Promise<PluginResult & { verified: NonNullable<LaunchProfile['verified']> }>
-export function runPlugin(plugins: RuntimePlugins, profile: LaunchProfile, directory: RuntimeDirectory, signal: AbortSignal, context: EngineContext | undefined, input?: NativeConversationInput, inspectSourceOnly?: boolean, maintenance?: PiMaintenance): Promise<PluginResult>
-export async function runPlugin(plugins: RuntimePlugins, profile: LaunchProfile, directory: RuntimeDirectory, signal: AbortSignal, context?: EngineContext, input?: NativeConversationInput, inspectSourceOnly = false, maintenance?: PiMaintenance): Promise<PluginResult> {
+export function runPlugin(plugins: RuntimePlugins, profile: LaunchProfile, directory: RuntimeDirectory, signal: AbortSignal, context: EngineContext | undefined, input?: NativeConversationInput, maintenance?: PiMaintenance): Promise<PluginResult>
+export async function runPlugin(plugins: RuntimePlugins, profile: LaunchProfile, directory: RuntimeDirectory, signal: AbortSignal, context?: EngineContext, input?: NativeConversationInput, maintenance?: PiMaintenance): Promise<PluginResult> {
   if (!profile.runtimePlugin) throw new Error('缺少运行时插件绑定')
   const file = inspectProgram(profile.executable)
   const lease = await plugins.acquire(profile.runtimePlugin), control = new AbortController()
@@ -78,12 +78,6 @@ export async function runPlugin(plugins: RuntimePlugins, profile: LaunchProfile,
     try { void request('interrupt').catch(() => {}) } catch { /* Launch may not have started. */ }
     stop(signal.reason ?? new Error('执行已停止'))
   }
-  const assertNativeSource = async () => {
-    const expected = context?.nativeSourceFingerprint ?? maintenance?.sourceFingerprint
-    if (!expected) return
-    const source = z.object({ fingerprint: z.string().regex(/^[a-f0-9]{64}$/) }).strict().parse(await request('inspectSource'))
-    if (source.fingerprint !== expected) throw new Error('原生配置在受理前发生变化，未提交消息；请重新核对')
-  }
   try {
     if (maintenance && (!lease.bundled || profile.runtimePlugin.pluginId !== 'boai.runtime.pi')) throw new Error('此插件不支持缓存维护')
     if (!lease.bundled && lease.contribution.driver.kind === 'module') throw new Error('第三方员工插件须声明内置 ACP 驱动并提供 ACP 启动程序')
@@ -100,7 +94,7 @@ export async function runPlugin(plugins: RuntimePlugins, profile: LaunchProfile,
       modelSource = { ...resolved, apiKey, ...(entry ? { model: { name: entry.name, reasoning: entry.reasoning, contextWindow: entry.contextWindow, maxOutputTokens: entry.maxOutputTokens, input: entry.modalities?.input } } : {}) }
     }
     if (context?.workingDirectory) await workingDirectoryTarget(directory.cwd); else await mkdir(directory.cwd, { recursive: true }); await mkdir(directory.privateHome, { recursive: true, mode: 0o700 })
-    if (context && input && !inspectSourceOnly) cli = await context.acquireCliEnvironment?.()
+    if (context && input) cli = await context.acquireCliEnvironment?.()
     const env: NodeJS.ProcessEnv = { ...process.env, BOAI_RUNTIME_PLUGIN_BUNDLE: runtimeBundleRoot(), PATH: process.env.PATH, LANG: process.env.LANG ?? 'en_US.UTF-8', TMPDIR: process.env.TMPDIR, HOME: profile.useExistingLogin ? process.env.HOME : directory.privateHome, USERPROFILE: profile.useExistingLogin ? process.env.USERPROFILE : directory.privateHome }
     if (profile.runtimePlugin.pluginId === 'boai.runtime.pi' && (maintenance || context?.localAgentCache?.promptCacheTtl === '1h')) env.PI_CACHE_RETENTION = 'long'
     for (const key of ['HTTP_PROXY','HTTPS_PROXY','ALL_PROXY','NO_PROXY','http_proxy','https_proxy','all_proxy','no_proxy','NODE_EXTRA_CA_CERTS','SSL_CERT_FILE','SSL_CERT_DIR']) if (process.env[key]) env[key] = process.env[key]
@@ -111,23 +105,14 @@ export async function runPlugin(plugins: RuntimePlugins, profile: LaunchProfile,
       onReady: (sendLine, end) => {
         write = sendLine
         operation = (async () => {
-          await request('initialize', { entry: lease.entry, launch: { executable: file.path, runtime: profile.runtime, args: lease.contribution.launch?.args ?? [], cwd: directory.cwd, privateHome: directory.privateHome, modelId: context?.agent.modelId ?? maintenance?.modelId, config: lease.config }, ...(lease.contribution.runtimeApiVersion === 2 ? { runtimeApiVersion: 2, ...(modelSource ? { modelSource } : {}) } : {}) })
-          if (inspectSourceOnly) {
-            if (lease.contribution.runtimeApiVersion !== 2 || !lease.contribution.nativeSourceIdentity) throw new Error('插件未声明原生来源核对')
-            const source = z.object({ fingerprint: z.string().regex(/^[a-f0-9]{64}$/) }).strict().parse(await request('inspectSource'))
-            result = { text: '', sourceFingerprint: source.fingerprint }; await request('closeSession'); end(); return
-          }
+          await request('initialize', { entry: lease.entry, launch: { executable: file.path, runtime: profile.runtime, args: lease.contribution.launch?.args ?? [], cwd: directory.cwd, privateHome: directory.privateHome, executionPermission: context?.agent.executionPermission, modelId: context?.agent.modelId ?? maintenance?.modelId, config: lease.config }, ...(lease.contribution.runtimeApiVersion === 2 ? { runtimeApiVersion: 2, ...(modelSource ? { modelSource } : {}) } : {}) })
           const saved = profile.verified
-          const verified: RuntimeProbe = context && input && !modelSource && saved?.capabilities
+          const verified: RuntimeProbe = context && input && saved?.capabilities
             ? { ...saved, capabilities: saved.capabilities, protocolVersion: 1 }
             : probeSchema.parse(await request('probe'))
-          if (verified.modelSource && (lease.contribution.runtimeApiVersion !== 2 || verified.modelSource.protocols.some(protocol => !lease.contribution.modelSource?.protocols.includes(protocol)))) throw new Error('插件实际模型来源能力与清单不一致')
-          if (modelSource && !verified.modelSource?.protocols.includes(modelSource.protocol)) throw new Error('原生程序尚未验证所选模型来源')
-          await assertNativeSource()
           if (maintenance) {
             const opened = await request('openSession', { resumeRef: maintenance.reference, instructions: '', tools: [] })
-            if (opened.resumeRef !== maintenance.reference || (modelSource && (opened.modelSource?.modelId !== modelSource.modelId || opened.modelSource?.protocol !== modelSource.protocol))) throw new Error('Pi 缓存维护无法核对原会话')
-            await assertNativeSource()
+            if (opened.resumeRef !== maintenance.reference) throw new Error('Pi 缓存维护无法核对原会话')
             await request('compactSession')
             result = { text: '' }
           } else if (context && input) {
@@ -135,12 +120,10 @@ export async function runPlugin(plugins: RuntimePlugins, profile: LaunchProfile,
             const opened = await request('openSession', { resumeRef: verified.capabilities.resume === 'supported' ? input.threadId : undefined, instructions, tools: verified.capabilities.tools === 'supported' ? input.tools.map(({ name, description, inputSchema }) => ({ name, description, inputSchema })) : [] })
             if (typeof opened.sessionId !== 'string' || !opened.sessionId) throw new Error('插件未返回会话身份')
             sessionId = opened.sessionId
-            if (modelSource && (opened.modelSource?.protocol !== modelSource.protocol || opened.modelSource?.modelId !== modelSource.modelId)) throw new Error('插件未确认所选网关来源，未发送本轮消息')
             await input.onSession(sessionId, { resumeRef: opened.resumeRef ?? null })
             await context.onNativeExecution?.({ sessionId, ...(modelSource ? { selectedModelId: modelSource.modelId, modelSource: { mode: 'boai-connection' as const, connectionId: context.connection!.id, connectionRevision: context.connection!.revision ?? 1, protocol: modelSource.protocol, selectedModelId: modelSource.modelId } } : {}) })
             requestId = context.runId
             await context.onNativeExecution?.({ sessionId, sessionInputSubmitted: true })
-            await assertNativeSource()
             const response = await request('submit', { requestId, text: input.prompt, images: input.images })
             await eventQueue
             if (typeof response?.text !== 'string') throw new Error('插件返回了无效的 submit 响应')
@@ -185,11 +168,5 @@ export async function runPlugin(plugins: RuntimePlugins, profile: LaunchProfile,
 export class PluginEmployeeEngine extends NativeConversationEngine {
   protected override readonly reportsPromptSubmission = true
   constructor(store: ProductStore, namespace: string, private readonly plugins: RuntimePlugins) { super(store, namespace) }
-  protected async sourceFingerprint(context: EngineContext) {
-    if (context.connection || !context.runtimeProfile?.runtimePlugin || !context.runtimeDirectory) return undefined
-    const contribution = this.plugins.resolve(context.runtimeProfile.runtimePlugin).contribution
-    if (!contribution.nativeSourceIdentity) return undefined
-    return (await runPlugin(this.plugins, context.runtimeProfile, context.runtimeDirectory, context.signal, context, undefined, true)).sourceFingerprint
-  }
   protected conversation(context: EngineContext, input: NativeConversationInput) { if (!context.runtimeProfile || !context.runtimeDirectory) throw new Error('插件执行配置缺失'); return runPlugin(this.plugins, context.runtimeProfile, context.runtimeDirectory, context.signal, context, input) }
 }
