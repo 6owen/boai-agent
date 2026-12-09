@@ -111,7 +111,9 @@ Then('从菜单停用并重新启用发现的程序', async ({ runtime }) => {
 
 Then('停用已配置的 Agent 后重启仍能恢复同一个员工绑定', async ({ runtime }) => {
   const before = await runtime.page.evaluate(async () => (await window.boai.request('listLaunchProfiles', undefined))[0]!)
-  await runtime.page.getByRole('button', { name: '管理 Claude', exact: true }).click()
+  const manage = runtime.page.getByRole('button', { name: '管理 Claude', exact: true })
+  await expect(runtime.page.locator('.local-agent-row').filter({ has: manage })).toHaveCSS('padding-inline-start', '16px')
+  await manage.click()
   await runtime.page.getByRole('menuitem', { name: '停用', exact: true }).click()
   await expect(runtime.page.locator('.local-agent-row').filter({ hasText: '已停用' })).toContainText('Claude')
   await runtime.restart()
