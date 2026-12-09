@@ -1,4 +1,5 @@
 /*
+ * [OUTPUT]: 源码组件与 Token 全量目录、工具类检索及官方代码高亮。
  * [OUTPUT]: 全量目录覆盖、Token闭包/循环/缺失引用与各公开出口一致性合同。
  * [INPUT]: 公共tokens、原应用兼容入口及公开设计目录。
  * [OUTPUT]: Node消费、同一实现、变量闭包及公开内容/Fumadocs编译入口白名单回归。
@@ -73,14 +74,18 @@ it('public Markdown and component indexes only contain registered pages', async 
   const catalog = JSON.parse(await readFile(resolve('ai-docs/design-system/catalog.json'), 'utf8'))
   expect(content.pages).toHaveLength(catalog.pages.length)
   const modules = (await readdir('apps/electron/src/renderer/components/ui')).filter(name => name.endsWith('.tsx')).map(name => '@boai/ui/' + name.slice(0, -4))
-  for (const entry of modules) expect(content.components.some((component: { import: string }) => component.import === entry), entry).toBe(true)
+  for (const entry of modules) {
+    if (entry === '@boai/ui/trace-waterfall') {
+      expect(content.inventory.components.find((component: { source: string }) => component.source === 'apps/electron/src/renderer/components/ui/trace-waterfall.tsx')?.exports).toContain('TraceWaterfall')
+    } else expect(content.components.some((component: { import: string }) => component.import === entry), entry).toBe(true)
+  }
   expect(new Set(content.components.map((component: { import: string }) => component.import)).size).toBe(content.components.length)
   const publicModules = (await readdir('packages/ui/src/components')).filter(name => name.endsWith('.tsx')).map(name => '@boai/ui/' + name.slice(0, -4)).sort()
   expect(content.components.map((component: { import: string }) => component.import).sort()).toEqual(publicModules)
   for (const page of content.pages) {
-    if (!['overview', 'installation', 'colors', 'surfaces', 'tokens', 'none', 'catalog'].includes(page.example)) expect(await readFile(resolve('apps/design-docs/src/examples', page.example + '.tsx'), 'utf8')).toContain('export default')
+    if (!['overview', 'installation', 'colors', 'surfaces', 'tokens', 'none', 'catalog', 'inventory', 'icons'].includes(page.example)) expect(await readFile(resolve('apps/design-docs/src/examples', page.example + '.tsx'), 'utf8')).toContain('export default')
   }
-  expect(JSON.parse(files['tokens.json'])).toEqual(tokenDocument(content.version))
+  expect(JSON.parse(files['tokens.json'])).toEqual({ ...tokenDocument(content.version), tokens: content.inventory.tokens, scoped: content.inventory.scoped })
   expect(files['foundation.css']).toBe(foundationCss())
   expect(files['DESIGN.md']).toBe(files['design.md'])
   for (const row of tokenRows()) expect(files['foundations/tokens.md']).toContain('`' + row.name + '`')
@@ -110,4 +115,27 @@ it('token directory resolves aliases, reports ownership and fails closed on miss
   expect(resolveTokenValue('--a', { '--a': 'var(--b)', '--b': '#123456' })).toBe('#123456')
   expect(() => resolveTokenValue('--a', { '--a': 'var(--missing)' })).toThrow('未定义Token')
   expect(() => resolveTokenValue('--a', { '--a': 'var(--b)', '--b': 'var(--a)' })).toThrow('Token引用循环')
+})
+
+
+it('catalog discovers product modules and resolves actual theme mappings without duplicate identities', async () => {
+  const { inventory } = await readDesignContent()
+  expect(new Set(inventory.components.map((c: { id: string }) => c.id)).size).toBe(inventory.components.length)
+  expect(inventory.components.some((c: { source: string }) => c.source.includes('/pages/settings/'))).toBe(true)
+  const button = inventory.components.find((c: { source: string }) => c.source === 'packages/ui/src/components/button.tsx')
+  expect(button.exports).toContain('Button')
+  expect(button.preview).toBe('/components/button#api-button')
+  expect(button.usedBy).toContain('apps/electron/src/renderer/components/ui/button.tsx')
+  expect(new Set(inventory.tokens.map((r: { name: string }) => r.name)).size).toBe(inventory.tokens.length)
+  const primary = inventory.tokens.find((r: { name: string }) => r.name === '--primary')
+  const alias = inventory.tokens.find((r: { name: string }) => r.name === '--color-primary')
+  expect(alias.resolvedLight).toBe(primary.resolvedLight)
+  expect(alias.resolvedDark).toBe(primary.resolvedDark)
+  expect(primary.aliases).toContain('--color-primary')
+  expect(primary.usage).toContain('bg-primary')
+  const radius = inventory.tokens.find((r: { name: string }) => r.name === '--radius-card')
+  expect(radius.light).toBe(radius.dark)
+  expect(inventory.tokens.find((r: { name: string }) => r.name === '--spacing').usage).toContain('gap-4')
+  expect(inventory.icons.find((i: { name: string }) => i.name === 'Copy').id).toBe('carbon:copy')
+  expect(inventory.scoped.some((r: { scope: string }) => r.scope.includes('.'))).toBe(true)
 })
