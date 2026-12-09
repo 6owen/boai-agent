@@ -107,10 +107,9 @@
   color:var(--muted-foreground);font-size:var(--text-ui-caption);line-height:var(--leading-ui-body)
 }
 @media (hover:hover) {
-  .chat-panel .message-row:not(:hover,:focus-within) .message-steps:not([data-live],[data-error-expanded]) .message-meta-bottom { opacity:0;pointer-events:none }
+  .chat-panel .message-row:not(:hover,:focus-within) .message-steps:not([data-live]) .message-meta-bottom:not(:has([data-slot="message-error-trigger"][aria-expanded="true"])) { opacity:0;pointer-events:none }
   .chat-panel .message-row:not(:hover,:has(:focus-visible)) .message-step-stop { opacity:0;pointer-events:none }
 }
-.chat-panel .message-steps[data-error-expanded] .message-meta-bottom { position:relative }
 .chat-panel .message-row .message-meta-bottom time { display:inline;flex:none;opacity:1 }
 .chat-panel .message-main:not(:has(.message-bubble,.message-card)) .message-meta-bottom {
   position:relative;min-height:calc(32px + var(--spacing) * 3);padding:0
@@ -123,6 +122,8 @@
 .chat-panel .message-steps[data-live] .message-step-activity { max-inline-size:16em }
 .chat-panel .message-step-stop { display:inline-flex;flex:none }
 .chat-panel .message-step-toggle:is(:hover,:focus-visible) { color:var(--foreground) }
+.chat-panel [data-slot="message-error-trigger"] { appearance:none;border:0;padding:0;background:transparent;box-shadow:none;font:inherit;cursor:pointer }
+.chat-panel [data-slot="message-error-trigger"]:focus-visible { outline:none;text-decoration:underline;text-underline-offset:2px }
 .chat-panel .message-steps:has(ol) { padding-top:24px }
 .chat-panel .message-main:not(:has(.message-bubble,.message-card)) .message-steps { padding-top:0 }
 .chat-panel .message-step-list {

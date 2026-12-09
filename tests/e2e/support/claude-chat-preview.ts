@@ -1,6 +1,6 @@
 /*
  * [INPUT]: CI 截图使用的隔离单聊与已有消息。
- * [OUTPUT]: 一轮已完成的 Claude 天气查询、一段思考、两段公开正文及七个带有模拟起止时间的工具步骤。
+ * [OUTPUT]: 一轮完成或停止的天气查询，供步骤、轨迹及错误详情截图使用。
  * [POS]: PR 截图的 Claude 私聊步骤摘要和执行轨迹弹窗。
  * [PROTOCOL]: 变化同步 Header 和所属 .folder.md。
  */
@@ -9,7 +9,7 @@ import type { ProductStore } from '../../../packages/runtime/src/adapters/storag
 import { nativeActivity } from '../../../packages/runtime/src/adapters/native-events'
 import { ExecutionRepository } from '../../../packages/runtime/src/modules/conversations/execution'
 
-export async function seedClaudeChatPreview(store: ProductStore, conversationId: string) {
+export async function seedClaudeChatPreview(store: ProductStore, conversationId: string, status: 'completed' | 'cancelled' = 'completed') {
   const history = await store.load<Message>('messages', { conversationId })
   const lastSequence = Math.max(0, ...history.map(message => message.sequence))
   const finishedAt = new Date().toISOString()
@@ -19,7 +19,8 @@ export async function seedClaudeChatPreview(store: ProductStore, conversationId:
   const run: AgentRun = {
     id: 'preview-claude-weather', conversationId, agentId: 'researcher', agentName: '研究员',
     triggerMessageId: 'preview-weather-question', messageId: 'preview-weather-answer',
-    phase: 'execution', responseKind: 'chat', status: 'completed', createdAt, finishedAt,
+    phase: 'execution', responseKind: 'chat', status, createdAt, finishedAt,
+    ...(status === 'cancelled' && { error: '用户停止本次原生执行' }),
     toolEvents: [], hasPublicExecutionSteps: true,
     backend: { kind: 'claude-local', profileId: 'preview-claude', profileRevision: 1, externalInvocations: 1, sessionPolicy: 'scoped', toolControl: 'host-bridge', inputAccepted: true },
   }
