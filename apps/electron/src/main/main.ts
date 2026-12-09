@@ -160,7 +160,7 @@ const compiledApplication = typeof __BOAI_APPLICATION_BUILD__ === 'undefined' ? 
 const diagnostics = new DesktopDiagnostics(join(legacyDataPath, 'diagnostics'), compiledApplication ? { ...compiledApplication, source: 'compiled-inputs' } : { version: null, inputHash: null, source: 'unknown' })
 const appUpdates = new AppUpdates(app.getVersion(), state => sendEvent({ type: 'app:update', state }), message => diagnostics.record('app-update-error', diagnosticError(new Error(message))))
 const notifications = new DesktopNotifications(join(legacyDataPath, 'notifications.json'), {
-  check: () => requestRuntime('__checkAgentUpdates') as Promise<{ updates: AgentUpdate[]; unavailableProfileIds: string[] }>,
+  check: profileId => requestRuntime('__checkAgentUpdates', profileId) as Promise<{ updates: AgentUpdate[]; unavailableProfileIds: string[] }>,
   install: (input: AgentUpdateRequest) => requestRuntime('__installAgentUpdate', input, true) as Promise<AgentUpdate>,
 }, state => sendEvent({ type: 'notifications:changed', state }), error => diagnostics.record('notifications-error', diagnosticError(error)))
 async function startAppUpdates() {
@@ -355,9 +355,12 @@ const browsers = new BrowserService({
 
 function sendEvent(event: unknown) {
   if (event && typeof event === 'object' && 'type' in event && event.type === 'runtime-error') diagnostics.record('runtime-error', diagnosticError('error' in event ? event.error : undefined))
-  if (event && typeof event === 'object' && 'type' in event) notifications.observe(event as AppEvent)
+  if (event && typeof event === 'object' && 'type' in event) {
+    notifications.observe(event as AppEvent)
+    if (event.type === 'agent-update:verifying' || event.type === 'agent-update:download') return
+  }
   if (window && !window.isDestroyed()) window.webContents.send('boai:event', event)
-  if (event && typeof event === 'object' && 'type' in event && (event.type === 'notifications:changed' || event.type === 'agent-update:verifying')) return
+  if (event && typeof event === 'object' && 'type' in event && event.type === 'notifications:changed') return
   cli?.publish(event as AppEvent)
 }
 
@@ -600,6 +603,7 @@ function registerIpc() {
     if (method === 'snapshot') { z.undefined().parse(input); return notifications.snapshot() }
     if (quitting) throw new Error('应用正在退出')
     if (method === 'read') return notifications.read(z.array(z.string().min(1).max(500)).max(200).parse(input))
+    if (method === 'check-agent') return notifications.checkProfile(z.string().min(1).max(200).parse(input))
     if (method === 'install') return notifications.install(z.object({
       profileId: z.string().min(1).max(200), profileRevision: z.number().int().positive(), version: z.string().max(29),
     }).strict().parse(input))

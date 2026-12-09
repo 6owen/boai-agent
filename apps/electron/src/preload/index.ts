@@ -24,6 +24,7 @@ const api: DesktopApi = {
   notifications: {
     snapshot: () => ipcRenderer.invoke('boai:notifications', 'snapshot'),
     read: ids => ipcRenderer.invoke('boai:notifications', 'read', ids),
+    checkAgentUpdate: id => ipcRenderer.invoke('boai:notifications', 'check-agent', id),
     installAgentUpdate: input => ipcRenderer.invoke('boai:notifications', 'install', input),
   },
   updates: {

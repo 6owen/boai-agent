@@ -139,6 +139,7 @@ export type AppEvent =
   | { type: 'canvas:flush'; id: string; scope?: import('@boai/canvas-plugin/protocol').CanvasScope; boardId?: string; hold?: boolean }
   | { type: 'canvas:resume'; id: string }
   | { type: 'notifications:changed'; state: import('./notifications').NotificationSnapshot }
+  | { type: 'agent-update:download'; profileId: string; percent: number }
   | { type: 'agent-update:verifying'; profileId: string }
   | { type: 'app:update'; state: import('./app-updates').AppUpdateState }
   | { type: 'desktop:lifecycle'; state: import('./desktop').DesktopLifecycle }
