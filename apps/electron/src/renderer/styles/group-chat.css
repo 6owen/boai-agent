@@ -119,9 +119,10 @@
   color:var(--muted-foreground);font-size:var(--text-ui-caption);line-height:var(--leading-ui-body)
 }
 @media (hover:hover) {
-  .chat-panel .message-row:not(:hover,:focus-within) .message-steps:not([data-live]) .message-meta-bottom { opacity:0;pointer-events:none }
+  .chat-panel .message-row:not(:hover,:focus-within) .message-steps:not([data-live],[data-error-expanded]) .message-meta-bottom { opacity:0;pointer-events:none }
   .chat-panel .message-row:not(:hover,:has(:focus-visible)) .message-step-stop { opacity:0;pointer-events:none }
 }
+.chat-panel .message-steps[data-error-expanded] .message-meta-bottom { position:relative }
 .chat-panel .message-row .message-meta-bottom time { display:inline;flex:none;opacity:1 }
 .chat-panel .message-main:not(:has(.message-bubble,.message-card)) .message-meta-bottom {
   position:relative;min-height:32px;padding:0

@@ -831,6 +831,30 @@ test('keeps a published send_message distinct from later streamed text and drops
   expect(publicBubbles().map(el => el.textContent)).toEqual(['已经发送', '继续说明'])
 })
 
+test.each([false, true])('shows one reply card followed by an expandable error in the status line (partial=%s)', async partial => {
+  const error = '原生输入投递或执行结果仍未知'
+  const current = { ...claude, backend: { ...claude.backend!, kind: 'codex-local' as const } }
+  setClaudeView(current)
+  if (partial) fixture.evidence = [textEvent('已有的部分回复', 1)]
+  await render()
+  setClaudeView({ ...current, status: 'failed', finishedAt: current.createdAt, error })
+  await render()
+  expect(publicBubbles().map(el => el.textContent)).toEqual([partial ? '已有的部分回复' : '本次回复失败。'])
+  const meta = host.querySelector('[data-slot="message-steps-status"]')!
+  expect(publicBubbles()[0].compareDocumentPosition(meta) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+  expect(meta.textContent).toContain('处理失败')
+  const toggle = Array.from(meta.querySelectorAll('button')).find(el => el.textContent === '错误详情')!
+  const detail = document.getElementById(toggle.getAttribute('aria-controls')!)!
+  expect(detail.hidden).toBe(true)
+  await act(async () => toggle.click())
+  expect(toggle.getAttribute('aria-expanded')).toBe('true')
+  expect(detail.hidden).toBe(false)
+  expect(detail.textContent).toBe(error)
+  expect(meta.nextElementSibling).toBe(detail)
+  await act(async () => toggle.click())
+  expect(detail.hidden).toBe(true)
+})
+
 test.each(['failed', 'cancelled', 'interrupted'] as const)('retains public commentary and individual tool outcomes for a %s Claude run', async status => {
   const current = { ...claude, hasPublicExecutionSteps: true }
   setClaudeView(current)

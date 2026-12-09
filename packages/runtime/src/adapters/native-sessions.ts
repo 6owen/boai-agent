@@ -1,4 +1,5 @@
 /*
+ * [OUTPUT]: Codex ACP 取消并关闭话题后，只向新话题投递后来明确发送的用户消息。
  * [OUTPUT]: 原生恢复键沿用原数据，受理的执行会话身份单独核对，续聊和补充输入共享存储键。
  * [OUTPUT]: 持久标识的 JSON 字节摘要使用共用编码，字段及顺序由本业务传入。
  * [OUTPUT]: 已授权会话消息的窗口、当前轮及身份投影归 conversations；模型角色/图片装配归 API 适配器。
@@ -138,11 +139,20 @@ export class NativeSessions {
       const unknown = previous && !cancelled && (previous.deliveryState === 'unknown'
         || previous.state === 'pending' && (previous.deliveryState === 'submitted' || previous.deliveryState === 'accepted' || previousRun?.backend?.inputAccepted === true)
         || runActions.some(action => action.delivery === 'unknown'))
-      // The retired Claude reader raised this error only after result + idle.
-      // Migrate on a new user message; never submit older queue entries to the current agent.
-      const originalInput = unknown ? messages.find(message => message.id === previousRun?.triggerMessageId) : undefined
+      const stoppedBeforeSubmit = previous?.state === 'interrupted' && previous.deliveryState === 'prepared'
+      const backend = previousRun?.backend
+      const closedCodexTopic = backend?.kind === 'codex-local' && backend.sessionInputSubmitted && backend.sessionId
+        && previous?.threadId === `boai-codex-acp:live:${backend.sessionId}` && !canResume(previous.threadId)
+        && (previous.state === 'interrupted' || previous.deliveryState === 'unknown')
+      const stoppedCodex = this.runtime === 'codex' && previousRun?.status === 'cancelled' && backend?.kind === 'codex-local'
+        && previousRun.agentId === context.agent.id && previousRun.conversationId === context.conversation.id
+        && (stoppedBeforeSubmit || closedCodexTopic)
+      const originalId = previousRun?.triggerMessageId
+      const originalInput = (unknown || stoppedCodex) && originalId
+        ? messages.find(message => message.id === originalId) ?? (stoppedCodex ? await tx.get<Message>('messages', originalId) : undefined) : undefined
       const freshInput = originalInput && messages.find(message => message.id === context.triggerMessageId && message.senderType === 'user' && message.sequence > originalInput.sequence)
       const resultSource = previousRun?.backend?.contextWindowSource
+      // The retired Claude reader raised this error only after result + idle.
       const migrateClaudeResult = unknown && this.runtime === 'claude' && previous?.state === 'pending'
         && previousRun?.status === 'failed' && previousRun.error === 'Claude 关闭输入后未退出'
         && previousRun.backend?.kind === 'claude-local' && previousRun.backend.inputAccepted === true
@@ -150,7 +160,15 @@ export class NativeSessions {
         && resultSource?.event === 'result.modelUsage' && resultSource.runId === previousRun.id && resultSource.sessionId === previous.threadId
         && !context.continuation && !context.nativeHandoff && runActions.every(action => action.status === 'answered' && action.delivery === 'submitted')
         && freshInput
-      if (!valid && unknown && !migrateClaudeResult) throw new Error('原生输入投递或执行结果仍未知；请先核对原运行，不能通过切换目录或新会话重放')
+      // ACP can close a cancelled topic before emitting its first acceptance event.
+      // Keep that receipt unknown and send only the new trigger to the replacement topic.
+      const nextCodexInput = stoppedCodex && !context.continuation && !context.nativeHandoff
+        && !previous.resumeInvalidated && previous.runId !== context.runId
+        && originalInput?.conversationId === context.conversation.id && freshInput?.conversationId === context.conversation.id
+        && freshInput.senderId === 'user' && !freshInput.origin && !previous.inputMessageIds.includes(freshInput.id)
+        && runActions.every(action => action.status === 'answered' && action.delivery === 'submitted') && freshInput
+      const newTrigger = migrateClaudeResult || nextCodexInput
+      if (!valid && (unknown || stoppedCodex) && !newTrigger) throw new Error('原生输入投递或执行结果仍未知；请先核对原运行，不能通过切换目录或新会话重放')
       if (previousRun && ['running', 'waiting_approval', 'queued'].includes(previousRun.status)) throw new Error('原生会话仍有活动执行，不能切换或重建')
       const transitionSource = previous ?? alternate?.session
       if (transitionSource && !valid) {
@@ -175,7 +193,7 @@ export class NativeSessions {
         for (const action of actions) if (action.runId === previous.runId && action.status === 'answered' && action.responseMessageId) knownIds.add(action.responseMessageId)
         for (const message of messages) if (message.runId === previous.runId && message.senderId === context.agent.id) knownIds.add(message.id)
       }
-      const added = migrateClaudeResult ? [migrateClaudeResult] : messages.filter(message => !knownIds.has(message.id))
+      const added = newTrigger ? [newTrigger] : messages.filter(message => !knownIds.has(message.id))
       const merge = <T extends { id: string }>(old: T[] | undefined, fresh: T[]) => [...new Map([...(valid ? old ?? [] : []), ...fresh].map(value => [value.id, value])).values()]
       const session: Session = { id, conversationId: context.conversation.id, agentId: context.agent.id, sourceVersion: 2, runtime: this.runtime, fingerprint, workingDirectory: context.workingDirectory, runId: context.runId, state: 'pending', deliveryState: 'prepared', memories, materials: merge(previous?.materials, materials), sources: merge(previous?.sources, sources), rawSources: rawSources ? merge(previous?.rawSources, rawSources) : undefined, materialRefs: merge(previous?.materialRefs, context.materialRefs ?? []), inputMessageIds: added.map(message => message.id) }
       await tx.put({ collection, id, value: session })

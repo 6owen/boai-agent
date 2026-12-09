@@ -14,6 +14,7 @@ import { runEmployeeAcp } from '../mastra/employee-acp'
 import { AcpLiveTopics } from '../mastra/live-topics'
 export class CodexEmployeeEngine extends NativeConversationEngine {
   private readonly topics = new AcpLiveTopics()
+  protected override readonly reportsPromptSubmission = true
   protected canResume(ref: string) { return this.topics.hasReference(ref) }
   close() { return this.topics.close() }
   closeEmployee(id: string, conversationId?: string) { return this.topics.closeEmployee(id, conversationId) }
