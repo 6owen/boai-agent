@@ -59,6 +59,25 @@ async function editFromMenu(label: string) {
 }
 const renderAgents = () => act(async () => root.render(createElement(LocalAgents, { active: true, api, employees, refresh })))
 
+it.each(['管理 我的 Claude', '我的 ACP 配置'])('removes the row menu as soon as %s opens details', async label => {
+  await renderAgents()
+  await click(label)
+  const menu = document.querySelector<HTMLElement>('[data-slot="dropdown-menu-content"]')!
+  // jsdom has no CSS animations. Keep this popup's exit pending while the list hides.
+  let finishExit!: () => void
+  const finished = new Promise<void>(resolve => { finishExit = resolve })
+  Object.defineProperty(menu, 'getAnimations', { value: () => [{ finished }] })
+  const edit = menu.querySelector<HTMLElement>('[role="menuitem"]')!
+  await act(async () => edit.click())
+  expect(host.querySelector('[aria-label="本机 Agent 详情"]')).not.toBeNull()
+  expect(menu.isConnected).toBe(false)
+  finishExit()
+  await click('关闭本机 Agent 详情')
+  expect(document.querySelector('[data-slot="dropdown-menu-content"]')).toBeNull()
+  await click(label)
+  expect(document.querySelector('[role="menuitem"]')?.textContent).toBe('编辑')
+})
+
 it('lists API connections above local agents under one provider destination', async () => {
   expect(configurationSettingsShortcuts.filter(item => item.id === 'connections').map(item => item.label)).toEqual(['服务商'])
   expect(configurationSettingsShortcuts.map(item => item.label)).not.toContain('本机 Agent')
