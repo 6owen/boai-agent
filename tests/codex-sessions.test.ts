@@ -1,4 +1,5 @@
 /*
+ * [OUTPUT]: 已停止运行的动作只属于旧请求，明确的新输入在原驱动及换驱动后均可独立处理。
  * [OUTPUT]: 核对持久恢复键和运行受理身份不同的取消续聊，以及已有单 ID 记录。
  * [OUTPUT]: Codex/Claude首轮来源摘要逐字节兼容已发布的原生会话。
  * [OUTPUT]: 2026-11-24 第三阶段：Mastra 第三阶段回归覆盖原生文件/MCP/快照/Trace、实时补充、断流及 OM 致命失败退出；完整结果见实施记录。
@@ -143,16 +144,36 @@ if (runtime === 'codex') it.each(['before-submit', 'before-output', 'after-outpu
     const next = f.sessions.begin(context([original, queued, fresh], {
       runId: 'run-3', triggerMessageId: scenario === 'old-trigger' ? original.id : fresh.id,
     }), 'profile', () => false)
-    if (scenario === 'before-submit' || scenario === 'before-output' || scenario === 'after-output') {
+    if (['before-submit', 'before-output', 'after-output', 'pending-action', 'wrong-session'].includes(scenario)) {
       const result = await next
       expect(result.threadId).toBeUndefined()
       expect(result.messages.map(m => m.id)).toEqual([fresh.id])
+      expect(result.history?.map(m => m.id)).toEqual([original.id])
     } else {
       await expect(next).rejects.toThrow('原生输入投递或执行结果仍未知')
       expect((await f.store.load<typeof first.session>('codexSessions'))[0].runId).toBe(first.session.runId)
     }
   },
 )
+
+it.each(['cancelled', 'failed'] as const)('switches drivers with an unknown receipt only after an explicit stop (%s)', async status => {
+  const f = await fixture(), original = message('original', 1), fresh = message('new', 5)
+  const first = await f.sessions.begin(context([original]), 'old')
+  await f.sessions.update(first.session, { deliveryState: 'unknown' })
+  await f.store.write([{ collection: 'runs', id: 'run-1', value: {
+    id: 'run-1', agentId: 'employee-a', conversationId: 'chat-a', triggerMessageId: original.id, status,
+  } }])
+  const other = new NativeSessions(f.store, 'plugin-example')
+  const sending = other.begin(context([original, message('attempt-one', 2), message('attempt-two', 3), message('attempt-three', 4), fresh], { runId: 'new-run' }), 'new')
+  if (status === 'failed') {
+    await expect(sending).rejects.toThrow('另一原生运行')
+  } else {
+    const next = await sending
+    expect(next.threadId).toBeUndefined()
+    expect(next.messages.map(m => m.id)).toEqual([fresh.id])
+    expect(next.history?.map(m => m.id)).toEqual([original.id])
+  }
+})
 
 if (runtime === 'claude') it.each(['new-message', 'same-message', 'missing-result', 'unknown-approval'] as const)(
   'moves a legacy Claude shutdown failure to the current ACP driver only for fresh input (%s)', async scenario => {

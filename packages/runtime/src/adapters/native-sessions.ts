@@ -1,5 +1,5 @@
 /*
- * [OUTPUT]: Codex ACP 取消并关闭话题后，只向新话题投递后来明确发送的用户消息。
+ * [OUTPUT]: 用户停止后各原生驱动均可接收下一条新消息，旧投递与未决动作不重放。
  * [OUTPUT]: 原生恢复键沿用原数据，受理的执行会话身份单独核对，续聊和补充输入共享存储键。
  * [OUTPUT]: 持久标识的 JSON 字节摘要使用共用编码，字段及顺序由本业务传入。
  * [OUTPUT]: 已授权会话消息的窗口、当前轮及身份投影归 conversations；模型角色/图片装配归 API 适配器。
@@ -20,7 +20,8 @@ import type { EngineContext } from '../contracts'
 import type { ProductStore } from './storage/product-store'
 import type { RecordTransaction } from './storage/product-store'
 import { decisionMessageData, visibleMessages } from '../modules/conversations/message-context'
-import type { Message, ConversationMaterial, MaterialReadRef } from '@boai/shared/domain'
+import type { AgentRun, Message, ConversationMaterial, MaterialReadRef } from '@boai/shared/domain'
+import { sameBackendBinding } from '@boai/shared/domain/backends'
 import { isMaterialReadRevisionValid, isConversationMaterialVisible } from '@boai/shared/domain/materials'
 
 const sourceHash = (message: Message | undefined) => digest(message ? { ...decisionMessageData(message), status: message.status, materialIds: message.materialIds, materialSources: message.materialSources } : null)
@@ -50,6 +51,23 @@ function chatSessionKey(runtime: string, agentId: string, conversationId: string
   const key = [agentId, conversationId, 'chat']
   if (storageNamespace(runtime) === 'plugin') key.push(runtime)
   return digest(key)
+}
+
+function hasUncertainDelivery(session: Session, run: AgentRun | undefined) {
+  if (session.deliveryState === 'unknown') return true
+  const unfinished = session.state === 'pending' || (session.state === 'interrupted' && session.runtime?.startsWith('plugin-') && run?.status !== 'cancelled')
+  return unfinished && (session.deliveryState === 'submitted' || session.deliveryState === 'accepted' || run?.backend?.inputAccepted === true)
+}
+
+/** A stopped run can never claim a later, independently authored user message. */
+async function inputAfterStop(tx: RecordTransaction, context: EngineContext, session: Session, run: AgentRun | undefined, messages: Message[]) {
+  if (run?.status !== 'cancelled' || !run.triggerMessageId || run.id === context.runId || context.continuation || context.nativeHandoff
+    || run.agentId !== context.agent.id || run.conversationId !== context.conversation.id) return
+  const fresh = messages.find(message => message.id === context.triggerMessageId)
+  if (!fresh || fresh.conversationId !== context.conversation.id || fresh.senderType !== 'user' || fresh.senderId !== 'user'
+    || fresh.origin || session.inputMessageIds.includes(fresh.id)) return
+  const original = messages.find(message => message.id === run.triggerMessageId) ?? await tx.get<Message>('messages', run.triggerMessageId)
+  if (original?.conversationId === fresh.conversationId && original.sequence < fresh.sequence) return { fresh, original }
 }
 
 /** Accepted live input joins the session's source fence in the message transaction. */
@@ -87,6 +105,8 @@ export class NativeSessions {
     const id = chatSessionKey(this.runtime, context.agent.id, context.conversation.id)
     return this.store.transaction(async tx => {
       const previous = await tx.get<Session>(collection, id)
+      const messages = context.nativeSourceIds ? context.messages.filter(message => message.status === 'completed' && message.content.trim()).sort((a, b) => a.sequence - b.sequence) : visibleMessages(context)
+      let afterAlternateStop: Awaited<ReturnType<typeof inputAfterStop>>
       let alternate: { session: Session; runtime: string; createdAt: string } | undefined
       for (const otherCollection of ['codexSessions', 'claudeSessions', 'pluginSessions']) {
         const candidates = await tx.relatedIds(otherCollection, { conversationId: context.conversation.id })
@@ -94,20 +114,23 @@ export class NativeSessions {
           if (otherCollection === collection && candidateId === id) continue
           const candidate = await tx.get<Session>(otherCollection, candidateId)
           if (!candidate || candidate.agentId !== context.agent.id || candidate.conversationId !== context.conversation.id) continue
-          const run = await tx.get<import('@boai/shared/domain').AgentRun>('runs', candidate.runId)
-          if (candidate.deliveryState === 'unknown' || candidate.state === 'pending' && (candidate.deliveryState === 'submitted' || candidate.deliveryState === 'accepted' || run?.backend?.inputAccepted === true)) throw new Error('另一原生运行的输入投递或执行结果仍未知；不能通过切换执行能力重放')
+          const run = await tx.get<AgentRun>('runs', candidate.runId)
+          if (hasUncertainDelivery(candidate, run)) {
+            const next = await inputAfterStop(tx, context, candidate, run, messages)
+            if (!next) throw new Error('另一原生运行的输入投递或执行结果仍未知；不能通过切换执行能力重放')
+            if (!afterAlternateStop || next.original.sequence > afterAlternateStop.original.sequence) afterAlternateStop = next
+          }
           if (run && ['running', 'waiting_approval', 'queued'].includes(run.status)) throw new Error('另一原生会话仍有活动执行，不能切换执行能力')
           if (candidate.state === 'completed' && (!alternate || (run?.createdAt ?? '') > alternate.createdAt)) alternate = { session: candidate, runtime: candidate.runtime ?? otherCollection.replace(/Sessions$/, ''), createdAt: run?.createdAt ?? '' }
         }
       }
-      const messages = context.nativeSourceIds ? context.messages.filter(message => message.status === 'completed' && message.content.trim()).sort((a, b) => a.sequence - b.sequence) : visibleMessages(context)
       // Hash the actual attributed input, not only prose: changing an author or
       // reply target invalidates the old transcript just like changing its text.
       const sources = messages.map(message => ({ id: message.id, hash: digest(decisionMessageData(message)) }))
       const authorized = new Set(context.nativeSourceIds ?? messages.map(message => message.id))
       const rawSources = context.nativeSourceIds ? await Promise.all(sources.map(async source => ({ id: source.id, hash: sourceHash(await tx.get<Message>('messages', source.id)) }))) : undefined
       const oldRaw = previous?.rawSources ? await Promise.all(previous.rawSources.map(async source => authorized.has(source.id) && sourceHash(await tx.get<Message>('messages', source.id)) === source.hash)) : undefined
-      const previousRun = previous && await tx.get<import('@boai/shared/domain').AgentRun>('runs', previous.runId)
+      const previousRun = previous && await tx.get<AgentRun>('runs', previous.runId)
       const runActions = previous ? (await tx.list<import('@boai/shared/domain/execution').NativeAction>('nativeActions')).filter(action => action.runId === previous.runId) : []
       const previousActions = runActions.filter(action => action.kind === 'input' && action.status === 'answered')
       const savedReply = previousRun?.messageId && authorized.has(previousRun.messageId) ? await tx.get<Message>('messages', previousRun.messageId) : undefined
@@ -122,10 +145,12 @@ export class NativeSessions {
       })) : undefined
       // Explicit cancellation may continue only after the driver and product
       // tools exited and the original native input was actually accepted.
-      const cancelled = previous?.state === 'interrupted' && previousRun?.status === 'cancelled'
-        && previousRun.backend?.kind === `${this.runtime}-local` && previousRun.backend.inputAccepted === true
-        && !!previous.threadId && previousRun.backend.sessionId === (previous.acceptedSessionId ?? previous.threadId)
-        && !!previous.turnId && (this.runtime !== 'codex' || previousRun.backend.turnId === previous.turnId)
+      const backend = previousRun?.backend
+      const pluginBinding = backend?.kind === 'runtime-plugin' && sameBackendBinding(backend, context.agent.executionBackend)
+      const cancelled = (previous?.state === 'interrupted' || pluginBinding && previous?.state === 'pending' && previous.deliveryState === 'unknown')
+        && previousRun?.status === 'cancelled' && (pluginBinding || backend?.kind === `${this.runtime}-local`) && backend?.inputAccepted === true
+        && !!previous.threadId && backend.sessionId === (previous.acceptedSessionId ?? previous.threadId)
+        && !!previous.turnId && (this.runtime === 'claude' || backend.turnId === previous.turnId)
         && runActions.every(action => action.status === 'answered' && action.delivery === 'submitted')
       const completed = previous?.state === 'completed' && (this.runtime === 'codex' ? !!previous.turnId : !!previous.completedInvocationId && previous.completedInvocationId === previous.runId) && !!previousReply
       const valid = !context.nativeHandoff && previous?.sourceVersion === 2 && !previous.resumeInvalidated && (completed || cancelled) && !!previous.threadId && canResume(previous.threadId) && previous.fingerprint === fingerprint
@@ -136,20 +161,11 @@ export class NativeSessions {
         && previousActions.every(action => action.delivery === 'submitted')
       // Changing cwd/provider or rebuilding context must never bypass a possibly
       // consumed input. An explicitly stopped, accepted turn is handled above.
-      const unknown = previous && !cancelled && (previous.deliveryState === 'unknown'
-        || previous.state === 'pending' && (previous.deliveryState === 'submitted' || previous.deliveryState === 'accepted' || previousRun?.backend?.inputAccepted === true)
+      const unknown = previous && !cancelled && (hasUncertainDelivery(previous, previousRun)
         || runActions.some(action => action.delivery === 'unknown'))
-      const stoppedBeforeSubmit = previous?.state === 'interrupted' && previous.deliveryState === 'prepared'
-      const backend = previousRun?.backend
-      const closedCodexTopic = backend?.kind === 'codex-local' && backend.sessionInputSubmitted && backend.sessionId
-        && previous?.threadId === `boai-codex-acp:live:${backend.sessionId}` && !canResume(previous.threadId)
-        && (previous.state === 'interrupted' || previous.deliveryState === 'unknown')
-      const stoppedCodex = this.runtime === 'codex' && previousRun?.status === 'cancelled' && backend?.kind === 'codex-local'
-        && previousRun.agentId === context.agent.id && previousRun.conversationId === context.conversation.id
-        && (stoppedBeforeSubmit || closedCodexTopic)
+      const stoppedInput = previous && await inputAfterStop(tx, context, previous, previousRun, messages)
       const originalId = previousRun?.triggerMessageId
-      const originalInput = (unknown || stoppedCodex) && originalId
-        ? messages.find(message => message.id === originalId) ?? (stoppedCodex ? await tx.get<Message>('messages', originalId) : undefined) : undefined
+      const originalInput = unknown && originalId ? messages.find(message => message.id === originalId) : undefined
       const freshInput = originalInput && messages.find(message => message.id === context.triggerMessageId && message.senderType === 'user' && message.sequence > originalInput.sequence)
       const resultSource = previousRun?.backend?.contextWindowSource
       // The retired Claude reader raised this error only after result + idle.
@@ -160,15 +176,11 @@ export class NativeSessions {
         && resultSource?.event === 'result.modelUsage' && resultSource.runId === previousRun.id && resultSource.sessionId === previous.threadId
         && !context.continuation && !context.nativeHandoff && runActions.every(action => action.status === 'answered' && action.delivery === 'submitted')
         && freshInput
-      // ACP can close a cancelled topic before emitting its first acceptance event.
-      // Keep that receipt unknown and send only the new trigger to the replacement topic.
-      const nextCodexInput = stoppedCodex && !context.continuation && !context.nativeHandoff
-        && !previous.resumeInvalidated && previous.runId !== context.runId
-        && originalInput?.conversationId === context.conversation.id && freshInput?.conversationId === context.conversation.id
-        && freshInput.senderId === 'user' && !freshInput.origin && !previous.inputMessageIds.includes(freshInput.id)
-        && runActions.every(action => action.status === 'answered' && action.delivery === 'submitted') && freshInput
-      const newTrigger = migrateClaudeResult || nextCodexInput
-      if (!valid && (unknown || stoppedCodex) && !newTrigger) throw new Error('原生输入投递或执行结果仍未知；请先核对原运行，不能通过切换目录或新会话重放')
+      const stopped = stoppedInput ?? (!previous ? afterAlternateStop : undefined)
+      const newTrigger = stopped?.fresh ?? migrateClaudeResult
+      const previousTrigger = previous?.inputMessageIds.includes(context.triggerMessageId ?? '') || context.triggerMessageId === originalId
+      const stoppedRequest = previousRun?.status === 'cancelled' && !!previousRun.triggerMessageId
+      if ((unknown || stoppedRequest && previousTrigger) && !stoppedInput && !migrateClaudeResult) throw new Error('原生输入投递或执行结果仍未知；请先核对原运行，不能通过切换目录或新会话重放')
       if (previousRun && ['running', 'waiting_approval', 'queued'].includes(previousRun.status)) throw new Error('原生会话仍有活动执行，不能切换或重建')
       const transitionSource = previous ?? alternate?.session
       if (transitionSource && !valid) {
@@ -199,6 +211,7 @@ export class NativeSessions {
       await tx.put({ collection, id, value: session })
       return { session, threadId: valid ? previous.threadId : undefined,
         messages: added,
+        history: stopped && !valid ? messages.filter(message => message.conversationId === context.conversation.id && message.sequence <= stopped.original.sequence) : undefined,
         priorReply: valid && previousReply ? { messageId: previousReply.id, ...(this.runtime === 'codex' ? { nativeTurnId: previous.turnId } : { hostRunId: previous.completedInvocationId }) } : undefined }
     })
   }
