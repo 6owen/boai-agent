@@ -1,4 +1,5 @@
 /*
+ * [OUTPUT]: 插件宿主在提交前登记投递，停止后允许下一条用户输入。
  * [OUTPUT]: 已打开会话与持久引用分别回传，绑定交接时使用实际 ID。
  * [OUTPUT]: 显式业务cwd只核对原目录，不因进程准备而创建或授予写入。
  * [OUTPUT]: 员工进程使用原run短期环境租约，剥离owner/服务密钥变量，实际退出后撤回；不可用时禁止CLI用户配置回退。
@@ -179,6 +180,7 @@ export async function runPlugin(plugins: RuntimePlugins, profile: LaunchProfile,
   }
 }
 export class PluginEmployeeEngine extends NativeConversationEngine {
+  protected override readonly reportsPromptSubmission = true
   constructor(store: ProductStore, namespace: string, private readonly plugins: RuntimePlugins) { super(store, namespace) }
   protected async sourceFingerprint(context: EngineContext) {
     if (context.connection || !context.runtimeProfile?.runtimePlugin || !context.runtimeDirectory) return undefined
