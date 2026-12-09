@@ -1,5 +1,5 @@
 /*
- * [OUTPUT]: 源码组件与 Token 全量目录、工具类检索及官方代码高亮。
+ * [OUTPUT]: 独立 DESIGN.md/Agent 原文与目录白名单合同，设计规范不进入页面树。
  * [OUTPUT]: 全量目录覆盖、Token闭包/循环/缺失引用与各公开出口一致性合同。
  * [INPUT]: 公共tokens、原应用兼容入口及公开设计目录。
  * [OUTPUT]: Node消费、同一实现、变量闭包及公开内容/Fumadocs编译入口白名单回归。
@@ -87,9 +87,12 @@ it('public Markdown and component indexes only contain registered pages', async 
   }
   expect(JSON.parse(files['tokens.json'])).toEqual({ ...tokenDocument(content.version), tokens: content.inventory.tokens, scoped: content.inventory.scoped })
   expect(files['foundation.css']).toBe(foundationCss())
-  expect(files['DESIGN.md']).toBe(files['design.md'])
+  expect(files['DESIGN.md']).toBe((await readFile('ai-docs/design-system/DESIGN.md', 'utf8')).replace(/^<!--[\s\S]*?-->\s*/, ''))
+  expect(files['design.md']).toBeUndefined()
+  expect(content.pages.some((page: { slug: string }) => page.slug === 'design')).toBe(false)
+  expect(files['llms.txt']).toContain('[DESIGN.md](/DESIGN.md)')
   for (const row of tokenRows()) expect(files['foundations/tokens.md']).toContain('`' + row.name + '`')
-  expect(files['overview.md']).toContain('一套语言')
+  expect(files['overview.md']).toContain('视觉样张')
   expect(files['overview.md']).not.toContain('[PROTOCOL]')
   expect(files['llms.txt']).not.toMatch(/ai-docs\/spec|AGENTS\.md|\.folder\.md/)
   const compiled = await designContentPlugin().load('\0virtual:boai-design-content')
@@ -138,4 +141,32 @@ it('catalog discovers product modules and resolves actual theme mappings without
   expect(inventory.tokens.find((r: { name: string }) => r.name === '--spacing').usage).toContain('gap-4')
   expect(inventory.icons.find((i: { name: string }) => i.name === 'Copy').id).toBe('carbon:copy')
   expect(inventory.scoped.some((r: { scope: string }) => r.scope.includes('.'))).toBe(true)
+})
+
+
+it('static design documents declare UTF-8, preserve Chinese and never fall back to HTML', async () => {
+  // @ts-expect-error Node preview helper has no declaration file.
+  const { serveDesignSite } = await import('../scripts/serve-design-site.mjs')
+  const { mkdtemp, writeFile, rm } = await import('node:fs/promises')
+  const { tmpdir } = await import('node:os')
+  const directory = await mkdtemp(join(tmpdir(), 'boai-design-utf8-'))
+  const text = '# BOAI 设计规范\n\n颜色、字体与组件。\n'
+  await Promise.all(['llms.txt', 'DESIGN.md'].map(name => writeFile(join(directory, name), text)))
+  const server = await serveDesignSite(directory, 0)
+  try {
+    const url = `http://127.0.0.1:${server.address().port}`
+    for (const name of ['llms.txt', 'DESIGN.md']) {
+      const response = await fetch(`${url}/${name}`)
+      expect(response.headers.get('content-type')).toBe('text/plain; charset=utf-8')
+      expect(await response.text()).toBe(text)
+    }
+    expect((await fetch(`${url}/missing.md`)).status).toBe(404)
+    expect((await fetch(`${url}/%2e%2e%2fprivate.md`)).status).toBe(403)
+    const head = await fetch(`${url}/DESIGN.md`, { method: 'HEAD' })
+    expect(head.status).toBe(200)
+    expect(await head.text()).toBe('')
+  } finally {
+    await new Promise<void>(accept => server.close(() => accept()))
+    await rm(directory, { recursive: true, force: true })
+  }
 })

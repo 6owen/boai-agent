@@ -1,6 +1,6 @@
 /*
  * [OUTPUT]: 源码组件与 Token 全量目录、工具类检索及官方代码高亮。
- * [OUTPUT]: 公开38页、DESIGN别名、Token下载与preview静态路由；内部规格不发布。
+ * [OUTPUT]: 独立 DESIGN.md 原文与 Agent 索引，不作为文档页面渲染；旧路由重定向。
  * [INPUT]: ai-docs/design-system/catalog.json登记的公开Markdown。
  * [OUTPUT]: 白名单Fumadocs文档导入、同源搜索数据、Markdown及Agent索引。
  * [POS]: 设计站Vite插件与公开内容生成器。
@@ -24,6 +24,7 @@ export async function readDesignContent() {
   const tokenModule = await import(`${pathToFileURL(tokenEntry).href}?version=${(await stat(tokenEntry)).mtimeMs}`)
   const catalog = JSON.parse(await readFile(resolve(directory, 'catalog.json'), 'utf8'))
   const inventory = await readDesignInventory(tokenModule, catalog)
+  const design = (await readFile(resolve(directory, 'DESIGN.md'), 'utf8')).replace(/^<!--[\s\S]*?-->\s*/, '')
   const slugs = new Set()
   const pages = await Promise.all(catalog.pages.map(async page => {
     if (!/^[a-z0-9-]+(?:\/[a-z0-9-]+)*$/.test(page.slug) || slugs.has(page.slug)) throw new Error(`Invalid or duplicate design page: ${page.slug}`)
@@ -39,18 +40,18 @@ export async function readDesignContent() {
   for (const component of catalog.components) {
     if (!slugs.has(component.slug)) throw new Error(`Component has no design page: ${component.name}`)
   }
-  return { version: catalog.version, components: catalog.components, pages, inventory, generated: { tokens: JSON.stringify({ ...tokenModule.tokenDocument(catalog.version), tokens: inventory.tokens, scoped: inventory.scoped }, null, 2) + '\n', css: tokenModule.foundationCss() } }
+  return { version: catalog.version, components: catalog.components, pages, inventory, design, generated: { tokens: JSON.stringify({ ...tokenModule.tokenDocument(catalog.version), tokens: inventory.tokens, scoped: inventory.scoped }, null, 2) + '\n', css: tokenModule.foundationCss() } }
 }
 
 export function designPublicFiles(content) {
   const files = Object.fromEntries(content.pages.map(page => [`${page.slug}.md`, page.body]))
-  files['DESIGN.md'] = content.pages.find(page => page.file === 'DESIGN.md')?.body ?? ''
+  files['DESIGN.md'] = content.design
   files['inventory.json'] = JSON.stringify(content.inventory, null, 2) + '\n'
   files['inventory-export.md'] = '# BOAI 组件与 CSS Token 清单\n\n' + content.inventory.components.map(item => `- ${item.exports.join(', ')} — ${item.source}`).join('\n') + '\n\n## CSS Token\n\n| CSS 变量 | 用法 | 浅色 | 深色 | 来源 |\n| --- | --- | --- | --- | --- |\n' + content.inventory.tokens.map(row => `| ${row.name} | ${row.usage.join(', ')} | ${row.light} | ${row.dark} | ${row.source} |`).join('\n') + '\n'
   files['tokens.json'] = content.generated.tokens
   files['foundation.css'] = content.generated.css
-  files['llms.txt'] = '# BOAI Design\n\n' + content.pages.map(page => `- [${page.title}](/${page.slug}.md): ${page.description}`).join('\n') + '\n'
-  files['llms-full.txt'] = content.pages.map(page => `# ${page.title}\n\n${page.body}`).join('\n\n')
+  files['llms.txt'] = '# BOAI Design\n\n- [DESIGN.md](/DESIGN.md): 项目视觉与交互规范，供 Agent 阅读。\n' + content.pages.map(page => `- [${page.title}](/${page.slug}.md): ${page.description}`).join('\n') + '\n'
+  files['llms-full.txt'] = content.design + '\n\n' + content.pages.map(page => `# ${page.title}\n\n${page.body}`).join('\n\n')
   files['components.json'] = JSON.stringify({ version: content.version, components: content.components.map(component => ({ ...component, url: `/${component.slug}`, markdown: `/${component.slug}.md` })) }, null, 2) + '\n'
   return files
 }
@@ -64,6 +65,7 @@ export function designContentPlugin() {
     async buildStart() {
       await reload()
       this.addWatchFile(resolve(directory, 'catalog.json'))
+      this.addWatchFile(resolve(directory, 'DESIGN.md'))
       for (const item of content.inventory.components) this.addWatchFile(resolve(directory, '../../', item.source))
       for (const page of content.pages) this.addWatchFile(resolve(directory, page.file))
     },
@@ -103,6 +105,7 @@ export function designContentPlugin() {
       const index = bundle['index.html']
       if (!index || index.type !== 'asset') throw new Error('Design site build did not produce index.html')
       this.emitFile({ type: 'asset', fileName: 'preview/index.html', source: index.source })
+      this.emitFile({ type: 'asset', fileName: 'design/index.html', source: '<!doctype html><html lang="zh-CN"><meta charset="utf-8"><meta http-equiv="refresh" content="0;url=/DESIGN.md"><title>DESIGN.md</title><a href="/DESIGN.md">打开 DESIGN.md</a></html>' })
       for (const page of content.pages.filter(page => page.path !== '/')) {
         this.emitFile({ type: 'asset', fileName: `${page.slug}/index.html`, source: index.source })
       }

@@ -3,9 +3,9 @@
   "pages": [
     {
       "slug": "overview",
-      "title": "BOAI Design",
+      "title": "总览",
       "section": "开始",
-      "description": "安静、紧凑，为日常工作而设计。",
+      "description": "BOAI 的颜色、排版、间距、圆角与共享组件。",
       "file": "overview.md",
       "example": "overview"
     },
@@ -16,14 +16,6 @@
       "description": "在当前工作区接入共享包、样式与字体。",
       "file": "getting-started.md",
       "example": "installation"
-    },
-    {
-      "slug": "design",
-      "title": "设计准则",
-      "section": "开始",
-      "description": "BOAI 的视觉、交互与实现规则。",
-      "file": "DESIGN.md",
-      "example": "none"
     },
     {
       "slug": "foundations/tokens",

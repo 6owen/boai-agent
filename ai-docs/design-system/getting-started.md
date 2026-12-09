@@ -86,3 +86,11 @@ patchedDependencies:
 ```
 
 随后重新安装依赖。库不会在安装时修改宿主。分发检查使用相同补丁；其他包管理器需要自己的补丁接入，不能默认宣称行为一致。
+
+## Agent 入口与本地静态预览
+
+顶部的 [DESIGN.md](/DESIGN.md) 和 [Agent 文档](/llms.txt) 在新标签页打开 UTF-8 原文。设计规范不再作为文档页渲染，旧 `/design` 地址转向 `/DESIGN.md`。
+
+构建后执行 `pnpm preview:design`，默认在 `http://127.0.0.1:5193` 预览静态产物。该服务为 Markdown、文本、JSON 和网页明确声明 UTF-8；缺失文件返回 404。部署到其他静态服务器时也需为 `.md` 与 `.txt` 配置 `Content-Type: text/plain; charset=utf-8`。
+
+文档外壳使用 Fumadocs 的默认 Cards、Tabs、Accordions、代码块和 MDX 表格。组件示例保留 BOAI 的真实外观；预览设置中可展开字号、明暗对照和窄屏选项。

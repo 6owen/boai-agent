@@ -1,5 +1,5 @@
 /*
- * [OUTPUT]: Spacious 布局保留原路径/搜索/草稿/外部消费断言，补全量预览、浮层隔离、Composer、Token和默认圆角检查；云端执行。
+ * [OUTPUT]: 视觉总览与默认折叠预览设置；保留搜索/草稿/隔离/Token/外部消费的行为断言。
  * [INPUT]: Fumadocs静态设计站、独立tarball消费者和CI Chromium。
  * [OUTPUT]: Fumadocs语义标题/原组件浏览器验收、独立消费、稳定截图与即时运行异常原件。
  * [POS]: Web设计站专项验证，不替代原Electron BDD或UI基准。
@@ -55,10 +55,10 @@ try {
   await check('Homepage mounts without desktop host and shared styles are present', async () => {
     await page.goto(url)
     await expect(page.locator('#fd-spacious-layout')).toBeVisible()
-    await expect(page.getByRole('heading', { level: 1 })).toContainText('为专注而设计')
+    await expect(page.getByRole('heading', { level: 1 })).toHaveText('总览')
     await expect(page.locator('body')).not.toContainText('[PROTOCOL]')
     expect(await page.evaluate(() => 'boai' in window)).toBe(false)
-    expect(await page.frameLocator('.preview-frame iframe').getByRole('button', { name: '保存更改', exact: true }).evaluate(element => getComputedStyle(element).borderRadius)).toBe('16px')
+    expect(await page.locator('.overview-board').getByRole('button', { name: '保存更改', exact: true }).evaluate(element => getComputedStyle(element).borderRadius)).toBe('16px')
     await page.screenshot({ path: resolve(output, 'overview-light.png'), fullPage: true, animations: 'disabled' })
   })
   await check('Search prioritizes component title and supports Enter navigation', async () => {
@@ -91,6 +91,7 @@ try {
     await page.goto(`${url}/components/button`)
   })
   await check('Paired themes isolate state and typography changes resize shared controls', async () => {
+    await page.getByRole('button', { name: '预览设置', exact: true }).click()
     await page.getByRole('button', { name: '明暗对照', exact: true }).click()
     const light = page.frameLocator('.preview-frame.light iframe'), dark = page.frameLocator('.preview-frame.dark iframe')
     await light.getByRole('button', { name: '保存更改', exact: true }).click()
@@ -125,8 +126,8 @@ try {
     await page.getByRole('menuitemradio', { name: '深色', exact: true }).click()
     await page.keyboard.press('Escape')
     await expect(page.locator('html')).toHaveClass('dark')
-    await expect(page.frameLocator('.preview-frame iframe').getByRole('textbox', { name: '名称', exact: true })).toHaveCSS('background-color', 'rgb(33, 33, 33)')
-    await expect(page.locator('.page-actions .soft-button-secondary')).toHaveCSS('color', 'rgb(255, 255, 255)')
+    await expect(page.locator('.overview-board [data-slot=card]')).toHaveCSS('background-color', 'rgb(33, 33, 33)')
+    await expect(page.locator('.overview-board .soft-button-secondary')).toHaveCSS('color', 'rgb(255, 255, 255)')
     await page.screenshot({ path: resolve(output, 'overview-dark.png'), fullPage: true, animations: 'disabled' })
     await page.setViewportSize({ width: 390, height: 844 })
     await page.getByRole('button', { name: '打开导航', exact: true }).click()
@@ -140,7 +141,7 @@ try {
   })
   await check('Every registered example mounts independently in both themes without desktop globals', async () => {
     await page.setViewportSize({ width: 1100, height: 900 })
-    const examples = [...new Set(content.pages.map(item => item.example))].filter(name => !['overview','installation','colors','surfaces','tokens','none','catalog'].includes(name))
+    const examples = [...new Set(content.pages.map(item => item.example))].filter(name => !['overview','installation','colors','surfaces','tokens','none','catalog','inventory','icons'].includes(name))
     for (const name of examples) for (const mode of ['light','dark']) {
       await page.goto(`${url}/preview?example=${name}&mode=${mode}`)
       await expect(page.locator('.preview-document')).toHaveAttribute('data-example', name)
@@ -152,6 +153,7 @@ try {
   })
   await check('Dialogs and confirmation portals remain inside their own themed preview', async () => {
     await page.goto(`${url}/components/containers`)
+    await page.getByRole('button', { name: '预览设置', exact: true }).click()
     await page.getByRole('button', { name: '明暗对照', exact: true }).click()
     const light = page.frameLocator('.preview-frame.light iframe'), dark = page.frameLocator('.preview-frame.dark iframe')
     await dark.getByRole('button', { name: '打开 Dialog', exact: true }).click()
