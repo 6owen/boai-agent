@@ -49,6 +49,7 @@
     "ci:local": "node scripts/local-ci.mjs run",
     "ci:watch": "node scripts/local-ci-watch.mjs",
     "dev:design": "node scripts/dev-design.mjs",
+    "preview:design": "node scripts/serve-design-site.mjs",
     "build:design": "node scripts/build-design.mjs --site",
     "build:design-packages": "node scripts/build-design.mjs",
     "check:design": "node scripts/check-design-distribution.mjs && node scripts/check-design-site.mjs",

@@ -128,7 +128,7 @@ Composer保留多行输入、左右操作区域、附件与模型/权限等插�
 
 ## 8. 文档站与响应式
 
-Fumadocs负责文档布局、导航、搜索、目录和MDX渲染；正文中的组件、示例与模式使用BOAI共享实现。保留用户选择的Fumadocs默认圆角，同时使BOAI示例使用自己的语义Token。
+Fumadocs负责文档布局、导航、搜索、目录和MDX渲染；文档表格、代码块、Cards、Tabs 和 Accordions 使用 Fumadocs 默认实现；视觉样张与交互示例使用 BOAI 共享实现。保留用户选择的Fumadocs默认圆角，同时使BOAI示例使用自己的语义Token。
 
 窄屏采用适合阅读的流式布局，表格/代码可以局部横向滚动。示例需要同时支持浅色、深色、字号变化和长文本；浮层继承所属示例的主题和字体，不能串到相邻预览。网站窄屏可读不等于桌面产品新增了手机端支持。
 
@@ -156,3 +156,5 @@ Fumadocs负责文档布局、导航、搜索、目录和MDX渲染；正文中的
 全局 Token 表由 `packages/tokens/src` 的明暗主题、`packages/ui/src/theme.css` 的 Tailwind 别名、共享工具类和锁定 Tailwind 默认标尺生成。表格同时保留两种主题，搜索支持变量、用途和工具类；`--color-primary` 与 `--primary` 互相可查。框架标尺与项目语义按来源区分。表末保留扫描到的组件 CSS 变量及选择器、媒体条件与行号；这些局部声明不等于全局默认值，运行时注入值也不属于静态默认值。
 
 新增公开组件仍在 `catalog.json` 登记用途和演示分组；源码索引、图标名称及 Token 值由 `scripts/design-inventory.mjs` 重新发现。组件修改同步实际页面与预览，不以索引覆盖冒充独立交互验收。开发入口 `pnpm dev:design`，默认 http://127.0.0.1:5190；静态站点用 `pnpm build:design` 生成。完整机器清单为 `/inventory.json`，可读导出为 `/inventory-export.md`。
+
+顶部 `/DESIGN.md` 与 `/llms.txt` 为独立 UTF-8 原文入口。DESIGN.md 不进入页面树或全文搜索，不再渲染 `/design` 阅读页；旧地址转向原文。总览展示实际视觉样张，颜色和排版来自当前主题及共享变量。静态预览使用 `pnpm preview:design`；部署服务为 Markdown 与纯文本声明 `text/plain; charset=utf-8`。
