@@ -393,6 +393,7 @@ export interface Methods extends EmployeeTaskMethods, MessageQueueMethods, Conte
   removeAppearanceBackground: { input: { expectedRevision: number } | undefined; output: AppearanceSnapshot }
   resetAppearance: { input: { expectedRevision: number } | undefined; output: AppearanceSnapshot }
   snapshot: { input: undefined; output: Snapshot }
+  setAgentChatModel: { input: { id: string; expectedConfigVersion: number; selection: import('../domain').ChatModelSelection }; output: void }
   saveAgent: { input: AgentInput; output: DigitalAgent }
   deleteAgent: { input: { id: string }; output: void }
   scanLocalAgents: { input: undefined; output: LocalConfigScanResult }
@@ -410,7 +411,7 @@ export interface Methods extends EmployeeTaskMethods, MessageQueueMethods, Conte
   testConnectionDraft: { input: ConnectionInput; output: { text: string; modelCall?: import('../domain/model-gateway').GatewayModelCall } }
   probeModelGateway: { input: { baseUrl: string }; output: import('../domain/model-gateway').GatewayIdentity }
   discoverModelGateway: { input: undefined; output: import('../domain/model-gateway').GatewayIdentity }
-  getConnectionModelCatalog: { input: Pick<ConnectionInput, 'id' | 'baseUrl' | 'apiKey' | 'gateway' | 'expectedRevision'>; output: import('../domain/model-gateway').ModelCatalog }
+  getConnectionModelCatalog: { input: { id: string; expectedRevision?: number } | Pick<ConnectionInput, 'id' | 'baseUrl' | 'apiKey' | 'gateway' | 'expectedRevision'>; output: import('../domain/model-gateway').ModelCatalog }
   listConnectionModels: { input: Pick<ConnectionInput, 'id' | 'baseUrl' | 'apiKey' | 'gateway' | 'expectedRevision'>; output: string[] }
   createConversation: { input: ConversationInput; output: Conversation }
   createEmployeeSession: { input: { expectedExecutionPermission?: import('../domain/execution').ExecutionPermission; employeeId: string; name?: string; requestId: string }; output: import('../domain/session-operation').SessionOperationReceipt }

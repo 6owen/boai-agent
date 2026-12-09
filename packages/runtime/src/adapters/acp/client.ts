@@ -17,6 +17,7 @@ interface ExternalRequest {
   cwd: string
   privateHome?: string
   signal: AbortSignal
+  modelId?: string
   prompt?: string
   executionPermission?: import('@boai/shared/domain/execution').ExecutionPermission
   approve(description: string): Promise<boolean>
@@ -56,7 +57,7 @@ export async function runAcp(input: ExternalRequest) {
     verified = { name, version, protocolVersion, checkedAt: new Date().toISOString() }
   }
   const agent = new AcpAgent({
-    id: 'boai-external-task', description: 'BOAI external employee task', cwd, initialize: { clientCapabilities: {} },
+    id: 'boai-external-task', description: 'BOAI external employee task', cwd, model: input.modelId || undefined, initialize: { clientCapabilities: {} },
     command: node ? process.execPath : file.path, args: node ? [file.path, ...profile.args] : profile.args,
     env: acpChildEnvironment(env),
     createClient: client => ({

@@ -117,6 +117,71 @@ afterEach(async () => {
   await Promise.all(roots.splice(0).map(root => rm(root, { recursive: true, force: true })))
 })
 
+it('keeps a live chat on its original model and runs the queued message on the selected provider', async () => {
+  const { service, engine, root, secrets } = await fixture()
+  const first = await configure(service), room = await conversation(service)
+  const second = await service.handle('saveConnection', { name: 'Second', provider: 'openai-compatible', baseUrl: 'http://localhost:1235/v1', defaultModel: 'second' }) as Connection
+  const before = await snapshot(service), employee = before.agents.find(value => value.id === 'researcher')!
+  const change = (connectionId: string, modelId: string) => service.handle('setAgentChatModel', {
+    id: employee.id, expectedConfigVersion: employee.configVersion,
+    selection: { executionBackend: { kind: 'mastra-model' }, connectionId, modelId, effort: 'auto' },
+  })
+  let release!: () => void
+  const held = new Promise<void>(resolve => { release = resolve })
+  engine.decisionHandler = async context => ({ action: 'reply', responseKind: 'chat', observedThroughSequence: context.participation!.observedThroughSequence })
+  engine.handler = async context => {
+    if (context.agent.modelId === 'test-model') await held
+    context.signal.throwIfAborted()
+    await context.onDelta(context.agent.modelId)
+  }
+  try {
+    await send(service, room, 'first', 'model-first')
+    await until(() => engine.contexts.length === 1)
+    await change(second.id, 'superseded')
+    await change(first.id, 'test-model')
+    expect((await snapshot(service)).pendingAgentModels?.researcher).toBeUndefined()
+    await change(second.id, 'superseded')
+    await change(second.id, 'second')
+    const busy = await snapshot(service)
+    expect(busy.pendingAgentModels?.researcher).toMatchObject({ connectionId: second.id, modelId: 'second' })
+    expect(busy.agents.find(value => value.id === employee.id)).toEqual(employee)
+    await send(service, room, 'next', 'model-next')
+  } finally { release() }
+  await idle(service, room, 2)
+  expect(engine.contexts.map(({ agent, connection }) => [agent.modelId, connection?.id])).toEqual([['test-model', first.id], ['second', second.id]])
+  expect((await detail(service, room)).runs.filter(run => run.phase === 'execution').map(run => run.status)).toEqual(['completed', 'completed'])
+  await service.close()
+  const reopened = new AppService({ dataPath: join(root, 'data'), engine, secrets, emit: () => {} })
+  services.push(reopened); await reopened.init()
+  const after = await snapshot(reopened)
+  expect(after.pendingAgentModels?.researcher).toBeUndefined()
+  expect(after.agents.find(value => value.id === employee.id)).toMatchObject({ connectionId: second.id, modelId: 'second', configVersion: employee.configVersion + 1, allowCommands: employee.allowCommands })
+  expect(after.agents.find(value => value.id === 'writer')).toEqual(before.agents.find(value => value.id === 'writer'))
+})
+
+it('applies the selected model after stopping a reply and accepts the next chat message', async () => {
+  const { service, engine } = await fixture()
+  const connection = await configure(service), room = await conversation(service)
+  const employee = (await snapshot(service)).agents.find(value => value.id === 'researcher')!
+  engine.decisionHandler = async context => ({ action: 'reply', responseKind: 'chat', observedThroughSequence: context.participation!.observedThroughSequence })
+  engine.handler = async context => {
+    if (context.agent.modelId === 'test-model') {
+      await new Promise<void>(done => context.signal.addEventListener('abort', () => done(), { once: true }))
+      context.signal.throwIfAborted()
+    }
+    await context.onDelta(context.agent.modelId)
+  }
+  await send(service, room, 'first', 'stop-model-first')
+  await until(() => engine.contexts.length === 1)
+  await service.handle('setAgentChatModel', { id: employee.id, expectedConfigVersion: employee.configVersion,
+    selection: { executionBackend: { kind: 'mastra-model' }, connectionId: connection.id, modelId: 'next-model', effort: 'auto' } })
+  await service.handle('cancelRun', { conversationId: room.id })
+  await send(service, room, 'continue', 'stop-model-next')
+  await idle(service, room, 2)
+  expect(engine.contexts.map(context => context.agent.modelId)).toEqual(['test-model', 'next-model'])
+  expect((await detail(service, room)).runs.filter(run => run.phase === 'execution').map(run => run.status)).toEqual(['cancelled', 'completed'])
+})
+
 describe('run context ownership', () => {
   it.each(['chat', 'task'] as const)('releases successful %s contexts without deleting durable history', async responseKind => {
     const { service, engine } = await fixture(); await configure(service, ['researcher'])

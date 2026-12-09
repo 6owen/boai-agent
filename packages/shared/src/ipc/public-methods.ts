@@ -301,6 +301,7 @@ const methods = {
   reviseArtifact: true,
   revokeCommandPermission: true,
   runAutomation: true,
+  setAgentChatModel: true,
   saveAgent: true,
   saveAgentFile: true,
   saveAutomation: true,

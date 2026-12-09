@@ -84,6 +84,7 @@ import type { AutomationOrigin } from './automations'
 export * from './automations'
 import type { ExecutionBackend } from './backends'
 export * from './backends'
+export { chatModelForAgent, chatSelection } from './chat-model'
 export * from './work'
 export * from './work-views'
 import type { WorkIntent, WorkItem, WorkBudget, WorkDisposition, WorkDraft, WorkWake } from './work'
@@ -346,7 +347,15 @@ export interface Approval {
 export interface EmployeeCommandPermission { id: string; agentId: string; revision: string; grantedAt: string }
 export interface Artifact extends ArtifactExtension {
   conversationId?: string; materialSources?: MaterialReadRef[]; name: string; path: string; size: number; id?: string; ownerAgentId?: string; runId?: string; sourcePath?: string; publishedAt?: string }
+/** A complete next-turn choice. Permissions and credentials are resolved by the host. */
+export interface ChatModelSelection {
+  executionBackend: ExecutionBackend
+  connectionId: string
+  modelId: string
+  effort: string
+}
 export interface Snapshot {
+  pendingAgentModels?: Record<string, ChatModelSelection>
   commandPermissions?: EmployeeCommandPermission[]
   userProfile?: LocalUserProfile
   agents: DigitalAgent[]
