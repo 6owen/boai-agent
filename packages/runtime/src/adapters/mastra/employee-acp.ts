@@ -3,7 +3,6 @@ import { adapterEntry, type AcpDriverOptions } from '@boai/runtime-plugins/mastr
 import { AcpLiveTopics } from './live-topics'
 import { claudeAcpOptions } from '../claude/mastra-acp'
 import { codexGatewaySource } from '../codex/gateway-source'
-import { assertCodexNativeSource, prepareCodexNativeSource } from '../codex/native-source'
 import { mkdir } from 'node:fs/promises'
 import { jsonSha256 } from '../../json-digest'
 import type { RuntimeEvent, RuntimeServices } from '@boai/runtime-plugin-sdk'
@@ -17,12 +16,10 @@ import type { NativeConversationInput } from '../native-conversation'
 import { nativeToolContent } from '../native-tool-result'
 import { projectRuntimeOutput } from '../plugins/output'
 import { claudeGatewayEnvironment, claudeLoopbackEnvironment } from '../claude/gateway-source'
-import { assertClaudeNativeSource } from '../claude/native-source'
 import { CLAUDE_PROGRAM_LIMIT } from '../claude/policy'
 
 export async function runEmployeeAcp(context: EngineContext, input: NativeConversationInput, topics: AcpLiveTopics, kind: 'claude' | 'codex') {
   const claude = kind === 'claude'
-  const checkSource = claude ? assertClaudeNativeSource : assertCodexNativeSource
   const profile = context.runtimeProfile, directory = context.runtimeDirectory
   if (!profile || !directory) throw new Error('本机 Agent 缺少启动配置或工作目录')
   const program = inspectProgram(profile.executable, CLAUDE_PROGRAM_LIMIT, 'unchanged')
@@ -70,7 +67,7 @@ export async function runEmployeeAcp(context: EngineContext, input: NativeConver
     else await projectRuntimeOutput(context, event)
   }
   const services: RuntimeServices = {
-    launch: { executable: program.path, runtime: profile.runtime, args: profile.args, ...directory, modelId, config: {} },
+    launch: { executable: program.path, runtime: profile.runtime, args: profile.args, ...directory, modelId, executionPermission: options?.useNativePermissions ? undefined : context.agent.executionPermission, config: {} },
     signal,
     emit(event) {
       updates = updates.then(() => update(event))
@@ -90,12 +87,11 @@ export async function runEmployeeAcp(context: EngineContext, input: NativeConver
     },
     async action(request) {
       signal.throwIfAborted()
-      if (request.kind === 'approval' && context.agent.executionPermission === 'read-only') return {}
+      if (request.kind === 'approval' && !options?.useNativePermissions && context.agent.executionPermission === 'read-only') return {}
       if (!context.requestNativeAction) throw new Error('当前执行未接入原生交互')
       return context.requestNativeAction({ ...request, method: kind }, signal)
     },
   }
-  const preparation = !claude ? await prepareCodexNativeSource(context) : undefined
   try {
     const launchEnv = employeeEnvironment(env)
     const launchOptions: AcpDriverOptions = claude ? claudeAcpOptions({ env: launchEnv, modeId: options?.claudePermissionMode, thinkingOptionId: options?.effort, modelId }) : {
@@ -108,19 +104,17 @@ export async function runEmployeeAcp(context: EngineContext, input: NativeConver
     const sessionInput = { resumeRef: input.threadId, ephemeral: input.ephemeral, instructions: input.instructions,
       tools: input.tools.map(({ name, description, inputSchema }) => ({ name, description, inputSchema })) }
     const signature = jsonSha256([program.hash, services.launch, [context.connection?.id, context.connection?.revision, options, modelId, profile.useExistingLogin, claude ? launchEnv : profile.codexHome, context.apiKey ? jsonSha256(context.apiKey) : undefined],
-      context.agent.executionPermission, context.nativeSourceFingerprint, sessionInput.instructions, sessionInput.tools])
-    await checkSource(context)
+      context.agent.executionPermission, sessionInput.instructions, sessionInput.tools])
+
     return await topics.use({
       employeeId: context.agent.id, conversationId: context.conversation?.id, signature,
       options: launchOptions, input: sessionInput, retain: !!topics && !input.ephemeral,
     }, { services, abort: reason => { controller.abort(reason); input.cancelProducts?.() } }, async (driver, opened) => {
       sessionId = opened.sessionId
-      const preparedSourceFingerprint = await preparation?.verify(!input.threadId && (options?.codexSandbox === 'danger-full-access' || options?.codexSandbox === 'workspace-write'))
-      if (preparedSourceFingerprint) context = { ...context, nativeSourceFingerprint: preparedSourceFingerprint }
-      await input.onSession(sessionId, { preparedSourceFingerprint, resumeRef: opened.resumeRef ?? null })
+      await input.onSession(sessionId, { resumeRef: opened.resumeRef ?? null })
       await context.onNativeExecution?.({ sessionId, ...(modelId ? { selectedModelId: modelId } : {}),
         ...(connection?.gateway && modelId ? { modelSource: { mode: 'boai-connection', connectionId: connection.id, connectionRevision: connection.revision ?? 1, protocol: claude ? 'messages' : 'responses', selectedModelId: modelId } } : {}) })
-      await checkSource(context)
+
       signal.throwIfAborted()
       const answer = await driver.submit({ requestId: context.runId, text: input.prompt, images: input.images }, async () => {
         signal.throwIfAborted()
@@ -139,7 +133,6 @@ export async function runEmployeeAcp(context: EngineContext, input: NativeConver
     input.cancelProducts?.()
     throw error
   } finally {
-    preparation?.dispose()
     await updates
   }
 }

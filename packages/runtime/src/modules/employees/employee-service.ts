@@ -231,11 +231,12 @@ export class EmployeeService {
     const defaultProjectDirectoryRequested = core ? undefined : projectChanged ? (project ? resolve(input.defaultProjectDirectory!) : undefined) : previous?.defaultProjectDirectoryRequested
     const executionBackend=input.executionBackend??previous?.executionBackend??{kind:'mastra-model' as const}
     if (isCoreAgent(previous) && (!input.active || !['mastra-model','codex-local','claude-local','runtime-plugin'].includes(executionBackend.kind))) fail('系统核心 Agent 必须启用模型 API、本机 Codex 或 Claude，且不能启用旧 ACP 任务后端')
-    const executionPermission = ['codex-local', 'claude-local'].includes(executionBackend.kind) && input.nativeOptions?.useNativePermissions ? undefined : ['mastra-model', 'codex-local', 'claude-local'].includes(executionBackend.kind) ? input.executionPermission ?? previous?.executionPermission : undefined
+    const previousPermission = previous && (previous.executionBackend?.kind ?? 'mastra-model') === executionBackend.kind
+      ? previous.executionPermission : undefined
+    const executionPermission = executionBackend.kind !== 'mastra-model' && input.nativeOptions?.useNativePermissions
+      ? undefined : input.executionPermission ?? previousPermission
     const allowBrowser = executionBackend.kind === 'mastra-model'
-    // Preserve inactive API metadata across backend changes; native execution owns its configuration.
-    if (executionBackend.kind !== 'mastra-model' && input.directoryGrants !== undefined && JSON.stringify(input.directoryGrants) !== JSON.stringify(previous?.directoryGrants)) fail('本机 Agent 使用自身目录配置；BOAI 授权目录仅用于模型 API 员工')
-    const directoryGrants = executionBackend.kind === 'mastra-model' ? await normalizeDirectoryGrants(input.directoryGrants, previous?.directoryGrants) : previous?.directoryGrants
+    const directoryGrants = await normalizeDirectoryGrants(input.directoryGrants, previous?.directoryGrants)
     if (input.directoryGrants !== undefined && previous?.directoryRevision !== undefined && input.expectedDirectoryRevision !== previous.directoryRevision) fail('员工目录授权已变化，请刷新授权目录后保存；其他草稿仍可保留')
     const directoryRevision = directoryGrants === undefined ? undefined : JSON.stringify(directoryGrants) === JSON.stringify(previous?.directoryGrants) ? previous?.directoryRevision ?? 1 : (previous?.directoryRevision ?? 0) + 1
     if(executionBackend.kind==='acp-local'&&(input.skillIds.length||input.knowledgeIds.length))fail('外部任务后端暂不支持 BoAI 的 Skills、知识绑定；请先取消这些绑定。')
@@ -252,7 +253,7 @@ export class EmployeeService {
     if (input.skillIds.some(id => this.hooks.resource(id)?.ownerAgentId && this.hooks.resource(id)?.ownerAgentId !== previous?.id)) fail('不能绑定其他员工的专属技能')
     if (input.knowledgeIds.some(id => this.hooks.resource(id)?.ownerAgentId && this.hooks.resource(id)?.ownerAgentId !== previous?.id)) fail('不能绑定其他员工的知识资料，请明确为该员工添加独立资料')
     const { expectedConfigVersion: _, expectedDirectoryRevision: _directoryRevision, systemRole: _systemRole, initialSoul, templateId: _templateId, templateVersion: _templateVersion, ...definition } = input
-    const allowCommands = executionBackend.kind === 'mastra-model' ? input.allowCommands && executionPermission !== 'read-only' : executionPermission ? executionPermission !== 'read-only' : input.allowCommands
+    const allowCommands = executionBackend.kind === 'acp-local' ? false : executionBackend.kind === 'mastra-model' ? input.allowCommands && executionPermission !== 'read-only' : executionPermission ? executionPermission !== 'read-only' : input.allowCommands
     const agent: DigitalAgent = { ...previous, ...definition, ...(defaultProjectDirectory ? { defaultProjectDirectory, defaultProjectDirectoryRequested } : {}), ...(templateOrigin ? { templateOrigin } : {}), ...(isCoreAgent(previous) ? { systemRole: 'core' as const } : {}), executionBackend, executionPermission, directoryGrants, ...(directoryRevision !== undefined ? { directoryRevision } : {}), nativeOptions: executionPermissionNativeOptions(executionBackend.kind, input.nativeOptions, executionPermission), allowCommands, allowBrowser, id: previous?.id ?? randomUUID(), configVersion: (previous?.configVersion ?? 0) + 1 }
     if (!defaultProjectDirectory) { delete agent.defaultProjectDirectory; delete agent.defaultProjectDirectoryRequested }
     const comparable = (value: DigitalAgent) => { const { defaultProjectDirectory: _project, defaultProjectDirectoryRequested: _requested, projectDefaultChanges: _changes, configVersion: _version, ...rest } = value; return JSON.parse(JSON.stringify(rest)) }

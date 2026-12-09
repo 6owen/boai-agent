@@ -46,16 +46,17 @@ export function changeAgentRunMode(value: AgentModelSelection, mode: 'api' | 'lo
 }
 
 export function selectAgentProfile(value: AgentModelSelection, profile: LaunchProfile): AgentModelSelection & { executionBackend: ExecutionBackend } {
-  if (profile.protocol === 'runtime-plugin' && profile.runtimePlugin) return { executionBackend: {kind:'runtime-plugin',profileId:profile.id,pluginId:profile.runtimePlugin.pluginId,providerId:profile.runtimePlugin.providerId}, connectionId:'',modelId:'' }
+  const nativeDefaults = { executionPermission: undefined, nativeOptions: { ...value.nativeOptions, useNativePermissions: true } }
+  if (profile.protocol === 'runtime-plugin' && profile.runtimePlugin) return { ...nativeDefaults, executionBackend: {kind:'runtime-plugin',profileId:profile.id,pluginId:profile.runtimePlugin.pluginId,providerId:profile.runtimePlugin.providerId}, connectionId:'',modelId:'' }
   const kind = profile.protocol === 'codex-app-server' ? 'codex-local' : profile.protocol === 'claude-cli' ? 'claude-local' : 'acp-local'
-  return { ...(kind === 'codex-local' || kind === 'claude-local' ? { executionPermission: undefined, nativeOptions: { ...value.nativeOptions, useNativePermissions: true } } : {}), executionBackend: { kind, profileId: profile.id }, connectionId: kind === 'claude-local' && !profile.useExistingLogin ? value.connectionId : '', modelId: kind === 'claude-local' ? value.modelId : '' }
+  return { ...nativeDefaults, executionBackend: { kind, profileId: profile.id }, connectionId: kind === 'claude-local' && !profile.useExistingLogin ? value.connectionId : '', modelId: kind === 'claude-local' ? value.modelId : '' }
 }
 
 export function agentModelSelectionReady(value: AgentModelSelection, connections: Connection[], profiles: LaunchProfile[], allowTaskOnly = true): boolean {
   const backend = value.executionBackend
   if (backend && backend.kind !== 'mastra-model') {
     const profile = profiles.find(item => item.id === backend.profileId)
-    if (!profile || profile.disabled || (profile.protocol ?? 'acp') !== backendProtocol(backend.kind) || backend.kind === 'acp-local' && !allowTaskOnly) return false
+    if (!profile || (profile.protocol ?? 'acp') !== backendProtocol(backend.kind) || backend.kind === 'acp-local' && !allowTaskOnly) return false
     if (backend.kind === 'runtime-plugin' && (backend.pluginId !== profile.runtimePlugin?.pluginId || backend.providerId !== profile.runtimePlugin?.providerId)) return false
     if (backend.kind === 'runtime-plugin' && value.connectionId) {
       try { pluginGatewayProvider(connections.find(item => item.id === value.connectionId), value.modelId, profile.verified); return true } catch { return false }

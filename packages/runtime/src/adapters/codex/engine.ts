@@ -6,7 +6,6 @@
  * [POS]: Codex员工生产引擎；旧turn.ts只用于兼容探测。
  * [PROTOCOL]: 一旦本文件变化，必须同步更新Header，并上浮检查所属目录.folder.md。
  */
-import { codexNativeSourceIdentity } from './native-source'
 import type { EngineContext } from '../../contracts'
 import type { ProductStore } from '../storage/product-store'
 import { NativeConversationEngine, type NativeConversationInput } from '../native-conversation'
@@ -20,8 +19,8 @@ export class CodexEmployeeEngine extends NativeConversationEngine {
   closeEmployee(id: string, conversationId?: string) { return this.topics.closeEmployee(id, conversationId) }
   closeConversation(id: string) { return this.topics.closeConversation(id) }
   constructor(store: ProductStore) { super(store, 'codex') }
-  protected sourceFingerprint(context: EngineContext) {
+  protected checkCapabilities(context: EngineContext) {
     if (context.assertNativeCapabilities) throw new Error('Codex ACP 尚未提供可核验的原生能力清单')
-    return !context.connection && context.runtimeProfile && context.runtimeDirectory ? codexNativeSourceIdentity(context) : Promise.resolve(undefined) }
+  }
   protected conversation(context: EngineContext, input: NativeConversationInput) { return runEmployeeAcp(context, input, this.topics, 'codex') }
 }

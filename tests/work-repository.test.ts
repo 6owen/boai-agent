@@ -63,7 +63,7 @@ describe('durable work ownership', () => {
     expect(await works.view('absent')).toEqual({ workItems: [], workBudgets: [], workWakes: [] })
   })
 
-  it.each(['legacy', 'v1', 'custom', 'organization', 'organization48', 'renewed'] as const)('preserves unverified historical limits at startup without inferring intent from matching numbers (%s)', async mode => {
+  it.each(['legacy', 'v1', 'custom', 'organization', 'organization48', 'renewed'] as const)('archives historical limits at startup and preserves usage across repeated migrations (%s)', async mode => {
     const { works, store } = await fixture()
     await works.claim(request('legacy-run'))
     await works.release('legacy-run', 'failed')
@@ -77,8 +77,11 @@ describe('durable work ownership', () => {
       ...(mode === 'renewed' ? { renewals: [{ id: 'explicit-renewal' }] as WorkBudget['renewals'] } : {}) }
     await store.write([{ collection: 'workBudgets', id: saved.id, value: saved }])
     const restarted = new WorkRepository(store); await restarted.init()
-    const expected = saved
-    expect((await restarted.view('group')).workBudgets[0]).toEqual(expected)
+    const expected = (await restarted.view('group')).workBudgets[0]
+    expect(expected).toMatchObject({ id: saved.id, modelCalls: 12, usage: saved.usage, maxModelCalls: null, maxRuns: null,
+      deadlineAt: '', legacyLimits: { limits: { maxModelCalls: saved.maxModelCalls, deadlineAt: saved.deadlineAt } } })
+    expect(expected.renewals).toEqual(saved.renewals)
+    expect(expected.collaborationRequestId).toEqual(saved.collaborationRequestId)
     await restarted.init()
     expect((await restarted.view('group')).workBudgets[0]).toEqual(expected)
   })
@@ -94,14 +97,13 @@ describe('durable work ownership', () => {
     expect(after.workItems).toHaveLength(1)
     expect(after.workItems[0]).toMatchObject({ id: original.id, sourceMessageId: original.sourceMessageId, status: 'ready', requiresReview: false })
     expect(after.workBudgets[0]).toMatchObject({ id: before.id, modelCalls: before.modelCalls, runs: before.runs, usage: before.usage, retries: before.retries + 1 })
-    expect(after.workBudgets[0].deadlineAt).toBe('')
+    expect(after.workBudgets[0].deadlineAt).toBe(new Date(0).toISOString())
     await expect(works.authorizeRetry(original.id, 'researcher', [], true)).rejects.toThrow('不能重试')
   })
   it.each([
     ['pending-effect', /已有工具操作需要核对/],
     ['unknown-effects', /已有工具操作需要核对/],
     ['confirmed-effects-rollback', /该运行已释放执行权/],
-    ['exhausted-calls', /调用、用量或时间上限/],
     ['stale-version', /工作版本已变化/],
     ['peer-message', /新的用户消息/],
     ['channel-message', /新的用户消息/],
@@ -124,11 +126,6 @@ describe('durable work ownership', () => {
       { collection: 'conversations', id: 'group', value: { id: 'group', agentIds: reason === 'removed-member' ? [] : ['researcher'] } },
       { collection: 'agents', id: 'researcher', value: { id: 'researcher', active: true } },
     ])
-    if (reason === 'exhausted-calls') {
-      const budget = (await works.view('group')).workBudgets[0]
-      budget.limitAuthority = { kind: 'user', requestId: 'explicit-budget', messageId: 'user-request', version: 1 }; budget.maxModelCalls = 2; budget.modelCalls = 2
-      await store.write([{ collection: 'workBudgets', id: budget.id, value: budget }])
-    }
     if (reason === 'consumed-message') await store.write([{ collection: 'runs', id: 'earlier-continue', value: { id: 'earlier-continue', workId: first.id, triggerMessageId: sourceMessageId } }])
     if (reason === 'unknown-effects') await store.transaction(async tx => {
       const execution = (await tx.get<import('../packages/shared/src/domain').WorkExecution>('workExecutions', 'run-a'))!
@@ -197,25 +194,25 @@ describe('durable work ownership', () => {
     expect((await works.view('group')).workBudgets[0]).toMatchObject({ runs: 2, modelCalls: 3, usage: { inputTokens: 30, outputTokens: 17 }, usageIncomplete: true })
     expect((await works.view('group')).workBudgets[0].usage.totalTokens).toBeUndefined()
   })
-  it('reserves the remaining budget atomically before concurrent work begins', async () => {
+  it('records both concurrent works when a legacy run limit is set', async () => {
     const { store, works } = await fixture()
     const work = await works.claim(request('seed'))
     const budget = (await works.view('group')).workBudgets[0]
     await store.write([{ collection: 'workBudgets', id: budget.id, value: { ...budget, maxRuns: 2 } }])
     const results = await Promise.allSettled([works.claim(request('one', 'researcher', 'one')), works.claim(request('two', 'writer', 'two'))])
-    expect(results.filter(result => result.status === 'fulfilled')).toHaveLength(1)
-    expect((await works.view('group')).workBudgets[0].runs).toBe(2)
-    expect((await works.view('group')).workItems).toHaveLength(2)
+    expect(results.filter(result => result.status === 'fulfilled')).toHaveLength(2)
+    expect((await works.view('group')).workBudgets[0].runs).toBe(3)
+    expect((await works.view('group')).workItems).toHaveLength(3)
     expect((await works.view('group')).workItems.some(item => item.id === work.id)).toBe(true)
   })
-  it('checks call, token and time budgets without resetting them on a new run', async () => {
+  it('allows calls and claims past legacy call, token and time limits', async () => {
     const { store, works } = await fixture()
     await works.claim(request('seed'))
     const budget = (await works.view('group')).workBudgets[0]
-    for (const change of [{ maxModelCalls: 1 }, { maxOutputTokens: 100, usage: { outputTokens: 100 } }, { deadlineAt: new Date(0).toISOString() }]) {
+    for (const [i, change] of [{ maxModelCalls: 1 }, { maxOutputTokens: 100, usage: { outputTokens: 100 } }, { deadlineAt: new Date(0).toISOString() }].entries()) {
       await store.write([{ collection: 'workBudgets', id: budget.id, value: { ...budget, ...change } }])
-      await expect(works.claim(request('blocked', 'writer', 'new-key'))).rejects.toThrow('上限')
-      await expect(works.reserveCall('seed')).rejects.toThrow('上限')
+      await works.claim(request('run-' + i, 'writer', 'key-' + i))
+      await works.reserveCall('seed')
     }
   })
   it('does not call engine success business delivery and requires checkable result evidence', async () => {

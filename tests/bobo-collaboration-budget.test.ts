@@ -93,19 +93,19 @@ describe('bobo fixed organization authority and genuine delivery', () => {
     const automation = newWorkBudget('automation-budget', { conversationId: f.core.id, origin: { kind: 'automation', automationId: 'automation', occurrenceId: 'occurrence', name: '定时任务', authorizedFingerprint: 'explicit-source' } })
     expect(automation).toMatchObject({ executionAllowanceVersion: 2, maxModelCalls: null, maxOutputTokens: null, maxRuns: null })
   })
-  it('retains an explicit user twenty-four-call full organization budget through restart and explicit reclaim', async () => {
+  it('archives the old explicit organization limit and retains usage through restart and reclaim', async () => {
     const f = await fixture('organize_and_execute', false)
     const budget = { ...(await f.works.view(f.core.id)).workBudgets[0]!, maxModelCalls: 24, limitAuthority: { kind: 'user' as const, requestId: 'explicit-twenty-four-calls', messageId: f.source.id, version: 1 } }
     await f.store.write([row('workBudgets', budget)])
     await f.works.release(f.organizationRun.id, 'failed')
     const restarted = new WorkRepository(f.store); await restarted.init()
-    expect((await restarted.view(f.core.id)).workBudgets[0]).toEqual(budget)
+    expect((await restarted.view(f.core.id)).workBudgets[0]).toMatchObject({ id: budget.id, maxModelCalls: null, legacyLimits: { limits: { maxModelCalls: 24 } }, modelCalls: budget.modelCalls, usage: budget.usage })
     await restarted.authorizeRetry(f.work.id, 'bobo')
     const retry = f.run('explicit-organization-retry', { workId: f.work.id })
     await f.store.write([row('runs', retry)])
     await restarted.claim({ ...f.claim, runId: retry.id })
     const retained = (await restarted.view(f.core.id)).workBudgets[0]!
-    expect(retained).toMatchObject({ id: budget.id, limitAuthority: budget.limitAuthority, maxModelCalls: 24, deadlineAt: budget.deadlineAt, maxOutputTokens: null, maxRuns: null, retries: 1, runs: 2 })
+    expect(retained).toMatchObject({ id: budget.id, limitAuthority: { kind: 'default' }, maxModelCalls: null, deadlineAt: budget.deadlineAt, maxOutputTokens: null, maxRuns: null, retries: 1, runs: 2 })
   })
   it.each([60_000, 600_000])('preserves an explicit %sms absolute organization deadline including time already spent deciding', async duration => {
     const f = await fixture('organize_and_execute', false)
@@ -237,14 +237,17 @@ describe('independent group root and original shared budget', () => {
     expect((await f.store.load<DiscussionTurn>('turns')).filter(turn => turn.conversationId === f.group.id)).toHaveLength(1)
     expect(f.hooks.decide).not.toHaveBeenCalled(); expect(f.hooks.speak).not.toHaveBeenCalled()
   })
-  it('rolls back explicit startup restoration and refuses expired budgets or any previous execution', async () => {
+  it('restores startup after an expired legacy budget and rejects a previous execution', async () => {
     const f = await fixture(), operation = await f.publish(); await new WorkRepository(f.store).init()
     const root = (await f.works.view(f.group.id)).workItems[0]!, intent = (await f.store.load<CollaborationStartIntent>('collaborationStarts'))[0]!
     await expect(f.store.transaction(async tx => { await f.works.resumeCollaborationStart(tx, intent.id); throw new Error('rollback explicit start') })).rejects.toThrow('rollback explicit start')
     expect((await f.works.view(f.group.id)).workItems[0]).toEqual(root); expect((await f.store.load<CollaborationStartIntent>('collaborationStarts'))[0]).toEqual(intent)
     const budget = (await f.works.view(f.group.id)).workBudgets[0]!
     await f.store.write([row('workBudgets', { ...budget, deadlineAt: new Date(0).toISOString() })])
-    await expect(f.store.transaction(tx => f.works.resumeCollaborationStart(tx, intent.id))).rejects.toThrow('上限')
+    await expect(f.store.transaction(async tx => {
+      await f.works.resumeCollaborationStart(tx, intent.id)
+      throw new Error('restored after the legacy deadline')
+    })).rejects.toThrow('restored after the legacy deadline')
     await f.store.write([row('workBudgets', budget), row('workExecutions', { id: 'already-executed', workId: operation.groupRootWorkId!, budgetId: budget.id, agentId: 'bobo', claimVersion: root.version, modelCalls: 1, usage: {}, status: 'released', pendingEffects: 1 })])
     await expect(f.store.transaction(tx => f.works.resumeCollaborationStart(tx, intent.id))).rejects.toThrow('已执行')
     expect((await f.store.load<CollaborationStartIntent>('collaborationStarts'))[0]?.status).toBe('interrupted')

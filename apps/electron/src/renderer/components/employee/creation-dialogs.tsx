@@ -82,7 +82,7 @@ export function CreateAgentDialog({ api, snapshot, template, onClose, onCreated 
       // Keep the saved employee if opening the conversation needs to be retried.
       if (!created.current) {
         if (!creationIdentity.current) {
-          pending.current = { operation: 'employees.create', requestId: crypto.randomUUID(), input: { ...form, defaultProjectDirectory: form.defaultProjectDirectory.trim() || undefined, executionPermission: ['mastra-model', 'codex-local', 'claude-local'].includes(form.executionBackend.kind) ? form.executionPermission : undefined, name: form.name.trim(), role: form.role.trim(), color: colors[0], ...(preset ? { templateId: preset.id, templateVersion: preset.version } : {}), allowCommands: form.executionBackend.kind !== 'acp-local' && form.allowCommands } }
+          pending.current = { operation: 'employees.create', requestId: crypto.randomUUID(), input: { ...form, defaultProjectDirectory: form.defaultProjectDirectory.trim() || undefined, name: form.name.trim(), role: form.role.trim(), color: colors[0], ...(preset ? { templateId: preset.id, templateVersion: preset.version } : {}), allowCommands: form.executionBackend.kind !== 'acp-local' && form.allowCommands } }
           const identity = { requestId: pending.current.requestId!, sessionRequestId: sessionRequest.current }
           // Persist only original request identities, never the form, private instructions or resource IDs.
           localStorage.setItem(PENDING_EMPLOYEE_CREATION_KEY, JSON.stringify(identity))

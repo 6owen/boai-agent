@@ -1,13 +1,13 @@
 /*
 [OUTPUT]: 已关闭SQLite sidecar在目录快照后消失时重核对应主库；持久化缺失/实际私密字节仍失败。
- * [OUTPUT]: 原生来源按有界配置/环境指纹隔离续聊，Runtime API v2可选inspectSource在开会话及提交前复核；不重放旧输入或改变本机预算。
+ * [OUTPUT]: 显式模型连接按修订切换会话，本机来源不设提交前置检查；不重放旧输入或改变本机预算。
  * [INPUT]: Versioned Runtime API packages, isolated host records and synthetic gateway credentials.
  * [OUTPUT]: Private v2 source, legacy compatibility, before-submit rejection, redaction and source revision isolation.
  * [POS]: Offline production-host integration; native protocol/source effects have separate actual-binary gates.
  * [PROTOCOL]: Update Header and tests/.folder.md when this boundary changes.
  */
-import { afterEach, expect, test } from 'vitest'
-import { mkdtemp, mkdir, realpath, writeFile, readFile, readdir, rm, copyFile, chmod } from 'node:fs/promises'
+import { afterEach, expect, test, vi } from 'vitest'
+import { mkdtemp, mkdir, realpath, writeFile, readFile, readdir, rm, copyFile, chmod, symlink } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { basename, join, resolve } from 'node:path'
 import { randomUUID } from 'node:crypto'
@@ -47,7 +47,6 @@ test('stored-secret scan rechecks the main DB when a closed SQLite sidecar disap
 async function setup(mode: 'normal' | 'mismatch' | 'error' | 'native-race' = 'normal', apiVersion: 1 | 2 = 2) {
   const root = await realpath(await mkdtemp(join(tmpdir(), 'boai-plugin-source-'))), secret = `synthetic-${randomUUID()}`, credentials = new Map<string, string>()
   const options = { dataPath: join(root, 'data'), engine: { run: async () => { throw Error('No API parent') }, test: async () => '' }, secrets: { get: async (key: string) => credentials.get(key), set: async (key: string, value: string) => { credentials.set(key, value) }, delete: async (key: string) => { credentials.delete(key) } }, emit: () => {} }
-  let service = new AppService(options); cleanup.push(async () => { await service.close(); await rm(root, { recursive: true, force: true }) }); await service.init()
   const pack = join(root, 'package'); await mkdir(pack)
   const manifest = structuredClone(bundledRuntimePlugins[0]); manifest.id = 'example.model-source'; manifest.contributions[0].driver = { kind: 'module', entry: 'runtime.mjs' }; manifest.contributions[0].runtimeApiVersion = apiVersion
   delete manifest.contributions[0].nativeSourceIdentity
@@ -62,7 +61,21 @@ async probe(){return {name:'Test provider',version:'1.0.0',protocolVersion:1,cap
 async openSession(input){ opened=true; if(source && JSON.stringify(s.launch).includes(source.apiKey)) throw Error('Secret leaked to launch'); ${mode === 'error' ? "throw Error('Private error '+source.apiKey)" : ''}; const id=input.resumeRef||randomUUID(); return {sessionId:id,resumeRef:id,...(source?{modelSource:{protocol:source.protocol,modelId:${mode === 'mismatch' ? "'wrong'" : 'source.modelId'}}}:{})}},
 async submit(input){s.emit({type:'input.accepted',requestId:input.requestId}); if(source)s.emit({type:'message.completed',id:'answer',text:source.apiKey});s.emit({type:'session.idle'});return {text:source?'Private value '+source.apiKey:'Legacy native response'}},
 async interrupt(){},async inspect(){return {state:'idle'}},async closeSession(){} } }`)
-  const catalog = await service.installRuntimePlugin(pack, 0) as RuntimePluginCatalog, plugin = catalog.plugins.find(p => p.manifest.id === manifest.id)!
+  // The employee runtime loads module drivers from the application bundle.
+  await symlink(resolve('dist/runtime/plugins/runner.mjs'), join(pack, 'runner.mjs'))
+  vi.stubEnv('BOAI_RUNTIME_PLUGIN_BUNDLE', pack)
+  bundledRuntimePlugins.push(manifest)
+  let service = new AppService(options)
+  cleanup.push(async () => {
+    try { await service.close() } finally {
+      bundledRuntimePlugins.splice(bundledRuntimePlugins.indexOf(manifest), 1)
+      vi.unstubAllEnvs()
+      await rm(root, { recursive: true, force: true })
+    }
+  })
+  await service.init()
+  const catalog = await service.handle('listRuntimePlugins', undefined) as RuntimePluginCatalog
+  const plugin = catalog.plugins.find(p => p.manifest.id === manifest.id)!
   const executable = join(root, 'program.mjs'); await copyFile(resolve('tests/fixtures/plugin-native.mjs'), executable); await chmod(executable, 0o700)
   const draft = { name: 'Private source test', executable, args: [], protocol: 'runtime-plugin', runtimePlugin: { pluginId: manifest.id, providerId: 'pi', packageHash: plugin.packageHash }, useExistingLogin: false, hostAccessAcknowledged: true }
   await service.handle('testLaunchProfileDraft', draft)
@@ -90,16 +103,27 @@ test('v2 private source never enters launch, public replies/events, profile or s
   const entries = await readdir(join(f.root, 'data'), { recursive: true, withFileTypes: true })
   await expectNoStoredSecret(entries.filter(entry => entry.isFile()).map(entry => join(entry.parentPath, entry.name)), f.secret)
 }, 60000)
-test.each(['mismatch', 'error'] as const)('v2 %s rejects before accepting user input and sanitizes private errors', async mode => {
-  const f = await setup(mode), detail = await f.send(), run = detail.runs.at(-1)!
-  expect(run.status).toBe('failed'); expect(run.backend?.inputAccepted).not.toBe(true)
+test('an optional model-source echo does not prevent submitting to the configured gateway', async () => {
+  const f = await setup('mismatch'), detail = await f.send(), run = detail.runs.at(-1)!
+  expect(run.status, run.error).toBe('completed')
+  expect(run.backend?.inputAccepted).toBe(true)
   expect(JSON.stringify(detail)).not.toContain(f.secret)
-  expect(run.error).toContain(mode === 'mismatch' ? '插件未确认所选网关来源' : '[redacted]')
+}, 30000)
+test('an actual gateway error before input acceptance is reported without the key', async () => {
+  const f = await setup('error'), detail = await f.send(), run = detail.runs.at(-1)!
+  expect(run.status).toBe('failed')
+  expect(run.backend?.inputAccepted).not.toBe(true)
+  expect(run.error).toContain('[redacted]')
+  expect(JSON.stringify(detail)).not.toContain(f.secret)
 }, 30000)
 test('v1 modules retain native operation and cannot receive an explicit gateway source', async () => {
   const f = await setup('normal', 1), detail = await f.send()
   expect(detail.runs.at(-1)?.status).toBe('completed')
-  await expect(f.service.handle('saveAgent', { ...f.employee, name: 'Invalid source', connectionId: f.connection.id })).rejects.toThrow('未验证此网关协议')
+  await f.service.handle('saveAgent', { ...f.employee, id: f.agent.id, connectionId: f.connection.id })
+  const failed = (await f.send()).runs.at(-1)!
+  expect(failed.status).toBe('failed')
+  expect(failed.error).toContain('未声明所选外部模型协议')
+  expect(failed.backend?.inputAccepted).not.toBe(true)
 }, 30000)
 test('only explicit v2 negotiation accepts a private source; manifest v1 cannot claim it', () => {
   const input = { entry: '/runtime.mjs', launch: { executable: '/pi', args: [], cwd: '/work', privateHome: '/private', config: {} } }, modelSource = { protocol: 'chat', baseUrl: 'http://127.0.0.1:3425/v1', modelId: 'vendor/model', apiKey: 'synthetic-private' }
@@ -109,11 +133,10 @@ test('only explicit v2 negotiation accepts a private source; manifest v1 cannot 
   const manifest = structuredClone(bundledRuntimePlugins[0]); manifest.contributions[0].runtimeApiVersion = 1
   expect(runtimeManifestSchema.safeParse(manifest).success).toBe(false)
 })
-test('a native source change during openSession rejects before user submission', async () => {
+test('local configuration changes while opening a session do not prevent the next submission', async () => {
   const f = await setup('native-race'), detail = await f.send(), run = detail.runs.at(-1)!
-  expect(run.status).toBe('failed'); expect(run.backend?.inputAccepted).not.toBe(true)
-  expect(run.error).toContain('原生配置在受理前发生变化')
-  expect(detail.messages.some(message => message.content.includes('Legacy native response'))).toBe(false)
+  expect(run.status, run.error).toBe('completed')
+  expect(detail.messages.some(message => message.content.includes('Legacy native response'))).toBe(true)
 }, 30000)
 test.each(['chat', 'responses', 'messages'] as const)('native %s source config stores only a credential reference and uses distinct provider identities', protocol => {
   const source = { protocol, baseUrl: 'http://127.0.0.1:3425/relay/v1', modelId: 'vendor/org/model', apiKey: 'synthetic-private-key' }, first = piGatewaySource(source), second = piGatewaySource(source), acp = opencodeGatewaySource(source)

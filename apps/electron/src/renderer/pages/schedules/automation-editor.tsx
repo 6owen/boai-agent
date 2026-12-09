@@ -117,7 +117,7 @@ function AutomationEditor({ api, snapshot, definition, owner, mode = 'manual', h
       const { profileId, kind } = a.executionBackend
       // The save service revalidates the existing binding while its profile is being read.
       if (!profiles) return savedMember
-      return profiles.some(profile => profile.id === profileId && profile.protocol === backendProtocol(kind) && !profile.disabled && profile.verified
+      return profiles.some(profile => profile.id === profileId && profile.protocol === backendProtocol(kind) && profile.verified
         && (kind !== 'claude-local' || profile.useExistingLogin || !!(c?.hasApiKey && (a.modelId || c.defaultModel))))
     }
     return !!(c && (a.modelId || c.defaultModel))

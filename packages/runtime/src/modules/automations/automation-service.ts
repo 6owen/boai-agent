@@ -159,9 +159,6 @@ export class AutomationService {
     if (!o?.messageId) throw new Error('本次运行的原始消息已不可用')
     return o
   }
-  budgetRenewed(o: AutomationOccurrence) {
-    this.occurrences.set(o.id, o)
-  }
   /** Host critical section also covers the human reply and the newly acquired compute slot. */
   async reply(origin: AutomationOrigin, conversationId: string, expectedVersion: number, questionMessageId: string, records: StoredRecord[], commitQuestion?: (tx: RecordTransaction) => Promise<void>) {
     if (await this.hooks.validate(conversationId) !== origin.authorizedFingerprint) throw new Error('自动化授权的员工或会话配置已变更')
@@ -520,21 +517,19 @@ export class AutomationService {
       return { accepted: true as const }
     })
   }
-  stop(id: string, reason = '用户停止本次执行', cause: 'user' | 'budget' = 'user', expectedDeadline?: number, request?: { authorize(): Promise<void>; expectedStateVersion: number }) {
+  stop(id: string, reason = '用户停止本次执行', request?: { authorize(): Promise<void>; expectedStateVersion: number }) {
     return this.serialize(async () => {
       await this.hooks.critical(async () => {
         await request?.authorize()
         await this.refresh(); const o = this.occurrences.get(id)
-        if (!o || !isOngoingOccurrence(o.status) || cause === 'budget' && o.budgetScope) return
+        if (!o || !isOngoingOccurrence(o.status)) return
         if (request && o.status !== 'cancelling' && o.stateVersion !== request.expectedStateVersion) throw new Error('本次执行已变化，请读取最新记录后停止')
-        // Late callbacks from the retired elapsed-time limit cannot stop a run.
-        if (expectedDeadline !== undefined) return
         if (o.status === 'queued') {
-          const cancelled = await this.repository.updateOccurrence(id, o.stateVersion, { status: 'cancelled', cancellationCause: cause, cancellationRequestedAt: new Date().toISOString(), finishedAt: new Date().toISOString(), deliveryStatus: 'unknown', reason })
+          const cancelled = await this.repository.updateOccurrence(id, o.stateVersion, { status: 'cancelled', cancellationCause: 'user', cancellationRequestedAt: new Date().toISOString(), finishedAt: new Date().toISOString(), deliveryStatus: 'unknown', reason })
           if (cancelled) this.occurrences.set(id, cancelled)
           this.hooks.changed(); this.hooks.notify(); return
         }
-        const saved = await this.repository.updateOccurrence(id, o.stateVersion, { status: 'cancelling', cancellationCause: o.cancellationCause ?? cause, cancellationRequestedAt: o.cancellationRequestedAt ?? new Date().toISOString(), reason })
+        const saved = await this.repository.updateOccurrence(id, o.stateVersion, { status: 'cancelling', cancellationCause: o.cancellationCause ?? 'user', cancellationRequestedAt: o.cancellationRequestedAt ?? new Date().toISOString(), reason })
         if (!saved) return
         this.occurrences.set(id, saved)
         if (saved.taskKind === 'monitor') this.monitors.get(id)?.controller.abort(new Error(reason))

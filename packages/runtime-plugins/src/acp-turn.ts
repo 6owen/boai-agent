@@ -9,12 +9,18 @@ import type { RuntimeServices } from '@boai/runtime-plugin-sdk'
 type PermissionRequest = Parameters<NonNullable<CreateACPToolOptions['onPermissionRequest']>>[0]
 export async function requestAcpPermission(services: RuntimeServices, request: PermissionRequest) {
   const { toolCall, options } = request
+  const cancelled = { outcome: { outcome: 'cancelled' as const } }
+  if (services.signal.aborted || services.launch.executionPermission === 'read-only') return cancelled
+  if (services.launch.executionPermission === 'full-access') {
+    const allow = options.find(option => option.kind === 'allow_once')
+    if (allow) return { outcome: { outcome: 'selected' as const, optionId: allow.optionId } }
+  }
   const result = await services.action({
     id: toolCall.toolCallId, kind: 'approval', title: toolCall.title ?? '员工请求权限',
     detail: toolCall.rawInput ?? {}, options: options.map(option => ({ id: option.optionId, label: option.name })),
   })
   const selected = options.find(option => option.optionId === result.option)
-  if (services.signal.aborted || !selected) return { outcome: { outcome: 'cancelled' as const } }
+  if (services.signal.aborted || !selected) return cancelled
   services.emit({ type: 'action.resumed', actionId: toolCall.toolCallId })
   return { outcome: { outcome: 'selected' as const, optionId: selected.optionId } }
 }

@@ -332,13 +332,12 @@ it('fences a chat clarification to the exact occurrence version and current wait
   expect(await restarted.handle('replyAutomation', input)).toEqual(reply)
   expect(contexts).toHaveLength(completedCalls)
 })
-it.each(['usage', 'capacity', 'permission', 'commit'] as const)('rejects a clarification without a partial message or budget reset when %s blocks admission', async blocker => {
+it.each(['capacity', 'permission', 'commit'] as const)('rejects a clarification without a partial message or budget reset when %s blocks admission', async blocker => {
   const f = await setup(clarificationEngine())
   const o = await f.service.handle('runAutomation', { id: f.plan.id, requestId: 'blocked' }) as AutomationOccurrence
   await until(async () => (await f.view()).occurrences[0]?.status === 'waiting_user')
   const store = (f.service as unknown as { store: ProductStore }).store
   const budget = (await f.detail()).workBudgets![0]
-  if (blocker === 'usage') await store.write([row('workBudgets', { ...budget, deadlineAt: new Date(0).toISOString(), maxOutputTokens: 0 })])
   if (blocker === 'capacity') await store.write(['a', 'b'].map(id => row('automationOccurrences', { ...o, id, conversationId: id, status: 'running' })))
   if (blocker === 'permission') {
     const agent = (await f.service.handle('snapshot', undefined) as Snapshot).agents.find(agent => agent.id === 'researcher')!
@@ -490,8 +489,11 @@ it('continues a legacy timed-out automation only on explicit request and retains
   const internal = f.service as unknown as { store: ProductStore; automations: import('../packages/runtime/src/modules/automations/automation-service').AutomationService }
   const budget = (await f.detail()).workBudgets![0]
   await internal.store.write([row('workBudgets', { ...budget, deadlineAt: new Date(0).toISOString() })])
-  await internal.automations.stop(occurrence.id, '达到本次自动化的时间预算', 'budget')
+  await internal.automations.stop(occurrence.id, '达到本次自动化的时间预算')
   await until(async () => (await f.view()).occurrences[0]?.status === 'cancelled')
+  // Seed the cancellation cause written by pre-migration versions.
+  const stopped = (await f.view()).occurrences[0]
+  await internal.store.write([row('automationOccurrences', { ...stopped, cancellationCause: 'budget' })])
   const before = await f.detail(), failed = before.runs.find(run => run.phase === 'execution' && run.status === 'cancelled')!
   expect(failed).toBeTruthy()
   await expect(f.service.handle('retryRun', { id: failed.id, requestId: 'implicit-retry' })).rejects.toThrow('停止或需要核对')
@@ -574,41 +576,6 @@ it('atomically fences work publication after stop and preserves independent depe
   await expect(repository.resume(origin, 'chat', [])).rejects.toThrow('停止或需要核对')
 })
 
-it('explicitly renews a usage-exhausted clarification, keeps all accounting and ignores the previous deadline after delivery and restart', async () => {
-  const engine = clarificationEngine(), contexts: EngineContext[] = [], baseDecide = engine.decide!
-  engine.decide = async context => { contexts.push(context); return baseDecide(context) }
-  const f = await setup(engine), first = await f.service.handle('runAutomation', { id: f.plan.id, requestId: 'expire-clarification' }) as AutomationOccurrence
-  await until(async () => (await f.view()).occurrences[0]?.status === 'waiting_user')
-  const internal = f.service as unknown as { store: ProductStore; automations: import('../packages/runtime/src/modules/automations/automation-service').AutomationService }
-  const before = (await f.detail()).workBudgets![0]
-  await internal.store.write([row('workBudgets', { ...before, deadlineAt: new Date(0).toISOString(), maxOutputTokens: 0 })])
-  await internal.automations.stop(first.id, '输出额度耗尽', 'budget')
-  const stopped = (await f.view()).occurrences[0]
-  expect(stopped).toMatchObject({ status: 'cancelled', cancellationCause: 'budget' })
-  await expect(f.service.handle('replyAutomation', { occurrenceId: first.id, content: '42', requestId: 'without-grant' })).rejects.toThrow()
-  const input = { occurrenceId: first.id, content: '42', requestId: 'with-grant', renewBudget: { expectedVersion: stopped.stateVersion, allowance: 'standard-v1' } }
-  const reply = await f.service.handle('replyAutomation', input) as Message
-  await internal.automations.stop(first.id, '迟到的旧计时器', 'budget', 0)
-  await until(async () => (await f.view()).occurrences[0]?.deliveryStatus === 'delivered')
-  expect(await f.service.handle('replyAutomation', input)).toEqual(reply)
-  await expect(f.service.handle('replyAutomation', { ...input, renewBudget: undefined })).rejects.toThrow('必须固定原问题')
-  const detail = await f.detail(), after = (await f.view()).occurrences[0], budget = detail.workBudgets![0]
-  expect(detail.workBudgets).toHaveLength(1)
-  expect(budget).toMatchObject({ id: before.id, maxModelCalls: null, maxRuns: null, usageIncomplete: true })
-  expect(budget.modelCalls).toBeGreaterThan(before.modelCalls)
-  expect(budget.renewals).toHaveLength(1)
-  expect(budget.renewals![0]).toMatchObject({ requestId: input.requestId, messageId: reply.id, turnId: reply.turnId, used: { modelCalls: before.modelCalls }, previousStatus: 'cancelled' })
-  expect(after).toMatchObject({ id: first.id, budgetId: first.budgetId, status: 'completed', deliveryStatus: 'delivered' })
-  expect(after.cancellationRequestedAt).toBeUndefined()
-  expect(detail.workItems![0].sourceMessageId).toBe(first.messageId)
-  expect(contexts.filter(c => c.triggerMessageId === reply.id).every(c => c.continuation?.originalRequestId === first.messageId && c.continuation?.replyToTurnIds.includes(first.turnId!))).toBe(true)
-  const calls = contexts.length
-  await f.service.close(); const restarted = await f.make()
-  const restored = await restarted.handle('getConversation', { id: f.conversation.id }) as ConversationDetail
-  expect(restored.workBudgets![0]).toEqual(budget)
-  expect(contexts).toHaveLength(calls)
-  expect(await restarted.handle('replyAutomation', input)).toEqual(reply)
-})
 it('resolves an explicitly retried initial judgment without hiding an unrelated failed judgment', async () => {
   let rejected = false
   const f = await setup({ test: async () => '', decide: async context => {
@@ -628,90 +595,4 @@ it('resolves an explicitly retried initial judgment without hiding an unrelated 
   const otherFailure = { ...failed, id: 'other-failed-decision', agentId: 'writer' }
   const projected = aggregateAutomation(first, { turns: detail.turns!, runs: [...detail.runs, otherFailure], messages: detail.messages, works: detail.workItems!, wakes: [], artifacts: [], verifiedArtifactIds: new Set(), activeRunIds: new Set(), activeTurnIds: new Set(), budget: detail.workBudgets![0] })
   expect(projected?.status).toBe('failed')
-})
-it('renews failed unfinished work under its original identity without repeating an already delivered independent work', async () => {
-  const counts = new Map<string, number>()
-  const f = await setup({ test: async () => '', decide: async context => {
-    const decision = await decide(context)
-    if (context.agent.id === 'writer' && !context.participation?.hasRespondedInTurn) return { ...decision, action: 'reply', responseKind: 'task', work: { key: 'other', scope: '独立交付', deliverable: '独立结果' } }
-    return decision
-  }, run: async context => {
-    const key = context.work!.key
-    counts.set(key, (counts.get(key) ?? 0) + 1)
-    if (key === 'main' && counts.get(key) === 1) throw new Error('执行前失败，没有副作用')
-    await deliver(context, `${key} 可检查结果`)
-  } })
-  const first = await f.service.handle('runAutomation', { id: f.plan.id, requestId: 'mixed-work' }) as AutomationOccurrence
-  await until(async () => (await f.view()).occurrences[0]?.status === 'failed' && (await f.detail()).workItems?.some(w => w.status === 'delivered') === true)
-  const internal = f.service as unknown as { store: ProductStore }, before = await f.detail()
-  await internal.store.write([row('workBudgets', { ...before.workBudgets![0], deadlineAt: new Date(0).toISOString(), maxOutputTokens: 0 })])
-  const o = (await f.view()).occurrences[0]
-  await f.service.handle('replyAutomation', { occurrenceId: first.id, content: '继续未完成部分，保留已交付结果', requestId: 'continue-mixed', renewBudget: { expectedVersion: o.stateVersion, allowance: 'standard-v1' } })
-  await until(async () => (await f.view()).occurrences[0]?.deliveryStatus === 'delivered')
-  const after = await f.detail()
-  expect(after.workItems!.map(w => w.id).sort()).toEqual(before.workItems!.map(w => w.id).sort())
-  expect(after.workItems!.find(w => w.key === 'other')).toEqual(before.workItems!.find(w => w.key === 'other'))
-  expect(counts.get('other')).toBe(1)
-  expect(counts.get('main')).toBe(2)
-  expect(after.workBudgets).toHaveLength(1)
-  expect(after.workBudgets![0].runs).toBe(3)
-})
-it.each(['researcher', 'writer'])('routes a renewal only through the original unfinished owner wake while retaining peer discussion and ordinary user judgment (%s)', async ownerId => {
-  const decisions: { agentId: string; trigger: string }[] = [], executions = new Map<string, number>()
-  const confirmation = '继续原未完成工作', peerId = ownerId === 'researcher' ? 'writer' : 'researcher'
-  let originalWork: WorkItem
-  const f = await setup({ test: async () => '', decide: async context => {
-    const trigger = context.messages.find(message => message.id === context.triggerMessageId)!.content
-    decisions.push({ agentId: context.agent.id, trigger })
-    if (trigger === 'ordinary follow-up' || context.participation?.hasRespondedInTurn) return { action: 'pass', observedThroughSequence: context.messages.at(-1)!.sequence }
-    if (trigger === confirmation) return context.agent.id === ownerId
-      ? { action: 'reply', responseKind: 'task', work: { key: originalWork.key, scope: originalWork.scope, deliverable: originalWork.deliverable, workId: originalWork.id, expectedVersion: originalWork.version }, observedThroughSequence: context.messages.at(-1)!.sequence }
-      : { action: 'pass', observedThroughSequence: context.messages.at(-1)!.sequence }
-    return { action: 'reply', responseKind: 'task', work: { key: context.agent.id, scope: '本人独立工作', deliverable: '可核对结果' }, observedThroughSequence: context.messages.at(-1)!.sequence }
-  }, run: async context => {
-    executions.set(context.agent.id, (executions.get(context.agent.id) ?? 0) + 1)
-    if (context.agent.id === ownerId && executions.get(ownerId) === 1) {
-      await context.onDelta('需要本人补充标题。')
-      await context.onWorkOutcome!({ disposition: 'waiting', summary: '原工作已执行准备，等待标题', userQuestion: '需要本人补充标题。' })
-    } else await deliver(context, `${context.agent.id} 已交付`)
-  } })
-  const first = await f.service.handle('runAutomation', { id: f.plan.id, requestId: `renewal-routing-${ownerId}` }) as AutomationOccurrence
-  await until(async () => { const d = await f.detail(); return (await f.view()).occurrences[0]?.status === 'waiting_user' && d.workItems?.length === 2 && d.runs.every(run => run.status === 'completed') })
-  const host = f.service as unknown as { store: ProductStore; automations: import('../packages/runtime/src/modules/automations/automation-service').AutomationService }
-  const before = await f.detail(), peer = before.workItems!.find(work => work.ownerAgentId === peerId)!
-  originalWork = before.workItems!.find(work => work.ownerAgentId === ownerId)!
-  await host.store.write([row('workBudgets', { ...before.workBudgets![0], deadlineAt: new Date(0).toISOString(), maxOutputTokens: 0 })])
-  await host.automations.stop(first.id, '离线意图测试准备原预算到期', 'budget')
-  const stopped = (await f.view()).occurrences[0]
-  const input = { occurrenceId: first.id, content: confirmation, requestId: `grant-${ownerId}`, renewBudget: { expectedVersion: stopped.stateVersion, allowance: 'standard-v1' } }
-  const reply = await f.service.handle('replyAutomation', input) as Message
-  await until(async () => { const d = await f.detail(); return (await f.view()).occurrences[0]?.deliveryStatus === 'delivered' && d.turns!.every(turn => ['completed', 'cancelled', 'waiting_user'].includes(turn.status)) && d.runs.every(run => !['queued', 'running'].includes(run.status)) })
-  const after = await f.detail()
-  expect(decisions.filter(value => value.trigger === confirmation && value.agentId === ownerId)).toEqual([])
-  expect(decisions.some(value => value.trigger === confirmation && value.agentId === peerId)).toBe(true)
-  expect(after.runs.filter(run => run.triggerMessageId === reply.id).every(run => run.status === 'completed')).toBe(true)
-  expect(after.workItems!.find(work => work.id === peer.id)).toEqual(peer)
-  expect(after.workItems!.map(work => work.id).sort()).toEqual(before.workItems!.map(work => work.id).sort())
-  expect(executions.get(ownerId)).toBe(2); expect(executions.get(peerId)).toBe(1)
-  expect(after.workItems!.find(work => work.id === originalWork.id)).toMatchObject({ status: 'delivered', sourceMessageId: originalWork.sourceMessageId, budgetId: originalWork.budgetId, origin: originalWork.origin })
-  expect(after.workBudgets![0].renewals![0].workVersions.map(work => work.id)).toEqual([originalWork.id])
-  const acceptedCalls = decisions.length
-  expect(await f.service.handle('replyAutomation', input)).toEqual(reply)
-  expect(decisions).toHaveLength(acceptedCalls)
-  await f.service.handle('sendMessage', { conversationId: f.conversation.id, content: 'ordinary follow-up', requestId: `ordinary-${ownerId}`, mentionIds: [] })
-  await until(async () => decisions.some(value => value.trigger === 'ordinary follow-up' && value.agentId === ownerId) && decisions.some(value => value.trigger === 'ordinary follow-up' && value.agentId === peerId))
-})
-it('does not append a human message or grant after the occurrence authorization changes', async () => {
-  const f = await setup(clarificationEngine()), first = await f.service.handle('runAutomation', { id: f.plan.id, requestId: 'renew-authorization' }) as AutomationOccurrence
-  await until(async () => (await f.view()).occurrences[0]?.status === 'waiting_user')
-  const store = (f.service as unknown as { store: ProductStore }).store, budget = (await f.detail()).workBudgets![0]
-  await store.write([row('workBudgets', { ...budget, deadlineAt: new Date(0).toISOString(), maxOutputTokens: 0 })])
-  const agent = (await f.service.handle('snapshot', undefined) as Snapshot).agents.find(a => a.id === 'researcher')!
-  const { configVersion, workspaceRef, memoryNamespace, policyVersion, ...input } = agent
-  await f.service.handle('saveAgent', { ...input, name: '配置已变更' })
-  const o = (await f.view()).occurrences[0]
-  await expect(f.service.handle('replyAutomation', { occurrenceId: first.id, content: '42', requestId: 'no-renew', renewBudget: { expectedVersion: o.stateVersion, allowance: 'standard-v1' } })).rejects.toThrow('配置已变更')
-  const detail = await f.detail()
-  expect(detail.workBudgets![0].renewals).toBeUndefined()
-  expect(detail.messages.some(m => m.content === '42')).toBe(false)
 })

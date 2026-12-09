@@ -22,7 +22,6 @@
  * [PROTOCOL]: 一旦本文件变化，必须同步更新Header，并上浮检查所属目录.folder.md。
  */
 import { workingDirectoryTarget } from '../../modules/workspaces/working-directory'
-import { assertClaudeNativeSource } from './native-source'
 import { randomUUID } from 'node:crypto'
 import { mkdir, writeFile, unlink } from 'node:fs/promises'
 import { join } from 'node:path'
@@ -150,11 +149,11 @@ export async function runClaudeConversation(context: EngineContext, input: Nativ
           // Control replies use this same serial reader. Awaiting a new control
           // request here would prevent its response from ever being processed.
           const preparation = (async () => {
-            signal.throwIfAborted(); await assertClaudeNativeSource(context)
+            signal.throwIfAborted()
             if (context.assertNativeCapabilities && capabilityControl) {
               const inventory = await collectClaudeCapabilityInventory(capabilityControl.request, { initialization: frame.response.response, bridge: bridge.capabilityIdentity, signal })
               await context.assertNativeCapabilities(inventory)
-              signal.throwIfAborted(); await assertClaudeNativeSource(context)
+              signal.throwIfAborted()
             }
             signal.throwIfAborted()
             write(JSON.stringify(prompt) + '\n'); promptWritten = true; submission = input.onSubmitted(sessionId, context.runId); await submission

@@ -71,7 +71,7 @@ export function ComposerModelMenu({ api, agent, snapshot, locked, runs, onSave, 
   const canRefresh = connection?.gateway || localCatalog ? true : (!native || backend?.kind === 'claude-local') && connection?.provider === 'openai-compatible'
   const efforts = composerEfforts(committed, connection, models)
   const effort = native ? committed.nativeOptions?.effort ?? '' : committed.thinkingLevel ?? 'auto'
-  const unavailable = native ? !profile?.verified || !!profile.disabled || !!committed.connectionId && !connection : !connection
+  const unavailable = native ? !profile || !!committed.connectionId && !connection : !connection
   const disabled = locked || saving || unknown || unavailable
   const save = async (patch: ComposerModelPatch) => {
     if (disabled || flight.current) return

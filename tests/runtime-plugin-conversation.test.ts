@@ -35,6 +35,16 @@ async function setup(provider: 'pi'|'opencode', independentModule = false) {
  const work=join(root,'agents',agent.id,'workspace','sessions',chat.id,'work')
  return {root,profile,agent,chat,detail,send,wait,work,get service(){return service},restart:async()=>{await service.close();service=new AppService(options);await service.init()}}
 }
+test('retains the selected ACP approval policy and BOAI directory grants when a Pi employee is reopened', async () => {
+  const f = await setup('pi')
+  const directoryGrants = [{ path: f.root, access: 'read-only' as const }]
+  const { configVersion, workspaceRef, memoryNamespace, policyVersion, ...definition } = f.agent
+  await f.service.handle('saveAgent', { ...definition, expectedConfigVersion: configVersion, directoryGrants, executionPermission: 'read-only' })
+  await f.restart()
+  const snapshot = await f.service.handle('snapshot', undefined) as import('../packages/shared/src/domain').Snapshot
+  expect(snapshot.agents.find(agent => agent.id === f.agent.id)).toMatchObject({ executionPermission: 'read-only', directoryGrants })
+})
+
 test('restarts an existing bundled Pi binding after a package update and applies model visibility to both pickers', async () => {
   const f = await setup('pi')
   await f.service.close()
