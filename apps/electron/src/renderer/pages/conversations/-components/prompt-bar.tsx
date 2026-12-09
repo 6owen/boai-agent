@@ -54,7 +54,7 @@ export function PromptBar({ ref, api, resources = [], conversationId, draft, set
   const anchor = useRef<HTMLDivElement>(null), list = useRef<HTMLDivElement>(null), richInput = useRef<MentionInputHandle>(null)
   const listId = useId(), primary = members.length === 1 ? members[0] : undefined
   const scope = `${conversationId ?? 'new'}:${primary?.id ?? 'group'}`
-  const voice = useVoiceInput(api, richInput, scope, pageActive && !external, disabled || Boolean(draft.submission))
+  const voice = useVoiceInput(api, richInput, scope, pageActive && !external, disabled)
   const onSend = () => { voice.cancel(); submit() }
   const current = useRef({ scope, text: draft.text, disabled, pageActive }); current.current = { scope, text: draft.text, disabled, pageActive }
   const pickGeneration = useRef(0)

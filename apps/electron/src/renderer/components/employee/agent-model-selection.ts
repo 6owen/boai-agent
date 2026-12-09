@@ -18,9 +18,9 @@ import { pluginGatewayProvider } from '@boai/shared/domain/plugin-model-source'
 import { validModelId } from '@boai/shared/domain/model-id'
 import type { Connection, ExecutionBackend, LaunchProfile } from '@boai/shared/domain'
 import { backendProtocol } from '@boai/shared/domain/backends'
-import { assertClaudeGatewayVersion, claudeProvider } from '@boai/shared/domain/claude-provider'
+import { claudeProvider } from '@boai/shared/domain/claude-provider'
 import { gatewayCredentialsReady } from '@boai/shared/domain/model-gateway'
-import { assertCodexGatewayVersion, codexGatewayProvider } from '@boai/shared/domain/codex-provider'
+import { codexGatewayProvider } from '@boai/shared/domain/codex-provider'
 
 export type AgentModelSelection = { executionBackend?: ExecutionBackend; connectionId: string; modelId: string; thinkingLevel?: import('@boai/shared/domain/model-preferences').ThinkingLevel; executionPermission?: import('@boai/shared/domain/execution').ExecutionPermission; nativeOptions?: import('@boai/shared/domain/execution').NativeRuntimeOptions }
 // 全局只管理执行资源；员工绑定资源后仍保留原身份、记忆与工作。
@@ -55,16 +55,16 @@ export function agentModelSelectionReady(value: AgentModelSelection, connections
   const backend = value.executionBackend
   if (backend && backend.kind !== 'mastra-model') {
     const profile = profiles.find(item => item.id === backend.profileId)
-    if (!profile?.verified || profile.disabled || (profile.protocol ?? 'acp') !== backendProtocol(backend.kind) || backend.kind === 'acp-local' && !allowTaskOnly) return false
+    if (!profile || profile.disabled || (profile.protocol ?? 'acp') !== backendProtocol(backend.kind) || backend.kind === 'acp-local' && !allowTaskOnly) return false
     if (backend.kind === 'runtime-plugin' && (backend.pluginId !== profile.runtimePlugin?.pluginId || backend.providerId !== profile.runtimePlugin?.providerId)) return false
     if (backend.kind === 'runtime-plugin' && value.connectionId) {
       try { pluginGatewayProvider(connections.find(item => item.id === value.connectionId), value.modelId, profile.verified); return true } catch { return false }
     }
     if (backend.kind === 'codex-local' && value.connectionId) {
-      try { codexGatewayProvider(connections.find(item => item.id === value.connectionId), value.modelId); assertCodexGatewayVersion(profile.verified.version); return true } catch { return false }
+      try { codexGatewayProvider(connections.find(item => item.id === value.connectionId), value.modelId); return true } catch { return false }
     }
     if (backend.kind !== 'claude-local' || profile.useExistingLogin) return !value.connectionId && validModelId(value.modelId.trim(), true)
-    try { const connection = connections.find(item => item.id === value.connectionId); claudeProvider(connection, value.modelId); assertClaudeGatewayVersion(connection, profile.verified.version); return true } catch { return false }
+    try { const connection = connections.find(item => item.id === value.connectionId); claudeProvider(connection, value.modelId); return true } catch { return false }
   }
   const connection = connections.find(item => item.id === value.connectionId)
   return !!connection && validModelId(value.modelId.trim() || connection.defaultModel.trim()) && (connection.gateway ? gatewayCredentialsReady(connection) : connection.provider === 'openai-compatible' ? !!connection.baseUrl.trim() : connection.hasApiKey)

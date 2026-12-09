@@ -19,7 +19,7 @@ export function GroupMemberSelection({ agents, ids, onChange, onCancel, onConfir
   busy?: boolean; locked?: boolean; confirmDisabled?: boolean; title?: string
 }) {
   const [query, setQuery] = useState('')
-  const available = agents.filter(agent => ids.includes(agent.id) || agent.active && agent.executionBackend?.kind !== 'acp-local')
+  const available = agents.filter(agent => ids.includes(agent.id) || agent.active)
   const selected = ids.map(id => agents.find(agent => agent.id === id) ?? { id, name: '已移除的员工', role: '', color: '', active: false } as DigitalAgent)
   const matches = available.filter(agent => `${agent.name} ${agent.role}`.toLowerCase().includes(query.trim().toLowerCase()))
   return <div className="grid min-h-0 grid-cols-1 gap-5 sm:grid-cols-2">

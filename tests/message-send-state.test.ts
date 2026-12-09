@@ -11,10 +11,22 @@
  * [PROTOCOL]: 一旦本文件变化，必须同步更新Header，并上浮检查所属目录.folder.md。
  */
 import { describe, expect, it } from 'vitest'
-import { draftFingerprint, pendingMessageRequests, restorePendingMessageDrafts } from '../apps/electron/src/renderer/pages/conversations/message-send-state'
+import { draftFingerprint, matchingMessageSubmission, pendingMessageRequests, restorePendingMessageDrafts } from '../apps/electron/src/renderer/pages/conversations/message-send-state'
 import type { ChatDraft } from '../apps/electron/src/renderer/pages/conversations/presentation'
 
 describe('pending message identity', () => {
+  it('reuses only the same draft and target after a lost receipt', () => {
+    const draft: ChatDraft = { text: 'first', mentionIds: [] }
+    const submission = { requestId: 'first-id', status: 'unknown' as const, fingerprint: draftFingerprint(draft), input: { content: draft.text, mentionIds: [] } }
+    expect(matchingMessageSubmission({ ...draft, submission })).toBe(submission)
+    expect(matchingMessageSubmission({ ...draft, submission, text: '继续' })).toBeUndefined()
+    const steer = { runId: 'run', turnId: 'turn' }
+    expect(matchingMessageSubmission({ ...draft, submission }, steer)).toBeUndefined()
+    const supplement = { ...submission, input: { ...submission.input, steer } }
+    expect(matchingMessageSubmission({ ...draft, submission: supplement })).toBeUndefined()
+    expect(matchingMessageSubmission({ ...draft, submission: supplement }, steer)).toBe(supplement)
+  })
+
   it.each([undefined, 'external', 'employee-task'] as const)('keeps the original %s request rather than later edits or unsent drafts', kind => {
     const drafts = new Map<string, ChatDraft>([['chat', { text: '后来的编辑', mentionIds: [], submission: { kind, requestId: 'original', status: 'pending', fingerprint: 'frozen', input: { content: '原任务', mentionIds: [] } } }], ['unsent', { text: '未发送普通草稿', mentionIds: [] }]])
     const restored = restorePendingMessageDrafts(JSON.parse(JSON.stringify(pendingMessageRequests(drafts))))

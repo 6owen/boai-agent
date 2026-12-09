@@ -23,11 +23,8 @@ import { stat } from 'node:fs/promises'
 import type { Connection, DigitalAgent, LaunchProfile } from '@boai/shared/domain'
 import type { RecordTransaction } from '../../adapters/storage/product-store'
 import { resolveConnectionModel, rejectModelBinding } from './model-binding'
-import { inspectProgram } from './program'
-import { CLAUDE_PROGRAM_LIMIT } from '../../adapters/claude/policy'
 import { claudeProvider } from '../../adapters/claude/provider'
-import { assertClaudeGatewayVersion } from '@boai/shared/domain/claude-provider'
-import { assertCodexGatewayVersion, codexGatewayProvider } from '@boai/shared/domain/codex-provider'
+import { codexGatewayProvider } from '@boai/shared/domain/codex-provider'
 
 export async function resolveEmployeeRuntime(tx: RecordTransaction, input: Pick<DigitalAgent, 'executionBackend' | 'connectionId' | 'modelId' | 'nativeOptions'>) {
   const executionBackend = input.executionBackend ?? { kind: 'mastra-model' as const }
@@ -41,18 +38,14 @@ export async function resolveEmployeeRuntime(tx: RecordTransaction, input: Pick<
 export function resolveClaudeRuntime(input: Pick<DigitalAgent, 'executionBackend' | 'connectionId' | 'modelId' | 'nativeOptions'>, profile: LaunchProfile | undefined, connection: Connection | undefined) {
   if (profile?.disabled) return rejectModelBinding('MODEL_UNAVAILABLE', '本机 Agent 已停用，请在服务商中启用')
   const backend = input.executionBackend
-  if (backend?.kind !== 'claude-local' || !profile || profile.id !== backend.profileId || profile.protocol !== 'claude-cli' || !profile.verified) return rejectModelBinding('MODEL_UNAVAILABLE', '请先核对本机Claude程序')
+  if (backend?.kind !== 'claude-local' || !profile || profile.id !== backend.profileId || profile.protocol !== 'claude-cli') return rejectModelBinding('MODEL_UNAVAILABLE', '请先核对本机Claude程序')
   if (profile.args.length || profile.codexHome || profile.localConfigId) return rejectModelBinding('CONFIG_CHANGED', 'Claude需要受管程序与明确API来源')
   if (profile.useExistingLogin) {
     if (input.connectionId) return rejectModelBinding('CONFIG_CHANGED', '本机登录不能同时选择API来源')
-    const file = inspectProgram(profile.executable, CLAUDE_PROGRAM_LIMIT, 'unchanged')
-    if (file.path !== profile.executable || file.hash !== profile.executableHash) return rejectModelBinding('CONFIG_CHANGED', 'Claude程序已变化，请重新核对')
     return { executionBackend: backend, nativeOptions: input.nativeOptions, connectionId: '', modelId: input.modelId, fingerprint: jsonSha256({ executionBackend: backend, ...(input.nativeOptions ? {nativeOptions: input.nativeOptions} : {}), profile, modelId: input.modelId }) }
   }
   if (!connection || connection.id !== input.connectionId) return rejectModelBinding('MODEL_UNAVAILABLE', '请选择Claude使用的兼容API连接')
-  assertClaudeGatewayVersion(connection, profile.verified.version)
-  const provider = claudeProvider(connection, input.modelId), file = inspectProgram(profile.executable, CLAUDE_PROGRAM_LIMIT, 'unchanged')
-  if (file.path !== profile.executable || file.hash !== profile.executableHash || file.runtime !== profile.runtime) return rejectModelBinding('CONFIG_CHANGED', 'Claude程序已变化，请重新核对')
+  const provider = claudeProvider(connection, input.modelId)
   return { executionBackend: backend, nativeOptions: input.nativeOptions, connectionId: connection.id, modelId: provider.model, fingerprint: jsonSha256({ executionBackend: backend, ...(input.nativeOptions ? {nativeOptions: input.nativeOptions} : {}), profile, connection, modelId: provider.model }) }
 }
 
@@ -60,14 +53,11 @@ export async function resolveCodexRuntime(input: Pick<DigitalAgent, 'executionBa
   if (profile?.disabled) return rejectModelBinding('MODEL_UNAVAILABLE', '本机 Agent 已停用，请在服务商中启用')
   const executionBackend = input.executionBackend
   if (executionBackend?.kind !== 'codex-local' || profile?.id !== executionBackend.profileId) return rejectModelBinding('MODEL_UNAVAILABLE', '本机员工的启动配置不可用')
-  if (!profile || profile.protocol !== 'codex-app-server' || !profile.verified) return rejectModelBinding('MODEL_UNAVAILABLE', '请先测试当前本机Codex连接')
+  if (!profile || profile.protocol !== 'codex-app-server') return rejectModelBinding('MODEL_UNAVAILABLE', '本机 Codex 启动配置不可用')
   if (input.connectionId) {
     if (connection?.id !== input.connectionId) return rejectModelBinding('MODEL_UNAVAILABLE', '原模型网关连接已不可用')
-    assertCodexGatewayVersion(profile.verified.version)
     codexGatewayProvider(connection, input.modelId)
   }
-  const file = inspectProgram(profile.executable)
-  if (file.path !== profile.executable || file.hash !== profile.executableHash) return rejectModelBinding('CONFIG_CHANGED', '本机程序已变化，请重新核对连接')
   if (profile.codexHome && !(await stat(profile.codexHome)).isDirectory()) return rejectModelBinding('MODEL_UNAVAILABLE', '本机登录目录不可用')
   const modelId = input.connectionId ? codexGatewayProvider(connection, input.modelId).model : input.modelId
   return { executionBackend, nativeOptions: input.nativeOptions, connectionId: input.connectionId || '', modelId, fingerprint: jsonSha256({ executionBackend, ...(input.nativeOptions ? {nativeOptions: input.nativeOptions} : {}), profile: launchProfileConfiguration(profile), ...(input.connectionId ? { connection } : {}), modelId }) }
@@ -76,11 +66,9 @@ export async function resolveCodexRuntime(input: Pick<DigitalAgent, 'executionBa
 export function resolvePluginRuntime(input: Pick<DigitalAgent, 'executionBackend' | 'connectionId' | 'modelId' | 'nativeOptions'>, profile: LaunchProfile | undefined, connection?: Connection) {
   if (profile?.disabled) return rejectModelBinding('MODEL_UNAVAILABLE', '本机 Agent 已停用，请在服务商中启用')
   const backend = input.executionBackend, ref = profile?.runtimePlugin
-  if (backend?.kind !== 'runtime-plugin' || !profile || profile.id !== backend.profileId || profile.protocol !== 'runtime-plugin' || !profile.verified || !ref || ref.pluginId !== backend.pluginId || ref.providerId !== backend.providerId) return rejectModelBinding('MODEL_UNAVAILABLE', '请先测试运行时插件连接')
+  if (backend?.kind !== 'runtime-plugin' || !profile || profile.id !== backend.profileId || profile.protocol !== 'runtime-plugin' || !ref || ref.pluginId !== backend.pluginId || ref.providerId !== backend.providerId) return rejectModelBinding('MODEL_UNAVAILABLE', '运行时插件与启动配置不匹配')
   if (profile.args.length || profile.codexHome) return rejectModelBinding('CONFIG_CHANGED', '插件连接与原生登录来源不一致')
-  const file = inspectProgram(profile.executable)
-  if (file.path !== profile.executable || file.hash !== profile.executableHash) return rejectModelBinding('CONFIG_CHANGED', '本机程序已变化，请重新测试并保存连接')
   if (input.connectionId && connection?.id !== input.connectionId) return rejectModelBinding('MODEL_UNAVAILABLE', '原模型网关连接已不可用')
-  const modelId = input.connectionId ? pluginGatewayProvider(connection, input.modelId, profile.verified).modelId : input.modelId
+  const modelId = input.connectionId ? pluginGatewayProvider(connection, input.modelId).modelId : input.modelId
   return { executionBackend: backend, nativeOptions: input.nativeOptions, connectionId: input.connectionId || '', modelId, fingerprint: jsonSha256({ executionBackend: backend, profile, ...(input.connectionId ? { connection } : {}), modelId }) }
 }

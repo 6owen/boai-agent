@@ -8,7 +8,7 @@ import { mkdir } from 'node:fs/promises'
 import { jsonSha256 } from '../../json-digest'
 import type { RuntimeEvent, RuntimeServices } from '@boai/runtime-plugin-sdk'
 import { employeeEnvironment } from '@boai/shared/cli/employee-environment'
-import { assertClaudeGatewayVersion, claudeProvider } from '@boai/shared/domain/claude-provider'
+import { claudeProvider } from '@boai/shared/domain/claude-provider'
 import { executionPermissionNativeOptions } from '@boai/shared/domain/execution'
 import type { EngineContext } from '../../contracts'
 import { inspectProgram } from '../../modules/backends/program'
@@ -24,14 +24,12 @@ export async function runEmployeeAcp(context: EngineContext, input: NativeConver
   const claude = kind === 'claude'
   const checkSource = claude ? assertClaudeNativeSource : assertCodexNativeSource
   const profile = context.runtimeProfile, directory = context.runtimeDirectory
-  if (!profile?.verified || !directory) throw new Error('请先核对本机 Agent 程序')
+  if (!profile || !directory) throw new Error('本机 Agent 缺少启动配置或工作目录')
   const program = inspectProgram(profile.executable, CLAUDE_PROGRAM_LIMIT, 'unchanged')
-  if (program.path !== profile.executable || program.hash !== profile.executableHash) throw new Error('员工程序已变化，请重新测试连接')
 
   const connection = claude && profile.useExistingLogin ? undefined : context.connection
   const provider = !claude || profile.useExistingLogin ? undefined : claudeProvider(connection, context.agent.modelId)
   if (provider && !context.apiKey) throw new Error('Claude 显式 API 连接缺少凭据')
-  if (claude) assertClaudeGatewayVersion(connection, profile.verified.version)
   const gateway = !claude && connection ? codexGatewaySource(connection, context.agent.modelId, context.apiKey, process.env) : undefined
   const modelId = gateway?.model || provider?.model || context.agent.modelId || undefined
   // Codex reads the macOS proxy setting when its app-server process starts, before ACP opens a session.

@@ -52,9 +52,8 @@ export function useChatMaterials({ api, snapshot, drafts, onChange, onError }: {
     const view = latestSnapshot.current, conversation = view.conversations.find(item => item.id === conversationId)
     if (!conversation) return
     const members = view.agents.filter(member => conversation.agentIds.includes(member.id) && member.executionBackend?.kind !== 'acp-local')
-    if (!members.length || conversation.agentIds.some(id => view.agents.find(member => member.id === id)?.executionBackend?.kind === 'acp-local')) { onError('此外部聊天不支持材料输入。'); return }
+    if (!members.length) { onError('此外部聊天不支持材料输入。'); return }
     const current = drafts.current.get(conversationId) ?? { text: '', mentionIds: [] }
-    if (current.submission) { onError('请先核对或重试原消息的发送结果，再添加材料。'); return }
     if ((current.materials?.length ?? 0) >= MATERIAL_LIMITS.perMessage) { onError(`每条消息最多添加 ${MATERIAL_LIMITS.perMessage} 份材料。`); return }
     const item: MaterialDraftItem = { id: crypto.randomUUID(), name: source.name, selectionId: source.id, requestId: crypto.randomUUID(), status: 'preparing', image }
     drafts.current.set(conversationId, { ...current, materials: [...(current.materials ?? []), item] }); onChange()
@@ -94,7 +93,7 @@ export function useChatMaterials({ api, snapshot, drafts, onChange, onError }: {
     } catch (error) { if (generation === (generations.current.get(conversationId) ?? 0)) onError(materialErrorText(error instanceof Error ? error.message : String(error))) }
   }
   const mutateItem = async (conversationId: string, item: MaterialDraftItem, operation: () => Promise<void>) => {
-    if (mutations.current.has(item.id) || drafts.current.get(conversationId)?.submission) return
+    if (mutations.current.has(item.id)) return
     mutations.current.add(item.id); updateItem(conversationId, item.id, current => ({ ...current, busy: true }))
     try { await operation() } catch (error) { onError(materialErrorText(error instanceof Error ? error.message : String(error))) }
     finally { mutations.current.delete(item.id); updateItem(conversationId, item.id, current => ({ ...current, busy: false })) }

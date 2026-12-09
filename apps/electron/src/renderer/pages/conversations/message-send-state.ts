@@ -28,6 +28,13 @@ export function draftFingerprint(draft: ChatDraft) {
   return JSON.stringify({ channelReference: draft.channelReference, materialEdit: draft.materialEdit, browserReference: draft.browserReference ? {instanceId:draft.browserReference.instanceId,pageVersion:draft.browserReference.pageVersion}:undefined, text: draft.text, mentionIds: draft.mentionIds, mentions: draft.mentions, replyId: draft.replyId, replyExcerpt: draft.replyExcerpt, questionReply: draft.questionReply, artifactRevision: draft.artifactRevision, materials: draft.materials?.map(item => [item.material?.id, item.material?.revision]) })
 }
 
+export function matchingMessageSubmission(draft: ChatDraft, steering?: Submission['input']['steer']) {
+  const submission = draft.submission
+  if (!submission || submission.fingerprint !== draftFingerprint(draft)) return
+  const previous = submission.input.steer
+  return previous?.runId === steering?.runId && previous?.turnId === steering?.turnId ? submission : undefined
+}
+
 function messageInput(value: unknown): Submission['input'] {
   if (!object(value) || typeof value.content !== 'string' || value.content.length > 100_000 || !Array.isArray(value.mentionIds) || value.mentionIds.length > 100 || !value.mentionIds.every(identity) || new Set(value.mentionIds).size !== value.mentionIds.length) throw invalid()
   const input: Submission['input'] = { content: value.content, mentionIds: [...value.mentionIds] }

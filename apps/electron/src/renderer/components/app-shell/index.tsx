@@ -214,7 +214,7 @@ import type { ComposerAgentPatch, ComposerAgentSaveResult } from '@/pages/conver
 import { ConversationList } from '@/pages/conversations/-components/conversation-list'
 import { ConversationTopics } from '@/pages/conversations/-components/conversation-header'
 import { ConversationTitleDialog } from '@/pages/conversations/-components/conversation-title-dialog'
-import { MESSAGE_SEND_PENDING_KEY, pendingMessageRequests, restorePendingMessageDrafts, draftFingerprint } from '@/pages/conversations/message-send-state'
+import { MESSAGE_SEND_PENDING_KEY, pendingMessageRequests, restorePendingMessageDrafts, draftFingerprint, matchingMessageSubmission } from '@/pages/conversations/message-send-state'
 import type { ChatDraft } from '@/pages/conversations/presentation'
 import { draftContent } from '@/pages/conversations/inline-mentions'
 import { GroupEditor } from '@/components/employee/editors'
@@ -251,6 +251,14 @@ type Page = 'conversations' | 'contacts' | 'schedules' | 'skills' | 'settings' |
 type Creation = { type: 'agent'; template?: number } | { type: 'group' | 'team' }
 type EmployeeChatDraft = { employeeId: string; role: 'main' | 'topic' }
 type CoreChatDraftRequest = Pick<Methods['sendEmployeeMessage']['input'], 'requestId' | 'content' | 'composerReferences'> & { files: readonly File[] }
+function firstMessageRequest(previous: CoreChatDraftRequest | undefined, draft: ChatDraft, content: string): CoreChatDraftRequest {
+  const files = draft.firstMessageFiles ?? []
+  const references = draftResourceReferences(draft)
+  if (previous?.content === content && previous.files.length === files.length &&
+      previous.files.every((file, i) => file === files[i]) &&
+      JSON.stringify(previous.composerReferences ?? []) === JSON.stringify(references)) return previous
+  return { requestId: crypto.randomUUID(), content, files, ...(references.length ? { composerReferences: references } : {}) }
+}
 type EmployeeChatDraftRequest = CoreChatDraftRequest & Pick<Methods['startEmployeeTopic']['input'], 'employeeId'>
 const employeeChatDraftKey = (target?: EmployeeChatDraft) => target ? `${target.role}:${target.employeeId}` : undefined
 interface Route { employeeChatDraft?: EmployeeChatDraft; page: Page; conversationId: string | null; coreDraft?: true; focusMessage?: { id: string; requestId: string }; focusApproval?: { id: string; requestId: string } }
@@ -368,14 +376,15 @@ export function AppShell() {
   const [listShown, setListShown] = useState(true), [listWidth, setListWidth] = useState(() => { const width = pref('listWidth', DEFAULT_LIST_WIDTH); return width === 272 ? DEFAULT_LIST_WIDTH : width })
   const detailLayout = useDetailPanelLayout()
   const [listResizing, setListResizing] = useState(false)
-  const [restoredMessages] = useState(() => { try { return { drafts: restorePendingMessageDrafts(JSON.parse(localStorage.getItem(MESSAGE_SEND_PENDING_KEY) ?? '{}')), error: '' } } catch { return { drafts: new Map<string, ChatDraft>(), error: '未决消息请求无法读取，请恢复本地存储并重启后核对原请求。' } } })
-  const [messageStorageError, setMessageStorageError] = useState(restoredMessages.error)
-  const [, setDraftVersion] = useState(0), drafts = useRef(restoredMessages.drafts), scrollPositions = useRef(new Map<string, number>())
+  const [restoredDrafts] = useState(() => {
+    try { return restorePendingMessageDrafts(JSON.parse(localStorage.getItem(MESSAGE_SEND_PENDING_KEY) ?? '{}')) }
+    catch { return new Map<string, ChatDraft>() }
+  })
+  const [, setDraftVersion] = useState(0), drafts = useRef(restoredDrafts), scrollPositions = useRef(new Map<string, number>())
   const persistMessageRequests = useCallback(() => {
-    if (restoredMessages.error) return false // Never overwrite an unreadable startup record with an empty map.
-    try { localStorage.setItem(MESSAGE_SEND_PENDING_KEY, JSON.stringify(pendingMessageRequests(drafts.current))); setMessageStorageError(''); return true }
-    catch { setMessageStorageError('未能保存原消息请求，请恢复本地存储后核对原请求。'); return false }
-  }, [restoredMessages.error])
+    try { localStorage.setItem(MESSAGE_SEND_PENDING_KEY, JSON.stringify(pendingMessageRequests(drafts.current))) }
+    catch { /* The live IPC request still owns its receipt when local storage is unavailable. */ }
+  }, [])
   const bumpDrafts = useCallback(() => setDraftVersion(value => value + 1), [])
   useEffect(() => {
     if (!snapshotReady) return
@@ -894,7 +903,7 @@ export function AppShell() {
     return { id, add: (reference: import('@boai/shared/domain/composer-references').ComposerReference) => {
       if (routeRef.current.page !== 'conversations' || routeRef.current.coreDraft || selectedRef.current !== id || reference.agentId !== agentId) return
       const latest = drafts.current.get(id) ?? EMPTY_DRAFT
-      if (latest.submission || latest.questionReply || latest.artifactRevision || latest.materialEdit) return
+      if (latest.questionReply || latest.artifactRevision || latest.materialEdit) return
       drafts.current.set(id, appendDraftReference(latest, reference)); bumpDrafts()
       requestAnimationFrame(() => { if (routeRef.current.page === 'conversations' && selectedRef.current === id) document.querySelector<HTMLElement>('.conversation-stage [aria-label="消息内容"]')?.focus() })
     } }
@@ -918,30 +927,16 @@ export function AppShell() {
     if (current?.submission?.requestId !== requestId) return
     drafts.current.set(id, { ...current, submission: { ...current.submission, status } }); persistMessageRequests(); bumpDrafts()
   }
-  const clearUnacceptedSubmission = (id = selectedId) => {
-    if (!api || !id) return
-    const submission = drafts.current.get(id)?.submission
-    if (submission?.status !== 'not_accepted') return
-    void action(async () => {
-      const receipt = submission.kind === 'external' ? await api.request('getExternalTaskReceipt', { conversationId: id, requestId: submission.requestId }) : await api.request(submission.kind === 'employee-task' ? 'getEmployeeTaskMessageReceipt' : 'getMessageReceipt', { requestId: submission.requestId })
-      if (receipt) { await acceptMessage(id, submission); return }
-      const current = drafts.current.get(id)
-      if (current?.submission?.requestId === submission.requestId) { drafts.current.set(id, { ...current, submission: undefined }); persistMessageRequests(); bumpDrafts() }
-    })
-  }
   const send = (conversationId = selectedId, onDispatch?: () => void, steer?: import('@boai/shared/domain/execution').NativeSteeringTarget, selection?: SelectionMessage) => {
     const sendingDraft = conversationId ? drafts.current.get(conversationId) ?? EMPTY_DRAFT : draft
     const conversation = snapshot.conversations.find(room => room.id === conversationId) ?? Object.values(taskSessions).find(room => room?.id === conversationId)
     const text = draftContent(sendingDraft)
-    if (!api || busyRef.current || questionReplies.busy) return
+    if (!api || busyRef.current) return
     if (route.employeeChatDraft && employeeDraftKey && !conversationId) {
       const { employeeId, role } = route.employeeChatDraft
       if (!text && !sendingDraft.firstMessageFiles?.length) return
       void action(async () => {
-        const references = draftResourceReferences(sendingDraft)
-        const request = employeeChatRequests.current.get(employeeDraftKey) ?? {
-          requestId: crypto.randomUUID(), employeeId, content: text, files: sendingDraft.firstMessageFiles ?? [], ...(references.length ? { composerReferences: references } : {}),
-        }
+        const request = { ...firstMessageRequest(employeeChatRequests.current.get(employeeDraftKey), sendingDraft, text), employeeId }
         employeeChatRequests.current.set(employeeDraftKey, request)
         const coreTopic = role === 'topic' && employeeId === CORE_AGENT_ID
         let id: string | null | undefined
@@ -980,9 +975,8 @@ export function AppShell() {
     if (route.coreDraft && !conversationId) {
       if (!text && !sendingDraft.firstMessageFiles?.length) return
       void action(async () => {
-        // Keep the original request until its receipt is known, including after a lost response.
-        coreConversationRequest.current ??= { requestId: crypto.randomUUID(), content: text, files: sendingDraft.firstMessageFiles ?? [], ...(draftResourceReferences(sendingDraft).length ? { composerReferences: draftResourceReferences(sendingDraft) } : {}) }
-        const request = coreConversationRequest.current
+        const request = firstMessageRequest(coreConversationRequest.current, sendingDraft, text)
+        coreConversationRequest.current = request
         let result: Conversation
         try {
           const { files, ...input } = request
@@ -1005,8 +999,8 @@ export function AppShell() {
     }
     if (!conversationId) return
     const id = conversationId
-    if (selection && sendingDraft.submission) return
-    const sent: ChatDraft = selection ? { text: selection.content, replyId: selection.messageId, replyExcerpt: selection.excerpt, mentionIds: [] } : sendingDraft
+    const matching = matchingMessageSubmission(sendingDraft, steer)
+    const sent: ChatDraft = selection ? { text: selection.content, replyId: selection.messageId, replyExcerpt: selection.excerpt, mentionIds: [] } : { ...sendingDraft, submission: matching }
     const sentText = draftContent(sent)
     if (!sent.submission && sent.replyExcerpt && sentText.length + sent.replyExcerpt.length > 100_000) {
       toast.error('消息超过 10 万字，请缩短选文或正文。')
@@ -1034,27 +1028,10 @@ export function AppShell() {
       void action(async () => { onDispatch?.(); await questionReplies.submit(sent.questionReply!, sentText) })
       return
     }
-    if (pendingQuestions.length) { toast.error('本聊天有补充结果尚未确认，请先核对原补充请求。'); return }
-    if (restoredMessages.error) { toast.error(restoredMessages.error); return }
-    const external = !conversation?.employeeTaskId && conversation?.kind === 'direct' && snapshot.agents.find(agent => agent.id === conversation.agentIds[0])?.executionBackend?.kind === 'acp-local'
-    if (sent.submission ? sent.submission.kind === 'external' : external) {
-      if (!sentText && !sent.submission) return
-      if (sent.materials?.length) { toast.error('外部聊天不支持材料输入，请先移除草稿中的材料。'); return }
-      let submission = sent.submission
-      if (submission?.status === 'pending') return
-      if (!submission) {
-        submission = { kind: 'external', requestId: crypto.randomUUID(), status: 'pending', fingerprint: selection ? undefined : draftFingerprint(sent), input: { content: sentText, mentionIds: [], replyToMessageId: sent.replyId, replyExcerpt: sent.replyExcerpt } }
-        drafts.current.set(id, { ...sendingDraft, submission }); bumpDrafts()
-        if (!persistMessageRequests()) { updateSubmission(id, submission.requestId, 'not_accepted'); return }
-      }
-      const request = submission
+    if (sent.submission?.kind === 'external') {
+      const request = sent.submission
+      if (request.status === 'pending') return
       void action(async () => {
-        if (request.status !== 'pending') {
-          const receipt = await api.request('getExternalTaskReceipt', { conversationId: id, requestId: request.requestId })
-          if (receipt) { await acceptMessage(id, request); return }
-          if (request.status === 'unknown') { updateSubmission(id, request.requestId, 'not_accepted'); return }
-        }
-        if (!persistMessageRequests()) return
         updateSubmission(id, request.requestId, 'pending')
         onDispatch?.()
         try { await api.request('sendExternalTask', { conversationId: id, content: request.input.content, replyToMessageId: request.input.replyToMessageId, replyExcerpt: request.input.replyExcerpt, requestId: request.requestId }) }
@@ -1081,21 +1058,10 @@ export function AppShell() {
       if (items.length && sentText.length > MATERIAL_LIMITS.messageTextCharacters) { toast.error(`带材料消息的正文最多 ${MATERIAL_LIMITS.messageTextCharacters} 字，请拆分发送。`); return }
       submission = { ...(conversation?.employeeTaskId && !steer ? { kind: 'employee-task' as const } : {}), requestId: crypto.randomUUID(), status: 'pending', fingerprint: selection ? undefined : draftFingerprint(sent), input: { ...(steer ? { steer } : {}), ...(draftResourceReferences(sent).length ? { composerReferences: draftResourceReferences(sent) } : {}), ...(sent.channelReference ? { channelReference: sent.channelReference } : {}), ...(sent.browserReference ? {browserReference:{instanceId:sent.browserReference.instanceId,pageVersion:sent.browserReference.pageVersion}}:{}), ...(sent.materialEdit ? { materialReference: sent.materialEdit.reference } : {}), content: sent.materialEdit ? fileEditContent(sentText, sent.materialEdit.annotation) : sentText, mentionIds: sent.materialEdit ? [sent.materialEdit.targetAgentId] : [...sent.mentionIds], replyToMessageId: sent.replyId, replyExcerpt: sent.replyExcerpt, materialSelections: items.length ? items.map(item => ({ id: item.material!.id, revision: item.material!.revision })) : undefined } }
       drafts.current.set(id, { ...sendingDraft, submission }); bumpDrafts()
-      if (!persistMessageRequests()) { updateSubmission(id, submission.requestId, 'not_accepted'); return }
+      persistMessageRequests()
     }
     const request = submission
     void action(async () => {
-      if (request.status === 'unknown') {
-        const receipt = await api.request(request.kind === 'employee-task' ? 'getEmployeeTaskMessageReceipt' : 'getMessageReceipt', { requestId: request.requestId })
-        if (receipt) await acceptMessage(id, request)
-        else updateSubmission(id, request.requestId, 'not_accepted')
-        return
-      }
-      if (request.status === 'not_accepted') {
-        const receipt = await api.request(request.kind === 'employee-task' ? 'getEmployeeTaskMessageReceipt' : 'getMessageReceipt', { requestId: request.requestId })
-        if (receipt) { await acceptMessage(id, request); return }
-      }
-      if (!persistMessageRequests()) return
       updateSubmission(id, request.requestId, 'pending')
       onDispatch?.()
       try {
@@ -1286,7 +1252,7 @@ export function AppShell() {
       onTasks={EMPLOYEE_TASK_BOARD_ENABLED && room.kind === 'direct' && room.purpose !== 'automation' && !channel && !internal && room.agentIds[0] ? occurrenceId => showPanel({ type: 'employee-tasks', id: room.agentIds[0], occurrenceId, requestId: crypto.randomUUID() }) : undefined}
       onChannels={room.kind === 'direct' && room.purpose !== 'automation' && !channel && !internal ? () => { const agent = snapshot.agents.find(agent => agent.id === room.agentIds[0]); if (agent) openChannels(agent) } : undefined}
       questionReplies={questionReplies} artifactActions={artifactActions}
-      onOpenCatalog={openCatalogResult} onTeamGroup={id => selectConversation(id, true)} draft={drafts.current.get(id) ?? EMPTY_DRAFT} setDraft={value => { drafts.current.set(id, value); bumpDrafts() }} busy={busy || questionReplies.busy} onSend={(onDispatch, steer) => send(id, onDispatch, steer)}
+      onOpenCatalog={openCatalogResult} onTeamGroup={id => selectConversation(id, true)} draft={drafts.current.get(id) ?? EMPTY_DRAFT} setDraft={value => { drafts.current.set(id, value); bumpDrafts() }} busy={busy} onSend={(onDispatch, steer) => send(id, onDispatch, steer)}
       onDetails={() => {
         if (channel) { showPanel({ type: 'group', id }); return }
         openContact(room.kind === 'group' ? { kind: 'group', id } : { kind: 'agent', id: room.agentIds[0]! })
@@ -1306,7 +1272,7 @@ export function AppShell() {
         await refreshSnapshot(); if (selectedRef.current) await refreshDetail(selectedRef.current)
       }) }}
       onOpenPath={onOpenPath} onPreviewArtifact={artifact => previewArtifact(artifact, artifact.conversationId ?? id, scope, undefined, undefined, withinKey)} onAddMaterial={() => { void materialDrafts.choose(id) }} onDropMaterials={files => { void materialDrafts.drop(id, files) }} onPasteMaterials={files => { void materialDrafts.paste(id, files) }}
-      onRemoveMaterial={item => { void materialDrafts.remove(id, item) }} onRetryMaterial={item => { void materialDrafts.retry(id, item) }} onPreviewMaterial={(material, line) => previewMaterial(material, line, scope, undefined, undefined, withinKey)} onKnowledgePreview={(citation, reference, agentId) => dispatchDetails({ type: 'open', withinKey, target: { type: 'resource', id: reference.resourceId, agentId, citation: { ...citation, requestId: crypto.randomUUID() } } }, scope)} onDiscardSubmission={() => clearUnacceptedSubmission(id)} /></FloatingLayerScope>
+      onRemoveMaterial={item => { void materialDrafts.remove(id, item) }} onRetryMaterial={item => { void materialDrafts.retry(id, item) }} onPreviewMaterial={(material, line) => previewMaterial(material, line, scope, undefined, undefined, withinKey)} onKnowledgePreview={(citation, reference, agentId) => dispatchDetails({ type: 'open', withinKey, target: { type: 'resource', id: reference.resourceId, agentId, citation: { ...citation, requestId: crypto.randomUUID() } } }, scope)} /></FloatingLayerScope>
   }
   if (!api) return <div className="unavailable-page"><MessageCircle size={34}/><h1>请在桌面应用打开</h1><p>当前浏览器没有本地运行接口，无法访问员工、文件或模型。</p></div>
   const openAutomationResult = async (target: { occurrenceId: string; conversationId?: string; messageId?: string }) => {
@@ -1371,9 +1337,9 @@ export function AppShell() {
       </DropdownMenuContent>
     </DropdownMenu></div></nav>
     <div className={`content-frame${panel?' detail-open':''}${effectiveList?' list-open':''}`}>
-      <div className="content-main">{messageStorageError && <Banner>{messageStorageError}</Banner>}{artifactStorageError&&<Banner onClose={()=>setArtifactStorageError('')}>{artifactStorageError}</Banner>}
+      <div className="content-main">{artifactStorageError&&<Banner onClose={()=>setArtifactStorageError('')}>{artifactStorageError}</Banner>}
       {<FloatingLayerScope active={route.page === 'conversations'}><div className="conversation-layout" style={{ display: route.page === 'conversations' ? undefined : 'none' }}><PanelResize open={effectiveList} side="left" divider={listResizer}><aside className="conversation-list-container"><ConversationList mainDraftEmployeeId={route.employeeChatDraft?.role === "main" ? route.employeeChatDraft.employeeId : undefined} onOpenMain={openDirect} onCreateTopic={openEmployeeTopic} onConfigureAgent={agent => openContact({ kind: 'agent', id: agent.id })} onOpenChannels={openChannels} snapshot={snapshot} selectedId={selectedId} previews={previews} messageTimes={messageTimes} onSelect={selectConversation} onChange={changeConversationList} onEditTitle={setEditingTitle} onClear={clearConversationHistory} busy={busy} onCreate={type=>openCreation({type})}/></aside></PanelResize>
-        <div className="conversation-stage"><div ref={setCanvasCenterHost} className="min-h-0 flex-1 flex-col" style={{ display: canvasCentered ? 'flex' : 'none' }} /><div className="min-h-0 flex-1 flex-col" style={{ display: canvasCentered ? 'none' : 'flex' }} inert={canvasCentered || undefined}>{route.coreDraft || route.employeeChatDraft ? <CoreChatStart employeeId={route.employeeChatDraft?.employeeId} topic={route.employeeChatDraft?.role === "topic"} pageActive={route.page === 'conversations' && !conversationSearchOpen && !canvasCentered} api={api} snapshot={snapshot} draft={draft} setDraft={setDraft} busy={busy} materialsLocked={route.coreDraft ? Boolean(coreConversationRequest.current) : Boolean(employeeDraftKey && employeeChatRequests.current.get(employeeDraftKey))} onSend={send} onSettings={openModelSettings} onConfigureAgent={agent => openContact({ kind: 'agent', id: agent.id })} onChangeAgent={changeComposerAgent} configurationLocked={anyDirty}/>:conversation?renderChat({ detail: currentDetail, conversation, loading: !currentDetail && (loading || detailLoading), onRetry: () => { setDetailLoading(true); void refreshDetail(conversation.id) }, pageActive: route.page === 'conversations' && !conversationSearchOpen && !canvasCentered,
+        <div className="conversation-stage"><div ref={setCanvasCenterHost} className="min-h-0 flex-1 flex-col" style={{ display: canvasCentered ? 'flex' : 'none' }} /><div className="min-h-0 flex-1 flex-col" style={{ display: canvasCentered ? 'none' : 'flex' }} inert={canvasCentered || undefined}>{route.coreDraft || route.employeeChatDraft ? <CoreChatStart employeeId={route.employeeChatDraft?.employeeId} topic={route.employeeChatDraft?.role === "topic"} pageActive={route.page === 'conversations' && !conversationSearchOpen && !canvasCentered} api={api} snapshot={snapshot} draft={draft} setDraft={setDraft} busy={busy} materialsLocked={busy} onSend={send} onSettings={openModelSettings} onConfigureAgent={agent => openContact({ kind: 'agent', id: agent.id })} onChangeAgent={changeComposerAgent} configurationLocked={anyDirty}/>:conversation?renderChat({ detail: currentDetail, conversation, loading: !currentDetail && (loading || detailLoading), onRetry: () => { setDetailLoading(true); void refreshDetail(conversation.id) }, pageActive: route.page === 'conversations' && !conversationSearchOpen && !canvasCentered,
           onReading: updateReading, onLocation: (messageId, following, offset) => { const id = conversation.id; viewLocations.current.set(id, { initialized: true, messageId: following ? undefined : messageId, offset, focusRequestId: viewLocations.current.get(id)?.focusRequestId }) },
           onPage: direction => void loadMessagePage(direction), onLatest: isCurrent => showLatestMessages(conversation.id, isCurrent), paging, pageEdges, restoreAnchor: viewLocations.current.get(conversation.id)?.messageId ? { messageId: viewLocations.current.get(conversation.id)!.messageId!, offset: viewLocations.current.get(conversation.id)?.offset } : undefined,
           focusMessage: route.focusMessage, focusApproval: route.focusApproval, scrollPosition: scrollPositions.current.get(conversation.id), onScrollPosition: position => scrollPositions.current.set(conversation.id, position),

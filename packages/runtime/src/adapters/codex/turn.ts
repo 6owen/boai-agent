@@ -97,8 +97,7 @@ export async function listCodexModels(input: Pick<CodexPhaseInput, 'profile' | '
   return (await listCodexModelCatalog(input)).map(model => model.value)
 }
 
-export async function listCodexModelCatalog(input: Pick<CodexPhaseInput, 'profile' | 'cwd' | 'privateHome' | 'signal'>, discovered = false): Promise<NonNullable<NativeAgentInfo['models']>> {
-  if (!discovered && !input.profile.verified) throw new Error('请先测试当前 Codex 连接')
+export async function listCodexModelCatalog(input: Pick<CodexPhaseInput, 'profile' | 'cwd' | 'privateHome' | 'signal'>): Promise<NonNullable<NativeAgentInfo['models']>> {
   const { client } = await CodexClient.start({ ...input, native: true })
   try {
     const models = new Map<string, NonNullable<NativeAgentInfo['models']>[number]>()

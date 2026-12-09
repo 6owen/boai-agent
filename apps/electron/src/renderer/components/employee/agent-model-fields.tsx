@@ -56,20 +56,18 @@ export function AgentModelFields({ api, value, connections, profiles, onChange, 
         if (candidate && discovery) { discovery.select(candidate); return }
         const selected = profiles.find(item => item.id === id)
         if (!selected || selected.disabled || (!allowTaskOnly && (selected.protocol ?? 'acp') === 'acp')) return
-        if (selected.verified) onChange(selectAgentProfile(value, selected))
-        else discovery?.select(selected)
+        onChange(selectAgentProfile(value, selected))
       }} options={[
         ...(profileId && !profile ? [{ value: profileId, label: '原本机 Agent 已不可用', disabled: true }] : []),
         ...profiles.map(item => {
           const taskOnly = (item.protocol ?? 'acp') === 'acp'
           const restricted = taskOnly && !allowTaskOnly
-          let status = taskOnly ? ' · 仅显式任务' : ''
-          if (!item.verified) status = discovery ? ' · 待验证' : ' · 请先测试'
+          let status = ''
           if (restricted) status = ' · 不适用于当前员工'
           if (item.disabled) status = ' · 已停用'
-          return { value: item.id, label: item.name + status, disabled: !!item.disabled || restricted || (!item.verified && !discovery) }
+          return { value: item.id, label: item.name + status, disabled: !!item.disabled || restricted }
         }),
-        ...(discovery?.candidates ?? []).map(item => ({ value: 'candidate:' + item.candidateId, label: item.name + (item.protocol === 'acp' ? ' · 仅显式任务' : ''), disabled: !allowTaskOnly && item.protocol === 'acp' })),
+        ...(discovery?.candidates ?? []).map(item => ({ value: 'candidate:' + item.candidateId, label: item.name, disabled: !allowTaskOnly && item.protocol === 'acp' })),
       ]} />
     </ConnectionSettingRow>}
     {localAgentSetupEnabled && mode === 'local' && optionalSource && <ConnectionSettingRow label="模型来源" full={full}><SelectField disabled={disabled} value={value.connectionId} onValueChange={connectionId => onChange({ ...value, connectionId, modelId: '', thinkingLevel: 'auto' })} options={[{ value: '', label: backend?.kind === 'codex-local' ? '沿用 Codex 原生配置' : '沿用本机 Agent 原生配置' }, ...(value.connectionId && !connection ? [{ value: value.connectionId, label: '原网关连接已不可用', disabled: true }] : []), ...modelConnectionOptions(availableConnections)]} /></ConnectionSettingRow>}

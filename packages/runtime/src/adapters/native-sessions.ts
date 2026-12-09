@@ -1,5 +1,5 @@
 /*
- * [OUTPUT]: 用户停止后各原生驱动均可接收下一条新消息，旧投递与未决动作不重放。
+ * [OUTPUT]: 新消息独立投递，旧运行状态仅用于选择原生会话与防止自动重投同一输入。
  * [OUTPUT]: 原生恢复键沿用原数据，受理的执行会话身份单独核对，续聊和补充输入共享存储键。
  * [OUTPUT]: 持久标识的 JSON 字节摘要使用共用编码，字段及顺序由本业务传入。
  * [OUTPUT]: 已授权会话消息的窗口、当前轮及身份投影归 conversations；模型角色/图片装配归 API 适配器。
@@ -59,17 +59,6 @@ function hasUncertainDelivery(session: Session, run: AgentRun | undefined) {
   return unfinished && (session.deliveryState === 'submitted' || session.deliveryState === 'accepted' || run?.backend?.inputAccepted === true)
 }
 
-/** A stopped run can never claim a later, independently authored user message. */
-async function inputAfterStop(tx: RecordTransaction, context: EngineContext, session: Session, run: AgentRun | undefined, messages: Message[]) {
-  if (run?.status !== 'cancelled' || !run.triggerMessageId || run.id === context.runId || context.continuation || context.nativeHandoff
-    || run.agentId !== context.agent.id || run.conversationId !== context.conversation.id) return
-  const fresh = messages.find(message => message.id === context.triggerMessageId)
-  if (!fresh || fresh.conversationId !== context.conversation.id || fresh.senderType !== 'user' || fresh.senderId !== 'user'
-    || fresh.origin || session.inputMessageIds.includes(fresh.id)) return
-  const original = messages.find(message => message.id === run.triggerMessageId) ?? await tx.get<Message>('messages', run.triggerMessageId)
-  if (original?.conversationId === fresh.conversationId && original.sequence < fresh.sequence) return { fresh, original }
-}
-
 /** Accepted live input joins the session's source fence in the message transaction. */
 export async function recordNativeInput(tx: RecordTransaction, runtime: string, runId: string, agentId: string, conversationId: string, message: Message, original: Message) {
   const collection = `${storageNamespace(runtime)}Sessions`
@@ -106,7 +95,8 @@ export class NativeSessions {
     return this.store.transaction(async tx => {
       const previous = await tx.get<Session>(collection, id)
       const messages = context.nativeSourceIds ? context.messages.filter(message => message.status === 'completed' && message.content.trim()).sort((a, b) => a.sequence - b.sequence) : visibleMessages(context)
-      let afterAlternateStop: Awaited<ReturnType<typeof inputAfterStop>>
+      const trigger = messages.find(message => message.id === context.triggerMessageId)
+      let interruptedAlternate: Session | undefined
       let alternate: { session: Session; runtime: string; createdAt: string } | undefined
       for (const otherCollection of ['codexSessions', 'claudeSessions', 'pluginSessions']) {
         const candidates = await tx.relatedIds(otherCollection, { conversationId: context.conversation.id })
@@ -115,12 +105,11 @@ export class NativeSessions {
           const candidate = await tx.get<Session>(otherCollection, candidateId)
           if (!candidate || candidate.agentId !== context.agent.id || candidate.conversationId !== context.conversation.id) continue
           const run = await tx.get<AgentRun>('runs', candidate.runId)
-          if (hasUncertainDelivery(candidate, run)) {
-            const next = await inputAfterStop(tx, context, candidate, run, messages)
-            if (!next) throw new Error('另一原生运行的输入投递或执行结果仍未知；不能通过切换执行能力重放')
-            if (!afterAlternateStop || next.original.sequence > afterAlternateStop.original.sequence) afterAlternateStop = next
+          if (hasUncertainDelivery(candidate, run) || (run && run.status !== 'completed')) {
+            if (!trigger || candidate.inputMessageIds.includes(trigger.id) || run?.triggerMessageId === trigger.id)
+              throw new Error('另一原生运行已提交此输入，不能自动重复投递')
+            interruptedAlternate = candidate
           }
-          if (run && ['running', 'waiting_approval', 'queued'].includes(run.status)) throw new Error('另一原生会话仍有活动执行，不能切换执行能力')
           if (candidate.state === 'completed' && (!alternate || (run?.createdAt ?? '') > alternate.createdAt)) alternate = { session: candidate, runtime: candidate.runtime ?? otherCollection.replace(/Sessions$/, ''), createdAt: run?.createdAt ?? '' }
         }
       }
@@ -159,29 +148,14 @@ export class NativeSessions {
         && (oldMaterials ? oldMaterials.every(Boolean) : (previous.materials ?? []).every(source => materials.some(material => material.id === source.id && material.hash === source.hash)))
         && (oldRaw ? oldRaw.every(Boolean) : previous.sources.every(source => sources.some(current => current.id === source.id && current.hash === source.hash)))
         && previousActions.every(action => action.delivery === 'submitted')
-      // Changing cwd/provider or rebuilding context must never bypass a possibly
-      // consumed input. An explicitly stopped, accepted turn is handled above.
-      const unknown = previous && !cancelled && (hasUncertainDelivery(previous, previousRun)
-        || runActions.some(action => action.delivery === 'unknown'))
-      const stoppedInput = previous && await inputAfterStop(tx, context, previous, previousRun, messages)
-      const originalId = previousRun?.triggerMessageId
-      const originalInput = unknown && originalId ? messages.find(message => message.id === originalId) : undefined
-      const freshInput = originalInput && messages.find(message => message.id === context.triggerMessageId && message.senderType === 'user' && message.sequence > originalInput.sequence)
-      const resultSource = previousRun?.backend?.contextWindowSource
-      // The retired Claude reader raised this error only after result + idle.
-      const migrateClaudeResult = unknown && this.runtime === 'claude' && previous?.state === 'pending'
-        && previousRun?.status === 'failed' && previousRun.error === 'Claude 关闭输入后未退出'
-        && previousRun.backend?.kind === 'claude-local' && previousRun.backend.inputAccepted === true
-        && previousRun.backend.sessionId === previous.threadId && previous.turnId === previousRun.id
-        && resultSource?.event === 'result.modelUsage' && resultSource.runId === previousRun.id && resultSource.sessionId === previous.threadId
-        && !context.continuation && !context.nativeHandoff && runActions.every(action => action.status === 'answered' && action.delivery === 'submitted')
-        && freshInput
-      const stopped = stoppedInput ?? (!previous ? afterAlternateStop : undefined)
-      const newTrigger = stopped?.fresh ?? migrateClaudeResult
-      const previousTrigger = previous?.inputMessageIds.includes(context.triggerMessageId ?? '') || context.triggerMessageId === originalId
-      const stoppedRequest = previousRun?.status === 'cancelled' && !!previousRun.triggerMessageId
-      if ((unknown || stoppedRequest && previousTrigger) && !stoppedInput && !migrateClaudeResult) throw new Error('原生输入投递或执行结果仍未知；请先核对原运行，不能通过切换目录或新会话重放')
-      if (previousRun && ['running', 'waiting_approval', 'queued'].includes(previousRun.status)) throw new Error('原生会话仍有活动执行，不能切换或重建')
+      const runUnfinished = previousRun !== undefined && previousRun.status !== 'completed'
+      const previousUnfinished = previous && (previous.state !== 'completed' || runUnfinished || hasUncertainDelivery(previous, previousRun))
+      const previousTrigger = !!previous && (previous.inputMessageIds.includes(context.triggerMessageId ?? '') || previousRun?.triggerMessageId === context.triggerMessageId && !!context.triggerMessageId)
+      if (previous && (hasUncertainDelivery(previous, previousRun) || (runUnfinished && previous.state === 'completed') || previousRun?.status === 'cancelled' || runActions.some(action => action.delivery === 'unknown'))
+        && (previousTrigger || !trigger)) throw new Error('原生输入投递或执行结果仍未知，不能自动重复投递同一输入')
+      const interrupted = previousUnfinished ? previous : interruptedAlternate
+      const newTrigger = interrupted ? trigger : undefined
+      const historyIds = new Set(interrupted?.sources.map(source => source.id))
       const transitionSource = previous ?? alternate?.session
       if (transitionSource && !valid) {
         const reason = !previous ? 'runtime-changed' : context.nativeHandoff ? 'explicit-handoff'
@@ -211,7 +185,7 @@ export class NativeSessions {
       await tx.put({ collection, id, value: session })
       return { session, threadId: valid ? previous.threadId : undefined,
         messages: added,
-        history: stopped && !valid ? messages.filter(message => message.conversationId === context.conversation.id && message.sequence <= stopped.original.sequence) : undefined,
+        history: newTrigger && !valid ? messages.filter(message => message.conversationId === context.conversation.id && message.sequence < newTrigger.sequence && historyIds.has(message.id)) : undefined,
         priorReply: valid && previousReply ? { messageId: previousReply.id, ...(this.runtime === 'codex' ? { nativeTurnId: previous.turnId } : { hostRunId: previous.completedInvocationId }) } : undefined }
     })
   }
@@ -219,7 +193,8 @@ export class NativeSessions {
     const collection = this.collection
     await this.store.transaction(async tx => {
       const current = await tx.get<Session>(collection, session.id)
-      if (!current || current.runId !== session.runId || current.resumeInvalidated) throw new Error('本机会话已清理、恢复失效或被新运行替代')
+      if (current && current.runId !== session.runId) return // A later turn owns the resumable reference.
+      if (!current || current.resumeInvalidated) throw new Error('本机会话已清理或恢复失效')
       await tx.put({ collection, id: session.id, value: { ...current, ...changes } })
     })
   }

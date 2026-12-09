@@ -32,7 +32,6 @@ import { nativeActivity, recordValue } from '../native-events'
 import { inspectProgram } from '../../modules/backends/program'
 import { CLAUDE_PROGRAM_LIMIT } from './policy'
 import { claudeProvider } from './provider'
-import { assertClaudeGatewayVersion } from '@boai/shared/domain/claude-provider'
 import { claudeGatewayEnvironment, claudeLoopbackEnvironment } from './gateway-source'
 import { runClaudeProcess } from './process'
 import { createClaudeToolBridge } from './tools'
@@ -65,13 +64,12 @@ export function claudePublicInfo(input: unknown): NativeAgentInfo {
 
 export async function runClaudeConversation(context: EngineContext, input: NativeConversationInput) {
   const profile = context.runtimeProfile, directory = context.runtimeDirectory
-  if (!profile?.verified || !directory) throw new Error('请先测试本机 Claude 连接')
+  if (!profile || !directory) throw new Error('本机 Claude 缺少启动配置或工作目录')
   const program = inspectProgram(profile.executable, CLAUDE_PROGRAM_LIMIT)
   if (program.hash !== profile.executableHash || program.path !== profile.executable) throw new Error('Claude 程序已变化，请重新测试连接')
   const provider = !profile.useExistingLogin ? context.connection && context.apiKey ? claudeProvider(context.connection, context.agent.modelId) : undefined : undefined
   if (!profile.useExistingLogin && !provider) throw new Error('Claude 显式 API 连接缺少凭据')
   const managedGateway = !profile.useExistingLogin && !!context.connection?.gateway
-  if (managedGateway) assertClaudeGatewayVersion(context.connection, profile.verified.version)
   const selectedModel = provider?.model || context.agent.modelId
   const controller = new AbortController(), signal = AbortSignal.any([context.signal, controller.signal])
   if (context.workingDirectory) await workingDirectoryTarget(directory.cwd); else await mkdir(directory.cwd, { recursive: true }); await mkdir(directory.privateHome, { recursive: true, mode: 0o700 })

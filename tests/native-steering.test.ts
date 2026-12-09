@@ -5,13 +5,45 @@
  * [PROTOCOL]: Changes update Header and .folder.md.
  */
 import { afterEach, expect, it } from 'vitest'
-import { readFile } from 'node:fs/promises'
+import { mkdtemp, readFile, rm } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { nativeFixture } from './fixtures/native-product'
-import type { Message } from '../packages/shared/src/domain'
+import type { AgentRun, Message } from '../packages/shared/src/domain'
 import { ProductStore } from '../packages/runtime/src/adapters/storage/product-store'
+import { NativeSteering } from '../packages/runtime/src/modules/conversations/native-steering'
 const disposals: (() => Promise<void>)[] = []
 afterEach(async () => { for (const dispose of disposals.splice(0).reverse()) await dispose() })
+it('keeps the current turn available after an unconfirmed supplement', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'boai-steer-receipt-'))
+  const store = new ProductStore(join(root, 'test.sqlite'))
+  disposals.push(async () => { await store.close(); await rm(root, { recursive: true, force: true }) })
+  await store.init()
+  const host = new NativeSteering(store, () => {})
+  const controller = new AbortController()
+  const target = { runId: 'original', turnId: 'turn' }
+  const run = { id: target.runId, agentId: 'agent', conversationId: 'chat', status: 'running', controller: { canSteer: true, turnId: target.turnId } } as AgentRun
+  const sent: string[] = []
+  host.register(run, controller.signal, {
+    validate: async () => {},
+    prepare: async (_tx, message) => ({ content: message.content, commit() {}, rollback: async () => {} }),
+    send: async id => { sent.push(id); if (id === 'first') throw new Error('lost ACK') },
+  })
+  async function deliver(id: string) {
+    const message: Message = { id, conversationId: 'chat', sequence: sent.length + 1, content: id, mentionIds: [], senderType: 'user', senderId: 'user', senderName: 'User', status: 'completed', createdAt: new Date().toISOString() }
+    const prepared = await store.transaction(async tx => {
+      const pending = await host.prepare(tx, target, message)
+      await tx.put({ collection: 'messages', id, value: message })
+      return pending
+    })
+    await prepared.deliver()
+    return host.deliver(message)
+  }
+  expect((await deliver('first')).nativeSteering?.delivery).toBe('unknown')
+  expect((await deliver('second')).nativeSteering?.delivery).toBe('submitted')
+  expect(sent).toEqual(['first', 'second'])
+})
+
 async function setup() {
   const f = await nativeFixture('codex', disposals)
   const original = await f.send('NATIVE_STEER_WAIT')

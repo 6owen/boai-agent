@@ -10,12 +10,11 @@ import { listCodexModelCatalog } from '../../adapters/codex/turn'
 import { CLAUDE_PROGRAM_LIMIT } from '../../adapters/claude/policy'
 import { inspectProgram } from './program'
 
-export async function localAgentModels(profile: LaunchProfile, cwd: string, signal: AbortSignal, discovery = false, pluginArgs?: string[]) {
+export async function localAgentModels(profile: LaunchProfile, cwd: string, signal: AbortSignal, pluginArgs?: string[]) {
   const file = inspectProgram(profile.executable, profile.protocol === 'claude-cli' ? CLAUDE_PROGRAM_LIMIT : undefined, 'unchanged')
-  if (file.hash !== profile.executableHash || file.path !== profile.executable) throw new Error('程序已变化，请重新核对')
   const privateHome = join(cwd, 'home')
   const provider = localAgentProvider(profile)
-  if (provider === 'codex') return listCodexModelCatalog({ profile, cwd, privateHome, signal }, discovery)
+  if (provider === 'codex') return listCodexModelCatalog({ profile, cwd, privateHome, signal })
   await mkdir(privateHome, { recursive: true, mode: 0o700 })
   const env = employeeEnvironment(profile.useExistingLogin ? process.env : { PATH: process.env.PATH, HOME: privateHome, USERPROFILE: privateHome, TMPDIR: cwd })
   if (profile.useExistingLogin && profile.codexHome) env.CODEX_HOME = profile.codexHome
