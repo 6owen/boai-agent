@@ -8,6 +8,7 @@ import type { ExecutionEvidence } from '@boai/shared/domain/execution'
 import type { DesktopApi } from '@boai/shared/ipc'
 import { buildLiveExecutionProgress, type ExecutionStep } from '@boai/shared/rovai'
 import { ChevronRight } from '@/components/icons'
+import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover'
 import { messageToolLabel, messageToolStatus } from './message-tool-label'
 import { isThinkingStep } from './message-timeline'
 import { ReasoningRow, ToolRow } from './execution-feed'
@@ -38,9 +39,6 @@ export function MessageStepsMeta({ api, run, steps, live, active, thinking, repl
   state?: string; timestamp?: ReactNode; stop?: ReactNode; openTrace(trigger: HTMLButtonElement): void
 }) {
   const [expanded, setExpanded] = useExecutionRetainedState(`message-steps:${run.id}`, false)
-  const [errorExpanded, setErrorExpanded] = useExecutionRetainedState(`message-error:${run.id}`, false)
-  const errorId = useId()
-  const showError = !live && !!run.error
   const listId = useId()
   const tools = steps.filter(event => !isThinkingStep(event))
   const current = [...tools].reverse().find(event => messageToolStatus(event) === 'running')
@@ -69,7 +67,7 @@ export function MessageStepsMeta({ api, run, steps, live, active, thinking, repl
     {live && searches > 1 && <span className={`message-step-searches ${shimmer}`}>搜索 {searches} 次</span>}
     {(steps.length > 0 || !live && state) && duration && <span className="tabular-nums">{duration}</span>}
   </>
-  return <div className="message-steps" data-live={live || undefined} data-error-expanded={showError && errorExpanded || undefined} data-unsuccessful={!live && state ? true : undefined}>
+  return <div className="message-steps" data-live={live || undefined} data-unsuccessful={!live && state ? true : undefined}>
     <div className="message-meta message-meta-bottom" data-slot="message-steps-status">
       {!live && timestamp}
       {steps.length > 0 ? <button type="button" data-slot="message-steps-toggle" className="message-step-toggle"
@@ -78,11 +76,17 @@ export function MessageStepsMeta({ api, run, steps, live, active, thinking, repl
         onClick={event => live ? setExpanded(!expanded) : openTrace(event.currentTarget)}>
         {summary}<ChevronRight aria-hidden="true" className={`message-step-chevron size-3 shrink-0 ${showList ? 'rotate-90' : ''}`} />
       </button> : activityLabel}
-      {showError && <button type="button" className="message-step-toggle shrink-0" aria-expanded={errorExpanded} aria-controls={errorId}
-        onClick={() => setErrorExpanded(!errorExpanded)}>错误详情<ChevronRight aria-hidden="true" className={`size-3 ${errorExpanded ? 'rotate-90' : ''}`} /></button>}
+      {!live && run.error && <Popover>
+        <PopoverTrigger data-slot="message-error-trigger" className="message-step-toggle group shrink-0">
+          错误详情<ChevronRight aria-hidden="true" className="size-3 group-aria-expanded:rotate-90" />
+        </PopoverTrigger>
+        <PopoverContent align="start" aria-label="错误详情"
+          className="w-fit max-w-[min(24rem,var(--available-width))] max-h-[min(18rem,var(--available-height))] overflow-y-auto">
+          <p className="m-0 select-text whitespace-pre-wrap wrap-anywhere">{run.error}</p>
+        </PopoverContent>
+      </Popover>}
       {live && <span className="message-step-stop">{stop}</span>}
     </div>
-    {showError && <pre id={errorId} hidden={!errorExpanded} className="mt-1 whitespace-pre-wrap break-words text-xs text-muted-foreground">{run.error}</pre>}
     {showList && <ol id={listId} data-slot="message-steps-list" aria-label="执行步骤明细" className="message-step-list">
       {steps.map(event => {
         const activeStep = isThinkingStep(event) ? showingThought && event === last : live && messageToolStatus(event) === 'running'

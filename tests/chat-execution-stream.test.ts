@@ -832,28 +832,33 @@ test('keeps a published send_message distinct from later streamed text and drops
   expect(publicBubbles().map(el => el.textContent)).toEqual(['已经发送', '继续说明'])
 })
 
-test.each([false, true])('shows one reply card followed by an expandable error in the status line (partial=%s)', async partial => {
-  const error = '原生输入投递或执行结果仍未知'
+test.each([
+  ['failed', false, '本次回复失败。', '处理失败'],
+  ['failed', true, '已有的部分回复', '处理失败'],
+  ['cancelled', false, '本次回复已停止。', '已停止'],
+] as const)('opens %s error details from the status line in a popover (partial=%s)', async (status, partial, expectedReply, expectedStatus) => {
+  const error = status === 'cancelled' ? '用户停止本次原生执行' : '原生输入投递或执行结果仍未知'
   const current = { ...claude, backend: { ...claude.backend!, kind: 'codex-local' as const } }
   setClaudeView(current)
   if (partial) fixture.evidence = [textEvent('已有的部分回复', 1)]
   await render()
-  setClaudeView({ ...current, status: 'failed', finishedAt: current.createdAt, error })
+  setClaudeView({ ...current, status, finishedAt: current.createdAt, error })
   await render()
-  expect(publicBubbles().map(el => el.textContent)).toEqual([partial ? '已有的部分回复' : '本次回复失败。'])
+  expect(publicBubbles().map(el => el.textContent)).toEqual([expectedReply])
   const meta = host.querySelector('[data-slot="message-steps-status"]')!
   expect(publicBubbles()[0].compareDocumentPosition(meta) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
-  expect(meta.textContent).toContain('处理失败')
-  const toggle = Array.from(meta.querySelectorAll('button')).find(el => el.textContent === '错误详情')!
-  const detail = document.getElementById(toggle.getAttribute('aria-controls')!)!
-  expect(detail.hidden).toBe(true)
+  expect(meta.textContent).toContain(expectedStatus)
+  const toggle = meta.querySelector<HTMLButtonElement>('[data-slot="message-error-trigger"]')!
+  const detail = () => document.querySelector('[data-slot="popover-content"][aria-label="错误详情"]')
+  expect(toggle.textContent).toBe('错误详情')
+  expect(detail()).toBeNull()
   await act(async () => toggle.click())
   expect(toggle.getAttribute('aria-expanded')).toBe('true')
-  expect(detail.hidden).toBe(false)
-  expect(detail.textContent).toBe(error)
-  expect(meta.nextElementSibling).toBe(detail)
-  await act(async () => toggle.click())
-  expect(detail.hidden).toBe(true)
+  expect(detail()?.textContent).toBe(error)
+  expect(host.contains(detail())).toBe(false)
+  expect(host.textContent).not.toContain(error)
+  await pressEscape(detail()!)
+  expect(toggle.getAttribute('aria-expanded')).toBe('false')
 })
 
 test.each(['failed', 'cancelled', 'interrupted'] as const)('retains public commentary and individual tool outcomes for a %s Claude run', async status => {
