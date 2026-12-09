@@ -656,7 +656,7 @@ Then('渠道记录直接续聊并从回答工具条明确发送到渠道', async
   expect(await page.evaluate(({ id, messageId }) => window.boai.request('listChannelMessageDeliveries', { conversationId: id, messageIds: [messageId] }), { id: state.conversation.id, messageId: answer.id })).toHaveLength(0)
   await runtime.reviewNativeCheckpoint('渠道原记录-直接输入与同一历史')
   const answerRow = channelPanel(page).locator(`[data-reading-message-id="${answer.id}"]`)
-  await answerRow.hover()
+  await answerRow.locator('.message-content').hover()
   const forward = answerRow.getByRole('button', { name: '发送到渠道', exact: true })
   await expect(forward).toBeVisible()
   await runtime.reviewNativeCheckpoint('渠道回答-悬停工具条发送入口')

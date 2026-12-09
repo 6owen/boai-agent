@@ -166,7 +166,7 @@ Then('普通问候回复不重复引用且保留原有渐隐和输入样式', as
 Then('手动引用发送和重启后仍保留且普通回复不重复引用', async ({ runtime, collaboration: state }) => {
   const page = runtime.page, greeting = state.detail!.messages.find(message => message.senderType === 'user')!
   await page.locator('.messages').evaluate(element => { element.scrollTop = 0 })
-  await page.locator(`#message-${greeting.id}`).hover()
+  await page.locator(`#message-${greeting.id} .message-content`).hover()
   await page.locator(`#message-${greeting.id}`).getByRole('button', { name: /引用/ }).click()
   await page.getByRole('textbox', { name: '消息内容' }).fill('这是手动引用的问候')
   await page.getByRole('textbox', { name: '消息内容' }).press('Enter')

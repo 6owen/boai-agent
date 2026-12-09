@@ -271,7 +271,7 @@ async function exerciseMessageCopyError(previous: Awaited<ReturnType<typeof load
   }, errorText)
   const errorToast = page.locator('[data-sonner-toast][data-type=error]')
   for (const attempt of [1, 2]) {
-    await message.hover()
+    await message.locator('.message-content').hover()
     const copy = message.getByRole('button', { name: '复制 Arvin 的消息' })
     await copy.focus()
     await expect(copy).toBeFocused()
