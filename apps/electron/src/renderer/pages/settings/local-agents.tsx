@@ -108,6 +108,16 @@ export function LocalAgents({ api, employees, refresh, active, target, children 
     const provider = localAgentProvider(item)
     if (!provider) return
     void run(async () => {
+      if ('id' in item && inbox && api.notifications) {
+        const checked = await api.notifications.checkAgentUpdate(item.id)
+        if (checked) {
+          setReleases(current => ({ ...current, [provider]: checked.latestVersion ?? checked.currentVersion }))
+          if (checked.blocked) toast.info(checked.blocked)
+          else if (checked.latestVersion) inbox.offer(checked)
+          else toast.success(`${item.name} 已是最新版本 · ${checked.currentVersion}`)
+          return
+        }
+      }
       const latest = await api.request('getLocalAgentRelease', { provider })
       setReleases(current => ({ ...current, [provider]: latest }))
       toast.success(`${item.name} 最新版本 · ${latest}`)

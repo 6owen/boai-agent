@@ -1,5 +1,6 @@
 #!/usr/bin/env node
 /*
+ * [OUTPUT]: 响应 Codex ACP 建立会话时请求的技能列表及模型推理选项，升级后的会话沿实际适配器验证。
  * [OUTPUT]: 提供明确最终阶段及分段文本用于核验回复预览。
  * [OUTPUT]: 支持同一启动文件的版本升级及initialize/thread故障注入，用于零模型版本刷新回归。
  * [OUTPUT]: turn/steer确定性夹具保留原turn，记录单次输入并覆盖拒绝/断流。
@@ -32,8 +33,13 @@ createInterface({input:process.stdin}).on('line',async line=>{
  }
  if(method==='initialized')return
  if(method==='account/read')return send({id,result:{requiresOpenaiAuth:false,account:{type:'apiKey'}}})
+ if(method==='skills/list')return send({id,result:{data:(params.cwds??[]).map(cwd=>({cwd,skills:[],errors:[]}))}})
  if(method==='config/read')return send({id,result:{config:{}}})
- if(method==='model/list')return send({id,result:{data:[{model:'fixture'}],nextCursor:null}})
+ if(method==='model/list'){
+  const model={id:'fixture',model:'fixture',displayName:'Fixture',description:'Fixture',isDefault:true,
+   defaultReasoningEffort:'medium',supportedReasoningEfforts:[{reasoningEffort:'medium',description:'Default'}]}
+  return send({id,result:{data:[model],nextCursor:null}})
+ }
  if(method==='thread/start'||method==='thread/resume'){
   if(await readFile(new URL('./native-thread-fault',import.meta.url),'utf8').catch(()=>''))return send({id,error:{code:-32602,message:'fixture native thread schema incompatible'}})
   await appendFile('native-thread-requests.jsonl',JSON.stringify({method,params})+'\n')

@@ -1138,9 +1138,9 @@ export class AppService {
     }
   }
 
-  async checkAgentUpdates() {
+  async checkAgentUpdates(profileId?: string) {
     const requests = new Map<AgentUpdateProvider, Promise<string | undefined>>()
-    const entries = await Promise.all(this.profiles.list().map(async (profile): Promise<AgentUpdate | undefined> => {
+    const entries = await Promise.all((profileId ? [this.profiles.get(profileId)] : this.profiles.list()).map(async (profile): Promise<AgentUpdate | undefined> => {
       const provider = agentUpdateProvider(profile)
       if (!provider) return
       const currentVersion = installedAgentVersion(profile)
@@ -1152,7 +1152,7 @@ export class AppService {
       }
       const latest = await request
       const latestVersion = latest && isNewerAgentVersion(latest, currentVersion) ? latest : undefined
-      return { profileId: profile.id, profileRevision: profile.revision, name: profile.name, currentVersion,
+      return { profileId: profile.id, profileRevision: profile.revision, name: profile.name, provider, currentVersion,
         latestVersion, blocked: latestVersion ? this.agentUpdateBlock(profile.id, provider) : undefined }
     }))
     const unavailable = new Set<AgentUpdateProvider>()
@@ -1181,8 +1181,9 @@ export class AppService {
     let stage: Awaited<ReturnType<typeof stageAgentUpdate>> | undefined
     const probe = join(this.dataPath, 'external-probes', `update-${randomUUID()}`)
     try {
-      stage = await stageAgentUpdate(join(this.dataPath, 'agent-programs'), profile.provider, input.version, controller.signal)
-      this.emit({ type: 'agent-update:verifying', profileId: input.profileId })
+      stage = await stageAgentUpdate(join(this.dataPath, 'agent-programs'), profile.provider, input.version, controller.signal,
+        percent => this.emit({ type: 'agent-update:download', profileId: input.profileId, percent }),
+        () => this.emit({ type: 'agent-update:verifying', profileId: input.profileId }))
       const { value } = profile
       const next: LaunchProfile = { ...value, executable: stage.file.path, executableHash: stage.file.hash,
         runtime: stage.file.runtime, observedProgram: undefined, revision: value.revision + 1 }

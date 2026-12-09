@@ -23,7 +23,7 @@ const saved = z.object({ version: z.literal(1), items: z.array(z.object({
 })).max(limit) })
 
 type UpdatePort = {
-  check(): Promise<{ updates: AgentUpdate[]; unavailableProfileIds: string[] }>
+  check(profileId?: string): Promise<{ updates: AgentUpdate[]; unavailableProfileIds: string[] }>
   install(input: AgentUpdateRequest): Promise<AgentUpdate>
 }
 const updateId = (profileId: string, version: string) => `agent:${profileId}:${version}`
@@ -85,7 +85,13 @@ export class DesktopNotifications {
       ? items.map(item => selected.has(item.id) ? { ...item, read: true } : item) : items)
   }
   observe(event: AppEvent) {
-    if (event.type === 'agent-update:verifying') {
+    if (event.type === 'agent-update:download') {
+      const item = this.state.agentUpdates.find(update => update.profileId === event.profileId && update.phase === 'installing')
+      if (item && Number.isInteger(event.percent) && event.percent > (item.downloadPercent ?? -1) && event.percent <= 100) {
+        item.downloadPercent = event.percent
+        this.publish()
+      }
+    } else if (event.type === 'agent-update:verifying') {
       const item = this.state.agentUpdates.find(update => update.profileId === event.profileId && update.phase === 'installing')
       if (item) { item.phase = 'verifying'; this.publish() }
     } else if (event.type === 'employee-task:result') {
@@ -106,9 +112,16 @@ export class DesktopNotifications {
     }
   }
 
-  check(manual: boolean): Promise<void> {
+  async checkProfile(profileId: string) {
+    // A manual check may arrive while the startup scan is still finishing.
+    while (this.checking) await this.checking.catch(() => {})
+    await this.check(true, profileId)
+    return this.state.agentUpdates.find(item => item.profileId === profileId)
+  }
+
+  check(manual: boolean, profileId?: string): Promise<void> {
     if (this.installing) return manual ? Promise.reject(new Error('Agent 正在更新，请稍后检查')) : Promise.resolve()
-    this.checking ??= this.runCheck().finally(() => {
+    this.checking ??= this.runCheck(profileId).finally(() => {
       this.checking = undefined
       this.state.checking = false
       this.publish()
@@ -130,18 +143,17 @@ export class DesktopNotifications {
     })
   }
 
-  private async runCheck() {
+  private async runCheck(profileId?: string) {
     this.state.checking = true
     this.publish()
-    const { updates, unavailableProfileIds } = await this.updates.check()
+    const { updates, unavailableProfileIds } = await this.updates.check(profileId)
     const unavailable = new Set(unavailableProfileIds)
     const previous = new Map(this.state.agentUpdates.map(item => [item.profileId, item]))
-    this.state.agentUpdates = updates.map(item => {
+    const checked = updates.map(item => {
       const prior = previous.get(item.profileId)
-      if (!prior || prior.profileRevision !== item.profileRevision) return item
-      if (unavailable.has(item.profileId)) return prior
-      return prior.latestVersion === item.latestVersion ? { ...item, phase: prior.phase } : item
+      return prior?.profileRevision === item.profileRevision && unavailable.has(item.profileId) ? prior : item
     })
+    this.state.agentUpdates = profileId ? [...this.state.agentUpdates.filter(item => item.profileId !== profileId), ...checked] : checked
     const active = this.state.agentUpdates.filter(item => item.latestVersion && !item.blocked)
     const activeIds = new Set(active.map(item => updateId(item.profileId, item.latestVersion!)))
     await this.persist(items => {
@@ -163,11 +175,18 @@ export class DesktopNotifications {
     return this.installing
   }
   private async runInstall(input: AgentUpdateRequest, item: AgentUpdate) {
+    delete item.downloadPercent
+    delete item.error
     item.phase = 'installing'
     this.publish()
     let verified: AgentUpdate
     try { verified = await this.updates.install(input) }
-    catch (error) { item.phase = 'failed'; this.publish(); throw error }
+    catch (error) {
+      item.phase = 'failed'
+      item.error = error instanceof Error ? error.message : '更新未完成'
+      this.publish()
+      throw error
+    }
     this.state.agentUpdates = this.state.agentUpdates.map(update => update === item ? verified : update)
     this.publish()
     await this.persist(items => this.append(items.filter(value => value.id !== updateId(item.profileId, input.version)), {

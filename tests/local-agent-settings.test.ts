@@ -12,6 +12,8 @@ import type { DesktopApi } from '@boai/shared/ipc'
 import { availableAgentCandidates } from '../apps/electron/src/renderer/pages/settings/local-agent-catalog'
 import type { DetectedLocalAgent } from '@boai/shared/domain/local-configs'
 import { LocalAgents } from '../apps/electron/src/renderer/pages/settings/local-agents'
+import { DesktopNotificationProvider } from '../apps/electron/src/renderer/components/app-shell/notification-center'
+import { notify } from '@boai/ui/sonner'
 import { ConnectionSettings } from '../apps/electron/src/renderer/pages/settings/connections'
 import { configurationSettingsShortcuts } from '../apps/electron/src/renderer/pages/settings/settings-navigation'
 
@@ -276,4 +278,24 @@ it('shows the configured default Pi once after an upgrade and keeps distinct plu
     { ...managed, runtimePlugin: { ...plugin, pluginId: 'another.plugin' } },
     { ...managed, runtimePlugin: { ...plugin, packageHash: 'other-package' } },
   ]) expect(availableAgentCandidates([distinct], [pi])).toEqual([pi])
+})
+
+it('offers the exact saved profile update from the provider menu', async () => {
+  const offer = { profileId: profile.id, profileRevision: 1, name: profile.name, currentVersion: '2.0.0', latestVersion: '2.1.0' }
+  const notifications = {
+    snapshot: async () => ({ items: [], pendingIds: [], agentUpdates: [], revision: 1, checking: false }),
+    read: vi.fn(), installAgentUpdate: vi.fn(), checkAgentUpdate: vi.fn().mockResolvedValue(offer),
+  }
+  const desktop = { ...api, notifications, subscribe: () => () => {} }
+  const toast = vi.spyOn(notify, 'message')
+  try {
+    await act(async () => root.render(createElement(DesktopNotificationProvider, { api: desktop, onOpen: vi.fn(),
+      children: createElement(LocalAgents, { api: desktop, active: true, employees, refresh }) })))
+    await click('管理 我的 Claude')
+    const item = [...document.querySelectorAll<HTMLElement>('[role=menuitem]')].find(element => element.textContent === '检查更新')!
+    await act(async () => item.click())
+    expect(notifications.checkAgentUpdate).toHaveBeenCalledWith(profile.id)
+    expect(toast).toHaveBeenCalledWith('我的 Claude 有可用更新', expect.objectContaining({ id: 'agent:a:2.1.0' }))
+    expect(notifications.installAgentUpdate).not.toHaveBeenCalled()
+  } finally { toast.mockRestore(); notify.dismiss('agent:a:2.1.0') }
 })
