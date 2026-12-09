@@ -1,4 +1,5 @@
 /*
+ * [OUTPUT]: 单聊回执独立于正文的悬停区域，侧边操作栏为回执留出空间。
  * [OUTPUT]: 执行过程入口传回当前按钮，供单轮轨迹关闭后还原焦点。
  * [OUTPUT]: 分段公开回复可各自使用消息气泡，整条回复共用持久消息操作和表情。
  * [OUTPUT]: 回复预览复用正文卡布局，发布后开放消息工具条。
@@ -31,6 +32,7 @@ import { getDesktopClient } from '@/services/request/desktop-client'
 
 const REACTION_USAGE_KEY = 'boai.message-reaction-usage'
 const TOOLBAR_GAP = 8
+const RECEIPT_GAP = 4
 const LONG_MESSAGE_WIDTH = 480
 const LONG_MESSAGE_RATIO = 0.7
 function reactionUsage(): Record<string, number> {
@@ -75,16 +77,22 @@ function MessageCardPart({ message, separateBubbles, provisional, profile = defa
   const [placement, setPlacement] = useState<'beside' | 'corner'>('corner')
   const [open, setOpen] = useState(false), [usage, setUsage] = useState<Record<string, number>>({}), [copied, setCopied] = useState(false)
   const { busy, run } = useMutation()
+  const hasReceipt = Boolean(receipt)
   useLayoutEffect(() => {
+    const receiptIcon = space.current?.querySelector<HTMLElement>(':scope > .message-receipt')
     const measure = () => {
       const available = space.current?.clientWidth ?? 0, width = content.current?.offsetWidth ?? 0, tools = toolbar.current?.offsetWidth ?? 0
+      if (toolbar.current && content.current) {
+        const top = receiptIcon ? Math.min(0, receiptIcon.offsetTop - content.current.offsetTop - RECEIPT_GAP - toolbar.current.offsetHeight) : 0
+        toolbar.current.style.setProperty('--message-toolbar-side-top', `${top}px`)
+      }
       if (available) setPlacement(width > Math.min(LONG_MESSAGE_WIDTH, available * LONG_MESSAGE_RATIO) || width + tools + TOOLBAR_GAP > available ? 'corner' : 'beside')
     }
     const observer = new ResizeObserver(measure)
-    for (const element of [space.current, content.current, toolbar.current]) if (element) observer.observe(element)
+    for (const element of [space.current, content.current, toolbar.current, receiptIcon]) if (element) observer.observe(element)
     measure()
     return () => observer.disconnect()
-  }, [])
+  }, [hasReceipt, provisional])
   const reactions = message.reactions ?? []
   const groups = reactionEmojis.flatMap(([emoji, label]) => {
     const people = reactions.filter(item => item.emoji === emoji)
@@ -125,7 +133,6 @@ function MessageCardPart({ message, separateBubbles, provisional, profile = defa
       </div>}
       {attachments}
       {attachments && reactionsBar}
-      {receipt}
       {!provisional && <div className="message-tools soft-card" ref={toolbar} role="toolbar" aria-label={`${sender} 的消息操作`}>
         <Popover open={open} onOpenChange={value => { setOpen(value); if (value) setUsage(reactionUsage()) }}>
           <PopoverTrigger render={<Button ref={reactionTrigger} variant="ghost" size="icon-sm" className="reaction-action" aria-label={`回应 ${sender} 的消息`} title="表情回应" disabled={message.status === 'streaming'} />}><ThumbsUp /></PopoverTrigger>
@@ -143,5 +150,6 @@ function MessageCardPart({ message, separateBubbles, provisional, profile = defa
         {message.senderType === 'agent' && <Button variant="ghost" size="icon-sm" className="trace-action" aria-label={`查看 ${sender} 的执行过程`} title="查看执行过程" onClick={event => onTrace(event.currentTarget)}><Workflow /></Button>}
       </div>}
     </div>
+    {receipt}
   </div>
 }

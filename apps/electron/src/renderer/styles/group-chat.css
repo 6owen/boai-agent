@@ -1,4 +1,5 @@
 /*
+ * [OUTPUT]: 阅读回执独立响应悬停和键盘焦点，短消息的操作栏避开回执图标。
  * [OUTPUT]: 消息操作按正文或附件的实际宽度触发，鼠标可跨过气泡与工具栏的间距。
  * [OUTPUT]: 选区工具条输入时仍可辨认引用的正文；选文包装层内的末块不额外占用段间距。
  * [OUTPUT]: 执行步骤摘要紧凑排列，悬停或键盘聚焦时在摘要旁显示停止按钮；展开明细限高滚动。
@@ -55,7 +56,7 @@
 .chat-panel:not(.group-chat) .message-row.user .message-meta-direct { left:auto;right:0 }
 .chat-panel:not(.group-chat) .message-row.message-continuation .message-meta-direct { position:absolute;top:-20px }
 .chat-panel:not(.group-chat) .message-continuation .message-meta-direct time { display:block }
-.message-receipt { position:absolute;right:calc(100% + 8px);bottom:4px;display:inline-flex;align-items:center;color:var(--muted-foreground) }
+.message-receipt { flex:none;margin-bottom:4px;display:inline-flex;align-items:center;color:var(--muted-foreground) }
 .message-receipt.is-received { color:var(--success) }
 .chat-question-action { margin-top:8px }
 .chat-panel .chat-execution-card { display:flex;align-items:center;gap:12px;width:fit-content;max-width:100%;margin-top:12px;padding:12px 16px;text-align:left }
@@ -84,7 +85,7 @@
 .agent-info-facts dd { margin:0;overflow-wrap:anywhere }
 .chat-panel .message-meta time { font-size:var(--text-ui-caption);opacity:0;pointer-events:none }
 .chat-panel .message-meta :is(.trace-action,.reply-action) { height:22px;width:22px;opacity:0 }
-.chat-panel .message-row:has(.message-content:hover,.message-bubble:hover,.message-meta .reply-action:hover,:focus-visible) .message-meta :is(time,.trace-action,.reply-action) { opacity:1 }
+.chat-panel .message-row:has(.message-content:hover,.message-bubble:hover,.message-meta .reply-action:hover,:focus-visible:not(.message-receipt)) .message-meta :is(time,.trace-action,.reply-action) { opacity:1 }
 .chat-panel .message-row .message-bubble { width:auto;padding:0;border:0;border-radius:0;background:transparent;box-shadow:none;font-size:var(--text-content-body);line-height:1.7 }
 .chat-panel .message-row.system .message-bubble { width:fit-content;max-width:100%;font-size:var(--text-ui-body);color:var(--muted-foreground) }
 .chat-panel .message-bubble :is(p,ul,ol) { margin-top:0;margin-bottom:10px }
@@ -147,7 +148,7 @@
 .chat-panel .message-parts { display:grid;gap:8px;min-width:0;grid-template-columns:minmax(0,1fr) }
 .chat-panel .message-content-space { min-width:0;width:100% }
 .chat-panel .message-content { --message-toolbar-gap:8px;position:relative;width:fit-content;max-width:80%;text-align:left }
-.chat-panel .message-row.user .message-content { margin-left:auto }
+.chat-panel .message-row.user .message-content-space { position:relative;display:flex;flex-direction:row-reverse;align-items:flex-end;gap:8px }
 @container chat (max-width:480px) {
   .chat-panel .message-content { max-width:90% }
 }
@@ -161,6 +162,7 @@
 .chat-panel .message-tools { position:absolute;z-index:2;display:flex;align-items:center;gap:2px;padding:3px;top:0;left:calc(100% + var(--message-toolbar-gap));width:max-content;opacity:0;pointer-events:none }
 .chat-panel .message-tools .soft-button { flex:none }
 .chat-panel .message-row.user .message-tools { left:auto;right:calc(100% + var(--message-toolbar-gap)) }
+.chat-panel .message-row.user .message-content[data-toolbar-placement=beside] > .message-tools { top:var(--message-toolbar-side-top,0) }
 .chat-panel .message-content[data-toolbar-placement=corner]>.message-tools { left:auto;right:0;transform:translateY(calc(-100% + 4px)) }
 .chat-panel .message-row.user .message-content[data-toolbar-placement=corner]>.message-tools { left:0;right:auto }
 .chat-panel .message-content:hover > .message-tools,
@@ -169,7 +171,7 @@
 .chat-panel .message-content[data-toolbar-placement=beside] > .message-tools::before {
   content:"";position:absolute;inset:0 100% 0 auto;width:calc(var(--message-toolbar-gap) + 1px)
 }
-.chat-panel .message-row.user .message-content[data-toolbar-placement=beside] > .message-tools::before { left:100%;right:auto }
+.chat-panel .message-row.user .message-content[data-toolbar-placement=beside] > .message-tools::before { left:100%;right:auto;bottom:var(--message-toolbar-side-top,0) }
 /* Grouped replies keep one toolbar for the published message. */
 .chat-panel .message-content:has([data-published-reply]) { anchor-scope:--published-reply }
 .chat-panel [data-published-reply] { anchor-name:--published-reply }

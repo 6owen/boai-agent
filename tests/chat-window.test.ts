@@ -156,6 +156,7 @@ it('gives text and files separate toolbar anchors on a single message and opens 
   expect(fileRow.querySelectorAll('[role=toolbar]')).toHaveLength(1)
   expect(row.querySelectorAll('.message-reactions')).toHaveLength(1)
   expect(row.querySelectorAll('.message-receipt')).toHaveLength(1)
+  expect(fileRow.querySelector(':scope > .message-receipt')).not.toBeNull()
   const card = row.querySelector<HTMLButtonElement>('[aria-label="预览材料 笔记.md"]')!
   expect(card.querySelector('[data-slot="attachment-media"] .i-devicon-markdown')).not.toBeNull()
   expect(card.querySelector('[data-slot="attachment-title"]')?.textContent).toBe('笔记.md')
