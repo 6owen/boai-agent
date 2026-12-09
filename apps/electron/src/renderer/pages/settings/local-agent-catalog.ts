@@ -30,7 +30,7 @@ export function availableAgentCandidates(profiles: LaunchProfile[], candidates: 
       if (native) return profile.protocol === native
       const provider = localAgentProvider(candidate)
       return candidate.protocol === 'runtime-plugin' && !!provider && localAgentProvider(profile) === provider
-        && profile.runtimePlugin?.packageHash === candidate.runtimePlugin?.packageHash
+        && profile.runtimePlugin?.pluginId === candidate.runtimePlugin?.pluginId && profile.runtimePlugin?.providerId === candidate.runtimePlugin?.providerId
     })
   })
 }

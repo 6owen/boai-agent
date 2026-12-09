@@ -42,7 +42,7 @@ export function useEmployeeLocalAgents({ api, active, local, run, onVerified }: 
     return () => { current = false }
   }, [active, api, local])
 
-  const candidates = profiles ? availableAgentCandidates(profiles, detected).filter(item => item.availability === 'available' && !item.disabled) : []
+  const candidates = profiles ? availableAgentCandidates(profiles, detected).filter(item => item.availability === 'available') : []
   function select(item: DetectedLocalAgent | LaunchProfile) {
     void run(async () => {
       setPendingId('candidateId' in item ? 'candidate:' + item.candidateId : item.id)
@@ -57,7 +57,7 @@ export function useEmployeeLocalAgents({ api, active, local, run, onVerified }: 
           saved = await api.request('testLaunchProfile', { id: item.id })
         }
         setProfiles(previous => [...(previous ?? []).filter(profile => profile.id !== saved.id), saved])
-        if (!saved.verified || saved.disabled) throw new Error('该配置尚不可用，请重新核对。')
+        if (!saved.verified) throw new Error('该配置尚不可用，请重新核对。')
         onVerified(saved)
       } finally { setPendingId(undefined) }
     })

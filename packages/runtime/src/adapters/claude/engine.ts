@@ -6,7 +6,6 @@
  * [POS]: Claude 员工引擎持有话题的活原生会话，员工变更、话题关闭或宿主退出时释放。
  * [PROTOCOL]: 一旦本文件变化，必须同步更新Header，并上浮检查所属目录.folder.md。
  */
-import { claudeNativeSourceIdentity } from './native-source'
 import type { EngineContext } from '../../contracts'
 import type { ProductStore } from '../storage/product-store'
 import { NativeConversationEngine, type NativeConversationInput } from '../native-conversation'
@@ -19,10 +18,8 @@ export class ClaudeEmployeeEngine extends NativeConversationEngine {
   closeEmployee(id: string, conversationId?: string) { return this.topics.closeEmployee(id, conversationId) }
   closeConversation(id: string) { return this.topics.closeConversation(id) }
   constructor(store: ProductStore) { super(store, 'claude') }
-  protected async sourceFingerprint(context: EngineContext) {
-    // Reject an unverifiable capability before creating a pending session record.
+  protected checkCapabilities(context: EngineContext) {
     if (context.assertNativeCapabilities) throw new Error('Claude 员工驱动尚未提供技能包和 MCP 的同进程归属清单，无法核验已绑定的原生能力包')
-    if (!context.connection && context.runtimeProfile && context.runtimeDirectory) return claudeNativeSourceIdentity(context)
   }
   protected conversation(context: EngineContext, input: NativeConversationInput) { return runEmployeeAcp(context, input, this.topics, 'claude') }
 }

@@ -258,7 +258,7 @@
  * [PROTOCOL]: 一旦本文件变化，必须同步更新 Header，并上浮检查所属目录 .folder.md。
  */
 import { localCalendarDate } from '@boai/shared/domain/calendar'
-import { WorkUnavailableError, workBudgetDeadline, workLimitReached, workEvidenceError } from '@boai/shared/domain/work'
+import { WorkUnavailableError, workEvidenceError } from '@boai/shared/domain/work'
 import { jsonSha256 } from './json-digest'
 import { asEmployeeTopic, isScheduledEmployeeTopic, migrateScheduledEmployeeTopics } from './modules/automations/employee-topics'
 import { EmployeeTaskService } from './modules/automations/employee-task-service'
@@ -363,7 +363,7 @@ import { sessionOperation, sessionFingerprint, publicSessionReceipt, prepareSess
 import { deleteHistoryRecord, recoverHistoryDeletions } from './modules/automations/history-deletion'
 import { automationCommands, automationListSchema } from './modules/automations/automation-commands'
 import { aggregateAutomation, belongsToOccurrence } from './modules/automations/automation-results'
-import type { AutomationInput, AutomationDefinition, AutomationOrigin, AutomationOccurrence, AutomationBudgetRenewalInput } from '@boai/shared/domain/automations'
+import type { AutomationInput, AutomationDefinition, AutomationOrigin, AutomationOccurrence } from '@boai/shared/domain/automations'
 import { resolveClaudeRuntime, resolveCodexRuntime, resolveEmployeeRuntime } from './modules/backends/runtime-config'
 import { localAgentSettingsKey } from '@boai/shared/domain/local-configs'
 import { LocalAgentSettings, agentSettingsKey, agentPreferenceChange } from './modules/backends/local-agent-preferences'
@@ -616,7 +616,7 @@ export class AppService {
       target: async (tx, agent, conversation) => {
         const backend = agent.executionBackend
         if (!isNativeBackend(backend)) throw new Error('首版交接投递仅支持已验证的原生执行能力；API历史仍保留')
-        const profile = this.profiles.active(backend.profileId)
+        const profile = this.profiles.get(backend.profileId)
         const runtime = backend.kind === 'codex-local' ? await resolveCodexRuntime(agent, profile, this.connections.get(agent.connectionId))
           : backend.kind === 'claude-local' ? resolveClaudeRuntime(agent, profile, this.connections.get(agent.connectionId))
             : resolvePluginRuntime(agent, profile, this.connections.get(agent.connectionId))
@@ -686,7 +686,6 @@ export class AppService {
   private readonly works: WorkRepository
   private readonly browser: BrowserRepository
   private browserSessions = new Map<string,{ session:BrowserSession; validate:()=>Promise<void> }>()
-  private workTimers = new Map<string, ReturnType<typeof setTimeout>>()
   private mutations: Promise<unknown> = Promise.resolve()
   private closing = false
   private closeTask?: Promise<void>
@@ -1091,7 +1090,7 @@ export class AppService {
       conversation: (source, agentIds, owner) => this.channelConversation(source, agentIds, owner),
       groupName: (conversationId, source, name) => this.channelGroupName(conversationId, source, name),
       prepare: (conversationId, eventKey, attachments) => this.prepareChannelMaterials(conversationId, eventKey, attachments),
-      accept: (conversationId, event, source, requestId, agentIds, materials) => this.sendMessage({ conversationId, content: event.text, requestId, mentionIds: agentIds, materialSelections: materials.length ? materials : undefined }, undefined, undefined, false, undefined, undefined, undefined, source, event.userName),
+      accept: (conversationId, event, source, requestId, agentIds, materials) => this.sendMessage({ conversationId, content: event.text, requestId, mentionIds: agentIds, materialSelections: materials.length ? materials : undefined }, undefined, undefined, false, undefined, undefined, source, event.userName),
       files: message => this.channelFiles(message), changed: () => this.changed(),
       authorizationChanged: bindingId => this.channelAuthorizationChanged(bindingId),
     })
@@ -1716,7 +1715,7 @@ export class AppService {
     if (method === 'restartLocalAgent') {
       const { id: profileId, expectedRevision } = z.object({ id, expectedRevision: z.number().int().positive() }).strict().parse(input)
       const profile = await this.serialize(async () => {
-        const selected = this.profiles.active(profileId)
+        const selected = this.profiles.get(profileId)
         if (selected.revision !== expectedRevision) fail('配置已变化，请返回后重新打开')
         this.assertAgentUpdateIdle(profileId)
         for (const agent of this.agentUpdateEmployees(profileId)) await Promise.all([
@@ -1745,7 +1744,7 @@ export class AppService {
     }
     if (method === 'listLaunchProfileModels' || method === 'getLaunchProfileModelCatalog') {
       const { id: profileId, includeHidden } = z.object({ id, includeHidden: z.boolean().optional() }).strict().parse(input)
-      const profile = await this.serialize(async () => this.profiles.active(profileId))
+      const profile = await this.serialize(async () => this.profiles.get(profileId))
       const models = await this.readAgentModels(profile)
       return this.serialize(async () => {
         const current = this.profiles.get(profile.id)
@@ -1759,7 +1758,7 @@ export class AppService {
       const controller=new AbortController(),directory=join(this.dataPath,'external-probes',`draft-${randomUUID()}`)
       this.externalTests.add(controller)
       try {
-        const profile=await this.serialize(async()=>{const prepared=await this.profiles.prepare(profileSchema.parse(input));if(prepared.disabled)fail('本机 Agent 已停用，请在服务商中启用');this.profiles.forgetDraftVerification(prepared);if(prepared.id)this.externalProfileTests.set(controller,prepared.id);return prepared})
+        const profile=await this.serialize(async()=>{const prepared=await this.profiles.prepare(profileSchema.parse(input));this.profiles.forgetDraftVerification(prepared);if(prepared.id)this.externalProfileTests.set(controller,prepared.id);return prepared})
         const result=profile.protocol==='runtime-plugin'
           ? await runPlugin(this.runtimePlugins,profile,{cwd:directory,privateHome:join(directory,'home')},controller.signal)
           : profile.protocol==='codex-app-server'
@@ -1776,7 +1775,7 @@ export class AppService {
       const controller=new AbortController();this.externalTests.add(controller)
       let tested:{id:string;revision:number}|undefined
       try {
-        const profile=await this.serialize(async()=>{const value=this.profiles.active(lookupSchema.parse(input).id);this.externalProfileTests.set(controller,value.id);return value})
+        const profile=await this.serialize(async()=>{const value=this.profiles.get(lookupSchema.parse(input).id);this.externalProfileTests.set(controller,value.id);return value})
         tested=profile
         const probeDirectory=join(this.dataPath,'external-probes',profile.id)
         const result=profile.protocol==='runtime-plugin'
@@ -1844,17 +1843,6 @@ export class AppService {
         case 'getRuntimeVersions': z.undefined().parse(input); return runtimeVersions(this.profiles, this.runtimePlugins, this.employees.values())
         case 'setRuntimePluginEnabled': { const value=z.object({id,enabled:z.boolean(),expectedRevision:z.number().int().nonnegative()}).strict().parse(input);return this.runtimePlugins.setEnabled(value.id,value.enabled,value.expectedRevision) }
         case 'uninstallRuntimePlugin': { const value=z.object({id,expectedRevision:z.number().int().nonnegative()}).strict().parse(input);return this.runtimePlugins.uninstall(value.id,value.expectedRevision) }
-        case 'getDisabledLocalAgentCandidates': z.undefined().parse(input); return this.localSettings.disabledCandidates()
-        case 'setLocalAgentEnabled': {
-          const target = z.union([
-            z.object({ profileId: id, expectedRevision: z.number().int().positive(), enabled: z.boolean() }).strict(),
-            z.object({ candidateId: z.string().regex(/^[a-f0-9]{64}$/), enabled: z.boolean() }).strict(),
-          ]).parse(input)
-          if ('profileId' in target) await this.profiles.setEnabled(target.profileId, target.expectedRevision, target.enabled)
-          else await this.localSettings.setCandidateEnabled(target.candidateId, target.enabled)
-          this.changed()
-          return
-        }
         case 'listLaunchProfiles': z.undefined().parse(input); return this.profiles.list()
         case 'getLaunchProfileStatus': return this.profiles.status(lookupSchema.parse(input).id)
         case 'deleteLaunchProfile': return this.deleteLaunchProfile(lookupSchema.parse(input).id)
@@ -1871,7 +1859,7 @@ export class AppService {
           this.dataSources.validateBindings(value.sourceIds ?? previous?.sourceIds ?? [], backend.kind)
           value.webSearch = this.webSearch.normalizePreference(value.webSearch, previous)
           if (backend.kind !== 'mastra-model') {
-            const profile = this.profiles.active(backend.profileId)
+            const profile = this.profiles.get(backend.profileId)
             if (backendProtocol(backend.kind) !== (profile.protocol ?? 'acp')) fail('员工运行方式与本机连接协议不一致')
             if (backend.kind === 'codex-local') await resolveCodexRuntime({ ...value, executionBackend: backend }, profile, this.connections.get(value.connectionId))
             if (backend.kind === 'runtime-plugin') { resolvePluginRuntime({ ...value, executionBackend: backend }, profile, this.connections.get(value.connectionId)); this.runtimePlugins.resolve(profile.runtimePlugin!) }
@@ -2123,7 +2111,7 @@ export class AppService {
           this.changed(value.conversationId)
           return clone(updated)
         }
-        case 'replyAutomation': return this.replyAutomation(z.object({ occurrenceId: id, content: text(100000), requestId: id, question: z.object({ expectedVersion: z.number().int().positive(), questionMessageId: id }).strict().optional(), renewBudget: z.object({ expectedVersion: z.number().int().positive(), allowance: z.literal('standard-v1') }).strict().optional() }).strict().parse(input))
+        case 'replyAutomation': return this.replyAutomation(z.object({ occurrenceId: id, content: text(100000), requestId: id, question: z.object({ expectedVersion: z.number().int().positive(), questionMessageId: id }).strict().optional() }).strict().parse(input))
         case 'cancelRun': { const { conversationId, workId } = z.object({ conversationId: id, workId: id.optional() }).strict().parse(input); this.getConversation(conversationId); return workId ? this.cancelWork(conversationId, workId) : this.cancelConversation(conversationId) }
         case 'getDirectoryApprovalReceipt': { const value = z.object({ id }).strict().parse(input); return await this.store.get<DirectoryApprovalReceipt>('directoryApprovalReceipts', value.id) ?? null }
         case 'approve': { const value = z.object({ id, approved: z.boolean(), always: z.boolean().optional(), allowSameKind: z.boolean().optional() }).strict().parse(input); return this.resolveApproval(value.id, value.approved, value.always, value.allowSameKind) }
@@ -2455,7 +2443,7 @@ export class AppService {
         const agent = await this.employees.reconcile(run.agentId), conversation = this.getConversation(run.conversationId)
         const profile = await this.agentProfiles.get(agent.id)
         if (!agent.active || profile.revision !== run.profileRevision || !conversation.agentIds.includes(agent.id) || conversation.channel || conversation.list?.hidden || this.clearingConversations.has(conversation.id)) fail('员工行为来源已失效')
-        const backend = agent.executionBackend, runtimeProfile = isNativeBackend(backend) ? this.profiles.active(backend.profileId) : undefined
+        const backend = agent.executionBackend, runtimeProfile = isNativeBackend(backend) ? this.profiles.get(backend.profileId) : undefined
         const connection = runtimeProfile && (!agent.connectionId && backend?.kind !== 'claude-local' || runtimeProfile.useExistingLogin) ? undefined : this.getConnection(agent.connectionId || (isCoreAgent(agent) ? [...this.connections.values()].find(item => item.defaultModel)?.id ?? '' : ''))
         if (backend?.kind === 'codex-local') await resolveCodexRuntime(agent, runtimeProfile, connection)
         if (backend?.kind === 'claude-local') resolveClaudeRuntime(agent, runtimeProfile, connection)
@@ -3012,9 +3000,6 @@ export class AppService {
     this.clearingConversations.add(id)
     this.emit({ type: 'conversation:clearing', conversationId: id })
     this.changed(id)
-    const timer = this.workTimers.get(id)
-    if (timer) clearTimeout(timer)
-    this.workTimers.delete(id)
     for (const agent of this.employees.values()) await this.memory.invalidateConversation(agent.id, id)
     await this.memoryChanged([...this.employees.values()].map(agent => agent.id))
     await this.contextHandoffs.repository.forget({ conversationId: id })
@@ -3258,7 +3243,7 @@ export class AppService {
     const operation = await this.boboCollaboration.auditOperation(input)
     const controller = new AbortController()
     const release = await this.taskAdmission.acquire(false, controller.signal, `${operation.sourceConversationId}:${CORE_AGENT_ID}`)
-    let run: AgentRun | undefined, turn: DiscussionTurn | undefined, deadline: ReturnType<typeof setTimeout> | undefined
+    let run: AgentRun | undefined, turn: DiscussionTurn | undefined
     try {
       const accepted = await this.serialize(async () => {
         if (this.closing || this.backingUp) fail('服务正在退出或备份')
@@ -3277,8 +3262,6 @@ export class AppService {
         return { run: recoveryRun, turn: recoveryTurn, work }
       })
       run = accepted.run; turn = accepted.turn
-      const budget = (await this.works.view(run.conversationId)).workBudgets.find(value => value.id === accepted.work.budgetId) ?? fail('原组织预算已不存在')
-      if (accepted.work.budgetPolicy !== 'native' && workBudgetDeadline(budget) !== undefined) { deadline = setTimeout(() => controller.abort(new Error('达到原组织工作的时间上限')), Math.max(0, workBudgetDeadline(budget)! - Date.now())); deadline.unref() }
       const authority: BoboOrganizationAuthority = { workId: accepted.work.id, runId: run.id, workVersion: accepted.work.version, sourceConversationId: operation.sourceConversationId, sourceMessageId: operation.sourceMessageId, agentConfigVersion: this.getAgent(CORE_AGENT_ID).configVersion - (this.getAgent(CORE_AGENT_ID).projectDefaultChanges ?? 0) }
       const result = await this.boboCollaboration.resume(input, authority, controller.signal)
       if (result.status !== 'committed') fail(result.error || '原组织仍未完成，请核对原结果')
@@ -3295,7 +3278,7 @@ export class AppService {
       if (run && !terminal.has(run.status)) await this.finishRun(run, controller.signal.aborted ? (this.closing ? 'interrupted' : 'cancelled') : 'failed', this.errorMessage(error))
       if (turn) { turn.status = controller.signal.aborted ? 'cancelled' : 'failed'; turn.finishedAt = now(); turn.reason = this.errorMessage(error); await this.store.write([record('turns', turn)]); Object.assign(this.scheduler.turns.get(turn.id)!, turn) }
       throw error
-    } finally { clearTimeout(deadline); if (run) this.runControllers.delete(run.id); release(); this.changed(operation.sourceConversationId) }
+    } finally { if (run) this.runControllers.delete(run.id); release(); this.changed(operation.sourceConversationId) }
   }
 
   private async startBoboCollaboration(operationId: string, expectedVersion?: number, explicitResume = false) {
@@ -3765,12 +3748,12 @@ export class AppService {
       await this.materials.validateRefsInTransaction(tx, source.message.materialSources ?? [], source.agentId, source.conversation.id)
       return source
     })
-    return this.sendMessage({ conversationId: source.conversation.id, content: input.content, requestId: input.requestId, mentionIds: [source.agentId], replyToMessageId: source.message.id }, undefined, undefined, false, undefined, source)
+    return this.sendMessage({ conversationId: source.conversation.id, content: input.content, requestId: input.requestId, mentionIds: [source.agentId], replyToMessageId: source.message.id }, undefined, undefined, false, source)
   }
-  private async sendMessage(input: z.infer<typeof sendSchema>, origin?: AutomationOrigin, commit?: (message: Message, records: StoredRecord[]) => Promise<void>, humanReply = false, renewBudget?: AutomationBudgetRenewalInput, questionReply?: QuestionSource, automationQuestionReply?: InboxReplyRelation, channelSource?: ChannelMessageSource, channelUserName?: string) {
+  private async sendMessage(input: z.infer<typeof sendSchema>, origin?: AutomationOrigin, commit?: (message: Message, records: StoredRecord[]) => Promise<void>, humanReply = false, questionReply?: QuestionSource, automationQuestionReply?: InboxReplyRelation, channelSource?: ChannelMessageSource, channelUserName?: string) {
     if (this.clearingConversations.has(input.conversationId)) fail('此会话清理尚未完成，不能受理或读取原消息')
     const relation = automationQuestionReply ?? (questionReply ? { questionId: questionReply.question.id, questionRevision: questionReply.question.revision, questionMessageId: questionReply.message.id, ...(questionReply.work ? { workId: questionReply.work.id } : {}) } : undefined)
-    const fingerprint = JSON.stringify({ kind: 'message', ...submissionIdentity(input), ...(channelSource ? { channelSource } : {}), ...(origin?{origin}:{}), ...(humanReply ? { humanReply } : {}), ...(renewBudget ? { renewBudget } : {}), ...(relation ? { inboxReply: relation } : {}) })
+    const fingerprint = JSON.stringify({ kind: 'message', ...submissionIdentity(input), ...(channelSource ? { channelSource } : {}), ...(origin?{origin}:{}), ...(humanReply ? { humanReply } : {}), ...(relation ? { inboxReply: relation } : {}) })
     const receiptFingerprint = createHash('sha256').update(fingerprint).digest('hex')
     const receipt = await this.store.transaction(async tx => {
       if (await tx.get('conversationCleanup', input.conversationId)) fail('此会话正在清理，不能受理或读取原消息')
@@ -3881,48 +3864,39 @@ export class AppService {
     return clone(message)
   }
 
-  private async replyAutomation(input: { occurrenceId: string; content: string; requestId: string; question?: { expectedVersion: number; questionMessageId: string }; renewBudget?: AutomationBudgetRenewalInput }) {
-    if (input.question && input.renewBudget) fail('回复原问题与追加预算须分别明确提交')
-    if (!input.question && !input.renewBudget) fail('补充请求必须固定原问题消息和版本，请从原聊天问题卡回复')
-    const relation: InboxReplyRelation | undefined = input.question ? { questionId: `occurrence:${input.occurrenceId}`, questionRevision: input.question.expectedVersion, questionMessageId: input.question.questionMessageId } : undefined
-    if (relation) {
-      const receipt = await this.messageReceipt(input.requestId)
-      if (receipt) {
-        if (receipt.senderType !== 'user' || receipt.senderId !== 'user' || receipt.content !== input.content || receipt.origin?.occurrenceId !== input.occurrenceId || receipt.inboxReply?.questionId !== relation.questionId || receipt.inboxReply.questionRevision !== relation.questionRevision || receipt.inboxReply.questionMessageId !== relation.questionMessageId) fail('requestId 已用于不同补充请求')
-        return receipt
-      }
+  private async replyAutomation(input: { occurrenceId: string; content: string; requestId: string; question?: { expectedVersion: number; questionMessageId: string } }) {
+    const question = input.question ?? fail('补充请求必须固定原问题消息和版本，请从原聊天问题卡回复')
+    const relation: InboxReplyRelation = { questionId: `occurrence:${input.occurrenceId}`, questionRevision: question.expectedVersion, questionMessageId: question.questionMessageId }
+    const receipt = await this.messageReceipt(input.requestId)
+    if (receipt) {
+      if (receipt.senderType !== 'user' || receipt.senderId !== 'user' || receipt.content !== input.content || receipt.origin?.occurrenceId !== input.occurrenceId || receipt.inboxReply?.questionId !== relation.questionId || receipt.inboxReply.questionRevision !== relation.questionRevision || receipt.inboxReply.questionMessageId !== relation.questionMessageId) fail('requestId 已用于不同补充请求')
+      return receipt
     }
     const o = await this.automations.replyContext(input.occurrenceId)
     const origin = this.messages.get(o.messageId!)?.origin
     if (!origin || !belongsToOccurrence(origin, o)) fail('本次运行缺少可信原始来源')
-    const questionReply = input.question ? await this.store.transaction(async tx => {
-      if (o.stateVersion !== input.question!.expectedVersion) fail('原问题版本已变化，请重新核对')
-      const source = await automationQuestionSource(tx, o, input.question!.questionMessageId)
+    const questionReply = await this.store.transaction(async tx => {
+      if (o.stateVersion !== question.expectedVersion) fail('原问题版本已变化，请重新核对')
+      const source = await automationQuestionSource(tx, o, question.questionMessageId)
       await this.materials.validateRefsInTransaction(tx, source.message.materialSources ?? [], source.agentId, o.conversationId)
       if (source.work) await this.works.questionContinuation(tx, source.work.id, source.question.id, source.question.revision, origin)
       return source
-    }) : undefined
-    if (relation && questionReply?.work) relation.workId = questionReply.work.id
-    const reply = await this.sendMessage({ conversationId: o.conversationId, content: input.content, requestId: input.requestId, mentionIds: questionReply ? [questionReply.agentId] : [], ...(relation ? { replyToMessageId: relation.questionMessageId } : {}) }, origin, async (_message, records) => {
+    })
+    if (questionReply.work) relation.workId = questionReply.work.id
+    return this.sendMessage({ conversationId: o.conversationId, content: input.content, requestId: input.requestId, mentionIds: [questionReply.agentId], replyToMessageId: relation.questionMessageId }, origin, async (_message, records) => {
       if (this.conversationBusy(o.conversationId) || [...this.activeAdapters].some(id => this.runs.get(id)?.conversationId === o.conversationId)) fail('会话仍有执行中的任务，请稍后补充')
-      if (input.renewBudget) {
-        if (await this.automationFingerprint(o.conversationId) !== origin!.authorizedFingerprint) fail('自动化授权的员工或会话配置已变更')
-        const next = await this.works.renewAutomation(origin!, o.conversationId, input.renewBudget, records)
-        this.automations.budgetRenewed(next)
-      } else await this.automations.reply(origin!, o.conversationId, input.question!.expectedVersion, input.question!.questionMessageId, records, async tx => {
-        const current = await automationQuestionSource(tx, o, input.question!.questionMessageId)
-        if (current.work?.id !== questionReply?.work?.id || current.question.id !== questionReply!.question.id || current.question.revision !== questionReply!.question.revision) fail('原问题或工作版本已变化，请重新核对')
+      await this.automations.reply(origin!, o.conversationId, question.expectedVersion, question.questionMessageId, records, async tx => {
+        const current = await automationQuestionSource(tx, o, question.questionMessageId)
+        if (current.work?.id !== questionReply.work?.id || current.question.id !== questionReply.question.id || current.question.revision !== questionReply.question.revision) fail('原问题或工作版本已变化，请重新核对')
         await this.materials.validateRefsInTransaction(tx, current.message.materialSources ?? [], current.agentId, o.conversationId)
         if (current.work) current.work = await this.works.answerQuestion(tx, current.work.id, current.question.id, current.question.revision, _message, origin)
         else if (current.decision) {
           current.decision.userQuestion!.answeredMessageId = _message.id
           await tx.put(record('decisions', current.decision))
         }
-        Object.assign(questionReply!, current)
+        Object.assign(questionReply, current)
       })
-    }, true, input.renewBudget, questionReply, relation)
-    if (input.renewBudget) this.scheduleWork(o.conversationId)
-    return reply
+    }, true, questionReply, relation)
   }
 
   private externalWorkspace(run:AgentRun){const root=join(this.dataPath,'external-workspaces',run.agentId,run.conversationId);return {root,runPath:join(root,'runs',run.id),workPath:join(root,'work'),sharedPath:this.getConversation(run.conversationId).workspacePath}}
@@ -4133,7 +4107,7 @@ export class AppService {
     }
     const conversation=this.getConversation(input.conversationId),agent=await this.employees.reconcile(conversation.agentIds[0]!)
     if(conversation.kind!=='direct'||agent.executionBackend?.kind!=='acp-local'||!agent.active)fail('请选择已启用的外部员工单聊')
-    const profile=this.profiles.active((agent.executionBackend as {profileId:string}).profileId)
+    const profile=this.profiles.get((agent.executionBackend as {profileId:string}).profileId)
     const verified=profile.verified
     const message=this.nextMessage(conversation.id,{senderType:'user',senderId:'user',senderName:(await this.userProfile.get()).displayName,content:input.content,status:'completed'})
     if (input.replyToMessageId) {
@@ -4160,7 +4134,7 @@ export class AppService {
     const signal = controller.signal
     try{
       const cwd=this.externalWorkspace(run).runPath;await mkdir(cwd,{recursive:true});this.runDirectories.set(run.id,cwd)
-      const result=await runAcp({profile,cwd,privateHome:join(this.dataPath,'external-runtime',run.id),signal,prompt:`员工工作规则：\n${agent.instructions}\n\n${publish ? '用户消息' : '本次明确任务'}：\n${messageContentWithExcerpt(trigger)}`,approve:description=>this.requestApproval(run,controller,description,cwd,true,'command',undefined,agent.configVersion),onTool:async event=>{if(signal.aborted||terminal.has(run.status))return;const index=run.toolEvents.findIndex(t=>t.id===event.id);if(index<0)run.toolEvents.push(event);else run.toolEvents[index]=event;await this.store.write([record('runs',run)]);this.changed(run.conversationId)}})
+      const result=await runAcp({profile,cwd,privateHome:join(this.dataPath,'external-runtime',run.id),signal,prompt:`员工工作规则：\n${agent.instructions}\n\n${publish ? '用户消息' : '本次明确任务'}：\n${messageContentWithExcerpt(trigger)}`,executionPermission:agent.executionPermission,approve:description=>this.requestApproval(run,controller,description,cwd,true,'command',undefined,agent.configVersion),onTool:async event=>{if(signal.aborted||terminal.has(run.status))return;const index=run.toolEvents.findIndex(t=>t.id===event.id);if(index<0)run.toolEvents.push(event);else run.toolEvents[index]=event;await this.store.write([record('runs',run)]);this.changed(run.conversationId)}})
       await this.serialize(async () => {
         signal.throwIfAborted()
         if (terminal.has(run.status) || this.closing) fail('任务已结束')
@@ -4760,7 +4734,7 @@ export class AppService {
     if(agent.executionBackend?.kind==='acp-local')fail('UNSUPPORTED：外部任务后端不支持聊天、决策或记忆阶段')
     if (!agent.active || !conversation.agentIds.includes(agent.id)) fail('员工已停用或移出会话')
     const backend = agent.executionBackend
-    const runtimeProfile = isNativeBackend(backend) ? this.profiles.active(backend.profileId) : undefined
+    const runtimeProfile = isNativeBackend(backend) ? this.profiles.get(backend.profileId) : undefined
     signal.throwIfAborted()
     const forgotten = await this.memory.forgottenMessageIds(agent.id)
     const materialContext = await this.materialMessages(conversation, turn.triggerMessageId, agent.id, throughSequence)
@@ -4889,8 +4863,7 @@ export class AppService {
       const delta = clean.outputTokens === undefined ? undefined : clean.outputTokens - (run.usage?.outputTokens ?? 0)
       run.usage = runtimeProfile ? clean : { ...run.usage, ...clean }; await this.store.write([record('runs', run)])
       if (run.workId && !run.origin && !(context.workBudget?.accounting && run.phase === 'memory')) {
-        const budget = await this.works.usage(run.id, clean)
-        if (context.workBudget?.sourceMessageId && budget && workLimitReached(budget.usage.outputTokens ?? 0, budget.maxOutputTokens)) this.runControllers.get(run.id)?.abort(new Error('达到原始工作的输出用量上限'))
+        await this.works.usage(run.id, clean)
       }
       if (delta !== undefined) await this.scheduler.recordOutputUsage(turn.id, delta, isNativeBackend(run.backend) ? 'native' : 'api')
     })
@@ -5097,21 +5070,15 @@ export class AppService {
       onModelCallUsage: async (callId, usage, externalComplete) => {
         if (this.closing || isNativeBackend(run.backend)) return
         if (run.collaborationRequestId) {
-          const budget = await this.works.settleCollaborationCall(run.id, callId, usage, externalComplete)
-          if (budget && workLimitReached(budget.usage.outputTokens ?? 0, budget.maxOutputTokens)) this.runControllers.get(run.id)?.abort(new Error('达到原始工作的输出用量上限'))
+          await this.works.settleCollaborationCall(run.id, callId, usage, externalComplete)
           return
         }
         if (context.workBudget?.sourceMessageId && run.workId) {
-          const budget = await this.works.settleInteractiveCall(run.id, callId, usage, externalComplete)
-          if (budget && workLimitReached(budget.usage.outputTokens ?? 0, budget.maxOutputTokens)) this.runControllers.get(run.id)?.abort(new Error('达到原始工作的输出用量上限'))
+          await this.works.settleInteractiveCall(run.id, callId, usage, externalComplete)
           return
         }
         if (!run.origin) { await this.observeActivity(run, () => this.userProfile.settle(callId, usage, externalComplete)); return }
-        const budget = await this.works.settleAutomationCall(run.id, callId, usage, externalComplete)
-        if (budget && workLimitReached(budget.usage.outputTokens ?? 0, budget.maxOutputTokens)) {
-          this.runControllers.get(run.id)?.abort(new Error('达到本次自动化的API输出用量上限'))
-          await this.automations.stop(run.origin!.occurrenceId, '达到本次自动化的输出用量上限', 'budget')
-        }
+        await this.works.settleAutomationCall(run.id, callId, usage, externalComplete)
       },
       onUsage: usage => runUsage.main(usage),
       onSupplementalUsage: (id, usage) => runUsage.supplement(id, usage),
@@ -5127,7 +5094,7 @@ export class AppService {
       if (terminal.has(run.status) || this.clearingConversations.has(run.conversationId)) return
       await this.executions.append(run, persistentObservation(event, apiKey, '[已隐藏凭据]'))
     }
-    if (run.phase === 'execution' && !isNativeBackend(run.backend)) {
+    if (run.phase === 'execution' && (!isNativeBackend(run.backend) || context.agent.directoryGrants !== undefined)) {
       const projectMessage = this.messages.get(context.work?.sourceMessageId ?? continuation?.originalRequestId ?? turn.triggerMessageId)
       const project = projectMessage?.projectSelections?.[agent.id] ?? projectMessage?.projectSelection
       const access = new RunDirectoryAccess(context.agent, {
@@ -5607,13 +5574,12 @@ export class AppService {
     let key = ''
     let outcome: WorkOutcome = { disposition: 'no_progress', summary: '运行结束，但员工未提交可检查的业务结果声明' }
     let outcomeReported = false
-    let workDeadline: ReturnType<typeof setTimeout> | undefined
     let releaseTask: (() => void) | undefined
     try {
       await this.store.write([record('runs', run)]); this.changed(run.conversationId)
       const employee = this.getAgent(run.agentId)
       if (employee.executionBackend?.kind === 'acp-local') {
-        const profile = this.profiles.active(employee.executionBackend.profileId)
+        const profile = this.profiles.get(employee.executionBackend.profileId)
         const trigger = this.messages.get(event.messageId ?? turn.triggerMessageId)
         if (!trigger || trigger.conversationId !== conversation.id) throw new Error('原消息已不可用')
         run.backend = { kind: 'acp-local', profileId: profile.id, profileRevision: profile.revision, externalInvocations: 1, sessionPolicy: 'fresh', toolControl: 'external' }
@@ -5801,10 +5767,6 @@ export class AppService {
         }
         const budget = (await this.works.view(conversation.id)).workBudgets.find(budget => budget.id === context.work!.budgetId)!
         context.workBudget = budget
-        if (!native && workBudgetDeadline(budget) !== undefined) {
-          workDeadline = setTimeout(() => { void this.serialize(async () => { controller.abort(new Error('达到原始工作的时间上限')) }) }, Math.max(0, workBudgetDeadline(budget)! - Date.now()))
-          workDeadline.unref()
-        }
         context.workItems = await this.authorizedWorkItems(context.conversation, run.agentId, new Set(context.messages.map(message => message.id)))
         context.dependencyArtifacts = []
         for (const required of context.work.requiredResults) {
@@ -6246,7 +6208,7 @@ export class AppService {
       this.activeEngineContexts.delete(run.id)
       try { await Promise.all([this.dataSources.closeRun(run.id), this.webSearch.connections.closeRun(run.id), this.desktopPlugin.closeRun(run.id), this.canvas.closeRun(run.id)]) } finally {
         try { await this.browserPlugins.closeRun(run.id) } finally { try { await this.browserSessions.get(run.id)?.session.drain(); this.browserSessions.delete(run.id) } finally {
-          releaseTask?.(); if (workDeadline) clearTimeout(workDeadline); signal.removeEventListener('abort', abort); this.runControllers.delete(run.id); this.organizationModelCalls.delete(run.id); await this.clearApprovals(run.id)
+          releaseTask?.(); signal.removeEventListener('abort', abort); this.runControllers.delete(run.id); this.organizationModelCalls.delete(run.id); await this.clearApprovals(run.id)
         } }
       }
     }
@@ -6291,14 +6253,11 @@ export class AppService {
       const work = native || interactive ? candidate : undefined
       if (taskRuns.length && (native || interactive) && (!work || work.status !== 'delivered' || work.requiresReview)) return
       if (work && !taskRuns.some(source => source.workId === work.id && source.status === 'completed' && source.disposition === 'delivered')) return
-      const budget = work && candidateBudget
       if (!await this.scheduler.reserveMaintenance(turn.id)) return
       const run = this.newRun(this.getConversation(turn.conversationId), agentId, turn.triggerMessageId, turn.id, 'memory')
       if (work) run.workId = work.id
       run.status = 'running'; this.runs.set(run.id, run)
       const controller = new AbortController(), effective = AbortSignal.any([signal, controller.signal]); this.runControllers.set(run.id, controller)
-      const deadline = budget && workBudgetDeadline(budget) !== undefined ? setTimeout(() => controller.abort(new Error('达到原始工作的时间上限')), Math.max(0, workBudgetDeadline(budget)! - Date.now())) : undefined
-      deadline?.unref()
       let key = ''
       try {
         const context = await this.engineContext(run, turn, effective); key = context.apiKey
@@ -6331,7 +6290,7 @@ export class AppService {
         })
         if (!terminal.has(run.status)) await this.finishRun(run, 'completed')
       } catch (error) { if (!terminal.has(run.status)) await this.finishRun(run, effective.aborted ? (this.closing ? 'interrupted' : 'cancelled') : error instanceof ProgressStalledError ? 'interrupted' : 'failed', this.redact(this.errorMessage(error), key)) }
-      finally { if (deadline) clearTimeout(deadline); this.runControllers.delete(run.id) }
+      finally { this.runControllers.delete(run.id) }
     }))
   }
 
@@ -6670,10 +6629,7 @@ export class AppService {
     void this.serialize(async () => {
       const room = this.conversations.get(conversationId)
       if (this.closing || this.backingUp || this.clearingConversations.has(conversationId) || !room || room.mergedInto) return
-      const timer = this.workTimers.get(conversationId)
-      if (timer) clearTimeout(timer)
-      this.workTimers.delete(conversationId)
-      await this.works.expire(conversationId)
+      await this.works.refreshWaitingWork(conversationId)
       const view = await this.works.view(conversationId)
       for (const wake of view.workWakes) if (wake.status === 'scheduled' && wake.turnId) {
         const turn = this.scheduler.turns.get(wake.turnId)
@@ -6696,13 +6652,6 @@ export class AppService {
         }
         const prepared = this.scheduler.prepareWork(conversation, trigger, work, wake.id, latest.at(-1)!.sequence)
         if (await this.works.scheduleWake(wake.id, prepared.turn.id, prepared.records)) this.scheduler.accept(prepared)
-      }
-      const final = await this.works.view(conversationId)
-      const budgetIds = new Set(final.workItems.filter(work => work.budgetPolicy !== 'native' && ['ready', 'waiting'].includes(work.status)).map(work => work.budgetId))
-      const deadlines = final.workBudgets.filter(budget => budgetIds.has(budget.id)).map(budget => workBudgetDeadline(budget)).filter((deadline): deadline is number => deadline !== undefined)
-      if (deadlines.length) {
-        const deadline = setTimeout(() => this.scheduleWork(conversationId), Math.max(1, Math.min(...deadlines) - Date.now()))
-        deadline.unref(); this.workTimers.set(conversationId, deadline)
       }
       this.changed(conversationId)
     }).catch(error => this.emit({ type: 'runtime-error', error: this.errorMessage(error) }))
@@ -6919,8 +6868,6 @@ export class AppService {
     await this.agentBehaviors.close()
     await this.channels.close()
     if (this.memoryTimer) clearInterval(this.memoryTimer)
-    for (const timer of this.workTimers.values()) clearTimeout(timer)
-    this.workTimers.clear()
     await this.boboCollaboration.close()
     await this.teamCreation.close()
     await this.webSearch.connections.close()

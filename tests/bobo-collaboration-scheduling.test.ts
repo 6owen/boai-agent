@@ -335,13 +335,17 @@ it('uses the core default connection in an existing authorized group after clear
  expect((await f.detail()).runs.filter(run=>run.triggerMessageId===sent.id).every(run=>run.status==='completed')).toBe(true)
 })
 
-it.each(['calls','deadline'] as const)('refuses a retry decision before calling the model when the original collaboration %s budget is exhausted',async boundary=>{
+it.each(['calls','deadline'] as const)('runs a retry after an old collaboration %s allowance is exhausted',async boundary=>{
  const f=await fixture({failRootOnce:true});await f.settled()
  const before=await f.detail(),failed=before.runs.find(run=>run.agentId==='bobo' && run.status==='failed')!,budget=before.workBudgets![0]!,calls=f.state.decisions.length
  const next={...budget,limitAuthority:{kind:'user' as const,requestId:'explicit-retry-limit',messageId:budget.sourceMessageId!,version:1},...(boundary==='calls'?{maxModelCalls:budget.modelCalls}:{deadlineAt:new Date(0).toISOString()})}
  await (f.service as unknown as {store:ProductStore}).store.write([{collection:'workBudgets',id:budget.id,value:next}])
- await expect(f.service.handle('retryRun',{id:failed.id,requestId:'exhausted-root-retry'})).rejects.toThrow()
- expect(f.state.decisions).toHaveLength(calls);expect((await f.detail()).runs).toEqual(before.runs)
+ await f.service.handle('retryRun',{id:failed.id,requestId:'exhausted-root-retry'})
+ await f.settled()
+ expect(f.state.decisions.length).toBeGreaterThan(calls)
+ const after=await f.detail()
+ expect(after.runs.some(run=>run.phase==='execution' && run.status==='completed' && !before.runs.some(previous=>previous.id===run.id))).toBe(true)
+ expect(after.workBudgets![0].modelCalls).toBeGreaterThan(budget.modelCalls)
 })
 it('reserves retry judgment on the original core organization budget before taking an execution holder',async()=>{
  const path=await mkdtemp(join(tmpdir(),'boai-core-retry-budget-'));cleanup.push(()=>rm(path,{recursive:true,force:true}))

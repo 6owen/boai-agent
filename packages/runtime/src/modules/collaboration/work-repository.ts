@@ -30,16 +30,15 @@
  * [POS]: collaboration 的持久工作控制；不选举发言人、不重放工具。
  * [PROTOCOL]: 一旦本文件变化，必须同步更新 Header，并上浮检查所属目录 .folder.md。
  */
-import { workLimitReached, checkWorkBudget, workBudgetDeadline, newWorkBudget, workBudgetExhausted, WORK_BUDGET_ACTIVITY_DEFAULTS, WorkUnavailableError, workEvidenceError } from '@boai/shared/domain/work'
+import { newWorkBudget, WORK_BUDGET_ACTIVITY_DEFAULTS, WorkUnavailableError, workEvidenceError } from '@boai/shared/domain/work'
 import { isNativeBackend, sameBackendBinding } from '@boai/shared/domain/backends'
 import { assertChannelSourceAccess } from '../channels/channel-workspace'
 import { createHash } from 'node:crypto'
-import type { AgentRun, DiscussionTurn, AutomationBudgetRenewalInput, BudgetModelCall, ModelUsage, WorkBudget, WorkExecution, WorkIntent, WorkItem, WorkOutcome, WorkDelegation, WorkWait, WorkWake, WorkOrganization, Message, AutomationOrigin, MaterialReadRef, Conversation, DigitalAgent, ConversationMaterial, CollaborationStartIntent } from '@boai/shared/domain'
+import type { AgentRun, DiscussionTurn, BudgetModelCall, ModelUsage, WorkBudget, WorkExecution, WorkIntent, WorkItem, WorkOutcome, WorkDelegation, WorkWait, WorkWake, WorkOrganization, Message, AutomationOrigin, MaterialReadRef, Conversation, DigitalAgent, ConversationMaterial, CollaborationStartIntent } from '@boai/shared/domain'
 import type { BoboCollaborationOperation, BoboOrganizationAuthority } from '@boai/shared/domain/bobo-collaboration'
 import type { ProfileModelCall } from '../profile/profile-activity'
 import type { ArtifactRevisionRequest, ArtifactVersion } from '@boai/shared/domain/artifacts'
 import { isConversationMaterialVisible, isMaterialReadRevisionValid } from '@boai/shared/domain/materials'
-import { renewAutomationWork } from './work-renewal'
 import { assertAutomationExecution, activateAutomationExecution, resumeAutomationExecution } from '../automations/automation-repository'
 import { AUTOMATION_ROOT_KEY, automationDelegation, assertAutomationDelivery } from '../automations/automation-work'
 import { ProductStore, type RecordTransaction, type StoredRecord } from '../../adapters/storage/product-store'
@@ -84,8 +83,6 @@ export class WorkRepository {
     if ((await tx.list<WorkExecution>('workExecutions')).some(execution => execution.workId === work.id && (execution.status === 'active' || (execution.pendingEffects ?? 0) > 0))) throw new WorkUnavailableError('原工作仍有执行或待核对副作用，不能接续')
     const budget = await tx.get<WorkBudget>('workBudgets', work.budgetId)
     if (!budget) throw new WorkUnavailableError('原工作预算缺失，不能创建新预算替代')
-    checkWorkBudget(budget, work.budgetPolicy)
-    if (work.budgetPolicy !== 'native' && workLimitReached(budget.runs, budget.maxRuns)) throw new WorkUnavailableError('达到原始工作的运行次数上限')
     if (work.parentWorkId) {
       const parent = await tx.get<WorkItem>('workItems', work.parentWorkId)
       if (!parent || ['cancelled', 'interrupted'].includes(parent.status)) throw new WorkUnavailableError('原工作所属任务已停止或中断')
@@ -99,15 +96,6 @@ export class WorkRepository {
     work.status = 'ready'; work.version++; work.updatedAt = timestamp()
     await tx.put(row('workItems', work))
     return work
-  }
-
-  renewAutomation(origin: AutomationOrigin, conversationId: string, input: AutomationBudgetRenewalInput, records: StoredRecord[]) {
-    return this.store.transaction(async tx => {
-      await renewAutomationWork(tx, origin, conversationId, input, records)
-      const next = await resumeAutomationExecution(tx, origin, conversationId)
-      for (const record of records) await tx.put(record)
-      return next
-    })
   }
 
   async init() {
@@ -317,10 +305,7 @@ export class WorkRepository {
         if (!input.organization) throw new WorkUnavailableError('普通工作不能采用组织判断调用')
         await this.adoptOrganizationDecision(tx, work, budget, input.priorDecision)
       }
-      checkWorkBudget(budget, work.budgetPolicy)
-      if (work.budgetPolicy !== 'native' && workLimitReached(budget.runs, budget.maxRuns)) throw new WorkUnavailableError('达到原始工作的运行次数上限')
       if (isNew) {
-        if (work.budgetPolicy !== 'native' && workLimitReached(budget.workItems, budget.maxWorkItems)) throw new WorkUnavailableError('达到原始工作的拆分上限')
         if (!native) budget.workItems++
       }
       if (wake) { wake.status = 'consumed'; await tx.put(row('workWakes', wake)); delete work.wakeId }
@@ -399,7 +384,7 @@ export class WorkRepository {
         if (execution.status === 'active') owner = await this.holder(tx, runId)
       } else owner = await this.holder(tx, runId)
       const budget=await tx.get<WorkBudget>('workBudgets',owner.work.budgetId)
-      if (phase!=='finish') { if(!budget) throw new WorkUnavailableError('原浏览器工作预算缺失'); checkWorkBudget(budget, owner.work.budgetPolicy) }
+      if (phase !== 'finish' && !budget) throw new WorkUnavailableError('原浏览器工作用量记录缺失')
       const result = await action(tx, owner)
       if (result.effect === 'start') {
         owner.execution.pendingEffects = (owner.execution.pendingEffects ?? 0) + 1
@@ -496,7 +481,7 @@ export class WorkRepository {
       if (work.budgetPolicy === 'native') return
       const budget = (await tx.get<WorkBudget>('workBudgets', execution.budgetId))!
       if (budget.accounting) throw new WorkUnavailableError('调用必须使用原预算的唯一请求账本')
-      checkWorkBudget(budget, work.budgetPolicy); budget.modelCalls++; execution.modelCalls++
+      budget.modelCalls++; execution.modelCalls++
       await tx.put(row('workExecutions', execution)); await tx.put(row('workBudgets', budget))
     })
   }
@@ -519,8 +504,6 @@ export class WorkRepository {
   markEffect(runId: string) {
     return this.store.transaction(async tx => {
       const { work, execution } = await this.holder(tx, runId)
-      const budget = await tx.get<WorkBudget>('workBudgets', execution.budgetId)
-      if ((budget?.sourceMessageId || budget?.collaborationRequestId || budget?.origin) && budget.accounting) checkWorkBudget(budget, work.budgetPolicy)
       execution.pendingEffects = (execution.pendingEffects ?? 0) + 1
       work.requiresReview = true; await tx.put(row('workItems', work)); await tx.put(row('workExecutions', execution))
     })
@@ -552,7 +535,6 @@ export class WorkRepository {
       if (outcome.userQuestion) work.userQuestion = { id: `work:${work.id}:${work.resultVersion}`, messageId: receipt.messageId, content: outcome.userQuestion, revision: work.version }
       work.status = outcome.disposition === 'delivered' ? 'delivered' : outcome.disposition === 'waiting' ? 'waiting' : 'blocked'
       delete work.activeRunId; execution.status = 'released'
-      if (work.budgetPolicy !== 'native' && workLimitReached(budget.noProgress, budget.maxNoProgress) && work.status !== 'delivered') { work.status = 'blocked'; work.outcome = { disposition: 'blocked', summary: '达到原始工作的无进展接续上限' } }
       await tx.put(row('workBudgets', budget))
       await tx.put(row('workItems', work)); await tx.put(row('workExecutions', execution))
       await refreshWaiters(tx, work.conversationId, { runId, agentId: execution.agentId })
@@ -573,7 +555,6 @@ export class WorkRepository {
         work.nextStep = wait.nextStep; work.waitRevision++; work.observedResults = [...work.requiredResults]
         if (!(execution.pendingEffects ?? 0)) work.requiresReview = false
         work.outcome = { disposition: 'waiting', summary: wait.nextStep }; work.status = 'waiting'
-        if (work.budgetPolicy !== 'native' && workLimitReached(budget.noProgress, budget.maxNoProgress)) { work.status = 'blocked'; work.outcome = { disposition: 'blocked', summary: '达到原始工作的无进展接续上限' } }
         await tx.put(row('workBudgets', budget))
       }
       work.version++; work.updatedAt = timestamp(); delete work.activeRunId; execution.status = 'released'
@@ -589,7 +570,7 @@ export class WorkRepository {
       const work = await tx.get<WorkItem>('workItems', execution.workId)
       if (!work || work.activeRunId !== runId || work.version !== execution.claimVersion) return
       delete work.activeRunId; work.status = status; work.version++; work.updatedAt = timestamp(); execution.status = 'released'
-      if (status === 'cancelled') { const budget = await tx.get<WorkBudget>('workBudgets', work.budgetId); work.cancellationCause = budget && work.budgetPolicy !== 'native' && workBudgetExhausted(budget) ? 'budget' : 'user' }
+      if (status === 'cancelled') work.cancellationCause = 'user'
       await tx.put(row('workItems', work)); await tx.put(row('workExecutions', execution))
       await refreshWaiters(tx, work.conversationId, { runId, agentId: execution.agentId })
     })
@@ -606,9 +587,7 @@ export class WorkRepository {
     return this.store.transaction(async tx => {
       const { work } = await this.holder(tx, runId)
       const budget = (await tx.get<WorkBudget>('workBudgets', work.budgetId))!
-      checkWorkBudget(budget, work.budgetPolicy)
       if (work.budgetPolicy === 'native') return
-      if (workLimitReached(budget.reportRefreshes, budget.maxReportRefreshes)) throw new WorkUnavailableError('达到原始工作的重新汇报上限')
       budget.reportRefreshes++; await tx.put(row('workBudgets', budget))
     })
   }
@@ -631,8 +610,6 @@ export class WorkRepository {
         return previous
       }
       const native = isNativeBackend((await tx.get<DigitalAgent>('agents', proposal.ownerAgentId))?.executionBackend)
-      if (!native) checkWorkBudget(budget)
-      if (!native && (workLimitReached(budget.workItems, budget.maxWorkItems) || workLimitReached(budget.runs, budget.maxRuns))) throw new WorkUnavailableError('达到原始工作的拆分或运行上限')
       const dependencies = proposal.dependencies ?? []
       const work: WorkItem = { ...(native ? { budgetPolicy: 'native' as const } : {}), schemaVersion: 2, id, conversationId: parent.conversationId, sourceMessageId: parent.sourceMessageId, ...(parent.origin ? { origin: parent.origin } : {}),
         ...(parent.revisionRequestId ? { revisionRequestId: parent.revisionRequestId } : {}),
@@ -669,16 +646,6 @@ export class WorkRepository {
       const work = await tx.get<WorkItem>('workItems', wake.workId)
       if (!work || work.wakeId !== wake.id || work.status !== 'ready' || work.requiresReview) return false
       if (work.origin) { try { await activateAutomationExecution(tx, work.origin, work.conversationId) } catch (error) { if (!(error instanceof WorkUnavailableError)) throw error; return false } }
-      const budget = (await tx.get<WorkBudget>('workBudgets', work.budgetId))!
-      try {
-        checkWorkBudget(budget, work.budgetPolicy)
-        if (work.budgetPolicy !== 'native' && workLimitReached(budget.runs, budget.maxRuns)) throw new WorkUnavailableError('达到原始工作的运行次数上限')
-      } catch (error) {
-        work.status = 'blocked'; work.outcome = { disposition: 'blocked', summary: (error as Error).message }; work.version++
-        wake.status = 'cancelled'; wake.reason = work.outcome.summary
-        await tx.put(row('workItems', work)); await tx.put(row('workWakes', wake))
-        await refreshWaiters(tx, work.conversationId, { runId: 'host', agentId: 'host' }); return false
-      }
       wake.status = 'scheduled'; wake.turnId = turnId
       await tx.put(row('workWakes', wake))
       for (const record of records) await tx.put(record)
@@ -715,17 +682,8 @@ export class WorkRepository {
       return [...ids]
     })
   }
-  expire(conversationId: string) {
+  refreshWaitingWork(conversationId: string) {
     return this.store.transaction(async tx => {
-      const budgets = new Map((await tx.list<WorkBudget>('workBudgets')).map(budget => [budget.id, budget]))
-      for (const work of await tx.list<WorkItem>('workItems')) if (work.conversationId === conversationId && work.budgetPolicy !== 'native' && ['ready', 'waiting'].includes(work.status) && !work.activeRunId && Date.now() >= (workBudgetDeadline(budgets.get(work.budgetId)!) ?? Infinity)) {
-        work.status = 'blocked'; work.version++; work.outcome = { disposition: 'blocked', summary: '等待已超过原始工作的时间上限' }
-        await tx.put(row('workItems', work))
-        if (work.wakeId) {
-          const wake = await tx.get<WorkWake>('workWakes', work.wakeId)
-          if (wake && ['pending', 'scheduled'].includes(wake.status)) { wake.status = 'cancelled'; wake.reason = work.outcome.summary; await tx.put(row('workWakes', wake)) }
-        }
-      }
       await refreshWaiters(tx, conversationId, { runId: 'host', agentId: 'host' })
     })
   }
@@ -749,9 +707,6 @@ export class WorkRepository {
       if (!executions.length || executions.some(execution => execution.status !== 'released' || execution.pendingEffects !== 0)) throw new WorkUnavailableError('已有工具操作需要核对，请确认现有结果后发起明确的新请求')
     }
     const budget = (await tx.get<WorkBudget>('workBudgets', work.budgetId))!
-    if (continuedByUser) upgradeWorkExecutionAllowance(budget, true)
-    checkWorkBudget(budget, work.budgetPolicy)
-    if (work.budgetPolicy !== 'native' && workLimitReached(budget.retries, budget.maxRetries)) throw new WorkUnavailableError('达到原始工作的重试上限')
     for (const result of work.requiredResults) {
       const dependency = await tx.get<WorkItem>('workItems', result.workId)
       if (dependency?.status !== 'delivered' || dependency.resultVersion < result.resultVersion) throw new WorkUnavailableError('所需依赖尚未交付，不能重试执行')

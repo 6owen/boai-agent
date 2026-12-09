@@ -67,7 +67,6 @@ export function useChatQuestionReplies(api: DesktopApi | undefined, options: Que
         const occurrence = await api.request('getAutomationOccurrence', { id: item.occurrenceId })
         if (!valid()) return
         if (occurrence.id !== item.occurrenceId || occurrence.automationId !== item.automationId || occurrence.conversationId !== target.conversationId || occurrence.status !== 'waiting_user' || occurrence.stateVersion !== question.revision || occurrence.cancellationRequestedAt || occurrence.taskKind === 'monitor') throw new Error('这一次自动化已经变化或停止，请核对原运行。')
-        if (!occurrence.budget || occurrence.budget.exhausted) throw new Error('本次预算不可续用，请在定时任务的本次运行中明确核对或确认追加额度。')
       } else if (!question.canReply) throw new Error(question.unavailableReason ?? '原问题当前不能补充，请核对原记录。')
       return { ...target, revision: question.revision }
     }

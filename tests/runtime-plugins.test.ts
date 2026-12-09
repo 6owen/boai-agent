@@ -27,7 +27,7 @@ test('v1 catalog stays compatible while v2 runtime needs an explicit compatible 
  expect(()=>definePluginCatalog([{...plugin,apiVersion:1}])).toThrow('API 2')
  expect(()=>validateRuntimeConfig(runtimeContribution(plugin),{token:'not allowed'})).toThrow()
 })
-test('an independent declaration package installs, survives restart, drains disable and pins updates', async () => {
+test('an independent declaration package installs, survives restart, drains disable and reuses the same provider binding after an update', async () => {
  const {root,manager}=await setup(), first=await pkg(root)
  let catalog=await manager.install(first.path,0), row=catalog.plugins.find(item=>item.manifest.id===first.manifest.id)!
  const ref={pluginId:first.manifest.id,providerId:'opencode',packageHash:row.packageHash}, lease=await manager.acquire(ref)
@@ -38,7 +38,7 @@ test('an independent declaration package installs, survives restart, drains disa
  lease.release();lease.release();catalog=await manager.install(second.path,catalog.revision)
  expect(catalog.plugins.find(p=>p.manifest.id===ref.pluginId)?.enabled).toBe(false)
  catalog=await manager.setEnabled(ref.pluginId,true,catalog.revision)
- expect(()=>manager.resolve(ref)).toThrow('版本已变化')
+ const updatedLease=await manager.acquire(ref);expect(updatedLease.hash).not.toBe(ref.packageHash);updatedLease.release()
  const restarted=new RuntimePlugins(join(root,'registry'));await restarted.init();expect(restarted.snapshot().revision).toBe(catalog.revision)
  await expect(restarted.setEnabled(ref.pluginId,true,0)).rejects.toThrow('刷新')
  await restarted.uninstall(ref.pluginId,catalog.revision);expect(restarted.snapshot().plugins.some(p=>p.manifest.id===ref.pluginId)).toBe(false)
@@ -50,6 +50,11 @@ test('symlink escape, invalid module entry and tampered installed bytes fail clo
  await writeFile(join(root,'registry','packages',row.packageHash,'LICENSE'),'tampered')
  await expect(manager.acquire({pluginId:item.manifest.id,providerId:'opencode',packageHash:row.packageHash})).rejects.toThrow('文件已变化')
  const restarted=new RuntimePlugins(join(root,'registry'));await restarted.init();expect(restarted.snapshot().readOnly).toBe(true)
+ expect(restarted.snapshot().plugins.some(plugin => plugin.manifest.id === item.manifest.id)).toBe(false)
+ const pi = restarted.snapshot().plugins.find(plugin => plugin.manifest.id === 'boai.runtime.pi')!
+ expect(pi.enabled).toBe(true)
+ const lease = await restarted.acquire({ pluginId: pi.manifest.id, providerId: 'pi', packageHash: pi.packageHash })
+ lease.release()
 })
 test('Pi discovery becomes addable through enabled plugin data and scan never executes the CLI', async () => {
  const {root,manager}=await setup(), command=join(root,'pi');await writeFile(command,'#!/bin/sh\ntouch SHOULD_NOT_EXECUTE\n');await chmod(command,0o700)

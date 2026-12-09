@@ -134,7 +134,7 @@ export interface WorkItem {
 export interface WorkBudget {
   /** A finite ceiling needs an explicit user receipt; historical unknown limits are retained until an explicit continuation. */
   limitAuthority?: { kind: 'default' } | { kind: 'user'; requestId: string; messageId: string; version: number }
-  legacyLimits?: { limits: WorkBudgetLimits; retainedAt: string; reason: 'unverified-origin' }
+  legacyLimits?: { limits: WorkBudgetLimits; retainedAt: string; reason: 'unverified-origin' | 'retired-limit' }
   /** Original interactive request; unlike an occurrence or organized collaboration. */
   sourceMessageId?: string
   /** Legacy field names remain compatible; native Codex counts host turns, never internal model steps. */
@@ -170,8 +170,6 @@ export interface WorkBudget {
 /** SDK-only Infinity is never persisted; durable optional limits use null. */
 export const WORK_EXECUTION_LIMITS = { steps: Number.POSITIVE_INFINITY, modelCalls: null, outputTokens: null } as const
 
-/** User-confirmed addition; cumulative counters and earlier allowances are never reset. */
-export const WORK_BUDGET_ALLOWANCE = { durationMs: 5 * 60_000, modelCalls: 24, runs: 8, outputTokens: 16000, workItems: 8, retries: 3, reportRefreshes: 4, noProgress: 3 } as const
 /** Historical organization default, used only to recognize legacy budgets during migration. */
 export const BOBO_COLLABORATION_INITIAL_MODEL_CALLS = 48
 export const WORK_BUDGET_ACTIVITY_DEFAULTS = { workItems: 0, retries: 0, reportRefreshes: 0, noProgress: 0, maxWorkItems: null, maxRetries: null, maxReportRefreshes: null, maxNoProgress: null } as const
@@ -183,31 +181,6 @@ export function newWorkBudget(id: string, source?: { origin: AutomationOrigin; c
     deadlineAt: '', usage: {}, usageIncomplete: false,
     ...(source ? { ...source, accounting: 'model-calls-v1', unknownCalls: 0 } : {}) }
 }
-/** A null ceiling means unlimited. Explicit zero limits still reject immediately. */
-export function workLimitReached(used: number, limit: number | null) { return limit !== null && used >= limit }
-/** Existing automation ledgers keep their counters, but no longer expire by wall clock. */
-export function workBudgetDeadline(budget: Pick<WorkBudget, 'origin' | 'deadlineAt'>): number | undefined {
-  if (budget.origin || budget.deadlineAt === '') return undefined
-  const deadline = Date.parse(budget.deadlineAt ?? '')
-  return Number.isFinite(deadline) ? deadline : 0
-}
-export function workBudgetExhausted(budget: WorkBudget) {
-  return Date.now() >= (workBudgetDeadline(budget) ?? Infinity)
-    || workLimitReached(budget.modelCalls, budget.maxModelCalls)
-    || workLimitReached(budget.runs, budget.maxRuns)
-    || workLimitReached(budget.usage.outputTokens ?? 0, budget.maxOutputTokens)
-    || workLimitReached(budget.workItems, budget.maxWorkItems)
-    || workLimitReached(budget.retries, budget.maxRetries)
-    || workLimitReached(budget.reportRefreshes, budget.maxReportRefreshes)
-    || workLimitReached(budget.noProgress, budget.maxNoProgress)
-}
-export function checkWorkBudget(budget: WorkBudget, policy?: 'native') {
-  if (policy === 'native') return
-  if (workLimitReached(budget.noProgress, budget.maxNoProgress)) throw new WorkUnavailableError('达到原始工作的无进展接续上限')
-  if (workLimitReached(budget.modelCalls, budget.maxModelCalls)
-    || workLimitReached(budget.usage.outputTokens ?? 0, budget.maxOutputTokens) || Date.now() >= (workBudgetDeadline(budget) ?? Infinity)) throw new WorkUnavailableError('达到原始工作的调用、用量或时间上限')
-}
-
 export type WorkBudgetLimits = Pick<WorkBudget, 'maxModelCalls' | 'maxRuns' | 'maxOutputTokens' | 'maxWorkItems' | 'maxRetries' | 'maxReportRefreshes' | 'maxNoProgress' | 'deadlineAt'>
 export interface BudgetRenewal {
   id: string

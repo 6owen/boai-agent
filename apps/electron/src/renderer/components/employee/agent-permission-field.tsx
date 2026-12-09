@@ -17,9 +17,11 @@ const descriptions: Record<ExecutionPermission, string> = {
   ask: '已授权目录按许可访问；其他文件访问、远端写入、网页交互和命令执行按需批准。',
   'full-access': '允许执行操作，无需逐次批准。',
 }
-export function AgentPermissionField({ value, onChange, disabled, full, onNativeDefault }: { value?: ExecutionPermission; onChange(value: ExecutionPermission): void; disabled?: boolean; full?: boolean; onNativeDefault?(): void }) {
+export function AgentPermissionField({ value, onChange, disabled, full, onNativeDefault, acpRequests }: { value?: ExecutionPermission; onChange(value: ExecutionPermission): void; disabled?: boolean; full?: boolean; acpRequests?: boolean; onNativeDefault?(): void }) {
   const id = useId()
-  return <ConnectionSettingRow label="执行权限" htmlFor={id} full={full} hint={value ? descriptions[value] : '当前沿用已有权限；选择后设置访问范围与操作审批。'}><div className="connection-setting-control">
-    <SelectField id={id} aria-label="执行权限" value={value ?? (onNativeDefault ? 'native' : '')} disabled={disabled} onValueChange={selected => { if (selected === 'native') onNativeDefault?.(); else if (selected === 'read-only' || selected === 'ask' || selected === 'full-access') onChange(selected) }} options={[...(onNativeDefault ? [{ value: 'native', label: '遵循本机配置' }] : !value ? [{ value: '', label: '沿用当前权限' }] : []), ...Object.entries(executionPermissionLabels).map(([value, label]) => ({ value, label, className: value === 'full-access' ? 'text-orange-600 dark:text-orange-400 [--accent-foreground:var(--color-orange-600)] dark:[--accent-foreground:var(--color-orange-400)]' : undefined }))]} />
+  const label = acpRequests ? 'ACP 工具审批' : '执行权限'
+  const labels = acpRequests ? { 'read-only': '拒绝请求', ask: '逐次询问', 'full-access': '允许本次操作' } : executionPermissionLabels
+  return <ConnectionSettingRow label={label} htmlFor={id} full={full} hint={acpRequests ? '适用于此 Agent 通过 ACP 发给 BOAI 的工具审批请求。' : value ? descriptions[value] : '当前沿用已有权限；选择后设置访问范围与操作审批。'}><div className="connection-setting-control">
+    <SelectField id={id} aria-label={label} value={value ?? (onNativeDefault ? 'native' : '')} disabled={disabled} onValueChange={selected => { if (selected === 'native') onNativeDefault?.(); else if (selected === 'read-only' || selected === 'ask' || selected === 'full-access') onChange(selected) }} options={[...(onNativeDefault ? [{ value: 'native', label: '遵循本机配置' }] : !value ? [{ value: '', label: '沿用当前权限' }] : []), ...Object.entries(labels).map(([value, label]) => ({ value, label, className: value === 'full-access' ? 'text-orange-600 dark:text-orange-400 [--accent-foreground:var(--color-orange-600)] dark:[--accent-foreground:var(--color-orange-400)]' : undefined }))]} />
   </div></ConnectionSettingRow>
 }
