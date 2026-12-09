@@ -1,5 +1,5 @@
 /* Verified local employees share the same Mastra ACP session and BOAI event projection. */
-import { adapterEntry } from '@boai/runtime-plugins/mastra-acp'
+import { adapterEntry, type AcpDriverOptions } from '@boai/runtime-plugins/mastra-acp'
 import { AcpLiveTopics } from './live-topics'
 import { claudeAcpOptions } from '../claude/mastra-acp'
 import { codexGatewaySource } from '../codex/gateway-source'
@@ -34,6 +34,8 @@ export async function runEmployeeAcp(context: EngineContext, input: NativeConver
   if (claude) assertClaudeGatewayVersion(connection, profile.verified.version)
   const gateway = !claude && connection ? codexGatewaySource(connection, context.agent.modelId, context.apiKey, process.env) : undefined
   const modelId = gateway?.model || provider?.model || context.agent.modelId || undefined
+  // Codex reads the macOS proxy setting when its app-server process starts, before ACP opens a session.
+  const codexArgs = process.platform === 'darwin' ? ['-c', 'features.respect_system_proxy=true'] : []
   const options = executionPermissionNativeOptions(kind + '-local', context.agent.nativeOptions, context.agent.executionPermission)
   if (context.workingDirectory) await workingDirectoryTarget(directory.cwd)
   else await mkdir(directory.cwd, { recursive: true, mode: 0o700 })
@@ -98,11 +100,11 @@ export async function runEmployeeAcp(context: EngineContext, input: NativeConver
   const preparation = !claude ? await prepareCodexNativeSource(context) : undefined
   try {
     const launchEnv = employeeEnvironment(env)
-    const launchOptions = claude ? claudeAcpOptions({ env: launchEnv, modeId: options?.claudePermissionMode, thinkingOptionId: options?.effort, modelId }) : {
-      async configure(session: { resumeRef?: string }, _url: unknown, executable: () => Promise<string>) {
+    const launchOptions: AcpDriverOptions = claude ? claudeAcpOptions({ env: launchEnv, modeId: options?.claudePermissionMode, thinkingOptionId: options?.effort, modelId }) : {
+      async configure(session, _url, executable) {
         if (session.resumeRef) throw new Error('此 Codex ACP 会话已关闭，请重新打开话题')
         return { command: process.execPath, args: [adapterEntry('@agentclientprotocol/codex-acp')], reference: 'boai-codex-acp:live:',
-          env: { ...launchEnv, CODEX_PATH: await executable(), ELECTRON_RUN_AS_NODE: '1' } }
+          env: { ...launchEnv, CODEX_PATH: await executable(codexArgs), ELECTRON_RUN_AS_NODE: '1' } }
       },
     }
     const sessionInput = { resumeRef: input.threadId, ephemeral: input.ephemeral, instructions: input.instructions,

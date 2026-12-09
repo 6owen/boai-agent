@@ -121,6 +121,39 @@ it.each([true, false])('checks the accepted session identity separately from its
   expect(next.messages.map(value => value.id)).toEqual(matches ? ['followup'] : ['first', 'followup'])
 })
 
+if (runtime === 'codex') it.each(['before-submit', 'before-output', 'after-output', 'old-trigger', 'steered-input', 'lost-connection', 'pending-action', 'wrong-session'] as const)(
+  'only delivers a fresh user message after a stopped Codex ACP topic closes (%s)', async scenario => {
+    const f = await fixture(), original = message('original', 1), queued = message('queued', 2), fresh = message('fresh', 3)
+    const first = await f.sessions.begin(context(scenario === 'steered-input' ? [original, fresh] : [original]), 'profile')
+    const accepted = scenario === 'after-output'
+    await f.sessions.update(first.session, {
+      threadId: 'boai-codex-acp:live:session', deliveryState: accepted ? 'accepted' : 'unknown',
+      ...(accepted && { state: 'interrupted', turnId: 'run-1', acceptedSessionId: 'session' }),
+      ...(scenario === 'before-submit' && { state: 'interrupted', deliveryState: 'prepared', threadId: undefined }),
+    })
+    await f.store.write([{ collection: 'runs', id: 'run-1', value: {
+      id: 'run-1', agentId: 'employee-a', conversationId: 'chat-a', triggerMessageId: original.id,
+      status: scenario === 'lost-connection' ? 'failed' : 'cancelled',
+      backend: { kind: 'codex-local', sessionId: scenario === 'wrong-session' ? 'other' : 'session',
+        sessionInputSubmitted: scenario !== 'before-submit', ...(accepted && { inputAccepted: true, turnId: 'run-1' }) },
+    } }])
+    if (scenario === 'pending-action') await f.store.write([{ collection: 'nativeActions', id: 'approval', value: {
+      id: 'approval', runId: 'run-1', kind: 'approval', status: 'interrupted', delivery: 'unknown',
+    } }])
+    const next = f.sessions.begin(context([original, queued, fresh], {
+      runId: 'run-3', triggerMessageId: scenario === 'old-trigger' ? original.id : fresh.id,
+    }), 'profile', () => false)
+    if (scenario === 'before-submit' || scenario === 'before-output' || scenario === 'after-output') {
+      const result = await next
+      expect(result.threadId).toBeUndefined()
+      expect(result.messages.map(m => m.id)).toEqual([fresh.id])
+    } else {
+      await expect(next).rejects.toThrow('原生输入投递或执行结果仍未知')
+      expect((await f.store.load<typeof first.session>('codexSessions'))[0].runId).toBe(first.session.runId)
+    }
+  },
+)
+
 if (runtime === 'claude') it.each(['new-message', 'same-message', 'missing-result', 'unknown-approval'] as const)(
   'moves a legacy Claude shutdown failure to the current ACP driver only for fresh input (%s)', async scenario => {
     const f = await fixture(), first = message('first', 1), blocked = message('blocked', 2), fresh = message('fresh', 3)

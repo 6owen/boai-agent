@@ -20,6 +20,10 @@ function Bubble({ children, published }: { children: ReactNode; published?: bool
   return <div data-published-reply={published || undefined} className="message-card soft-card w-fit max-w-full self-start"><div className="message-bubble markdown">{children}</div></div>
 }
 
+const emptyReplyLabels: Partial<Record<AgentRun['status'], string>> = {
+  failed: '本次回复失败。', cancelled: '本次回复已停止。', interrupted: '本次回复已中断。',
+}
+
 function activityLabel(status: AgentRun['status']) {
   switch (status) {
     case 'queued': return '等待执行资源'
@@ -85,6 +89,8 @@ export function EmployeeReplyFeed({ api, run, active, thinking = false, cache, s
     && latest.sequence >= (steps.at(-1)?.sequence ?? 0)
   const publishedBlock = exactMatch || (lastIsGrowingReply ? latest : undefined)
   const replying = (latest?.sequence ?? -1) >= (steps.at(-1)?.sequence ?? 0) || Boolean(publishedReplyText && !steps.length)
+  const hasReply = finalReply || hasPublicBlocks && texts.some(event => event.deferred || showText(preview(event))) || publishedTexts?.length
+  const emptyReply = !hasReply && emptyReplyLabels[run.status]
   const bubbles = <div className="flex min-w-0 max-w-full flex-col items-start gap-2">
     {hasPublicBlocks && texts.map(event =>
       <ExecutionNarration key={event.id} api={api} run={run} evidence={event}
@@ -93,13 +99,13 @@ export function EmployeeReplyFeed({ api, run, active, thinking = false, cache, s
           return showText(text) ? <Bubble><Markdown>{text}</Markdown></Bubble> : null
         }} />
     )}
+    {emptyReply && <Bubble>{emptyReply}</Bubble>}
     {finalReply && (!hasPublicBlocks || !publishedBlock) && <Bubble published>{finalReply}</Bubble>}
   </div>
   const content = renderMessage ? renderMessage(bubbles, !live && steps.length > 0 ? openTrace : undefined) : <div className="message-content">{bubbles}</div>
   return <ExecutionContentContext value={cache}><div ref={root} className="min-w-0">
     {avatar ? <div className="employee-reply-body" ref={body}>{avatar}{content}</div> : content}
     {error && <Button variant="link" size="sm" title={error} onClick={retry}>步骤读取失败，重试</Button>}
-    {run.error && <details className="text-xs text-muted-foreground"><summary>错误详情</summary><pre className="whitespace-pre-wrap break-words">{run.error}</pre></details>}
     <MessageStepsMeta api={api} run={run} steps={steps} live={live} active={active} thinking={thinking}
       replying={replying}
       state={state} timestamp={timestamp} stop={stop} openTrace={openTrace} />

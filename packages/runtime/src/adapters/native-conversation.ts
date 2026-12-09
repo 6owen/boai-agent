@@ -1,4 +1,5 @@
 /*
+ * [OUTPUT]: 能报告投递边界的驱动在调用前退出时保留 prepared；取消不会把未发送的消息变为投递未知。
  * [OUTPUT]: 交接绑定实际会话 ID，恢复时使用单独的持久引用；一次性插件会话也可绑定交接。
  * [OUTPUT]: 受理回执保存实际运行会话身份，回到话题时按原持久引用恢复。
  * [OUTPUT]: 持久标识的 JSON 字节摘要使用共用编码，字段及顺序由本业务传入。
@@ -99,6 +100,7 @@ export abstract class NativeConversationEngine {
       cancelProducts: () => {}, onSession: async () => {}, onSubmitted: async () => {} })
     return agentBehaviorResultSchema.parse(parseJson(reviewed.text))
   }
+  protected readonly reportsPromptSubmission: boolean = false
   protected canResume(_ref: string) { return true }
   async run(context: EngineContext) {
     if (context.workingDirectory) {
@@ -117,7 +119,9 @@ export abstract class NativeConversationEngine {
     const productController = new AbortController()
     let openedSessionId: string | undefined
     let submittedThreadId: string | undefined, submittedTurnId: string | undefined
+    let promptSubmissionStarted = false
     const nativeContext: EngineContext = { ...context, onNativeExecution: async receipt => {
+      if (receipt.sessionInputSubmitted) promptSubmissionStarted = true
       // Claude's onSubmitted confirms a pipe write; only a native response frame
       // confirms acceptance. Codex/plugin drivers report their accepted identity here.
       if (receipt.inputAccepted === true) {
@@ -177,8 +181,9 @@ export abstract class NativeConversationEngine {
       if (!result.text.trim() && reply) await context.onDelta(reply)
       await this.sessions.update(session, { state: 'completed', outputHash: digest(reply), completedInvocationId: context.runId })
     } catch (error) {
-      interrupted = context.signal.aborted && submitted && ['codex', 'claude'].includes(this.runtime)
-      if (transportStarted && !interrupted) await this.sessions.update(session, { deliveryState: 'unknown' })
+      const beforeSubmission = this.reportsPromptSubmission && !promptSubmissionStarted && !submitted
+      interrupted = context.signal.aborted && (beforeSubmission || submitted && ['codex', 'claude'].includes(this.runtime))
+      if (transportStarted && !beforeSubmission && !interrupted) await this.sessions.update(session, { deliveryState: 'unknown' })
       if (handoffPrepared) await context.nativeHandoff?.unknown(error instanceof Error ? error.message : String(error))
       throw error
     } finally {
