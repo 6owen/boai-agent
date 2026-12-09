@@ -7,6 +7,17 @@
 import { useState } from 'react'
 import { Calendar } from '@boai/ui/calendar'
 export default function CalendarExample() {
- const [date, setDate] = useState<Date | undefined>(new Date(2026, 9, 22))
- return <div className="example-stack"><Calendar mode="single" month={undefined} defaultMonth={new Date(2026, 9, 1)} selected={date} onSelect={setDate} /><output>{date ? date.toLocaleDateString() : '请选择日期'}</output></div>
+  const [date, setDate] = useState<Date | undefined>(new Date(2026, 9, 22))
+  return (
+    <div className="example-stack">
+      <Calendar
+        mode="single"
+        month={undefined}
+        defaultMonth={new Date(2026, 9, 1)}
+        selected={date}
+        onSelect={setDate}
+      />
+      <output>{date ? date.toLocaleDateString() : '请选择日期'}</output>
+    </div>
+  )
 }

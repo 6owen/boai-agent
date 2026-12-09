@@ -1,4 +1,5 @@
 /*
+ * [OUTPUT]: 独立基础组件、原主题尺度与旧组合地址兼容合同。
  * [OUTPUT]: 项目主题变量、真实样例画廊与独立原文导出同步，保留默认文档组件。
  * [OUTPUT]: 同源分类、固定导航、组合依赖及 DESIGN.md/Agent/组件索引原文合同。
  * [OUTPUT]: 全量目录覆盖、Token闭包/循环/缺失引用与各公开出口一致性合同。
@@ -84,7 +85,7 @@ it('public Markdown and component indexes only contain registered pages', async 
   const publicModules = (await readdir('packages/ui/src/components')).filter(name => name.endsWith('.tsx')).map(name => '@boai/ui/' + name.slice(0, -4)).sort()
   expect(content.components.map((component: { import: string }) => component.import).sort()).toEqual(publicModules)
   for (const page of content.pages) {
-    if (!['overview', 'installation', 'colors', 'surfaces', 'tokens', 'none', 'catalog', 'inventory', 'icons'].includes(page.example)) expect(await readFile(resolve('apps/design-docs/src/examples', page.example + '.tsx'), 'utf8')).toContain('export default')
+    if (!['overview', 'installation', 'colors', 'type-scale', 'shape-scale', 'tokens', 'none', 'catalog', 'inventory', 'icons'].includes(page.example)) expect(await readFile(resolve('apps/design-docs/src/examples', page.example + '.tsx'), 'utf8')).toContain('export default')
   }
   expect(JSON.parse(files['tokens.json'])).toEqual({ ...tokenDocument(content.version), tokens: content.inventory.themeTokens })
   expect(files['foundation.css']).toBe(foundationCss())
@@ -102,7 +103,7 @@ it('public Markdown and component indexes only contain registered pages', async 
   const compiled = await designContentPlugin().load('\0virtual:boai-design-content')
   const imports = [...compiled.matchAll(/import \* as document\d+ from "([^"]+)"/g)].map(match => match[1])
   expect(imports.sort()).toEqual(content.pages.map((page: { file: string }) => resolve('ai-docs/design-system', page.file)).sort())
-  expect(imports.some(path => /spec|\.folder|AGENTS/.test(path))).toBe(false)
+  expect(imports.some(path => /(?:^|\/)(?:spec(?:\/|$)|\.folder(?:\.|$)|AGENTS\.md$)/.test(path))).toBe(false)
   const components = JSON.parse(files['components.json']).components
   expect(components.every((component: { markdown: string }) => files[component.markdown.slice(1)])).toBe(true)
   expect(searchPages(content.pages, 'Button')[0].slug).toBe('components/button')
@@ -251,4 +252,36 @@ it('legacy inventory route emits only a redirect to the raw JSON resource', asyn
   expect(redirect).toContain('0;url=/inventory.json')
   expect(redirect).not.toContain('Fumadocs app')
   expect(JSON.parse(emitted.find(file => file.fileName === 'inventory.json')!.source).components.some((item: { layer: string }) => item.layer === '页面组件')).toBe(true)
+})
+
+
+it('basic components each have their own example and preserve legacy component deep links', async () => {
+  const content = await readDesignContent()
+  const pages = content.pages.filter((page: { section: string; example: string }) => page.section === '基础组件' && page.example !== 'catalog')
+  expect(new Set(pages.map((page: { example: string }) => page.example)).size).toBe(pages.length)
+  for (const name of ['badge', 'separator', 'tabs', 'breadcrumb', 'pagination', 'dialog', 'sheet', 'drawer']) {
+    const item = content.components.find((item: { import: string }) => item.import === `@boai/ui/${name}`)
+    expect(item.slug).toBe(`components/${name}`)
+    expect(pages.find((page: { slug: string }) => page.slug === item.slug).example).toBe(name)
+  }
+  expect(await readFile('apps/design-docs/src/examples/badge.tsx', 'utf8')).not.toContain('Separator')
+  for (const name of ['scroll-fade', 'select-field', 'popconfirm', 'kanban']) {
+    expect(content.components.find((item: { import: string }) => item.import === `@boai/ui/${name}`).layer).toBe('页面组件')
+  }
+  const files = designPublicFiles(content)
+  for (const [oldPath, destination] of Object.entries(content.redirects) as [string, string][]) {
+    expect(content.pages.some((page: { path: string }) => page.path === destination)).toBe(true)
+    expect(files[`${oldPath.slice(1)}.md`]).toBe(files[`${destination.slice(1)}.md`])
+  }
+})
+
+it('foundation scale specimens can resolve every project size from the shared theme', async () => {
+  const { inventory } = await readDesignContent()
+  const tokens = new Map<string, { source: string; light: string }>(inventory.tokens.map((row: { name: string }) => [row.name, row]))
+  for (const [prefix, sizes] of Object.entries({ text: ['xs', 'sm', 'base', 'lg', 'xl', '2xl', '3xl'], radius: ['sm', 'md', 'lg', 'xl', '2xl', '3xl', '4xl'], shadow: ['xs', 'sm', 'md', 'lg', 'xl'] })) {
+    for (const size of sizes) expect(tokens.get(`--${prefix}-${size}`)?.source).toBe('packages/ui/src/theme.css')
+  }
+  expect(tokens.get('--text-sm')?.light).toBe('var(--text-ui-body)')
+  expect(tokens.get('--radius-md')?.light).toContain('--radius')
+  expect(tokens.get('--shadow-lg')?.light).toBe('var(--shadow-popover)')
 })

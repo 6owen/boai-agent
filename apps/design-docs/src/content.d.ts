@@ -1,4 +1,5 @@
 /*
+ * [OUTPUT]: 独立组件分类、紧凑总览与原生预览样式；基础尺度使用项目映射。
  * [OUTPUT]: 项目主题变量、真实样例画廊与独立原文导出同步，保留默认文档组件。
  * [OUTPUT]: 基础/页面职责分类、组合依赖、导航与全量目录类型。
  * [INPUT]: 显式公开目录生成的虚拟模块。
@@ -17,6 +18,6 @@ declare module 'virtual:boai-design-content' {
   export interface SourceComponent { layer: ComponentLayer; name: string; purpose: string; import: string; dependencies: { source: string; name: string; layer: ComponentLayer; url: string }[]; id: string; source: string; exports: string[]; types: string[]; kind: string; usedBy: string[]; preview: string | null }
   export type InventoryToken = import('@boai/tokens').TokenRow & { scope: string; usage: string[]; aliases: string[] }
   export interface Inventory { themeTokens: InventoryToken[]; components: SourceComponent[]; icons: { name: string; id: string; className: string; code: string }[]; tokens: InventoryToken[]; scoped: { name: string; value: string; scope: string; source: string; line: number }[] }
-  const content: { sections: string[]; version: string; pages: DesignPage[]; components: DesignComponent[]; inventory: Inventory }
+  const content: { redirects: Record<string, string>; sections: string[]; version: string; pages: DesignPage[]; components: DesignComponent[]; inventory: Inventory }
   export default content
 }

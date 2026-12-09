@@ -8,6 +8,33 @@ import { useState } from 'react'
 import { CodeBlock } from '@boai/ui/code-block'
 import { Typeset, TypesetCode } from '@boai/ui/typeset'
 export default function Reading() {
- const [line,setLine] = useState<number>()
- return <div className="example-stack"><Typeset><h2>清晰的阅读层级</h2><p>正文沿统一字体角色，支持 <strong>重点</strong>、<em>强调</em> 和 <a href="/foundations/tokens" target="_top">语义 Token</a>。</p><blockquote>引用保留内容来源，预览不接入业务链接协议。</blockquote><ul><li>内容字体独立缩放</li><li>代码使用独立等宽字体</li></ul></Typeset><CodeBlock code={'const message = "Hello BOAI";\nconsole.log(message);\n'} language="typescript" lineNumbers selectedLine={line} onLineSelect={setLine} /><output>{line ? `已定位第 ${line} 行` : '点击行号定位'}</output><TypesetCode>紧凑的工具输出与只读日志。</TypesetCode></div>
+  const [line, setLine] = useState<number>()
+  return (
+    <div className="example-stack">
+      <Typeset>
+        <h2>清晰的阅读层级</h2>
+        <p>
+          正文沿统一字体角色，支持 <strong>重点</strong>、<em>强调</em> 和{' '}
+          <a href="/foundations/tokens" target="_top">
+            语义 Token
+          </a>
+          。
+        </p>
+        <blockquote>引用保留内容来源，预览不接入业务链接协议。</blockquote>
+        <ul>
+          <li>内容字体独立缩放</li>
+          <li>代码使用独立等宽字体</li>
+        </ul>
+      </Typeset>
+      <CodeBlock
+        code={'const message = "Hello BOAI";\nconsole.log(message);\n'}
+        language="typescript"
+        lineNumbers
+        selectedLine={line}
+        onLineSelect={setLine}
+      />
+      <output>{line ? `已定位第 ${line} 行` : '点击行号定位'}</output>
+      <TypesetCode>紧凑的工具输出与只读日志。</TypesetCode>
+    </div>
+  )
 }

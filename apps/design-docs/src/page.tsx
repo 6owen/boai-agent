@@ -1,4 +1,5 @@
 /*
+ * [OUTPUT]: 独立组件分类、紧凑总览与原生预览样式；基础尺度使用项目映射。
  * [INPUT]: Registered MDX, generated inventory and real BOAI examples.
  * [OUTPUT]: Standard Fumadocs pages, layer-filtered catalogs and visual project overview.
  * [POS]: Documentation assembly; project components appear only as specimens.
@@ -15,22 +16,25 @@ import { hasExample } from './examples'
 import { TokenBrowser } from './token-browser'
 import { ComponentReference } from './component-reference'
 import { ComponentCatalog } from './component-catalog'
+import { TypographyScale, ShapeScale } from './foundation-scales'
 import { Overview, ColorGallery } from './overview'
 
 function Foundations({ page }: { page: Page }) {
   const kind = page.example
+  if (kind === 'type-scale') return <TypographyScale />
+  if (kind === 'shape-scale') return <ShapeScale />
   if (kind === 'colors') return <ColorGallery />
   if (kind === 'inventory') return <SourceCatalog layer={page.layer} sources={page.sources} />
   if (kind === 'icons') return <IconCatalog />
   if (kind === 'catalog') return <ComponentCatalog layer={page.layer} />
   if (kind === 'tokens') return <TokenBrowser />
-  if (kind === 'surfaces') return <div className="surface-grid not-prose">{['shadow-input', 'shadow-control', 'shadow-card', 'shadow-popover'].map(name => <div className="surface-sample" key={name} style={{ boxShadow: `var(--${name})` }}><span>{name}</span><small>Soft 表面</small></div>)}</div>
+
   return null
 }
 export function DesignPage({ page }: { page: Page }) {
   const overview = page.slug === 'overview'
   const { default: MDX, toc } = documents[page.slug]
-  return <DocsPage className="docs-page" full={overview || ['tokens', 'inventory', 'icons', 'catalog'].includes(page.example)} toc={overview ? [] : toc}>
+  return <DocsPage className="docs-page" full={overview || ['tokens', 'inventory', 'icons', 'catalog', 'type-scale', 'shape-scale'].includes(page.example)} toc={overview ? [] : toc}>
     <title>{page.title} · BOAI Design</title>
     <meta name="description" content={page.description} />
     <DocsTitle>{page.title}</DocsTitle>

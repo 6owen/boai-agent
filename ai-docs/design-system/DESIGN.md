@@ -1,4 +1,5 @@
 <!--
+[OUTPUT]: 基础组件单项登记、实际尺度及原生文档面板规则。
 [OUTPUT]: 项目主题变量与可视组件/图标预览规则；源码清单保持原文外链。
 [INPUT]: BOAI共享tokens/ui、现有组件与用户要求的设计语言文档；事实基线c38c629d，2026-10-22。
 [OUTPUT]: 供开发者和Agent使用的BOAI视觉与交互指南；已登记公开页面、DESIGN.md与Agent索引，数值表以Token目录为准。
@@ -161,3 +162,9 @@ Token 表只展示 `packages/tokens/src` 生成的 `foundation.css` 中实际项
 新增公开组件仍在 `catalog.json` 登记职责分类 `layer`（基础组件 / 页面组件）与演示分组，目标页面的 `section` 与职责一致；源码索引、图标名称及 Token 值由 `scripts/design-inventory.mjs` 重新发现。组件修改同步实际页面与预览，不以索引覆盖冒充独立交互验收。开发入口 `pnpm dev:design`，默认 http://127.0.0.1:5190；静态站点用 `pnpm build:design` 生成。完整机器清单为 `/inventory.json`，可读导出为 `/inventory-export.md`。
 
 顶部 `/DESIGN.md` 与 `/llms.txt` 为独立 UTF-8 原文入口。DESIGN.md 不进入页面树或全文搜索，不再渲染 `/design` 阅读页；旧地址转向原文。总览展示实际视觉样张，颜色和排版来自当前主题及共享变量。静态预览使用 `pnpm preview:design`；部署服务为 Markdown 与纯文本声明 `text/plain; charset=utf-8`。
+
+## 目录的组件粒度与尺度样张
+
+基础组件按项目使用的 shadcn 组件逐项登记，例如 Badge、Separator、Tabs 和 Breadcrumb 各自有独立页面。TabsList、TabsTrigger 等同一组件的子部件仍归 Tabs。项目封装和业务组合归页面组件；两个总览使用紧凑预览，完整状态与源码在详情中查看。
+
+字体页直接比较 text-xs、sm、base、lg 等实际字号；圆角与阴影页比较项目主题的 rounded-* 和 shadow-* 映射。同值档位保持原值，不人为制造区别。文档壳保留 Fumadocs 默认 Tabs 和代码块样式。

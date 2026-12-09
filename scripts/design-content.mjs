@@ -1,4 +1,5 @@
 /*
+ * [OUTPUT]: 独立组件页及旧组合路由兼容，公开页面和原文保持同源。
  * [OUTPUT]: 项目主题变量、真实样例画廊与独立原文导出同步，保留默认文档组件。
  * [OUTPUT]: 同源职责分类生成侧栏、完整原始组件索引外链、组合依赖与 Agent 出口。
  * [OUTPUT]: 独立 DESIGN.md 原文与 Agent 索引，不作为文档页面渲染；旧路由重定向。
@@ -53,11 +54,12 @@ export async function readDesignContent() {
   for (const component of catalog.components) {
     if (!slugs.has(component.slug)) throw new Error(`Component has no design page: ${component.name}`)
   }
-  return { sections: catalog.sections, version: catalog.version, components: catalog.components, pages, inventory, inventoryIntro, design, generated: { tokens: JSON.stringify({ ...tokenModule.tokenDocument(catalog.version), tokens: inventory.themeTokens }, null, 2) + '\n', css: tokenModule.foundationCss() } }
+  return { redirects: catalog.redirects ?? {}, sections: catalog.sections, version: catalog.version, components: catalog.components, pages, inventory, inventoryIntro, design, generated: { tokens: JSON.stringify({ ...tokenModule.tokenDocument(catalog.version), tokens: inventory.themeTokens }, null, 2) + '\n', css: tokenModule.foundationCss() } }
 }
 
 export function designPublicFiles(content) {
   const files = Object.fromEntries(content.pages.map(page => [`${page.slug}.md`, page.body]))
+  for (const [oldPath, destination] of Object.entries(content.redirects)) files[oldPath.slice(1) + '.md'] = files[destination.slice(1) + '.md']
   files['DESIGN.md'] = content.design
   files['inventory.md'] = content.inventoryIntro + componentMarkdown(content.inventory.components)
   files['inventory.json'] = JSON.stringify(content.inventory, null, 2) + '\n'
@@ -90,7 +92,7 @@ export function designContentPlugin() {
         await reload()
         const imports = content.pages.map((page, index) => `import * as document${index} from ${JSON.stringify(resolve(directory, page.file))};`)
         const documents = content.pages.map((page, index) => `${JSON.stringify(page.slug)}: document${index}`)
-        return `${imports.join('\n')}\nexport const documents = {${documents.join(',')}};\nexport default ${JSON.stringify({ sections: content.sections, version: content.version, components: content.components, pages: content.pages, inventory: content.inventory })}`
+        return `${imports.join('\n')}\nexport const documents = {${documents.join(',')}};\nexport default ${JSON.stringify({ redirects: content.redirects, sections: content.sections, version: content.version, components: content.components, pages: content.pages, inventory: content.inventory })}`
       }
     },
     configureServer(server) {
@@ -122,6 +124,7 @@ export function designContentPlugin() {
       this.emitFile({ type: 'asset', fileName: 'preview/index.html', source: index.source })
       this.emitFile({ type: 'asset', fileName: 'design/index.html', source: '<!doctype html><html lang="zh-CN"><meta charset="utf-8"><meta http-equiv="refresh" content="0;url=/DESIGN.md"><title>DESIGN.md</title><a href="/DESIGN.md">打开 DESIGN.md</a></html>' })
       this.emitFile({ type: 'asset', fileName: 'inventory/index.html', source: '<!doctype html><html lang="zh-CN"><meta charset="utf-8"><meta http-equiv="refresh" content="0;url=/inventory.json"><title>组件索引</title><a href="/inventory.json">打开原始组件索引</a></html>' })
+      for (const path of Object.keys(content.redirects)) this.emitFile({ type: 'asset', fileName: `${path.slice(1)}/index.html`, source: index.source })
       for (const page of content.pages.filter(page => page.path !== '/')) {
         this.emitFile({ type: 'asset', fileName: `${page.slug}/index.html`, source: index.source })
       }

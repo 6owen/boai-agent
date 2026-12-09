@@ -1,4 +1,5 @@
 /*
+ * [OUTPUT]: 独立基础组件路由与尺度样张；输入、确认及隔离交互沿拆分后的真实示例。
  * [OUTPUT]: 视觉总览与默认折叠预览设置；保留搜索/草稿/隔离/Token/外部消费的行为断言。
  * [INPUT]: Fumadocs静态设计站、独立tarball消费者和CI Chromium。
  * [OUTPUT]: Fumadocs语义标题/原组件浏览器验收、独立消费、稳定截图与即时运行异常原件。
@@ -135,13 +136,15 @@ try {
     await expect(page.locator('#nd-sidebar-mobile')).toBeHidden()
     await expect(page.getByRole('heading', { level: 1 })).toHaveText('Input')
     await page.frameLocator('.preview-frame iframe').getByRole('textbox', { name: '项目名称', exact: true }).fill('我的项目')
-    await expect(page.frameLocator('.preview-frame iframe').getByText('当前输入：我的项目')).toBeVisible()
+    await expect(page.frameLocator('.preview-frame iframe').getByRole('textbox', { name: '项目名称', exact: true })).toHaveValue('我的项目')
+    await expect(page.frameLocator('.preview-frame iframe').getByRole('textbox', { name: '只读输入' })).toHaveAttribute('readonly', '')
+    await expect(page.frameLocator('.preview-frame iframe').getByRole('textbox', { name: '禁用输入' })).toBeDisabled()
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)
     await page.screenshot({ path: resolve(output, 'mobile-input.png'), fullPage: true, animations: 'disabled' })
   })
   await check('Every registered example mounts independently in both themes without desktop globals', async () => {
     await page.setViewportSize({ width: 1100, height: 900 })
-    const examples = [...new Set(content.pages.map(item => item.example))].filter(name => !['overview','installation','colors','surfaces','tokens','none','catalog','inventory','icons'].includes(name))
+    const examples = [...new Set(content.pages.map(item => item.example))].filter(name => !['overview','installation','colors','type-scale','shape-scale','tokens','none','catalog','inventory','icons'].includes(name))
     for (const name of examples) for (const mode of ['light','dark']) {
       await page.goto(`${url}/preview?example=${name}&mode=${mode}`)
       await expect(page.locator('.preview-document')).toHaveAttribute('data-example', name)
@@ -152,7 +155,7 @@ try {
     }
   })
   await check('Dialogs and confirmation portals remain inside their own themed preview', async () => {
-    await page.goto(`${url}/components/containers`)
+    await page.goto(`${url}/components/dialog`)
     await page.getByRole('button', { name: '预览设置', exact: true }).click()
     await page.getByRole('button', { name: '明暗对照', exact: true }).click()
     const light = page.frameLocator('.preview-frame.light iframe'), dark = page.frameLocator('.preview-frame.dark iframe')
@@ -163,7 +166,7 @@ try {
     await expect(dark.locator('[data-slot=dialog-content]')).toHaveCSS('border-radius', '20px')
     await dark.getByRole('textbox', { name: '项目名称', exact: true }).press('Escape')
     await expect(dark.getByRole('button', { name: '打开 Dialog', exact: true })).toBeFocused()
-    await page.goto(`${url}/components/overlays`)
+    await page.goto(`${url}/patterns/popconfirm`)
     const preview = page.frameLocator('.preview-frame iframe')
     await preview.getByRole('button', { name: '移除标签', exact: true }).click()
     await preview.getByRole('button', { name: '取消', exact: true }).click()

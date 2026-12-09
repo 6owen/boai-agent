@@ -1,4 +1,5 @@
 /*
+ * [OUTPUT]: 独立组件分类、紧凑总览与原生预览样式；基础尺度使用项目映射。
  * [INPUT]: Real BOAI examples, shared typography and site theme.
  * [OUTPUT]: Fumadocs Tabs/Accordion/CodeBlock with naturally sized isolated previews.
  * [POS]: Documentation preview composition; no business API.
@@ -36,7 +37,7 @@ export function PreviewFrame({ url, mode, label, gallery = false }: { url: strin
     window.addEventListener('message', receive)
     return () => window.removeEventListener('message', receive)
   }, [])
-  return <div className={`preview-frame ${mode}${gallery ? ' gallery-frame' : ''}`} >{!gallery && <div className="flex items-center justify-between px-4 pt-3 text-xs text-fd-muted-foreground"><span>{mode === 'light' ? '浅色' : '深色'}</span><a href={url} target="_blank" rel="noreferrer">独立打开 ↗</a></div>}<iframe ref={frame} title={`${label} · ${mode === 'light' ? '浅色' : '深色'}`} src={url} style={{ height: gallery ? 260 : height }} loading="lazy" /></div>
+  return <div className={`preview-frame ${mode}${gallery ? ' gallery-frame' : ''}`} >{!gallery && <div className="flex items-center justify-between px-4 pt-3 text-xs text-fd-muted-foreground"><span>{mode === 'light' ? '浅色' : '深色'}</span><a href={url} target="_blank" rel="noreferrer">独立打开 ↗</a></div>}<iframe ref={frame} title={`${label} · ${mode === 'light' ? '浅色' : '深色'}`} src={url} style={{ height: gallery ? 156 : height }} loading="lazy" /></div>
 }
 export function Preview({ name, label }: { name: string; label: string }) {
   const { resolvedTheme } = useTheme()
@@ -45,7 +46,7 @@ export function Preview({ name, label }: { name: string; label: string }) {
   return <section aria-label={`${label}交互预览`} className="not-prose">
     <Tabs defaultValue="preview">
       <TabsList><TabsTrigger value="preview">预览</TabsTrigger><TabsTrigger value="code">源码</TabsTrigger></TabsList>
-      <TabsContent value="preview" className="p-0">
+      <TabsContent value="preview">
         <div className="preview-frames" data-both={both} data-narrow={narrow}>
           {(both ? ['light', 'dark'] : [resolvedTheme === 'dark' ? 'dark' : 'light']).map(mode => <PreviewFrame key={mode} mode={mode} label={label} url={`/preview?${new URLSearchParams({ example: name, mode, ui: String(sizes.ui), content: String(sizes.content), code: String(sizes.code) })}`} />)}
         </div>
