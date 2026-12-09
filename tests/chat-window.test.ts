@@ -41,7 +41,7 @@ function resize(element: Element, height: number) {
 }
 const frames = () => act(async () => { await vi.advanceTimersByTimeAsync(80) })
 const noop = () => {}
-const room = (id: string): Conversation => ({ id, kind: 'direct', title: `会话${id}`, agentIds: ['employee'], workspacePath: `/workspace/${id}`, createdAt: '2026-10-20T00:00:00Z', updatedAt: '2026-10-20T00:00:00Z' }) as Conversation
+const room = (id: string): Conversation => ({ id, kind: 'direct', employeeChat: id === 'A' ? 'main' : 'topic', title: `会话${id}`, agentIds: ['employee'], workspacePath: `/workspace/${id}`, createdAt: '2026-10-20T00:00:00Z', updatedAt: '2026-10-20T00:00:00Z' }) as Conversation
 function view(id: string, start = 1): ConversationView {
   const message: Message = { id: `${id}-${start}`, conversationId: id, sequence: start, senderType: 'user', senderId: 'user', senderName: '我', content: `正文${id}-${start}`, status: 'completed', createdAt: '2026-10-20T00:00:00Z' }
   return { conversation: room(id), messages: [message], runs: [], artifacts: [], messagePage: { conversationId: id, items: [{ messageId: message.id, sequence: start, status: 'available', message }], beforeCursor: { id: message.id, sequence: start }, afterCursor: { id: message.id, sequence: start } }, reading: { id: id, conversationId: id, userId: 'user', epoch: 1, revision: 0, boundary: 0, sparseSeen: [], completionCount: 0, unreadCount: 0, legacyCompletedUnknown: false, anchor: null } }
@@ -83,7 +83,7 @@ it('plays the room state beside the title and keeps message and execution avatar
   const header = () => host.querySelector('.chat-header-avatar img')?.getAttribute('src')
   const messageAvatars = () => [...host.querySelectorAll('.messages .message-avatar img')].map(img => img.getAttribute('src'))
   const poster = expect.stringContaining('fox-poster.png')
-  expect(host.querySelector('.chat-header-avatar + .chat-heading .chat-title')?.textContent).toBe('会话A')
+  expect(host.querySelector('.chat-header-avatar + .chat-heading .chat-title')?.textContent).toBe('同事')
   expect(host.querySelector('.chat-header-actions img')).toBeNull()
   expect(header()).toContain('fox-idle.webp')
   expect(messageAvatars()).toEqual([poster])
@@ -387,8 +387,8 @@ it('keeps header, composer and editor nodes through switching and loading withou
   expect(host.querySelector('[role=textbox]')).toBe(editor)
   expect(header?.textContent).toContain('会话B')
   expect(editor?.textContent).toBe('B的草稿')
-  expect(editor?.getAttribute('contenteditable')).toBe('false')
-  expect(editor?.getAttribute('aria-disabled')).toBe('true')
+  expect(editor?.getAttribute('contenteditable')).toBe('true')
+  expect(editor?.getAttribute('aria-disabled')).toBe('false')
   expect(host.textContent).not.toContain('正文A-1')
   expect(host.querySelector('.chat-messages-transition')?.getAttribute('aria-busy')).toBe('true')
   props = { ...props, detail: view('B'), loading: false }

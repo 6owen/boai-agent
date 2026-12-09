@@ -41,6 +41,7 @@ import { DropdownMenu, DropdownMenuContent, DropdownMenuGroup, DropdownMenuItem,
 import type { Conversation, DigitalAgent, Snapshot } from '@boai/shared/domain'
 import { CORE_AGENT_ID, isCoreAgent, isCoreConversation } from '@boai/shared/domain/core-agent'
 import { mainConversations, sortedConversations, conversationListUpdates, conversationSection, isChannelConversation, isEmployeeMainChat, type ConversationListChange } from '@boai/shared/domain/conversation-list'
+import { conversationDisplayTitle } from '@/pages/conversations/presentation'
 import { CHANNEL_NAMES } from '@boai/shared/domain/channels'
 import { Avatar, timeText } from '@/components/common'
 import { AddContactMenu } from '@/components/common/add-contact-menu'
@@ -158,7 +159,7 @@ export function ConversationList({ snapshot, selectedId, previews, messageTimes,
   }
   const search = query.trim().toLocaleLowerCase()
   const coreAgent = channelAgent ? undefined : snapshot.agents.find(isCoreAgent)
-  const title = (item: Conversation) => isCoreConversation(item) && item.employeeChat === 'main' ? coreAgent?.name ?? item.title : item.title
+  const title = (item: Conversation) => conversationDisplayTitle(item, snapshot.agents)
   const matches = (item: Conversation) => title(item).toLocaleLowerCase().includes(search)
   const visibleConversations = channelAgent ? (channelsByAgent.get(channelAgent.id) ?? []) : mainConversations(conversations, messageTimes)
   const confirm = (conversation: Conversation, hide: boolean) => setConfirmation({ conversation: { ...conversation, title: title(conversation) }, hide })
@@ -288,7 +289,7 @@ export function ConversationList({ snapshot, selectedId, previews, messageTimes,
   const renderEmployee = (conversation: Conversation) => {
     const employeeId = conversation.agentIds[0]
     const topics = conversation.kind === 'direct' ? shownTopics(employeeId) : []
-    const topicOwner = isCoreConversation(conversation) ? coreAgent?.name ?? conversation.title : conversation.title
+    const topicOwner = title(conversation)
     if (!topics.length) return renderConversation(conversation)
     return <Collapsible key={conversation.id} open={topicsOpen(employeeId)} onOpenChange={value => setTopicsOpen(employeeId, value)}>
       {renderConversation(conversation, false, topicOwner)}

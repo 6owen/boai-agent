@@ -43,7 +43,7 @@ Then('设置列出搜索侧边栏后退和前进的实际组合', async ({ runti
 })
 When('用户通过快捷键打开原搜索并切换当前侧边栏', async ({ runtime, shortcuts }) => {
   const page = runtime.page
-  await page.getByRole('navigation', { name: '会话列表', exact: true }).getByRole('button', { name: /^与研究员对话/ }).click()
+  await page.getByRole('navigation', { name: '会话列表', exact: true }).getByRole('button', { name: '研究员', exact: true }).click()
   const chat = page.locator(`[data-conversation-view="chat"][data-conversation-id="${shortcuts.fixture!.direct.id}"]`)
   await expect(chat.locator('.chat-messages-transition')).toHaveAttribute('aria-busy', 'false')
   const input = chat.getByRole('textbox', { name: '消息内容', exact: true }).and(page.locator('[contenteditable="true"]'))

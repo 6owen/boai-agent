@@ -39,7 +39,7 @@ Given('UI行为验收已准备隔离员工和会话', async ({ runtime, uiBehavi
 Then('草稿经过页面和会话往返仍属于原会话', async ({ runtime, uiBehavior }) => {
   const page = runtime.page
   await composer(page).fill('未发送的群聊草稿')
-  await page.getByRole('button', { name: /与研究员对话/ }).click()
+  await page.getByRole('navigation', { name: '会话列表' }).getByRole('button', { name: '研究员', exact: true }).click()
   await expect(composer(page)).toHaveText('')
   await composer(page).fill('未发送的单聊草稿')
   await page.getByRole('button', { name: /产品讨论组/ }).click()
@@ -61,7 +61,7 @@ Then('草稿经过页面和会话往返仍属于原会话', async ({ runtime, ui
   await expect(detail).toHaveCSS('transition-property', 'none')
   await expect(page.locator('.panel-resize[data-side=right]')).toHaveCSS('transition-property', 'none')
   expect(await detail.evaluate((element, original) => element === original, originalDetail)).toBe(true)
-  await page.getByRole('button', { name: /与研究员对话/ }).click()
+  await page.getByRole('navigation', { name: '会话列表' }).getByRole('button', { name: '研究员', exact: true }).click()
   await expect(composer(page)).toHaveText('未发送的单聊草稿')
   expect(uiBehavior.fixture!.state.calls).toBe(0)
   await screenshot(page, '单聊草稿在页面和会话往返后保留')
@@ -84,7 +84,7 @@ Then('明暗设置保存后重启仍使用所选模式', async ({ runtime, uiBeh
 
 Then('工具开始页隐藏任务并可切换知识资料且聊天草稿保留', async ({ runtime, uiBehavior }) => {
   const page = runtime.page
-  await page.getByRole('button', { name: /与研究员对话/ }).click()
+  await page.getByRole('navigation', { name: '会话列表' }).getByRole('button', { name: '研究员', exact: true }).click()
   await composer(page).fill('查看工具时保留的草稿')
   await page.getByRole('button', { name: '显示或隐藏详情', exact: true }).click()
   const home = page.getByRole('region', { name: '工作区开始', exact: true })
