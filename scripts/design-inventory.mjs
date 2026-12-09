@@ -1,6 +1,6 @@
 /*
  * [INPUT]: Product TSX modules, shared icon exports, foundation tokens and theme CSS.
- * [OUTPUT]: Deterministic component/source usage inventory, icons and complete CSS variable tables.
+ * [OUTPUT]: Responsibility layers, symbol-resolved composition dependencies, source usage, icons and tokens.
  * [POS]: Build-time design catalog discovery; never imports desktop components or runtime data.
  * [PROTOCOL]: Update this header and scripts/.folder.md when discovery changes.
  */
@@ -63,6 +63,29 @@ export async function readDesignInventory(tokenModule, catalog) {
     item.exports = [...new Set(item.exports)]; item.types = [...new Set(item.types)]
   }
   for (const item of modules) expandExports(item)
+  const registeredBySource = new Map(catalog.components.map(item => [item.source, item]))
+  // Follow only the requested symbol through barrels and compatibility re-exports.
+  function symbolSources(source, name, seen = new Set()) {
+    const key = `${source}:${name}`
+    if (seen.has(key)) return []
+    seen.add(key)
+    const item = bySource.get(source)
+    if (!item) return []
+    if (registeredBySource.has(source)) return item.exports.includes(name) || name === '*' ? [source] : []
+    const resolved = []
+    for (const statement of item.ast.program.body) {
+      if (!statement.source || statement.exportKind === 'type') continue
+      const to = target(source, statement.source.value)
+      if (!to) continue
+      if (statement.type === 'ExportAllDeclaration') resolved.push(...symbolSources(to, name, new Set(seen)))
+      if (statement.type === 'ExportNamedDeclaration') for (const specifier of statement.specifiers) {
+        if (specifier.exportKind !== 'type' && (name === '*' || (specifier.exported.name ?? specifier.exported.value) === name)) {
+          resolved.push(...symbolSources(to, specifier.local?.name ?? '*', new Set(seen)))
+        }
+      }
+    }
+    return resolved.length ? [...new Set(resolved)] : item.exports.includes(name) || name === '*' || name === 'default' ? [source] : []
+  }
   const usedBy = new Map()
   for (const item of modules) for (const statement of item.ast.program.body) {
     if (statement.type !== 'ImportDeclaration' && statement.type !== 'ExportNamedDeclaration' && statement.type !== 'ExportAllDeclaration') continue
@@ -74,9 +97,33 @@ export async function readDesignInventory(tokenModule, catalog) {
     const registered = catalog.components.find(c => c.source === item.source || item.source === `apps/electron/src/renderer/components/ui/${c.import.split('/').pop()}.tsx`)
     const shared = item.source.startsWith('packages/ui/')
     return { id: item.source.replace(/[^\w-]/g, '-'), source: item.source, exports: item.exports, types: item.types,
+      layer: registered?.layer ?? '页面组件',
+      name: registered?.name ?? (item.exports.filter(name => /^[A-Z]/.test(name)).join('、') || item.exports.join('、')),
+      purpose: item.text.match(/\[POS\]:\s*([^\r\n]+)/)?.[1] ?? '项目组件模块',
+      import: registered && shared ? registered.import : item.source.startsWith('apps/electron/src/renderer/') ? '@/' + item.source.slice('apps/electron/src/renderer/'.length).replace(/\.tsx$/, '') : item.source,
       kind: shared ? '共享 UI' : item.source.includes('/pages/') ? '页面与页面组件' : item.source.includes('/components/ui/') ? '兼容入口' : '应用组件与布局',
       usedBy: [...new Set(usedBy.get(item.source) ?? [])].sort(), preview: registered ? `/${registered.slug}#api-${registered.import.split('/').pop()}` : null }
   })
+  const indexed = new Map(components.map(item => [item.source, item]))
+  for (const component of components) {
+    const dependencies = new Map()
+    for (const statement of bySource.get(component.source).ast.program.body) {
+      if (statement.type !== 'ImportDeclaration' || statement.importKind === 'type') continue
+      const to = target(component.source, statement.source.value)
+      if (!to) continue
+      for (const specifier of statement.specifiers.filter(item => item.importKind !== 'type')) {
+        const name = specifier.type === 'ImportSpecifier' ? specifier.imported.name ?? specifier.imported.value : specifier.type === 'ImportDefaultSpecifier' ? 'default' : '*'
+        if (name !== '*' && !/^[A-Z]/.test(name === 'default' ? specifier.local.name : name)) continue
+        for (const source of symbolSources(to, name)) {
+          const dependency = indexed.get(source)
+          if (!dependency || source === component.source) continue
+          const names = new Set([...(dependencies.get(source)?.exports ?? []), name === 'default' ? specifier.local.name : name])
+          dependencies.set(source, { source, name: [...names].join('、'), exports: [...names], layer: dependency.layer, url: dependency.preview ?? `/inventory#${dependency.id}` })
+        }
+      }
+    }
+    component.dependencies = [...dependencies.values()].sort((a, b) => a.source.localeCompare(b.source))
+  }
   const iconSource = modules.find(item => item.source === 'packages/ui/src/icons.tsx')
   const classMap = Object.fromEntries([...iconSource.text.matchAll(/(\w+):\s*'(i-[\w-]+)'/g)].map(match => [match[1], match[2]]))
   const icons = [...iconSource.text.matchAll(/export const (\w+) = (?:component|uiComponent)\('(\w+)'\)/g)].map(([, name, key]) => ({ name, className: classMap[key], id: classMap[key].replace(/^i-/, '').replace('-', ':'), code: `import { ${name} } from '@boai/ui/icons'\n<${name} />` }))

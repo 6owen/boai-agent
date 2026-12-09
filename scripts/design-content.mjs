@@ -1,5 +1,5 @@
 /*
- * [OUTPUT]: 源码组件与 Token 全量目录、工具类检索及官方代码高亮。
+ * [OUTPUT]: 同源职责分类生成侧栏、完整组件索引、组合依赖与 Agent 出口。
  * [OUTPUT]: 独立 DESIGN.md 原文与 Agent 索引，不作为文档页面渲染；旧路由重定向。
  * [INPUT]: ai-docs/design-system/catalog.json登记的公开Markdown。
  * [OUTPUT]: 白名单Fumadocs文档导入、同源搜索数据、Markdown及Agent索引。
@@ -16,6 +16,10 @@ const virtualId = 'virtual:boai-design-content'
 const tokenSource = fileURLToPath(new URL('../packages/tokens/src/', import.meta.url))
 const tokenEntry = fileURLToPath(new URL('../packages/tokens/dist/index.js', import.meta.url))
 
+function componentMarkdown(items) {
+  return ['基础组件', '页面组件'].map(layer => `\n## ${layer}\n\n` + items.filter(item => item.layer === layer).map(item => `### ${item.name}\n\n- [条目](/inventory#${item.id}) · ${item.preview ? `[预览与用法](${item.preview})` : '已索引，未提供独立预览'}\n- 用途：${item.purpose}\n- 导入：\`${item.import}\`\n- 源码：\`${item.source}\`\n- 组合依赖：${item.dependencies.map(dependency => `[${dependency.name}](${dependency.url})（${dependency.layer}）`).join('、') || '未发现目录内静态值依赖'}\n- 直接使用：${item.usedBy.map(source => `\`${source}\``).join('、') || '未发现静态直接导入'}\n`).join('\n')).join('\n')
+}
+
 function inventoryTokenMarkdown(rows) {
   return '\n## 全部全局变量与映射\n\n| CSS 变量 | 用途 / 来源分类 | Tailwind 工具类或 CSS 用法 | 浅色 | 深色 |\n| --- | --- | --- | --- | --- |\n' + rows.map(row => `| \`${row.name}\` | ${row.description} · ${row.scope} | ${row.usage.map(value => '\`' + value + '\`').join(', ')} | \`${row.light}\` | \`${row.dark}\` |`).join('\n') + '\n'
 }
@@ -23,6 +27,11 @@ function inventoryTokenMarkdown(rows) {
 export async function readDesignContent() {
   const tokenModule = await import(`${pathToFileURL(tokenEntry).href}?version=${(await stat(tokenEntry)).mtimeMs}`)
   const catalog = JSON.parse(await readFile(resolve(directory, 'catalog.json'), 'utf8'))
+  const layers = ['基础组件', '页面组件']
+  for (const component of catalog.components) {
+    if (!layers.includes(component.layer)) throw new Error(`Component has no responsibility layer: ${component.name}`)
+    if (catalog.pages.find(page => page.slug === component.slug)?.section !== component.layer) throw new Error(`Component page has a different layer: ${component.name}`)
+  }
   const inventory = await readDesignInventory(tokenModule, catalog)
   const design = (await readFile(resolve(directory, 'DESIGN.md'), 'utf8')).replace(/^<!--[\s\S]*?-->\s*/, '')
   const slugs = new Set()
@@ -32,22 +41,24 @@ export async function readDesignContent() {
     if (page.file !== 'DESIGN.md' && !/^[a-z0-9-]+\.md$/.test(page.file)) throw new Error(`Invalid design content file: ${page.file}`)
     const source = await readFile(resolve(directory, page.file), 'utf8')
     let body = source.replace(/^<!--[\s\S]*?-->\s*/, '') + (page.slug === 'foundations/tokens' ? inventoryTokenMarkdown(inventory.tokens) : '')
-    if (page.slug === 'inventory') body += '\n' + inventory.components.map(item => `- ${item.exports.join(', ')} — ${item.source} (${item.preview ? '已有分组预览' : '源码索引'})`).join('\n')
+    if (!catalog.sections.includes(page.section)) throw new Error(`Unknown design section: ${page.section}`)
+    for (const source of page.sources ?? []) if (!inventory.components.some(item => item.source === source)) throw new Error(`Missing composition source: ${source}`)
+    if (page.example === 'inventory') body += componentMarkdown(inventory.components.filter(item => (!page.layer || item.layer === page.layer) && (!page.sources || page.sources.includes(item.source))))
     if (page.slug === 'icons') body += '\n' + inventory.icons.map(item => `- ${item.name}: ${item.id}`).join('\n')
-    if (page.slug === 'components') body += '\n' + catalog.components.map(component => `- [${component.name}](/${component.slug}#api-${component.import.split('/').pop()}): ${component.import} — ${component.exports.join(', ')}`).join('\n') + '\n'
+    if (page.slug === 'components') body += '\n' + catalog.components.filter(component => component.layer === page.layer).map(component => `- [${component.name}](/${component.slug}#api-${component.import.split('/').pop()}): ${component.import} — ${component.exports.join(', ')}`).join('\n') + '\n'
     return { ...page, body, path: page.slug === 'overview' ? '/' : `/${page.slug}` }
   }))
   for (const component of catalog.components) {
     if (!slugs.has(component.slug)) throw new Error(`Component has no design page: ${component.name}`)
   }
-  return { version: catalog.version, components: catalog.components, pages, inventory, design, generated: { tokens: JSON.stringify({ ...tokenModule.tokenDocument(catalog.version), tokens: inventory.tokens, scoped: inventory.scoped }, null, 2) + '\n', css: tokenModule.foundationCss() } }
+  return { sections: catalog.sections, version: catalog.version, components: catalog.components, pages, inventory, design, generated: { tokens: JSON.stringify({ ...tokenModule.tokenDocument(catalog.version), tokens: inventory.tokens, scoped: inventory.scoped }, null, 2) + '\n', css: tokenModule.foundationCss() } }
 }
 
 export function designPublicFiles(content) {
   const files = Object.fromEntries(content.pages.map(page => [`${page.slug}.md`, page.body]))
   files['DESIGN.md'] = content.design
   files['inventory.json'] = JSON.stringify(content.inventory, null, 2) + '\n'
-  files['inventory-export.md'] = '# BOAI 组件与 CSS Token 清单\n\n' + content.inventory.components.map(item => `- ${item.exports.join(', ')} — ${item.source}`).join('\n') + '\n\n## CSS Token\n\n| CSS 变量 | 用法 | 浅色 | 深色 | 来源 |\n| --- | --- | --- | --- | --- |\n' + content.inventory.tokens.map(row => `| ${row.name} | ${row.usage.join(', ')} | ${row.light} | ${row.dark} | ${row.source} |`).join('\n') + '\n'
+  files['inventory-export.md'] = '# BOAI 组件与 CSS Token 清单\n\n' + componentMarkdown(content.inventory.components) + '\n\n## CSS Token\n\n| CSS 变量 | 用法 | 浅色 | 深色 | 来源 |\n| --- | --- | --- | --- | --- |\n' + content.inventory.tokens.map(row => `| ${row.name} | ${row.usage.join(', ')} | ${row.light} | ${row.dark} | ${row.source} |`).join('\n') + '\n'
   files['tokens.json'] = content.generated.tokens
   files['foundation.css'] = content.generated.css
   files['llms.txt'] = '# BOAI Design\n\n- [DESIGN.md](/DESIGN.md): 项目视觉与交互规范，供 Agent 阅读。\n' + content.pages.map(page => `- [${page.title}](/${page.slug}.md): ${page.description}`).join('\n') + '\n'
@@ -75,7 +86,7 @@ export function designContentPlugin() {
         await reload()
         const imports = content.pages.map((page, index) => `import * as document${index} from ${JSON.stringify(resolve(directory, page.file))};`)
         const documents = content.pages.map((page, index) => `${JSON.stringify(page.slug)}: document${index}`)
-        return `${imports.join('\n')}\nexport const documents = {${documents.join(',')}};\nexport default ${JSON.stringify({ version: content.version, components: content.components, pages: content.pages, inventory: content.inventory })}`
+        return `${imports.join('\n')}\nexport const documents = {${documents.join(',')}};\nexport default ${JSON.stringify({ sections: content.sections, version: content.version, components: content.components, pages: content.pages, inventory: content.inventory })}`
       }
     },
     configureServer(server) {

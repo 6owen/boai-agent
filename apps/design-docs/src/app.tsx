@@ -1,5 +1,5 @@
 /*
- * [OUTPUT]: Spacious 导航直达 UTF-8 DESIGN.md/Agent 文档；旧 /design 转向原始文件。
+ * [OUTPUT]: 四个固定职责分组与内部组件索引；Spacious 导航直达 UTF-8 DESIGN.md/Agent 文档；旧 /design 转向原始文件。
  * [INPUT]: 公开目录、Fumadocs布局/翻译Provider和React Router。
  * [OUTPUT]: 使用指定SVG标志的中文文档导航、移动侧栏、主题和搜索，不展示预览版本说明。
  * [POS]: 设计站应用壳；组件示例仍消费BOAI共享包。
@@ -21,9 +21,9 @@ import { DesignSearchDialog } from './search-dialog'
 
 const tree: Root = {
   name: 'BOAI Design',
-  children: [...new Set(content.pages.map(page => page.section))].map(section => ({
-    type: 'folder' as const, name: section, defaultOpen: true,
-    children: content.pages.filter(page => page.section === section).map(page => ({ type: 'page' as const, name: page.title, url: page.path })),
+  children: content.sections.map(section => ({
+    type: 'folder' as const, name: section, defaultOpen: section === '开始',
+    children: content.pages.filter(page => page.section === section && page.navigation !== false).map(page => ({ type: 'page' as const, name: page.title, url: page.path })),
   })),
 }
 const translations = defineTranslations().extend(uiTranslations()).add({
@@ -72,7 +72,7 @@ function SiteContent() {
       nav={{ title: <span className="docs-brand"><svg className="brand-mark" viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg" aria-hidden="true"><path d="M16.5 3.5H10A5.5 5.5 0 0 0 4.5 9v6a5.5 5.5 0 0 0 5.5 5.5h4a5.5 5.5 0 0 0 0-11h-4.5v6a1.5 1.5 0 0 0 1.5 1.5h2a1.5 1.5 0 0 0 0-3h-2" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round" /></svg>BOAI Design</span> }}
       githubUrl="https://github.com/6owen/boai-agent"
       themeSwitch={{ mode: 'light-dark-system' }}
-      links={[{ text: 'DESIGN.md', url: '/DESIGN.md', external: true }, { text: 'Agent 文档', url: '/llms.txt', external: true }, { text: '组件索引', url: '/components.json', external: true }]}
+      links={[{ text: 'DESIGN.md', url: '/DESIGN.md', external: true }, { text: 'Agent 文档', url: '/llms.txt', external: true }, { text: '组件索引', url: '/inventory' }]}
     >
       {page ? <DesignPage key={page.slug} page={page} /> : <main className="docs-not-found"><title>页面不存在 · BOAI Design</title><h1>页面不存在</h1><a href="/">返回概览</a></main>}
     </DocsLayout>

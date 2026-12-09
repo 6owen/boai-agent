@@ -151,10 +151,10 @@ Fumadocs负责文档布局、导航、搜索、目录和MDX渲染；文档表格
 
 文档壳采用 Fumadocs 官方 Spacious Layout：`fumadocs-ui` 固定别名到 `@fumadocs/base-ui@16.17.7`，布局和页面分别从 `layouts/spacious`、`layouts/spacious/page` 导入，样式额外加载 `css/generated/spacious.css`。桌面正文在侧栏旁的圆角面板内滚动；移动端使用官方导航。组件预览仍直接消费共享 BOAI UI。
 
-先查[组件总览](/components)、[源码组件与布局](/inventory)和[设计 Token 总表](/foundations/tokens)。源码清单覆盖共享 UI、Electron renderer、文件浏览器和画板插件的 TSX 值导出模块，兼容入口单独标注；分组预览与仅索引模块分别显示。图标从[共享离线图标库](/icons)发现。
+先查[基础组件](/components)、[页面组件](/patterns)、[完整组件索引](/inventory)和[设计 Token 总表](/foundations/tokens)。源码清单覆盖共享 UI、Electron renderer、文件浏览器和画板插件的 TSX 值导出模块，兼容入口单独标注；分组预览与仅索引模块分别显示。图标从[共享离线图标库](/icons)发现。
 
 全局 Token 表由 `packages/tokens/src` 的明暗主题、`packages/ui/src/theme.css` 的 Tailwind 别名、共享工具类和锁定 Tailwind 默认标尺生成。表格同时保留两种主题，搜索支持变量、用途和工具类；`--color-primary` 与 `--primary` 互相可查。框架标尺与项目语义按来源区分。表末保留扫描到的组件 CSS 变量及选择器、媒体条件与行号；这些局部声明不等于全局默认值，运行时注入值也不属于静态默认值。
 
-新增公开组件仍在 `catalog.json` 登记用途和演示分组；源码索引、图标名称及 Token 值由 `scripts/design-inventory.mjs` 重新发现。组件修改同步实际页面与预览，不以索引覆盖冒充独立交互验收。开发入口 `pnpm dev:design`，默认 http://127.0.0.1:5190；静态站点用 `pnpm build:design` 生成。完整机器清单为 `/inventory.json`，可读导出为 `/inventory-export.md`。
+新增公开组件仍在 `catalog.json` 登记职责分类 `layer`（基础组件 / 页面组件）与演示分组，目标页面的 `section` 与职责一致；源码索引、图标名称及 Token 值由 `scripts/design-inventory.mjs` 重新发现。组件修改同步实际页面与预览，不以索引覆盖冒充独立交互验收。开发入口 `pnpm dev:design`，默认 http://127.0.0.1:5190；静态站点用 `pnpm build:design` 生成。完整机器清单为 `/inventory.json`，可读导出为 `/inventory-export.md`。
 
 顶部 `/DESIGN.md` 与 `/llms.txt` 为独立 UTF-8 原文入口。DESIGN.md 不进入页面树或全文搜索，不再渲染 `/design` 阅读页；旧地址转向原文。总览展示实际视觉样张，颜色和排版来自当前主题及共享变量。静态预览使用 `pnpm preview:design`；部署服务为 Markdown 与纯文本声明 `text/plain; charset=utf-8`。

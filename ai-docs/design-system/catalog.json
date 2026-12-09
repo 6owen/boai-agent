@@ -51,11 +51,12 @@
     },
     {
       "slug": "inventory",
-      "title": "源码组件与布局",
-      "section": "组件",
-      "description": "全部 TSX 导出模块、直接使用位置与预览覆盖。",
+      "title": "组件索引",
+      "section": "基础组件",
+      "description": "按基础组件与页面组件查找全部源码模块、组合依赖和使用位置。",
       "file": "inventory.md",
-      "example": "inventory"
+      "example": "inventory",
+      "navigation": false
     },
     {
       "slug": "icons",
@@ -67,16 +68,17 @@
     },
     {
       "slug": "components",
-      "title": "组件总览",
-      "section": "组件",
-      "description": "按名称查找全部共享组件、组合与兼容入口。",
+      "title": "基础组件总览",
+      "section": "基础组件",
+      "description": "项目使用的 shadcn/ui 基础控件及通用封装。",
       "file": "components.md",
-      "example": "catalog"
+      "example": "catalog",
+      "layer": "基础组件"
     },
     {
       "slug": "components/button",
       "title": "Button",
-      "section": "组件",
+      "section": "基础组件",
       "description": "执行一个明确动作，保持相同表面、状态与尺寸规则。",
       "file": "button.md",
       "example": "button"
@@ -84,7 +86,7 @@
     {
       "slug": "components/input",
       "title": "Input",
-      "section": "组件",
+      "section": "基础组件",
       "description": "单行、多行和表单布局，输入控件共享中性内侧边缘。",
       "file": "input.md",
       "example": "input"
@@ -92,7 +94,7 @@
     {
       "slug": "components/card",
       "title": "Card",
-      "section": "组件",
+      "section": "基础组件",
       "description": "将一个主题的标题、操作、内容和页脚组织在一起。",
       "file": "card.md",
       "example": "card"
@@ -100,7 +102,7 @@
     {
       "slug": "components/skeleton",
       "title": "Skeleton",
-      "section": "组件",
+      "section": "基础组件",
       "description": "先呈现稳定结构，再将异步数据替换到原位。",
       "file": "skeleton.md",
       "example": "skeleton"
@@ -108,7 +110,7 @@
     {
       "slug": "components/badge",
       "title": "Badge 与 Separator",
-      "section": "组件",
+      "section": "基础组件",
       "description": "轻量标记与细分割线，帮助建立层级。",
       "file": "badge.md",
       "example": "badge"
@@ -116,15 +118,55 @@
     {
       "slug": "components/sonner",
       "title": "Sonner",
-      "section": "组件",
+      "section": "基础组件",
       "description": "操作反馈统一出现，恢复操作留在原位置。",
       "file": "sonner.md",
       "example": "sonner"
     },
     {
+      "slug": "patterns",
+      "title": "页面组件总览",
+      "section": "页面组件",
+      "description": "项目中的组合组件、布局、页面入口与支撑模块，包含共享 UI 包中的组合组件。",
+      "file": "patterns.md",
+      "example": "inventory",
+      "layer": "页面组件"
+    },
+    {
+      "slug": "patterns/headers",
+      "title": "Header 与面板布局",
+      "section": "页面组件",
+      "description": "会话、详情和文件预览中实际使用的 Header。",
+      "file": "headers.md",
+      "example": "inventory",
+      "layer": "页面组件",
+      "sources": [
+        "apps/electron/src/renderer/components/common/detail-panel-header.tsx",
+        "apps/electron/src/renderer/components/common/file-preview/header.tsx",
+        "apps/electron/src/renderer/components/detail-panel/index.tsx",
+        "apps/electron/src/renderer/pages/conversations/-components/conversation-header.tsx"
+      ]
+    },
+    {
+      "slug": "patterns/cards",
+      "title": "项目卡片与任务看板",
+      "section": "页面组件",
+      "description": "WorkCard、EmployeeTaskBoard 等项目组合，查看 Card、ScrollArea 及其他真实依赖。",
+      "file": "project-cards.md",
+      "example": "inventory",
+      "layer": "页面组件",
+      "sources": [
+        "apps/electron/src/renderer/components/work-views/work-card.tsx",
+        "apps/electron/src/renderer/components/detail-panel/employee-task-board.tsx",
+        "apps/electron/src/renderer/components/common/lody/collapsible-card.tsx",
+        "apps/electron/src/renderer/pages/conversations/-components/chat-artifact-card.tsx",
+        "apps/electron/src/renderer/pages/conversations/-components/message-card.tsx"
+      ]
+    },
+    {
       "slug": "patterns/settings",
       "title": "设置与表单",
-      "section": "使用模式",
+      "section": "页面组件",
       "description": "字段就近说明，状态就近呈现，明确保存并保留草稿。",
       "file": "settings.md",
       "example": "settings"
@@ -132,7 +174,7 @@
     {
       "slug": "components/actions",
       "title": "ButtonGroup、Toggle",
-      "section": "组件",
+      "section": "基础组件",
       "description": "组合动作与可切换按钮。",
       "file": "actions.md",
       "example": "actions"
@@ -140,7 +182,7 @@
     {
       "slug": "components/inputs",
       "title": "InputGroup、OTP、NumberField",
-      "section": "组件",
+      "section": "基础组件",
       "description": "组合输入、验证码与数字步进。",
       "file": "inputs.md",
       "example": "inputs"
@@ -148,7 +190,7 @@
     {
       "slug": "components/selectors",
       "title": "Select、Combobox 与选择控件",
-      "section": "组件",
+      "section": "基础组件",
       "description": "单选、检索、多选、开关与滑块。",
       "file": "selectors.md",
       "example": "selectors"
@@ -156,7 +198,7 @@
     {
       "slug": "components/calendar",
       "title": "Calendar",
-      "section": "组件",
+      "section": "基础组件",
       "description": "选择日期并保持日历键盘操作。",
       "file": "calendar.md",
       "example": "calendar"
@@ -164,7 +206,7 @@
     {
       "slug": "components/containers",
       "title": "Dialog、AlertDialog、Sheet、Drawer",
-      "section": "组件",
+      "section": "基础组件",
       "description": "模态编辑、确认和侧边详情。",
       "file": "containers.md",
       "example": "containers"
@@ -172,7 +214,7 @@
     {
       "slug": "components/overlays",
       "title": "Popover、Tooltip、HoverCard、Popconfirm",
-      "section": "组件",
+      "section": "基础组件",
       "description": "靠近触发点的补充信息与轻量确认。",
       "file": "overlays.md",
       "example": "overlays"
@@ -180,7 +222,7 @@
     {
       "slug": "components/menus",
       "title": "DropdownMenu、ContextMenu、Menubar、Command",
-      "section": "组件",
+      "section": "基础组件",
       "description": "操作菜单、快捷检索与站点导航。",
       "file": "menus.md",
       "example": "menus"
@@ -188,7 +230,7 @@
     {
       "slug": "components/navigation",
       "title": "Tabs、Breadcrumb、Pagination",
-      "section": "组件",
+      "section": "基础组件",
       "description": "切换视图与定位层级。",
       "file": "navigation.md",
       "example": "navigation"
@@ -196,7 +238,7 @@
     {
       "slug": "components/sidebar",
       "title": "Sidebar",
-      "section": "组件",
+      "section": "基础组件",
       "description": "可折叠侧栏与移动端导航。",
       "file": "sidebar.md",
       "example": "sidebar"
@@ -204,7 +246,7 @@
     {
       "slug": "components/expand",
       "title": "Accordion、Collapsible",
-      "section": "组件",
+      "section": "基础组件",
       "description": "渐进展开补充内容。",
       "file": "expand.md",
       "example": "expand"
@@ -212,7 +254,7 @@
     {
       "slug": "components/layout",
       "title": "Resizable、ScrollArea、Item 与布局",
-      "section": "组件",
+      "section": "基础组件",
       "description": "分割、滚动和内容组织。",
       "file": "layout.md",
       "example": "layout"
@@ -220,7 +262,7 @@
     {
       "slug": "components/display",
       "title": "Avatar、Table、Carousel、Kbd",
-      "section": "组件",
+      "section": "基础组件",
       "description": "身份、结构化数据、内容切换与快捷键。",
       "file": "display.md",
       "example": "display"
@@ -228,7 +270,7 @@
     {
       "slug": "components/chart",
       "title": "Chart",
-      "section": "组件",
+      "section": "基础组件",
       "description": "使用主题变量的数据图表。",
       "file": "chart.md",
       "example": "chart"
@@ -236,7 +278,7 @@
     {
       "slug": "components/loading",
       "title": "Progress、Spinner、LoadingState、ThinkingState",
-      "section": "组件",
+      "section": "基础组件",
       "description": "加载、进度与执行过程。",
       "file": "loading.md",
       "example": "loading"
@@ -244,7 +286,7 @@
     {
       "slug": "components/empty",
       "title": "Empty",
-      "section": "组件",
+      "section": "基础组件",
       "description": "在空数据时提供明确起点。",
       "file": "empty.md",
       "example": "empty"
@@ -252,7 +294,7 @@
     {
       "slug": "components/feedback",
       "title": "Alert 与旧版 Toast",
-      "section": "组件",
+      "section": "基础组件",
       "description": "静态提示与兼容展示。",
       "file": "feedback.md",
       "example": "feedback"
@@ -260,7 +302,7 @@
     {
       "slug": "patterns/composer",
       "title": "Composer",
-      "section": "使用模式",
+      "section": "页面组件",
       "description": "聊天输入、模型菜单、附件与发送动作。",
       "file": "composer.md",
       "example": "composer"
@@ -268,7 +310,7 @@
     {
       "slug": "patterns/messages",
       "title": "Message、Bubble、Attachment、ToolChips",
-      "section": "使用模式",
+      "section": "页面组件",
       "description": "消息、附件状态与工具过程。",
       "file": "messages.md",
       "example": "messages"
@@ -276,7 +318,7 @@
     {
       "slug": "patterns/questionnaire",
       "title": "Questionnaire",
-      "section": "使用模式",
+      "section": "页面组件",
       "description": "结构化澄清与选择。",
       "file": "questionnaire.md",
       "example": "questionnaire"
@@ -284,7 +326,7 @@
     {
       "slug": "patterns/reading",
       "title": "CodeBlock 与 Typeset",
-      "section": "使用模式",
+      "section": "页面组件",
       "description": "统一正文层级、代码和只读输出。",
       "file": "reading.md",
       "example": "reading"
@@ -292,7 +334,7 @@
     {
       "slug": "patterns/selection",
       "title": "SelectionActions",
-      "section": "使用模式",
+      "section": "页面组件",
       "description": "选文操作与紧凑工具条。",
       "file": "selection.md",
       "example": "selection"
@@ -300,7 +342,7 @@
     {
       "slug": "patterns/workspace",
       "title": "面板、搜索与拖拽列表",
-      "section": "使用模式",
+      "section": "页面组件",
       "description": "保留草稿的面板、浮层生命周期与列表排序。",
       "file": "workspace.md",
       "example": "workspace"
@@ -308,7 +350,7 @@
     {
       "slug": "patterns/identity",
       "title": "群头像与插画空态",
-      "section": "使用模式",
+      "section": "页面组件",
       "description": "身份展示与离线资源边界。",
       "file": "identity.md",
       "example": "identity"
@@ -327,7 +369,8 @@
       ],
       "source": "packages/ui/src/components/accordion.tsx",
       "import": "@boai/ui/accordion",
-      "types": []
+      "types": [],
+      "layer": "基础组件"
     },
     {
       "name": "AlertDialog",
@@ -349,7 +392,8 @@
       ],
       "source": "packages/ui/src/components/alert-dialog.tsx",
       "import": "@boai/ui/alert-dialog",
-      "types": []
+      "types": [],
+      "layer": "基础组件"
     },
     {
       "name": "Alert",
@@ -363,7 +407,8 @@
       ],
       "source": "packages/ui/src/components/alert.tsx",
       "import": "@boai/ui/alert",
-      "types": []
+      "types": [],
+      "layer": "基础组件"
     },
     {
       "name": "AspectRatio",
@@ -374,7 +419,8 @@
       ],
       "source": "packages/ui/src/components/aspect-ratio.tsx",
       "import": "@boai/ui/aspect-ratio",
-      "types": []
+      "types": [],
+      "layer": "基础组件"
     },
     {
       "name": "Attachment",
@@ -393,7 +439,8 @@
       ],
       "source": "packages/ui/src/components/attachment.tsx",
       "import": "@boai/ui/attachment",
-      "types": []
+      "types": [],
+      "layer": "页面组件"
     },
     {
       "name": "Avatar",
@@ -409,7 +456,8 @@
       ],
       "source": "packages/ui/src/components/avatar.tsx",
       "import": "@boai/ui/avatar",
-      "types": []
+      "types": [],
+      "layer": "基础组件"
     },
     {
       "name": "Badge",
@@ -421,7 +469,8 @@
       ],
       "source": "packages/ui/src/components/badge.tsx",
       "import": "@boai/ui/badge",
-      "types": []
+      "types": [],
+      "layer": "基础组件"
     },
     {
       "name": "Breadcrumb",
@@ -438,7 +487,8 @@
       ],
       "source": "packages/ui/src/components/breadcrumb.tsx",
       "import": "@boai/ui/breadcrumb",
-      "types": []
+      "types": [],
+      "layer": "基础组件"
     },
     {
       "name": "Bubble",
@@ -452,7 +502,8 @@
       ],
       "source": "packages/ui/src/components/bubble.tsx",
       "import": "@boai/ui/bubble",
-      "types": []
+      "types": [],
+      "layer": "页面组件"
     },
     {
       "name": "ButtonGroup",
@@ -466,7 +517,8 @@
       ],
       "source": "packages/ui/src/components/button-group.tsx",
       "import": "@boai/ui/button-group",
-      "types": []
+      "types": [],
+      "layer": "基础组件"
     },
     {
       "name": "Button",
@@ -478,7 +530,8 @@
       ],
       "source": "packages/ui/src/components/button.tsx",
       "import": "@boai/ui/button",
-      "types": []
+      "types": [],
+      "layer": "基础组件"
     },
     {
       "name": "Calendar",
@@ -490,7 +543,8 @@
       ],
       "source": "packages/ui/src/components/calendar.tsx",
       "import": "@boai/ui/calendar",
-      "types": []
+      "types": [],
+      "layer": "基础组件"
     },
     {
       "name": "Card",
@@ -507,7 +561,8 @@
       ],
       "source": "packages/ui/src/components/card.tsx",
       "import": "@boai/ui/card",
-      "types": []
+      "types": [],
+      "layer": "基础组件"
     },
     {
       "name": "Carousel",
@@ -526,7 +581,8 @@
       "import": "@boai/ui/carousel",
       "types": [
         "CarouselApi"
-      ]
+      ],
+      "layer": "基础组件"
     },
     {
       "name": "CatalogSearch",
@@ -537,7 +593,8 @@
       ],
       "source": "packages/ui/src/components/catalog-search.tsx",
       "import": "@boai/ui/catalog-search",
-      "types": []
+      "types": [],
+      "layer": "页面组件"
     },
     {
       "name": "ChartContainer",
@@ -556,7 +613,8 @@
       "import": "@boai/ui/chart",
       "types": [
         "ChartConfig"
-      ]
+      ],
+      "layer": "基础组件"
     },
     {
       "name": "ChatComposer",
@@ -572,7 +630,8 @@
       ],
       "source": "packages/ui/src/components/chat-composer.tsx",
       "import": "@boai/ui/chat-composer",
-      "types": []
+      "types": [],
+      "layer": "页面组件"
     },
     {
       "name": "Checkbox",
@@ -583,7 +642,8 @@
       ],
       "source": "packages/ui/src/components/checkbox.tsx",
       "import": "@boai/ui/checkbox",
-      "types": []
+      "types": [],
+      "layer": "基础组件"
     },
     {
       "name": "CodeBlock",
@@ -594,7 +654,8 @@
       ],
       "source": "packages/ui/src/components/code-block.tsx",
       "import": "@boai/ui/code-block",
-      "types": []
+      "types": [],
+      "layer": "页面组件"
     },
     {
       "name": "Collapsible",
@@ -607,7 +668,8 @@
       ],
       "source": "packages/ui/src/components/collapsible.tsx",
       "import": "@boai/ui/collapsible",
-      "types": []
+      "types": [],
+      "layer": "基础组件"
     },
     {
       "name": "Combobox",
@@ -633,7 +695,8 @@
       ],
       "source": "packages/ui/src/components/combobox.tsx",
       "import": "@boai/ui/combobox",
-      "types": []
+      "types": [],
+      "layer": "基础组件"
     },
     {
       "name": "Command",
@@ -652,7 +715,8 @@
       ],
       "source": "packages/ui/src/components/command.tsx",
       "import": "@boai/ui/command",
-      "types": []
+      "types": [],
+      "layer": "基础组件"
     },
     {
       "name": "ContextMenu",
@@ -677,7 +741,8 @@
       ],
       "source": "packages/ui/src/components/context-menu.tsx",
       "import": "@boai/ui/context-menu",
-      "types": []
+      "types": [],
+      "layer": "基础组件"
     },
     {
       "name": "Dialog",
@@ -697,7 +762,8 @@
       ],
       "source": "packages/ui/src/components/dialog.tsx",
       "import": "@boai/ui/dialog",
-      "types": []
+      "types": [],
+      "layer": "基础组件"
     },
     {
       "name": "DirectionProvider",
@@ -709,7 +775,8 @@
       ],
       "source": "packages/ui/src/components/direction.tsx",
       "import": "@boai/ui/direction",
-      "types": []
+      "types": [],
+      "layer": "基础组件"
     },
     {
       "name": "DragList",
@@ -725,7 +792,8 @@
       "import": "@boai/ui/drag-list",
       "types": [
         "ListMove"
-      ]
+      ],
+      "layer": "页面组件"
     },
     {
       "name": "Drawer",
@@ -746,7 +814,8 @@
       ],
       "source": "packages/ui/src/components/drawer.tsx",
       "import": "@boai/ui/drawer",
-      "types": []
+      "types": [],
+      "layer": "基础组件"
     },
     {
       "name": "DropdownMenu",
@@ -771,7 +840,8 @@
       ],
       "source": "packages/ui/src/components/dropdown-menu.tsx",
       "import": "@boai/ui/dropdown-menu",
-      "types": []
+      "types": [],
+      "layer": "基础组件"
     },
     {
       "name": "Empty",
@@ -787,7 +857,8 @@
       ],
       "source": "packages/ui/src/components/empty.tsx",
       "import": "@boai/ui/empty",
-      "types": []
+      "types": [],
+      "layer": "基础组件"
     },
     {
       "name": "ErrorToast",
@@ -799,7 +870,8 @@
       ],
       "source": "packages/ui/src/components/error-feedback.tsx",
       "import": "@boai/ui/error-feedback",
-      "types": []
+      "types": [],
+      "layer": "基础组件"
     },
     {
       "name": "Field",
@@ -818,7 +890,8 @@
       ],
       "source": "packages/ui/src/components/field.tsx",
       "import": "@boai/ui/field",
-      "types": []
+      "types": [],
+      "layer": "基础组件"
     },
     {
       "name": "FloatingLayerScope",
@@ -831,7 +904,8 @@
       ],
       "source": "packages/ui/src/components/floating-layer-scope.tsx",
       "import": "@boai/ui/floating-layer-scope",
-      "types": []
+      "types": [],
+      "layer": "页面组件"
     },
     {
       "name": "GroupAvatarView",
@@ -842,7 +916,8 @@
       ],
       "source": "packages/ui/src/components/group-avatar.tsx",
       "import": "@boai/ui/group-avatar",
-      "types": []
+      "types": [],
+      "layer": "页面组件"
     },
     {
       "name": "HoverCard",
@@ -855,7 +930,8 @@
       ],
       "source": "packages/ui/src/components/hover-card.tsx",
       "import": "@boai/ui/hover-card",
-      "types": []
+      "types": [],
+      "layer": "基础组件"
     },
     {
       "name": "IllustratedEmptyView",
@@ -866,7 +942,8 @@
       ],
       "source": "packages/ui/src/components/illustrated-empty.tsx",
       "import": "@boai/ui/illustrated-empty",
-      "types": []
+      "types": [],
+      "layer": "页面组件"
     },
     {
       "name": "InputGroup",
@@ -882,7 +959,8 @@
       ],
       "source": "packages/ui/src/components/input-group.tsx",
       "import": "@boai/ui/input-group",
-      "types": []
+      "types": [],
+      "layer": "基础组件"
     },
     {
       "name": "InputOTP",
@@ -896,7 +974,8 @@
       ],
       "source": "packages/ui/src/components/input-otp.tsx",
       "import": "@boai/ui/input-otp",
-      "types": []
+      "types": [],
+      "layer": "基础组件"
     },
     {
       "name": "Input",
@@ -907,7 +986,8 @@
       ],
       "source": "packages/ui/src/components/input.tsx",
       "import": "@boai/ui/input",
-      "types": []
+      "types": [],
+      "layer": "基础组件"
     },
     {
       "name": "Item",
@@ -927,7 +1007,8 @@
       ],
       "source": "packages/ui/src/components/item.tsx",
       "import": "@boai/ui/item",
-      "types": []
+      "types": [],
+      "layer": "基础组件"
     },
     {
       "name": "Kbd",
@@ -939,7 +1020,8 @@
       ],
       "source": "packages/ui/src/components/kbd.tsx",
       "import": "@boai/ui/kbd",
-      "types": []
+      "types": [],
+      "layer": "基础组件"
     },
     {
       "name": "Label",
@@ -950,7 +1032,8 @@
       ],
       "source": "packages/ui/src/components/label.tsx",
       "import": "@boai/ui/label",
-      "types": []
+      "types": [],
+      "layer": "基础组件"
     },
     {
       "name": "LoadingState",
@@ -961,7 +1044,8 @@
       ],
       "source": "packages/ui/src/components/loading-state.tsx",
       "import": "@boai/ui/loading-state",
-      "types": []
+      "types": [],
+      "layer": "基础组件"
     },
     {
       "name": "Marker",
@@ -975,7 +1059,8 @@
       ],
       "source": "packages/ui/src/components/marker.tsx",
       "import": "@boai/ui/marker",
-      "types": []
+      "types": [],
+      "layer": "基础组件"
     },
     {
       "name": "Menubar",
@@ -1001,7 +1086,8 @@
       ],
       "source": "packages/ui/src/components/menubar.tsx",
       "import": "@boai/ui/menubar",
-      "types": []
+      "types": [],
+      "layer": "基础组件"
     },
     {
       "name": "MessageScroller",
@@ -1020,7 +1106,8 @@
       ],
       "source": "packages/ui/src/components/message-scroller.tsx",
       "import": "@boai/ui/message-scroller",
-      "types": []
+      "types": [],
+      "layer": "页面组件"
     },
     {
       "name": "Message",
@@ -1036,7 +1123,8 @@
       ],
       "source": "packages/ui/src/components/message.tsx",
       "import": "@boai/ui/message",
-      "types": []
+      "types": [],
+      "layer": "页面组件"
     },
     {
       "name": "NativeSelect",
@@ -1049,7 +1137,8 @@
       ],
       "source": "packages/ui/src/components/native-select.tsx",
       "import": "@boai/ui/native-select",
-      "types": []
+      "types": [],
+      "layer": "基础组件"
     },
     {
       "name": "NavigationMenu",
@@ -1068,7 +1157,8 @@
       ],
       "source": "packages/ui/src/components/navigation-menu.tsx",
       "import": "@boai/ui/navigation-menu",
-      "types": []
+      "types": [],
+      "layer": "基础组件"
     },
     {
       "name": "NumberField",
@@ -1082,7 +1172,8 @@
       "import": "@boai/ui/number-field",
       "types": [
         "NumberFieldProps"
-      ]
+      ],
+      "layer": "基础组件"
     },
     {
       "name": "Pagination",
@@ -1099,7 +1190,8 @@
       ],
       "source": "packages/ui/src/components/pagination.tsx",
       "import": "@boai/ui/pagination",
-      "types": []
+      "types": [],
+      "layer": "基础组件"
     },
     {
       "name": "PanelResize",
@@ -1110,7 +1202,8 @@
       ],
       "source": "packages/ui/src/components/panel-resize.tsx",
       "import": "@boai/ui/panel-resize",
-      "types": []
+      "types": [],
+      "layer": "页面组件"
     },
     {
       "name": "Popconfirm",
@@ -1124,7 +1217,8 @@
       "import": "@boai/ui/popconfirm",
       "types": [
         "PopconfirmProps"
-      ]
+      ],
+      "layer": "基础组件"
     },
     {
       "name": "Popover",
@@ -1140,7 +1234,8 @@
       ],
       "source": "packages/ui/src/components/popover.tsx",
       "import": "@boai/ui/popover",
-      "types": []
+      "types": [],
+      "layer": "基础组件"
     },
     {
       "name": "Progress",
@@ -1155,7 +1250,8 @@
       ],
       "source": "packages/ui/src/components/progress.tsx",
       "import": "@boai/ui/progress",
-      "types": []
+      "types": [],
+      "layer": "基础组件"
     },
     {
       "name": "Questionnaire",
@@ -1180,7 +1276,8 @@
       ],
       "source": "packages/ui/src/components/questionnaire.tsx",
       "import": "@boai/ui/questionnaire",
-      "types": []
+      "types": [],
+      "layer": "页面组件"
     },
     {
       "name": "RadioGroup",
@@ -1192,7 +1289,8 @@
       ],
       "source": "packages/ui/src/components/radio-group.tsx",
       "import": "@boai/ui/radio-group",
-      "types": []
+      "types": [],
+      "layer": "基础组件"
     },
     {
       "name": "ResizablePanelGroup",
@@ -1205,16 +1303,38 @@
       ],
       "source": "packages/ui/src/components/resizable.tsx",
       "import": "@boai/ui/resizable",
-      "types": []
+      "types": [],
+      "layer": "基础组件"
     },
     {
       "name": "Kanban",
       "slug": "components/layout",
       "status": "preview",
-      "exports": ["Kanban", "KanbanBoard", "KanbanColumn", "KanbanColumnHandle", "KanbanItem", "KanbanItemHandle", "KanbanColumnContent", "KanbanOverlay"],
+      "exports": [
+        "Kanban",
+        "KanbanBoard",
+        "KanbanColumn",
+        "KanbanColumnHandle",
+        "KanbanItem",
+        "KanbanItemHandle",
+        "KanbanColumnContent",
+        "KanbanOverlay"
+      ],
       "source": "packages/ui/src/components/kanban.tsx",
       "import": "@boai/ui/kanban",
-      "types": ["KanbanMoveEvent", "KanbanCommitMeta", "KanbanRootProps", "KanbanBoardProps", "KanbanColumnProps", "KanbanColumnHandleProps", "KanbanItemProps", "KanbanItemHandleProps", "KanbanColumnContentProps", "KanbanOverlayProps"]
+      "types": [
+        "KanbanMoveEvent",
+        "KanbanCommitMeta",
+        "KanbanRootProps",
+        "KanbanBoardProps",
+        "KanbanColumnProps",
+        "KanbanColumnHandleProps",
+        "KanbanItemProps",
+        "KanbanItemHandleProps",
+        "KanbanColumnContentProps",
+        "KanbanOverlayProps"
+      ],
+      "layer": "基础组件"
     },
     {
       "name": "ScrollArea",
@@ -1226,7 +1346,8 @@
       ],
       "source": "packages/ui/src/components/scroll-area.tsx",
       "import": "@boai/ui/scroll-area",
-      "types": []
+      "types": [],
+      "layer": "基础组件"
     },
     {
       "name": "ScrollFade",
@@ -1237,7 +1358,8 @@
       ],
       "source": "packages/ui/src/components/scroll-fade.tsx",
       "import": "@boai/ui/scroll-fade",
-      "types": []
+      "types": [],
+      "layer": "基础组件"
     },
     {
       "name": "SelectField",
@@ -1248,7 +1370,8 @@
       ],
       "source": "packages/ui/src/components/select-field.tsx",
       "import": "@boai/ui/select-field",
-      "types": []
+      "types": [],
+      "layer": "基础组件"
     },
     {
       "name": "Select",
@@ -1268,7 +1391,8 @@
       ],
       "source": "packages/ui/src/components/select.tsx",
       "import": "@boai/ui/select",
-      "types": []
+      "types": [],
+      "layer": "基础组件"
     },
     {
       "name": "SelectionActionButton",
@@ -1283,7 +1407,8 @@
       "import": "@boai/ui/selection-actions-button",
       "types": [
         "ButtonVariant"
-      ]
+      ],
+      "layer": "页面组件"
     },
     {
       "name": "SelectionActionsShimmer",
@@ -1294,7 +1419,8 @@
       ],
       "source": "packages/ui/src/components/selection-actions-shimmer.tsx",
       "import": "@boai/ui/selection-actions-shimmer",
-      "types": []
+      "types": [],
+      "layer": "页面组件"
     },
     {
       "name": "SelectionActions",
@@ -1310,7 +1436,8 @@
       "types": [
         "SelectionAction",
         "SelectionActionSet"
-      ]
+      ],
+      "layer": "页面组件"
     },
     {
       "name": "Separator",
@@ -1321,7 +1448,8 @@
       ],
       "source": "packages/ui/src/components/separator.tsx",
       "import": "@boai/ui/separator",
-      "types": []
+      "types": [],
+      "layer": "基础组件"
     },
     {
       "name": "Sheet",
@@ -1339,7 +1467,8 @@
       ],
       "source": "packages/ui/src/components/sheet.tsx",
       "import": "@boai/ui/sheet",
-      "types": []
+      "types": [],
+      "layer": "基础组件"
     },
     {
       "name": "Sidebar",
@@ -1373,7 +1502,8 @@
       ],
       "source": "packages/ui/src/components/sidebar.tsx",
       "import": "@boai/ui/sidebar",
-      "types": []
+      "types": [],
+      "layer": "基础组件"
     },
     {
       "name": "Skeleton",
@@ -1384,7 +1514,8 @@
       ],
       "source": "packages/ui/src/components/skeleton.tsx",
       "import": "@boai/ui/skeleton",
-      "types": []
+      "types": [],
+      "layer": "基础组件"
     },
     {
       "name": "Slider",
@@ -1395,7 +1526,8 @@
       ],
       "source": "packages/ui/src/components/slider.tsx",
       "import": "@boai/ui/slider",
-      "types": []
+      "types": [],
+      "layer": "基础组件"
     },
     {
       "name": "Toaster",
@@ -1406,7 +1538,8 @@
       ],
       "source": "packages/ui/src/components/sonner.tsx",
       "import": "@boai/ui/sonner",
-      "types": []
+      "types": [],
+      "layer": "基础组件"
     },
     {
       "name": "Spinner",
@@ -1417,7 +1550,8 @@
       ],
       "source": "packages/ui/src/components/spinner.tsx",
       "import": "@boai/ui/spinner",
-      "types": []
+      "types": [],
+      "layer": "基础组件"
     },
     {
       "name": "Switch",
@@ -1428,7 +1562,8 @@
       ],
       "source": "packages/ui/src/components/switch.tsx",
       "import": "@boai/ui/switch",
-      "types": []
+      "types": [],
+      "layer": "基础组件"
     },
     {
       "name": "Table",
@@ -1446,7 +1581,8 @@
       ],
       "source": "packages/ui/src/components/table.tsx",
       "import": "@boai/ui/table",
-      "types": []
+      "types": [],
+      "layer": "基础组件"
     },
     {
       "name": "TabsSlidingIndicator",
@@ -1457,7 +1593,8 @@
       ],
       "source": "packages/ui/src/components/tabs-indicator.tsx",
       "import": "@boai/ui/tabs-indicator",
-      "types": []
+      "types": [],
+      "layer": "基础组件"
     },
     {
       "name": "Tabs",
@@ -1472,7 +1609,8 @@
       ],
       "source": "packages/ui/src/components/tabs.tsx",
       "import": "@boai/ui/tabs",
-      "types": []
+      "types": [],
+      "layer": "基础组件"
     },
     {
       "name": "Textarea",
@@ -1483,7 +1621,8 @@
       ],
       "source": "packages/ui/src/components/textarea.tsx",
       "import": "@boai/ui/textarea",
-      "types": []
+      "types": [],
+      "layer": "基础组件"
     },
     {
       "name": "ThinkingState",
@@ -1494,7 +1633,8 @@
       ],
       "source": "packages/ui/src/components/thinking-state.tsx",
       "import": "@boai/ui/thinking-state",
-      "types": []
+      "types": [],
+      "layer": "基础组件"
     },
     {
       "name": "Toaster",
@@ -1517,7 +1657,8 @@
       ],
       "source": "packages/ui/src/components/toast.tsx",
       "import": "@boai/ui/toast",
-      "types": []
+      "types": [],
+      "layer": "基础组件"
     },
     {
       "name": "ToggleGroup",
@@ -1529,7 +1670,8 @@
       ],
       "source": "packages/ui/src/components/toggle-group.tsx",
       "import": "@boai/ui/toggle-group",
-      "types": []
+      "types": [],
+      "layer": "基础组件"
     },
     {
       "name": "Toggle",
@@ -1541,7 +1683,8 @@
       ],
       "source": "packages/ui/src/components/toggle.tsx",
       "import": "@boai/ui/toggle",
-      "types": []
+      "types": [],
+      "layer": "基础组件"
     },
     {
       "name": "ToolChips",
@@ -1553,7 +1696,8 @@
       ],
       "source": "packages/ui/src/components/tool-chips.tsx",
       "import": "@boai/ui/tool-chips",
-      "types": []
+      "types": [],
+      "layer": "页面组件"
     },
     {
       "name": "Tooltip",
@@ -1567,7 +1711,8 @@
       ],
       "source": "packages/ui/src/components/tooltip.tsx",
       "import": "@boai/ui/tooltip",
-      "types": []
+      "types": [],
+      "layer": "基础组件"
     },
     {
       "name": "Typeset",
@@ -1579,7 +1724,8 @@
       ],
       "source": "packages/ui/src/components/typeset.tsx",
       "import": "@boai/ui/typeset",
-      "types": []
+      "types": [],
+      "layer": "页面组件"
     },
     {
       "name": "useEditorGuard",
@@ -1590,7 +1736,8 @@
       ],
       "source": "packages/ui/src/components/use-editor-guard.tsx",
       "import": "@boai/ui/use-editor-guard",
-      "types": []
+      "types": [],
+      "layer": "页面组件"
     },
     {
       "name": "UserAvatarView",
@@ -1601,7 +1748,14 @@
       ],
       "source": "packages/ui/src/components/user-avatar.tsx",
       "import": "@boai/ui/user-avatar",
-      "types": []
+      "types": [],
+      "layer": "页面组件"
     }
+  ],
+  "sections": [
+    "开始",
+    "设计基础",
+    "基础组件",
+    "页面组件"
   ]
 }
