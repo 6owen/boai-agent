@@ -11,6 +11,6 @@
 - [Header 与面板布局](/patterns/headers)
 - [项目卡片与任务看板](/patterns/cards)
 - [基础组件总览](/components)
-- [全部组件索引](/inventory)
+- <a href="/inventory.json" target="_blank" rel="noreferrer">全部组件索引 ↗</a>
 
 已有独立示例的条目提供预览链接；依赖桌面环境的模块标注为源码索引。

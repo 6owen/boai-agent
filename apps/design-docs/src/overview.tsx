@@ -1,5 +1,6 @@
 /*
  * [INPUT]: Live theme, generated token inventory and real shared BOAI components.
+ * [OUTPUT]: 原始组件索引通过新标签页外链打开。
  * [OUTPUT]: Visual overview of colors, type, spacing, radii and interactive specimens.
  * [POS]: Custom design specimens inside the standard Fumadocs page.
  * [PROTOCOL]: Update src/.folder.md when changing the overview.
@@ -70,6 +71,6 @@ export function Overview() {
       { name: 'Tabs', path: 'navigation', description: '导航 · 切换内容', sample: <Navigation /> },
     ].map(item => <div className="specimen-item" key={item.name}><div className="component-stage boai-specimen">{item.sample}</div><a href={`/components/${item.path}`}><strong>{item.name} ↗</strong></a><small>{item.description}</small></div>)}</div>
     <Heading as="h2" id="explore">继续浏览</Heading>
-    <Cards><DocCard title="设计 Token" href="/foundations/tokens" description="全部变量、工具类与明暗值" /><DocCard title="组件与布局" href="/inventory" description="源码、使用位置与交互预览" /><DocCard title="图标库" href="/icons" description="共享图标与调用方式" /><DocCard title="DESIGN.md ↗" href="/DESIGN.md" external description="供 Agent 阅读的项目设计规范" /></Cards>
+    <Cards><DocCard title="设计 Token" href="/foundations/tokens" description="全部变量、工具类与明暗值" /><DocCard title="组件索引 ↗" href="/inventory.json" external description="完整原始索引：基础组件与页面组件" /><DocCard title="图标库" href="/icons" description="共享图标与调用方式" /><DocCard title="DESIGN.md ↗" href="/DESIGN.md" external description="供 Agent 阅读的项目设计规范" /></Cards>
   </div>
 }

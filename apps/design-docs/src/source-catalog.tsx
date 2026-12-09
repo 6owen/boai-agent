@@ -1,6 +1,6 @@
 /*
  * [INPUT]: Build-time product component and icon inventory.
- * [OUTPUT]: Fumadocs catalogs grouped by responsibility, with real composition dependencies and source usage.
+ * [OUTPUT]: Fumadocs catalogs grouped by responsibility, with real composition dependencies; raw inventory opens externally.
  * [POS]: Design catalog; desktop modules are indexed without executing business actions.
  * [PROTOCOL]: Update src/.folder.md with discovery changes.
  */
@@ -40,7 +40,7 @@ export function SourceCatalog({ layer, sources }: { layer?: ComponentLayer; sour
         <h2>{group} <span className="text-fd-muted-foreground">（{grouped.length}）</span></h2>
         <Accordions value={open} onValueChange={value => setOpen(value.filter((item): item is string => typeof item === 'string'))}>{grouped.map(item => <Accordion id={item.id} value={item.id} key={item.id} title={<span><strong>{item.name}</strong><small>{item.kind} · {item.preview ? '已有分组交互预览' : '已索引，未提供独立预览'}</small><code>{item.source}</code></span>}>
           <p>{item.purpose}</p>
-          <p><a href={sourceUrl(item.source)} target="_blank" rel="noreferrer">维护源码 ↗</a> · <a href={`/inventory#${item.id}`}>条目链接</a>{item.preview && <> · <a href={item.preview}>交互预览与用法</a></>}</p>
+          <p><a href={sourceUrl(item.source)} target="_blank" rel="noreferrer">维护源码 ↗</a> · <a href={item.preview ?? `/patterns#${item.id}`}>条目链接</a>{item.preview && <> · <a href={item.preview}>交互预览与用法</a></>}</p>
           <p>导入路径：<code>{item.import}</code></p>
           <p>实际导出：{item.exports.join('、')}</p>
           {item.types.length > 0 && <p>类型：{item.types.join('、')}</p>}

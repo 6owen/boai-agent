@@ -50,15 +50,6 @@
       "example": "surfaces"
     },
     {
-      "slug": "inventory",
-      "title": "组件索引",
-      "section": "基础组件",
-      "description": "按基础组件与页面组件查找全部源码模块、组合依赖和使用位置。",
-      "file": "inventory.md",
-      "example": "inventory",
-      "navigation": false
-    },
-    {
       "slug": "icons",
       "title": "图标库",
       "section": "设计基础",

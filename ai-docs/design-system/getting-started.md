@@ -70,7 +70,7 @@ const style = typographyVariables(typographyDefaults)
 
 ## 全量组件子路径
 
-根入口保留原有基础组件；完整目录使用明确子路径，例如 `@boai/ui/dialog`、`@boai/ui/tabs`、`@boai/ui/chat-composer`。通过[组件索引](/inventory)按名称查找。图表、代码高亮等示例按页面加载，基础按钮不会主动加载 Recharts 或 Shiki。
+根入口保留原有基础组件；完整目录使用明确子路径，例如 `@boai/ui/dialog`、`@boai/ui/tabs`、`@boai/ui/chat-composer`。通过<a href="/inventory.json" target="_blank" rel="noreferrer">组件索引 ↗</a>按名称查找。图表、代码高亮等示例按页面加载，基础按钮不会主动加载 Recharts 或 Shiki。
 
 `@boai/ui/styles.css` 包括 Soft 皮肤、状态/滚动工具类、本地图标、Tabs/Composer/面板/选文样式。公共组件使用自己的语义圆角与字号，允许 Fumadocs 保留默认通用刻度。
 

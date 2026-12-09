@@ -1,5 +1,5 @@
 /*
- * [OUTPUT]: 同源分类、固定导航、组合依赖及独立 DESIGN.md/Agent 原文合同。
+ * [OUTPUT]: 同源分类、固定导航、组合依赖及 DESIGN.md/Agent/组件索引原文合同。
  * [OUTPUT]: 全量目录覆盖、Token闭包/循环/缺失引用与各公开出口一致性合同。
  * [INPUT]: 公共tokens、原应用兼容入口及公开设计目录。
  * [OUTPUT]: Node消费、同一实现、变量闭包及公开内容/Fumadocs编译入口白名单回归。
@@ -89,7 +89,10 @@ it('public Markdown and component indexes only contain registered pages', async 
   expect(files['foundation.css']).toBe(foundationCss())
   expect(files['DESIGN.md']).toBe((await readFile('ai-docs/design-system/DESIGN.md', 'utf8')).replace(/^<!--[\s\S]*?-->\s*/, ''))
   expect(files['design.md']).toBeUndefined()
-  expect(content.pages.some((page: { slug: string }) => page.slug === 'design')).toBe(false)
+  expect(content.pages.some((page: { slug: string }) => ['design', 'inventory'].includes(page.slug))).toBe(false)
+  expect(files['llms.txt']).toContain('[组件索引](/inventory.json)')
+  expect(files['inventory.md']).toContain('## 基础组件')
+  expect(files['inventory.md']).toContain('## 页面组件')
   expect(files['llms.txt']).toContain('[DESIGN.md](/DESIGN.md)')
   for (const row of tokenRows()) expect(files['foundations/tokens.md']).toContain('`' + row.name + '`')
   expect(files['overview.md']).toContain('视觉样张')
@@ -199,7 +202,7 @@ it('navigation, full inventory and exports share responsibility layers and real 
   expect(inventory).toEqual(content.inventory.components)
   for (const layer of ['基础组件', '页面组件']) expect(files['inventory-export.md']).toContain(`## ${layer}`)
   expect(files['inventory-export.md']).toContain('[Card、CardContent](/components/card#api-card)（基础组件）')
-  expect(files['patterns/cards.md']).toContain(`/inventory#${board.id}`)
+  expect(files['patterns/cards.md']).toContain(`/patterns#${board.id}`)
   expect(files['components.md']).not.toContain('@boai/ui/chat-composer')
   expect(files['patterns.md']).toContain('@boai/ui/chat-composer')
   for (const item of content.inventory.components) for (const dependency of item.dependencies) {
@@ -207,4 +210,16 @@ it('navigation, full inventory and exports share responsibility layers and real 
     const path = dependency.url.split('#')[0]
     expect(content.pages.some((page: { path: string }) => page.path === path)).toBe(true)
   }
+})
+
+
+it('legacy inventory route emits only a redirect to the raw JSON resource', async () => {
+  const plugin = designContentPlugin()
+  await plugin.load('\0virtual:boai-design-content')
+  const emitted: { fileName: string; source: string }[] = []
+  plugin.generateBundle.call({ emitFile: (file: { fileName: string; source: string }) => emitted.push(file) }, {}, { 'index.html': { type: 'asset', source: '<html>Fumadocs app</html>' } })
+  const redirect = emitted.find(file => file.fileName === 'inventory/index.html')!.source
+  expect(redirect).toContain('0;url=/inventory.json')
+  expect(redirect).not.toContain('Fumadocs app')
+  expect(JSON.parse(emitted.find(file => file.fileName === 'inventory.json')!.source).components.some((item: { layer: string }) => item.layer === '页面组件')).toBe(true)
 })

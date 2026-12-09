@@ -10,7 +10,7 @@
 
 - [设计 Token 总表](/foundations/tokens)：全部变量、用法、浅色和深色值。
 - [共享组件](/components)：公开入口、交互预览与用法。
-- [源码组件与布局](/inventory)：全部已索引模块、维护路径及直接使用位置。
+- [源码组件与布局](/inventory.json)：全部已索引模块、维护路径及直接使用位置。
 - [图标库](/icons)：共享图形与调用方式。
 - [开始使用](/getting-started)：主题、样式与组件接入。
 - [DESIGN.md](/DESIGN.md)：供 Agent 阅读的原始设计规范。

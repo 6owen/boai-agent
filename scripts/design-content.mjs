@@ -1,5 +1,5 @@
 /*
- * [OUTPUT]: 同源职责分类生成侧栏、完整组件索引、组合依赖与 Agent 出口。
+ * [OUTPUT]: 同源职责分类生成侧栏、完整原始组件索引外链、组合依赖与 Agent 出口。
  * [OUTPUT]: 独立 DESIGN.md 原文与 Agent 索引，不作为文档页面渲染；旧路由重定向。
  * [INPUT]: ai-docs/design-system/catalog.json登记的公开Markdown。
  * [OUTPUT]: 白名单Fumadocs文档导入、同源搜索数据、Markdown及Agent索引。
@@ -17,7 +17,7 @@ const tokenSource = fileURLToPath(new URL('../packages/tokens/src/', import.meta
 const tokenEntry = fileURLToPath(new URL('../packages/tokens/dist/index.js', import.meta.url))
 
 function componentMarkdown(items) {
-  return ['基础组件', '页面组件'].map(layer => `\n## ${layer}\n\n` + items.filter(item => item.layer === layer).map(item => `### ${item.name}\n\n- [条目](/inventory#${item.id}) · ${item.preview ? `[预览与用法](${item.preview})` : '已索引，未提供独立预览'}\n- 用途：${item.purpose}\n- 导入：\`${item.import}\`\n- 源码：\`${item.source}\`\n- 组合依赖：${item.dependencies.map(dependency => `[${dependency.name}](${dependency.url})（${dependency.layer}）`).join('、') || '未发现目录内静态值依赖'}\n- 直接使用：${item.usedBy.map(source => `\`${source}\``).join('、') || '未发现静态直接导入'}\n`).join('\n')).join('\n')
+  return ['基础组件', '页面组件'].map(layer => `\n## ${layer}\n\n` + items.filter(item => item.layer === layer).map(item => `### ${item.name}\n\n- [条目](${item.preview ?? `/patterns#${item.id}`}) · ${item.preview ? `[预览与用法](${item.preview})` : '已索引，未提供独立预览'}\n- 用途：${item.purpose}\n- 导入：\`${item.import}\`\n- 源码：\`${item.source}\`\n- 组合依赖：${item.dependencies.map(dependency => `[${dependency.name}](${dependency.url})（${dependency.layer}）`).join('、') || '未发现目录内静态值依赖'}\n- 直接使用：${item.usedBy.map(source => `\`${source}\``).join('、') || '未发现静态直接导入'}\n`).join('\n')).join('\n')
 }
 
 function inventoryTokenMarkdown(rows) {
@@ -33,6 +33,7 @@ export async function readDesignContent() {
     if (catalog.pages.find(page => page.slug === component.slug)?.section !== component.layer) throw new Error(`Component page has a different layer: ${component.name}`)
   }
   const inventory = await readDesignInventory(tokenModule, catalog)
+  const inventoryIntro = (await readFile(resolve(directory, 'inventory.md'), 'utf8')).replace(/^<!--[\s\S]*?-->\s*/, '')
   const design = (await readFile(resolve(directory, 'DESIGN.md'), 'utf8')).replace(/^<!--[\s\S]*?-->\s*/, '')
   const slugs = new Set()
   const pages = await Promise.all(catalog.pages.map(async page => {
@@ -51,17 +52,18 @@ export async function readDesignContent() {
   for (const component of catalog.components) {
     if (!slugs.has(component.slug)) throw new Error(`Component has no design page: ${component.name}`)
   }
-  return { sections: catalog.sections, version: catalog.version, components: catalog.components, pages, inventory, design, generated: { tokens: JSON.stringify({ ...tokenModule.tokenDocument(catalog.version), tokens: inventory.tokens, scoped: inventory.scoped }, null, 2) + '\n', css: tokenModule.foundationCss() } }
+  return { sections: catalog.sections, version: catalog.version, components: catalog.components, pages, inventory, inventoryIntro, design, generated: { tokens: JSON.stringify({ ...tokenModule.tokenDocument(catalog.version), tokens: inventory.tokens, scoped: inventory.scoped }, null, 2) + '\n', css: tokenModule.foundationCss() } }
 }
 
 export function designPublicFiles(content) {
   const files = Object.fromEntries(content.pages.map(page => [`${page.slug}.md`, page.body]))
   files['DESIGN.md'] = content.design
+  files['inventory.md'] = content.inventoryIntro + componentMarkdown(content.inventory.components)
   files['inventory.json'] = JSON.stringify(content.inventory, null, 2) + '\n'
   files['inventory-export.md'] = '# BOAI 组件与 CSS Token 清单\n\n' + componentMarkdown(content.inventory.components) + '\n\n## CSS Token\n\n| CSS 变量 | 用法 | 浅色 | 深色 | 来源 |\n| --- | --- | --- | --- | --- |\n' + content.inventory.tokens.map(row => `| ${row.name} | ${row.usage.join(', ')} | ${row.light} | ${row.dark} | ${row.source} |`).join('\n') + '\n'
   files['tokens.json'] = content.generated.tokens
   files['foundation.css'] = content.generated.css
-  files['llms.txt'] = '# BOAI Design\n\n- [DESIGN.md](/DESIGN.md): 项目视觉与交互规范，供 Agent 阅读。\n' + content.pages.map(page => `- [${page.title}](/${page.slug}.md): ${page.description}`).join('\n') + '\n'
+  files['llms.txt'] = '# BOAI Design\n\n- [DESIGN.md](/DESIGN.md): 项目视觉与交互规范，供 Agent 阅读。\n- [组件索引](/inventory.json): 基础组件与页面组件的完整原始 JSON。\n- [组件索引原文](/inventory.md): 可直接阅读的 UTF-8 Markdown。\n' + content.pages.map(page => `- [${page.title}](/${page.slug}.md): ${page.description}`).join('\n') + '\n'
   files['llms-full.txt'] = content.design + '\n\n' + content.pages.map(page => `# ${page.title}\n\n${page.body}`).join('\n\n')
   files['components.json'] = JSON.stringify({ version: content.version, components: content.components.map(component => ({ ...component, url: `/${component.slug}`, markdown: `/${component.slug}.md` })) }, null, 2) + '\n'
   return files
@@ -77,6 +79,7 @@ export function designContentPlugin() {
       await reload()
       this.addWatchFile(resolve(directory, 'catalog.json'))
       this.addWatchFile(resolve(directory, 'DESIGN.md'))
+      this.addWatchFile(resolve(directory, 'inventory.md'))
       for (const item of content.inventory.components) this.addWatchFile(resolve(directory, '../../', item.source))
       for (const page of content.pages) this.addWatchFile(resolve(directory, page.file))
     },
@@ -117,6 +120,7 @@ export function designContentPlugin() {
       if (!index || index.type !== 'asset') throw new Error('Design site build did not produce index.html')
       this.emitFile({ type: 'asset', fileName: 'preview/index.html', source: index.source })
       this.emitFile({ type: 'asset', fileName: 'design/index.html', source: '<!doctype html><html lang="zh-CN"><meta charset="utf-8"><meta http-equiv="refresh" content="0;url=/DESIGN.md"><title>DESIGN.md</title><a href="/DESIGN.md">打开 DESIGN.md</a></html>' })
+      this.emitFile({ type: 'asset', fileName: 'inventory/index.html', source: '<!doctype html><html lang="zh-CN"><meta charset="utf-8"><meta http-equiv="refresh" content="0;url=/inventory.json"><title>组件索引</title><a href="/inventory.json">打开原始组件索引</a></html>' })
       for (const page of content.pages.filter(page => page.path !== '/')) {
         this.emitFile({ type: 'asset', fileName: `${page.slug}/index.html`, source: index.source })
       }

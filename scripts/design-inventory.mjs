@@ -1,6 +1,6 @@
 /*
  * [INPUT]: Product TSX modules, shared icon exports, foundation tokens and theme CSS.
- * [OUTPUT]: Responsibility layers, symbol-resolved composition dependencies, source usage, icons and tokens.
+ * [OUTPUT]: Responsibility layers, symbol-resolved composition dependencies, source usage, direct component links, icons and tokens.
  * [POS]: Build-time design catalog discovery; never imports desktop components or runtime data.
  * [PROTOCOL]: Update this header and scripts/.folder.md when discovery changes.
  */
@@ -118,7 +118,7 @@ export async function readDesignInventory(tokenModule, catalog) {
           const dependency = indexed.get(source)
           if (!dependency || source === component.source) continue
           const names = new Set([...(dependencies.get(source)?.exports ?? []), name === 'default' ? specifier.local.name : name])
-          dependencies.set(source, { source, name: [...names].join('、'), exports: [...names], layer: dependency.layer, url: dependency.preview ?? `/inventory#${dependency.id}` })
+          dependencies.set(source, { source, name: [...names].join('、'), exports: [...names], layer: dependency.layer, url: dependency.preview ?? `/patterns#${dependency.id}` })
         }
       }
     }
