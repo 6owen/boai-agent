@@ -742,11 +742,11 @@ test('independent knowledge changes preserve instruction and directory drafts wh
 })
 
 
-test.each(['codex-local', 'claude-local'] as const)('native %s directory view explains native ownership without an API allowlist editor', async kind => {
+test.each(['codex-local', 'claude-local'] as const)('native %s directory view shows BOAI directory grants and allows editing them', async kind => {
   committed={...agent,executionBackend:{kind,profileId:'native'},directoryGrants:[{path:'/coding',access:'read-write'}],directoryRevision:1}
   await act(async()=>root.render(h(AgentEditor,{api,snapshot:snapshot(),agent:committed,section:'directories',onClose(){},onSaved:async()=>{}})))
-  expect(host.textContent).toContain('本机 Agent 使用自身的目录、工具和审批配置')
-  expect(button('添加授权目录')).toBeUndefined()
+  expect(host.textContent).toContain('/coding')
+  expect(button('添加授权目录')).toBeDefined()
   expect(host.textContent).not.toContain('接入中')
   expect(request.mock.calls.some(([method])=>method==='chooseEmployeeDirectory'||method==='saveAgent')).toBe(false)
 })

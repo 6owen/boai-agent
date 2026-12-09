@@ -65,6 +65,34 @@ it('uses shimmer on the title placeholder in both surfaces and removes it on the
   expect(host.querySelector('.conversation-core-title .truncate')?.textContent).toBe('查询今天是星期几')
 })
 
+it('shows an employee rename in an existing main chat, including search, while keeping its topic title', async () => {
+  const main = room('original-chat', { purpose: undefined, mainPrivate: true, agentIds: ['writer'], title: '写手' })
+  const topic = room('topic', { purpose: 'personal', employeeChat: 'topic', agentIds: ['writer'], title: '写作计划' })
+  const display = (name: string, selected = main) => {
+    const employee = { ...coreAgent, id: 'writer', name, systemRole: undefined }
+    return act(async () => root.render([
+      h(ConversationList, { ...props, key: 'list', selectedId: selected.id,
+        snapshot: { ...props.snapshot, agents: [employee], conversations: [main, topic] } }),
+      h(ConversationHeader, { key: 'header', conversation: selected, members: [employee], resources: [], onConfigureAgent: vi.fn(),
+        active: true, busy: false, onDetails: vi.fn(), onEditTitle: vi.fn(), onClear: async () => {} }),
+    ]))
+  }
+  await display('写手')
+  expect(host.querySelector('.chat-title')?.textContent).toBe('写手')
+  await display('Codex')
+  expect(host.querySelector('.chat-title')?.textContent).toBe('Codex')
+  expect(host.querySelector('.conversation-title')?.textContent).toBe('Codex')
+  expect(host.querySelector('button[aria-label="Codex 的话题"]')).not.toBeNull()
+  await act(async () => {
+    const input = host.querySelector('input')!
+    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(input, 'codex')
+    input.dispatchEvent(new Event('input', { bubbles: true }))
+  })
+  expect(host.querySelector('button[aria-label="Codex"]')?.getAttribute('aria-current')).toBe('page')
+  await display('Codex', topic)
+  expect(host.querySelector('.chat-title')?.textContent).toBe('写作计划')
+})
+
 it('opens the selected employee configuration from its conversation context menu', async () => {
   const employee = { ...coreAgent, id: 'weekly-employee', name: '周报统计', systemRole: undefined }
   props = { ...props, onConfigureAgent: vi.fn(), snapshot: { ...props.snapshot, agents: [...props.snapshot.agents, employee], conversations: [...props.snapshot.conversations, room('周报统计', { agentIds: [employee.id], purpose: 'personal' })] } }
