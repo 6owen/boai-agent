@@ -118,7 +118,7 @@ Then('当前场景的真实交互和布局满足原约定', async ({ runtime, ui
     await expect.poll(() => messageDraft(input)).toBe('UI回归草稿：切换后仍保留。')
     await expect(page.getByRole('button', { name: '发送消息', exact: true })).toBeEnabled()
     const groupName = selected.scene === 'chat' ? '产品讨论组' : uiRegression.emptyTitle!
-    await page.getByRole('button', { name: /^与研究员对话/ }).click()
+    await page.getByRole('navigation', { name: '会话列表' }).getByRole('button', { name: '研究员', exact: true }).click()
     await readyConversation(runtime, uiRegression.fixture!.direct.id)
     await expect(page.locator('#message-history-direct-13')).toBeVisible()
     await expect.poll(() => messageDraft(input)).toBe('')
@@ -276,7 +276,7 @@ Then('当前场景与已接受的UI截图一致', async ({ runtime, uiRegression
   await page.clock.setSystemTime(Date.now())
   const resumedAt = await page.evaluate(() => Date.now())
   await expect.poll(() => page.evaluate(() => Date.now())).toBeGreaterThan(resumedAt)
-  await page.getByRole('button', { name: /^与研究员对话/ }).click()
+  await page.getByRole('navigation', { name: '会话列表' }).getByRole('button', { name: '研究员', exact: true }).click()
   await readyConversation(runtime, fixture.direct.id)
   const input = page.getByRole('textbox', { name: '消息内容', exact: true })
   await input.fill('UI滚动验收'); await page.getByRole('button', { name: '发送消息', exact: true }).click()

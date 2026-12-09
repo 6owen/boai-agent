@@ -1,4 +1,5 @@
 /*
+ * [OUTPUT]: 员工主聊天显示通讯录当前姓名，群聊和独立话题使用自身标题。
  * [OUTPUT]: 回复草稿与冻结请求保留选文。
  * [OUTPUT]: 仅输入器提交携带用于清除匹配草稿的指纹。
  * [OUTPUT]: 发送草稿冻结已提交项目版本和目录，后续选择不能更改原请求。
@@ -15,11 +16,20 @@
  * [POS]: apps/electron/src/renderer/pages/conversations/presentation.ts。
  * [PROTOCOL]: 一旦本文件变化，必须同步更新 Header，并上浮检查所属目录 .folder.md。
  */
-import type { AgentDelivery, TurnStatus, WorkDisposition } from '@boai/shared/domain'
+import { isEmployeeMainChat } from '@boai/shared/domain/conversation-list'
+import type { AgentDelivery, Conversation, DigitalAgent, TurnStatus, WorkDisposition } from '@boai/shared/domain'
 import type { MaterialSelection } from '@boai/shared/domain/materials'
 import type { MaterialDraftItem } from './-components/material-draft'
 import type { ChatQuestionTarget } from './question-state'
 import type { ChatArtifactRevisionTarget } from './use-chat-artifacts'
+
+export function conversationDisplayTitle(conversation: Conversation, agents: readonly Pick<DigitalAgent, 'id' | 'name'>[]) {
+  const employeeId = conversation.agentIds[0]
+  if (isEmployeeMainChat(conversation, employeeId)) {
+    return agents.find(agent => agent.id === employeeId)?.name ?? conversation.title
+  }
+  return conversation.title
+}
 
 export const runLabels = { queued: '排队中', running: '正在处理', waiting_approval: '等待授权', completed: '已完成', failed: '失败', cancelled: '已取消', interrupted: '已中断' }
 export const workDispositionLabels: Record<WorkDisposition, string> = { delivered: '已交付', progress: '已有进展', waiting: '等待输入或依赖', blocked: '需要处理', no_progress: '尚无交付结论' }
