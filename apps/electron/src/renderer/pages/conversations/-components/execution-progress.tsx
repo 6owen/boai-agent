@@ -1,4 +1,5 @@
 /*
+ * [OUTPUT]: 回执提示显示在图标下方，鼠标可直接移回正文及操作栏。
  * [OUTPUT]: 聊天步骤沿当前轮思考状态显示动作，并在完成时打开本轮执行轨迹。
  * [OUTPUT]: 普通数字员工聊天共用底部时间、活动状态与轨迹入口，头像由消息行渲染。
  * [OUTPUT]: Claude 的公开回复与执行步骤共用一处实时状态、展开和停止入口。
@@ -42,9 +43,9 @@ export function MessageReceipt({ runs, steering }: { runs: AgentRun[]; steering?
   const submittedToClaude = !steering && runs.some(run => run.backend?.kind === 'claude-local' && run.backend.sessionInputSubmitted)
   const delivered = received || submittedToClaude
   const label = steering ? steering.delivery === 'submitted' ? '原生当前轮次已接收补充' : steering.delivery === 'unknown' ? '补充接收结果未确认，没有自动重发' : '补充已保存，等待原生接收确认' : received ? '员工已接收这条消息' : submittedToClaude ? '已提交到 Claude 会话' : runs.length && runs.every(run => !['queued', 'running', 'waiting_approval'].includes(run.status)) ? '已发送，接收回执未记录' : '已发送，等待员工处理'
-  return <Tooltip><TooltipTrigger render={<span className={`message-receipt${delivered ? ' is-received' : ''}`} tabIndex={0} aria-label={label} />}>
+  return <Tooltip disableHoverablePopup><TooltipTrigger render={<span className={`message-receipt${delivered ? ' is-received' : ''}`} tabIndex={0} aria-label={label} />}>
     {delivered ? <Icon name="CircleCheck" /> : <Clock />}
-  </TooltipTrigger><TooltipContent>{label}</TooltipContent></Tooltip>
+  </TooltipTrigger><TooltipContent side="bottom">{label}</TooltipContent></Tooltip>
 }
 
 export function ExecutionProgress({ run }: { run: AgentRun }) {

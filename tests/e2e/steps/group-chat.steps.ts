@@ -537,6 +537,13 @@ Then('单聊头像资料和消息卡片与群聊保持一致', async ({ runtime,
   expect(avatar!.x + avatar!.width).toBeLessThan(body!.x)
   const user = page.locator('#message-history-direct-user'), userAvatar = await user.locator('.message-avatar').boundingBox(), userBody = await user.locator('.message-main').boundingBox()
   expect(userAvatar!.x).toBeGreaterThanOrEqual(userBody!.x + userBody!.width)
+  const receipt = user.locator('.message-receipt'), tools = user.getByRole('toolbar')
+  await user.locator('.message-card').hover()
+  await expect(tools).toHaveCSS('opacity', '1')
+  await receipt.hover()
+  await expect(page.locator('[data-slot="tooltip-content"][data-open]')).toHaveText((await receipt.getAttribute('aria-label'))!)
+  await expect(tools).toHaveCSS('opacity', '0')
+  await expect(user.locator('.message-meta time')).toHaveCSS('opacity', '0')
   const snapshot = await page.evaluate(() => window.boai.request('snapshot', undefined)), agent = snapshot.agents.find(agent => agent.id === 'researcher')!
   await row.getByRole('button', { name: '查看 研究员 的资料', exact: true }).click()
   const popover = page.locator('.agent-info-popover[data-open]')
