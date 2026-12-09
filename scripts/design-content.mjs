@@ -1,4 +1,5 @@
 /*
+ * [OUTPUT]: 项目主题变量、真实样例画廊与独立原文导出同步，保留默认文档组件。
  * [OUTPUT]: 同源职责分类生成侧栏、完整原始组件索引外链、组合依赖与 Agent 出口。
  * [OUTPUT]: 独立 DESIGN.md 原文与 Agent 索引，不作为文档页面渲染；旧路由重定向。
  * [INPUT]: ai-docs/design-system/catalog.json登记的公开Markdown。
@@ -17,11 +18,11 @@ const tokenSource = fileURLToPath(new URL('../packages/tokens/src/', import.meta
 const tokenEntry = fileURLToPath(new URL('../packages/tokens/dist/index.js', import.meta.url))
 
 function componentMarkdown(items) {
-  return ['基础组件', '页面组件'].map(layer => `\n## ${layer}\n\n` + items.filter(item => item.layer === layer).map(item => `### ${item.name}\n\n- [条目](${item.preview ?? `/patterns#${item.id}`}) · ${item.preview ? `[预览与用法](${item.preview})` : '已索引，未提供独立预览'}\n- 用途：${item.purpose}\n- 导入：\`${item.import}\`\n- 源码：\`${item.source}\`\n- 组合依赖：${item.dependencies.map(dependency => `[${dependency.name}](${dependency.url})（${dependency.layer}）`).join('、') || '未发现目录内静态值依赖'}\n- 直接使用：${item.usedBy.map(source => `\`${source}\``).join('、') || '未发现静态直接导入'}\n`).join('\n')).join('\n')
+  return ['基础组件', '页面组件'].map(layer => `\n## ${layer}\n\n` + items.filter(item => item.layer === layer).map(item => `### ${item.name}\n\n- [条目](${item.preview ?? `https://github.com/6owen/boai-agent/blob/main/${item.source}`}) · ${item.preview ? `[预览与用法](${item.preview})` : '已索引，未提供独立预览'}\n- 用途：${item.purpose}\n- 导入：\`${item.import}\`\n- 源码：\`${item.source}\`\n- 组合依赖：${item.dependencies.map(dependency => `[${dependency.name}](${dependency.url})（${dependency.layer}）`).join('、') || '未发现目录内静态值依赖'}\n- 直接使用：${item.usedBy.map(source => `\`${source}\``).join('、') || '未发现静态直接导入'}\n`).join('\n')).join('\n')
 }
 
 function inventoryTokenMarkdown(rows) {
-  return '\n## 全部全局变量与映射\n\n| CSS 变量 | 用途 / 来源分类 | Tailwind 工具类或 CSS 用法 | 浅色 | 深色 |\n| --- | --- | --- | --- | --- |\n' + rows.map(row => `| \`${row.name}\` | ${row.description} · ${row.scope} | ${row.usage.map(value => '\`' + value + '\`').join(', ')} | \`${row.light}\` | \`${row.dark}\` |`).join('\n') + '\n'
+  return '\n## 项目主题变量\n\n| CSS 变量 | 用途 / 来源分类 | Tailwind 工具类或 CSS 用法 | 浅色 | 深色 |\n| --- | --- | --- | --- | --- |\n' + rows.map(row => `| \`${row.name}\` | ${row.description} · ${row.scope} | ${row.usage.map(value => '\`' + value + '\`').join(', ')} | \`${row.light}\` | \`${row.dark}\` |`).join('\n') + '\n'
 }
 
 export async function readDesignContent() {
@@ -41,10 +42,10 @@ export async function readDesignContent() {
     slugs.add(page.slug)
     if (page.file !== 'DESIGN.md' && !/^[a-z0-9-]+\.md$/.test(page.file)) throw new Error(`Invalid design content file: ${page.file}`)
     const source = await readFile(resolve(directory, page.file), 'utf8')
-    let body = source.replace(/^<!--[\s\S]*?-->\s*/, '') + (page.slug === 'foundations/tokens' ? inventoryTokenMarkdown(inventory.tokens) : '')
+    let body = source.replace(/^<!--[\s\S]*?-->\s*/, '') + (page.slug === 'foundations/tokens' ? inventoryTokenMarkdown(inventory.themeTokens) : '')
     if (!catalog.sections.includes(page.section)) throw new Error(`Unknown design section: ${page.section}`)
-    for (const source of page.sources ?? []) if (!inventory.components.some(item => item.source === source)) throw new Error(`Missing composition source: ${source}`)
-    if (page.example === 'inventory') body += componentMarkdown(inventory.components.filter(item => (!page.layer || item.layer === page.layer) && (!page.sources || page.sources.includes(item.source))))
+    for (const source of [...(page.sources ?? []), ...(page.previewSources ?? [])]) if (!inventory.components.some(item => item.source === source)) throw new Error(`Missing composition source: ${source}`)
+    if (page.example === 'inventory' || page.sources || page.slug === 'patterns') body += componentMarkdown(inventory.components.filter(item => (!page.layer || item.layer === page.layer) && (!page.sources || page.sources.includes(item.source))))
     if (page.slug === 'icons') body += '\n' + inventory.icons.map(item => `- ${item.name}: ${item.id}`).join('\n')
     if (page.slug === 'components') body += '\n' + catalog.components.filter(component => component.layer === page.layer).map(component => `- [${component.name}](/${component.slug}#api-${component.import.split('/').pop()}): ${component.import} — ${component.exports.join(', ')}`).join('\n') + '\n'
     return { ...page, body, path: page.slug === 'overview' ? '/' : `/${page.slug}` }
@@ -52,7 +53,7 @@ export async function readDesignContent() {
   for (const component of catalog.components) {
     if (!slugs.has(component.slug)) throw new Error(`Component has no design page: ${component.name}`)
   }
-  return { sections: catalog.sections, version: catalog.version, components: catalog.components, pages, inventory, inventoryIntro, design, generated: { tokens: JSON.stringify({ ...tokenModule.tokenDocument(catalog.version), tokens: inventory.tokens, scoped: inventory.scoped }, null, 2) + '\n', css: tokenModule.foundationCss() } }
+  return { sections: catalog.sections, version: catalog.version, components: catalog.components, pages, inventory, inventoryIntro, design, generated: { tokens: JSON.stringify({ ...tokenModule.tokenDocument(catalog.version), tokens: inventory.themeTokens }, null, 2) + '\n', css: tokenModule.foundationCss() } }
 }
 
 export function designPublicFiles(content) {

@@ -10,7 +10,7 @@ import { Accordions, Accordion } from 'fumadocs-ui/components/accordion'
 import content, { type ComponentLayer } from 'virtual:boai-design-content'
 import * as Icons from '@boai/ui/icons'
 import { buttonVariants } from 'fumadocs-ui/components/ui/button'
-import { copyText, CodeSample } from './preview'
+import { copyText } from './preview'
 const sourceUrl = (path: string) => `https://github.com/6owen/boai-agent/blob/main/${path}`
 export function SourceCatalog({ layer, sources }: { layer?: ComponentLayer; sources?: string[] }) {
   const { hash } = useLocation()
@@ -40,7 +40,7 @@ export function SourceCatalog({ layer, sources }: { layer?: ComponentLayer; sour
         <h2>{group} <span className="text-fd-muted-foreground">（{grouped.length}）</span></h2>
         <Accordions value={open} onValueChange={value => setOpen(value.filter((item): item is string => typeof item === 'string'))}>{grouped.map(item => <Accordion id={item.id} value={item.id} key={item.id} title={<span><strong>{item.name}</strong><small>{item.kind} · {item.preview ? '已有分组交互预览' : '已索引，未提供独立预览'}</small><code>{item.source}</code></span>}>
           <p>{item.purpose}</p>
-          <p><a href={sourceUrl(item.source)} target="_blank" rel="noreferrer">维护源码 ↗</a> · <a href={item.preview ?? `/patterns#${item.id}`}>条目链接</a>{item.preview && <> · <a href={item.preview}>交互预览与用法</a></>}</p>
+          <p><a href={sourceUrl(item.source)} target="_blank" rel="noreferrer">维护源码 ↗</a> · <a href={item.preview ?? sourceUrl(item.source)}>条目链接</a>{item.preview && <> · <a href={item.preview}>交互预览与用法</a></>}</p>
           <p>导入路径：<code>{item.import}</code></p>
           <p>实际导出：{item.exports.join('、')}</p>
           {item.types.length > 0 && <p>类型：{item.types.join('、')}</p>}
@@ -54,11 +54,23 @@ export function SourceCatalog({ layer, sources }: { layer?: ComponentLayer; sour
     {!items.length && <p role="status">没有匹配的组件。</p>}
   </section>
 }
+const iconGroups = [...new Map(content.inventory.icons.map(item => [item.id, item])).values()]
+  .sort((a, b) => a.id.localeCompare(b.id))
 export function IconCatalog() {
+  const { hash } = useLocation()
+  useEffect(() => { if (hash) document.getElementById(hash.slice(1))?.scrollIntoView({ block: 'center' }) }, [hash])
   const [query, setQuery] = useState('')
-  const items = content.inventory.icons.filter(item => `${item.name} ${item.id} ${item.className}`.toLowerCase().includes(query.toLowerCase()))
-  return <section aria-label="图标总览"><input className="w-full rounded-lg border bg-fd-background px-3 py-2 text-sm" aria-label="搜索图标" placeholder="搜索名称或 Carbon / Solar 标识…" value={query} onChange={e => setQuery(e.target.value)} /><p>{items.length} / {content.inventory.icons.length} 个共享图标导出（同一图形可能有多个兼容名称）</p><div className="icon-catalog">{items.map(item => {
-    const Icon = Icons[item.name as keyof typeof Icons] as ComponentType
-    return <div id={`icon-${item.name}`} key={item.name}><Icon /><strong>{item.name}</strong><code>{item.id}</code><button type="button"  className={buttonVariants({variant:'ghost',size:'sm'})} onClick={() => void copyText(item.code)}>复制调用</button><Accordions><Accordion title="用法"><CodeSample code={item.code} /></Accordion></Accordions></div>
-  })}</div>{!items.length && <p role="status">没有匹配的图标。</p>}</section>
+  const items = iconGroups.filter(item => content.inventory.icons.some(alias => alias.id === item.id && `${alias.name} ${alias.id}`.toLowerCase().includes(query.trim().toLowerCase())))
+  return <section className="not-prose" aria-label="图标总览">
+    <input className="w-full rounded-lg border bg-fd-background px-3 py-2 text-sm" aria-label="搜索图标" placeholder="搜索图标，例如 carbon:add…" value={query} onChange={e => setQuery(e.target.value)} />
+    <p className="my-4 text-sm text-fd-muted-foreground">{items.length} 个图标 · 点击复制调用</p>
+    <div className="icon-catalog">{items.map(item => {
+      const Icon = Icons[item.name as keyof typeof Icons] as ComponentType
+      return <button type="button" className="icon-tile" key={item.id} aria-label={`复制 ${item.id} 调用`} onClick={() => void copyText(item.code)}>
+        {content.inventory.icons.filter(alias => alias.id === item.id).map(alias => <span id={`icon-${alias.name}`} key={alias.name} className="icon-anchor" />)}
+        <Icon /><span className="icon-label">{item.id}</span>
+      </button>
+    })}</div>
+    {!items.length && <p role="status">没有匹配的图标。</p>}
+  </section>
 }

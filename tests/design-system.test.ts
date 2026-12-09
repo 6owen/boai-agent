@@ -1,4 +1,5 @@
 /*
+ * [OUTPUT]: 项目主题变量、真实样例画廊与独立原文导出同步，保留默认文档组件。
  * [OUTPUT]: 同源分类、固定导航、组合依赖及 DESIGN.md/Agent/组件索引原文合同。
  * [OUTPUT]: 全量目录覆盖、Token闭包/循环/缺失引用与各公开出口一致性合同。
  * [INPUT]: 公共tokens、原应用兼容入口及公开设计目录。
@@ -85,7 +86,7 @@ it('public Markdown and component indexes only contain registered pages', async 
   for (const page of content.pages) {
     if (!['overview', 'installation', 'colors', 'surfaces', 'tokens', 'none', 'catalog', 'inventory', 'icons'].includes(page.example)) expect(await readFile(resolve('apps/design-docs/src/examples', page.example + '.tsx'), 'utf8')).toContain('export default')
   }
-  expect(JSON.parse(files['tokens.json'])).toEqual({ ...tokenDocument(content.version), tokens: content.inventory.tokens, scoped: content.inventory.scoped })
+  expect(JSON.parse(files['tokens.json'])).toEqual({ ...tokenDocument(content.version), tokens: content.inventory.themeTokens })
   expect(files['foundation.css']).toBe(foundationCss())
   expect(files['DESIGN.md']).toBe((await readFile('ai-docs/design-system/DESIGN.md', 'utf8')).replace(/^<!--[\s\S]*?-->\s*/, ''))
   expect(files['design.md']).toBeUndefined()
@@ -126,6 +127,8 @@ it('token directory resolves aliases, reports ownership and fails closed on miss
 
 it('catalog discovers product modules and resolves actual theme mappings without duplicate identities', async () => {
   const { inventory } = await readDesignContent()
+  expect(inventory.components.find((c: { source: string }) => c.source === 'apps/electron/src/renderer/components/common/file-preview/header.tsx').preview).toBe('/patterns/headers')
+  expect(inventory.components.find((c: { source: string }) => c.source === 'apps/electron/src/renderer/components/employee/profile-card.tsx').preview).toBe('/patterns/cards')
   expect(new Set(inventory.components.map((c: { id: string }) => c.id)).size).toBe(inventory.components.length)
   expect(inventory.components.some((c: { source: string }) => c.source.includes('/pages/settings/'))).toBe(true)
   const button = inventory.components.find((c: { source: string }) => c.source === 'packages/ui/src/components/button.tsx')
@@ -144,6 +147,32 @@ it('catalog discovers product modules and resolves actual theme mappings without
   expect(inventory.tokens.find((r: { name: string }) => r.name === '--spacing').usage).toContain('gap-4')
   expect(inventory.icons.find((i: { name: string }) => i.name === 'Copy').id).toBe('carbon:copy')
   expect(inventory.scoped.some((r: { scope: string }) => r.scope.includes('.'))).toBe(true)
+})
+
+
+it('every catalog icon has a real offline shape in the shared stylesheet', async () => {
+  const { inventory } = await readDesignContent()
+  const css = await readFile(resolve('packages/ui/src/icons.css'), 'utf8')
+  for (const icon of inventory.icons) expect(css).toContain(`.${icon.className} { --boai-icon:url("data:image/svg+xml,`)
+})
+
+
+it('theme downloads and visible token rows exactly match the project global CSS', async () => {
+  const content = await readDesignContent()
+  const rows = content.inventory.themeTokens
+  const light = foundationVariables('light'), dark = foundationVariables('dark')
+  expect(rows.map((row: { name: string }) => row.name).sort()).toEqual(Object.keys(light).sort())
+  for (const row of rows) {
+    expect(row.light).toBe(light[row.name])
+    expect(row.dark).toBe(dark[row.name])
+    expect(row.resolvedLight).toBe(resolveTokenValue(row.name, light))
+    expect(row.resolvedDark).toBe(resolveTokenValue(row.name, dark))
+  }
+  expect(rows.find((row: { name: string }) => row.name === '--primary').usage).toContain('bg-primary')
+  expect(rows.some((row: { name: string }) => row.name === '--color-primary' || row.name === '--color-red-500')).toBe(false)
+  const files = designPublicFiles(content)
+  expect(files['foundations/tokens.md']).not.toContain('--color-red-500')
+  expect(files['foundation.css']).toBe(foundationCss())
 })
 
 
@@ -202,13 +231,13 @@ it('navigation, full inventory and exports share responsibility layers and real 
   expect(inventory).toEqual(content.inventory.components)
   for (const layer of ['基础组件', '页面组件']) expect(files['inventory-export.md']).toContain(`## ${layer}`)
   expect(files['inventory-export.md']).toContain('[Card、CardContent](/components/card#api-card)（基础组件）')
-  expect(files['patterns/cards.md']).toContain(`/patterns#${board.id}`)
+  expect(files['patterns/cards.md']).toContain('https://github.com/6owen/boai-agent/blob/main/apps/electron/src/renderer/components/detail-panel/employee-task-board.tsx')
   expect(files['components.md']).not.toContain('@boai/ui/chat-composer')
   expect(files['patterns.md']).toContain('@boai/ui/chat-composer')
   for (const item of content.inventory.components) for (const dependency of item.dependencies) {
     expect(bySource.has(dependency.source)).toBe(true)
     const path = dependency.url.split('#')[0]
-    expect(content.pages.some((page: { path: string }) => page.path === path)).toBe(true)
+    expect(content.pages.some((page: { path: string }) => page.path === path) || dependency.url === `https://github.com/6owen/boai-agent/blob/main/${dependency.source}`).toBe(true)
   }
 })
 

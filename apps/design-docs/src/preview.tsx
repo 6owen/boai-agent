@@ -26,7 +26,7 @@ function ExampleSource({ name }: { name: string }) {
   useEffect(() => { let active = true; void exampleSource(name).then(value => { if (active) setSource(value) }); return () => { active = false } }, [name])
   return source ? <CodeSample label={`${name}.tsx`} code={source} /> : <p role="status">加载源码…</p>
 }
-function PreviewFrame({ url, mode, label }: { url: string; mode: string; label: string }) {
+export function PreviewFrame({ url, mode, label, gallery = false }: { url: string; mode: string; label: string; gallery?: boolean }) {
   const frame = useRef<HTMLIFrameElement>(null), [height, setHeight] = useState(180)
   useEffect(() => {
     const receive = (event: MessageEvent) => {
@@ -36,7 +36,7 @@ function PreviewFrame({ url, mode, label }: { url: string; mode: string; label: 
     window.addEventListener('message', receive)
     return () => window.removeEventListener('message', receive)
   }, [])
-  return <div className={`preview-frame ${mode}`}><div className="flex items-center justify-between px-4 pt-3 text-xs text-fd-muted-foreground"><span>{mode === 'light' ? '浅色' : '深色'}</span><a href={url} target="_blank" rel="noreferrer">独立打开 ↗</a></div><iframe ref={frame} title={`${label} · ${mode === 'light' ? '浅色' : '深色'}`} src={url} style={{ height }} loading="lazy" /></div>
+  return <div className={`preview-frame ${mode}${gallery ? ' gallery-frame' : ''}`} >{!gallery && <div className="flex items-center justify-between px-4 pt-3 text-xs text-fd-muted-foreground"><span>{mode === 'light' ? '浅色' : '深色'}</span><a href={url} target="_blank" rel="noreferrer">独立打开 ↗</a></div>}<iframe ref={frame} title={`${label} · ${mode === 'light' ? '浅色' : '深色'}`} src={url} style={{ height: gallery ? 260 : height }} loading="lazy" /></div>
 }
 export function Preview({ name, label }: { name: string; label: string }) {
   const { resolvedTheme } = useTheme()

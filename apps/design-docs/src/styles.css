@@ -1,4 +1,5 @@
 /*
+ * [OUTPUT]: 项目主题变量、真实样例画廊与独立原文导出同步，保留默认文档组件。
  * [OUTPUT]: 文档沿 Fumadocs 默认比例；样张与独立预览保留 BOAI 的语义排版。
  * [OUTPUT]: Fumadocs默认刻度与BOAI语义圆角/字体独立，预览iframe、Token表和组件索引共享表面。
  * [INPUT]: Fumadocs预设、Tailwind v4与BOAI共享语义变量。
@@ -11,6 +12,8 @@
 @import 'fumadocs-ui/css/neutral.css';
 @import 'fumadocs-ui/css/preset.css';
 @import '@boai/ui/styles.css';
+@source '../../electron/src/renderer/components/common/file-preview/header.tsx';
+@source '../../electron/src/renderer/components/employee/profile-card.tsx';
 
 /* Keep Fumadocs on the default Tailwind type, radius and shadow scales. */
 @theme {
@@ -153,7 +156,6 @@ button,input,textarea,select { font-family:inherit }
 .component-catalog { display:flex;flex-direction:column;gap:16px }
 
 
-.component-catalog-list code { width:100%;font-size:var(--text-code-compact);color:var(--muted-foreground);overflow-wrap:anywhere }
 .component-reference [id] { scroll-margin-top:100px }
 .component-reference :target { background:var(--muted) }
 
@@ -161,12 +163,15 @@ button,input,textarea,select { font-family:inherit }
 .source-catalog :is(code,small) { display:block;overflow-wrap:anywhere }
 .source-catalog small { color:var(--muted-foreground);margin-block:6px }
 .source-catalog .example-row { margin-block:16px }
-.icon-catalog { display:grid;grid-template-columns:repeat(auto-fit,minmax(min(210px,100%),1fr));gap:20px }
-.icon-catalog>div { padding:20px;border-bottom:1px solid var(--border);display:flex;flex-direction:column;align-items:flex-start;gap:12px;min-width:0;scroll-margin-top:100px }
-.icon-catalog .app-icon { width:24px;height:24px }
-.icon-catalog details { max-width:100%;width:100% }
-.token-browser table { min-width:900px }
-.scoped-tokens { margin-top:24px }
+.icon-catalog { display:grid;grid-template-columns:repeat(auto-fill,minmax(min(160px,100%),1fr));gap:12px }
+.icon-tile { position:relative;min-width:0;min-height:140px;padding:24px 12px;border:1px solid var(--color-fd-border);border-radius:12px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:18px;background:var(--color-fd-background);cursor:pointer }
+.icon-tile:hover { background:var(--color-fd-muted) }
+.icon-tile:focus-visible { outline:2px solid var(--color-fd-ring);outline-offset:2px }
+.icon-catalog .app-icon { width:32px;height:32px }
+.icon-label { font-family:var(--font-code-family);font-size:var(--text-code-body);color:var(--color-fd-muted-foreground);overflow-wrap:anywhere;line-height:1.5 }
+.icon-anchor { position:absolute;top:0;scroll-margin-top:24px }
+.token-browser table { min-width:680px }
+.gallery-frame { border:1px solid var(--color-fd-border);border-radius:8px;overflow:hidden;margin-top:12px }
 
 /* Only BOAI specimens use the product's compact root scale. */
 :root:has(.preview-document) { font-size:var(--text-ui-body) }

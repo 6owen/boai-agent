@@ -1,4 +1,5 @@
 /*
+ * [OUTPUT]: 项目主题变量、真实样例画廊与独立原文导出同步，保留默认文档组件。
  * [INPUT]: Live theme, generated token inventory and real shared BOAI components.
  * [OUTPUT]: 原始组件索引通过新标签页外链打开。
  * [OUTPUT]: Visual overview of colors, type, spacing, radii and interactive specimens.
@@ -60,7 +61,7 @@ export function Overview() {
     <Heading as="h2" id="typography">排版</Heading>
     <div className="type-specimens not-prose">{typeRoles.map(item => <a href={tokenHref(`text-${item.group}-${item.role}`)} className="type-specimen" key={item.group + item.role}><div><strong>{item.label}</strong><small>{item.group === 'code' ? 'SFMono / Menlo' : 'Geist'} · {item.weight}</small><code>{typography[`--text-${item.group}-${item.role}`]} / {typography[`--leading-${item.group}-${item.leading}`]}</code></div><span style={typeStyle(item)}>{item.sample}</span></a>)}</div>
     <Heading as="h2" id="spacing">间距 <span className="specimen-count">Tailwind 标尺</span></Heading>
-    <div className="specimen-grid not-prose">{[1, 2, 3, 4, 6, 8].map(size => <a className="specimen-item" key={size} href={tokenHref('spacing')}><div className="specimen-stage"><span className="spacing-measure" style={{ width: `calc(var(--spacing) * ${size})` }} /></div><strong>gap-{size}</strong><code>{size * .25}rem</code></a>)}</div>
+    <div className="specimen-grid not-prose">{[1, 2, 3, 4, 6, 8].map(size => <a className="specimen-item" key={size} href="/foundations/shape#spacing"><div className="specimen-stage"><span className="spacing-measure" style={{ width: `calc(var(--spacing) * ${size})` }} /></div><strong>gap-{size}</strong><code>{size * .25}rem</code></a>)}</div>
     <Heading as="h2" id="radius">圆角 <span className="specimen-count">{radii.length}</span></Heading>
     <div className="specimen-grid not-prose">{radii.map(name => <a className="specimen-item" href={tokenHref(name)} key={name}><div className="specimen-stage"><span className="radius-measure" style={{ borderTopLeftRadius: `var(--${name})` }} /></div><strong>{name.replace('radius-', '')}</strong><code>{token(name).light}</code></a>)}</div>
     <Heading as="h2" id="components">组件样张</Heading>

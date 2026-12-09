@@ -1,4 +1,5 @@
 /*
+ * [OUTPUT]: 项目主题变量、真实样例画廊与独立原文导出同步，保留默认文档组件。
  * [OUTPUT]: 公开工作区导出固定解析至当前worktree，设计站不读取其他工作区源码。
  * [INPUT]: React、Tailwind、Fumadocs MDX及公开内容/token插件。
  * [OUTPUT]: 白名单Markdown由Fumadocs编译；正文标题由DocsTitle统一呈现，原文出口保留。
@@ -17,7 +18,11 @@ import { designTokensPlugin } from '../../scripts/design-packages.mjs'
 import { designContentPlugin } from '../../scripts/design-content.mjs'
 
 export default defineConfig({
-  resolve: { alias: workspaceViteAliases() },
+  resolve: { alias: [
+    ...workspaceViteAliases(),
+    { find: '@/components/ui', replacement: fileURLToPath(new URL('../../packages/ui/src/components', import.meta.url)) },
+    { find: '@/components/icons', replacement: fileURLToPath(new URL('../../packages/ui/src/icons.tsx', import.meta.url)) },
+  ] },
   root: fileURLToPath(new URL('./', import.meta.url)),
   plugins: [fumadocsMdx({
     index: false, macro: false, outDir: '.local/fumadocs',

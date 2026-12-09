@@ -21,7 +21,7 @@
       "slug": "foundations/tokens",
       "title": "设计 Token",
       "section": "设计基础",
-      "description": "所有默认变量、明暗主题、引用关系与可下载定义。",
+      "description": "项目主题 CSS 的真实变量与明暗值；颜色默认只展示项目语义色。",
       "file": "tokens.md",
       "example": "tokens"
     },
@@ -118,40 +118,47 @@
       "slug": "patterns",
       "title": "页面组件总览",
       "section": "页面组件",
-      "description": "项目中的组合组件、布局、页面入口与支撑模块，包含共享 UI 包中的组合组件。",
+      "description": "直接浏览 Header、资料卡片、Composer、消息等真实页面组合。",
       "file": "patterns.md",
-      "example": "inventory",
+      "example": "catalog",
       "layer": "页面组件"
     },
     {
       "slug": "patterns/headers",
       "title": "Header 与面板布局",
       "section": "页面组件",
-      "description": "会话、详情和文件预览中实际使用的 Header。",
+      "description": "真实文件预览 Header 的样式与本地交互。",
       "file": "headers.md",
-      "example": "inventory",
+      "example": "headers",
       "layer": "页面组件",
       "sources": [
         "apps/electron/src/renderer/components/common/detail-panel-header.tsx",
         "apps/electron/src/renderer/components/common/file-preview/header.tsx",
         "apps/electron/src/renderer/components/detail-panel/index.tsx",
         "apps/electron/src/renderer/pages/conversations/-components/conversation-header.tsx"
+      ],
+      "previewSources": [
+        "apps/electron/src/renderer/components/common/file-preview/header.tsx"
       ]
     },
     {
       "slug": "patterns/cards",
-      "title": "项目卡片与任务看板",
+      "title": "项目卡片",
       "section": "页面组件",
-      "description": "WorkCard、EmployeeTaskBoard 等项目组合，查看 Card、ScrollArea 及其他真实依赖。",
+      "description": "通讯录资料卡片的真实样式，以及工作卡片、任务看板的维护来源。",
       "file": "project-cards.md",
-      "example": "inventory",
+      "example": "project-cards",
       "layer": "页面组件",
       "sources": [
+        "apps/electron/src/renderer/components/employee/profile-card.tsx",
         "apps/electron/src/renderer/components/work-views/work-card.tsx",
         "apps/electron/src/renderer/components/detail-panel/employee-task-board.tsx",
         "apps/electron/src/renderer/components/common/lody/collapsible-card.tsx",
         "apps/electron/src/renderer/pages/conversations/-components/chat-artifact-card.tsx",
         "apps/electron/src/renderer/pages/conversations/-components/message-card.tsx"
+      ],
+      "previewSources": [
+        "apps/electron/src/renderer/components/employee/profile-card.tsx"
       ]
     },
     {
