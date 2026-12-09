@@ -1,4 +1,5 @@
 /*
+ * [OUTPUT]: Pi/OpenCode 停止后同一会话的新输入、旧版 Pi 未知投递记录恢复。
  * [OUTPUT]: 实际原生子进程在明确业务cwd执行，不同cwd不续用旧会话。
  * [INPUT]: Production AppService, isolated Pi/ACP processes and real product tool bridge.
  * [OUTPUT]: Continuous employee chat, automatic CLI leases, files, approvals, unknown/restart and disable/stop integration.
@@ -56,10 +57,52 @@ test('restarts an existing bundled Pi binding after a package update and applies
   expect(await f.service.handle('getLaunchProfileModelCatalog', { id: profile.id, includeHidden: true })).toHaveLength(models.length)
 }, 60000)
 
+test('an existing Pi conversation with an accepted but unknown legacy receipt can send again after restart', async () => {
+  const f = await setup('pi')
+  const original = await f.send('PLUGIN_WAIT')
+  await expect.poll(async () => (await f.detail()).runs.at(-1)?.backend?.inputAccepted, { timeout: 20000 }).toBe(true)
+  const run = (await f.detail()).runs.at(-1)!
+  await f.service.handle('stopNativeExecution', { conversationId: f.chat.id, runId: run.id })
+  expect((await f.wait(original)).runs.at(-1)?.status).toBe('cancelled')
+  await f.service.close()
+  const db = new ProductStore(join(f.root, 'boai.sqlite'))
+  await db.init()
+  try {
+    const [session] = await db.load<{ id: string; runId: string }>('pluginSessions')
+    expect(session.runId).toBe(run.id)
+    await db.write([{ collection: 'pluginSessions', id: session.id, value: { ...session, threadId: undefined, state: 'pending', deliveryState: 'unknown' } }])
+  } finally { await db.close() }
+  await f.restart()
+  const followup = await f.send('继续')
+  const result = (await f.wait(followup)).runs.at(-1)!
+  expect(result.status, result.error).toBe('completed')
+  const frames = (await readFile(join(f.work, 'plugin-submissions.jsonl'), 'utf8')).trim().split('\n').map(line => JSON.parse(line))
+  expect(frames).toHaveLength(2)
+  expect(frames[1].input.messages.map((m: Message) => m.id)).toEqual([followup.id])
+  expect(frames[1].input.conversationHistory.messages.map((m: Message) => m.id)).toContain(original.id)
+}, 60000)
+
 test('requires external provider packages to declare an ACP executable', async () => {
   await expect(setup('pi', true)).rejects.toThrow('内置 ACP 驱动')
 })
 describe.each(['pi','opencode'] as const)('%s runtime plugin',provider=>{
+ test('stops and then completes a new message in the same conversation', async () => {
+   const f = await setup(provider)
+   const first = await f.send('PLUGIN_WAIT')
+   await expect.poll(async () => (await f.detail()).runs.at(-1)?.backend?.inputAccepted, { timeout: 20000 }).toBe(true)
+   const stopped = (await f.detail()).runs.at(-1)!
+   await f.service.handle('stopNativeExecution', { conversationId: f.chat.id, runId: stopped.id })
+   expect((await f.wait(first)).runs.at(-1)?.status).toBe('cancelled')
+   const followup = await f.send('继续')
+   const result = (await f.wait(followup)).runs.at(-1)!
+   expect(result.status, result.error).toBe('completed')
+   const frames = (await readFile(join(f.work, 'plugin-submissions.jsonl'), 'utf8')).trim().split('\n').map(line => JSON.parse(line))
+   expect(frames).toHaveLength(2)
+   expect(frames[1].input.messages.map((m: Message) => m.id)).toEqual([followup.id])
+   if (frames[1].input.contextMode === 'initial') {
+     expect(frames[1].input.conversationHistory.messages.map((m: Message) => m.id)).toContain(first.id)
+   }
+ }, 60000)
  test('uses the explicit working directory and renews its session when it changes',async()=>{
   await verifyWorkingDirectory(await setup(provider),cleanup)
  },60000)
