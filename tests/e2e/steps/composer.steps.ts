@@ -69,7 +69,7 @@ When('连续切换和刷新模型时保持菜单稳定', async ({ runtime, scena
     let held = false
     ipcMain.removeHandler('boai:request')
     ipcMain.handle('boai:request', async (event, payload) => {
-      if (!held && payload.method === 'saveAgent' && payload.input.id === 'researcher') {
+      if (!held && payload.method === 'setAgentChatModel' && payload.input.id === 'researcher') {
         held = true
         await new Promise<void>(resolve => { (globalThis as unknown as { releaseComposerSave: () => void }).releaseComposerSave = resolve })
       }
@@ -130,15 +130,22 @@ When('切换当前连接内模型并检查窄窗口', async ({ runtime, scenario
   await page.getByRole('textbox', { name: '消息内容' }).fill('保持执行，检查锁定')
   await page.getByRole('button', { name: '发送消息', exact: true }).click()
   await expect.poll(async () => (await page.evaluate(() => window.boai.request('snapshot', undefined))).conversations.find(item => item.id === scenario.direct!.id)?.activity).toBe('running')
-  await model.click(); await expect(page.getByRole('menuitemradio', { name: 'research-v1', exact: true })).toBeDisabled()
-  await page.keyboard.press('Escape')
+  await model.click()
+  await page.getByRole('menuitem', { name: '切换服务商' }).hover()
+  await page.getByRole('menuitem', { name: '其他连接', exact: true }).click()
+  await page.getByRole('menuitemradio', { name: 'other-model', exact: true }).click()
+  await expect(model).toHaveAttribute('title', '下一轮：其他连接 · other-model')
+  const pending = await page.evaluate(() => window.boai.request('snapshot', undefined))
+  expect(pending.agents.find(agent => agent.id === 'researcher')?.modelId).toBe('research-v2')
+  expect(pending.pendingAgentModels?.researcher?.modelId).toBe('other-model')
   await page.evaluate(id => window.boai.request('cancelRun', { conversationId: id }), scenario.direct!.id)
-  await runtime.reviewNativeCheckpoint('当前连接模型与权限隐藏')
+  await expect(model).toHaveAttribute('title', 'other-model')
+  await runtime.reviewNativeCheckpoint('会话服务商切换与下一轮模型')
 })
 Then('重启仍保留模型且权限与另一个员工未变化', async ({ runtime, scenario }) => {
   await runtime.restart()
   const snapshot = await runtime.page.evaluate(() => window.boai.request('snapshot', undefined))
-  expect(snapshot.agents.find(agent => agent.id === 'researcher')).toMatchObject({ connectionId: scenario.connectionId, modelId: 'research-v2', allowCommands: scenario.employee!.allowCommands })
+  expect(snapshot.agents.find(agent => agent.id === 'researcher')).toMatchObject({ connectionId: snapshot.connections.find(connection => connection.name === '其他连接')!.id, modelId: 'other-model', allowCommands: scenario.employee!.allowCommands })
   expect(snapshot.agents.find(agent => agent.id === 'writer')).toEqual(scenario.writer)
   expect(runtime.errors).toEqual([])
 })
@@ -149,19 +156,19 @@ When('下一次模型保存失败', async ({ runtime }) => {
     let rejected = false
     ipcMain.removeHandler('boai:request')
     ipcMain.handle('boai:request', async (event, payload) => {
-      if (!rejected && payload.method === 'saveAgent' && payload.input.id === 'researcher') { rejected = true; throw new Error('验收：模型保存失败，未提交') }
+      if (!rejected && payload.method === 'setAgentChatModel' && payload.input.id === 'researcher') { rejected = true; throw new Error('验收：模型保存失败，未提交') }
       return original(event, payload)
     })
   })
   await runtime.page.getByRole('button', { name: '选择模型', exact: true }).click()
   await runtime.page.getByRole('menuitemradio', { name: 'research-v2', exact: true }).click()
 })
-Then('模型显示仍与已保存配置一致且需核对配置', async ({ runtime }) => {
+Then('模型保存失败后保留原选择和草稿且可以重试', async ({ runtime }) => {
   const page = runtime.page
   await expect(page.getByRole('button', { name: '选择模型', exact: true })).toHaveAttribute('title', 'research-v1')
   await expect(page.getByRole('menuitemradio', { name: 'research-v1', exact: true })).toBeChecked()
-  await expect(page.getByRole('menuitem', { name: '核对员工配置', exact: true })).toBeVisible()
-  await expect(page.getByRole('menuitemradio', { name: 'research-v2', exact: true })).toBeDisabled()
+  await expect(page.getByRole('menuitem', { name: '管理模型', exact: true })).toBeVisible()
+  await expect(page.getByRole('menuitemradio', { name: 'research-v2', exact: true })).toBeEnabled()
   expect((await page.evaluate(() => window.boai.request('snapshot', undefined))).agents.find(agent => agent.id === 'researcher')?.modelId).toBe('research-v1')
   await expect.poll(() => messageDraft(page.getByRole('textbox', { name: '消息内容' }))).toBe('未发送的草稿')
 })

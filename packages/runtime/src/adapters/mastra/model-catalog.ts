@@ -54,13 +54,18 @@ export function modelCatalogUrl(baseUrl: string): string {
   return url.href
 }
 
-export async function listModelCatalog(baseUrl: string, apiKey: string, parentSignal?: AbortSignal): Promise<ModelCatalog> {
+export async function listModelCatalog(baseUrl: string, apiKey: string, parentSignal?: AbortSignal, auth: 'bearer' | 'anthropic' = 'bearer'): Promise<ModelCatalog> {
   const url = modelCatalogUrl(baseUrl)
   const timeout = AbortSignal.timeout(MODEL_CATALOG_TIMEOUT_MS)
   const signal = parentSignal ? AbortSignal.any([parentSignal, timeout]) : timeout
   let response: Response
   try {
-    response = await fetch(url, { headers: { Accept: 'application/json', ...(apiKey ? { Authorization: `Bearer ${apiKey}` } : {}) }, redirect: 'error', signal })
+    const headers = new Headers({ Accept: 'application/json' })
+    if (auth === 'anthropic') {
+      headers.set('anthropic-version', '2023-06-01')
+      headers.set('x-api-key', apiKey)
+    } else if (apiKey) headers.set('Authorization', `Bearer ${apiKey}`)
+    response = await fetch(url, { headers, redirect: 'error', signal })
   } catch {
     throw new Error(signal.aborted ? '获取模型列表超时，请重试或手动填写模型 ID' : '无法获取模型列表，请检查接口地址和网络，或手动填写模型 ID')
   }

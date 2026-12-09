@@ -397,6 +397,20 @@ describe('D6 real publication and user reading integration', () => {
     expect(restored.engine.contexts).toEqual([]); expect(restored.engine.decisions).toEqual([])
   })
 
+  it('passes the model picked in chat to the ACP session before prompting', async () => {
+    const { service, conversation } = await fixture()
+    const profile = await service.handle('saveLaunchProfile', { name: 'ACP model fixture', executable: process.execPath, args: [resolve('tests/fixtures/acp-agent.mjs'), '--models'], useExistingLogin: false, hostAccessAcknowledged: true }) as LaunchProfile
+    const agent = (await service.handle('snapshot', undefined) as Snapshot).agents.find(item => item.id === 'researcher')!
+    const models = await service.handle('getLaunchProfileModelCatalog', { id: profile.id })
+    expect(models).toContainEqual(expect.objectContaining({ value: 'alternate' }))
+    await service.handle('setAgentChatModel', { id: agent.id, expectedConfigVersion: agent.configVersion, selection: { executionBackend: { kind: 'acp-local', profileId: profile.id }, connectionId: '', modelId: 'alternate', effort: '' } })
+    await service.handle('sendExternalTask', { conversationId: conversation.id, content: 'report the model', requestId: 'acp-model' })
+    await idle(service, conversation)
+    const result = await detail(service, conversation)
+    expect(result.runs[0], result.runs[0]?.error).toMatchObject({ status: 'completed' })
+    expect((await storeOf(service).load<Message>('messages')).map(message => message.content)).toEqual(expect.arrayContaining([expect.stringContaining('MODEL=alternate')]))
+  })
+
   it('actual ACP final publication counts once; denied/cancelled runs cannot become completed reading', async () => {
     const { service, conversation, engine, dataPath } = await fixture()
     const profile = await service.handle('saveLaunchProfile', { name: 'ACP reading fixture', executable: process.execPath, args: [resolve('tests/fixtures/acp-agent.mjs')], useExistingLogin: false, hostAccessAcknowledged: true }) as LaunchProfile

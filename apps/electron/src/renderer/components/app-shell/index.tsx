@@ -1084,19 +1084,9 @@ export function AppShell() {
   }
   const changeComposerAgent = async (agent: DigitalAgent, patch: ComposerAgentPatch): Promise<ComposerAgentSaveResult> => {
     if (!api || busyRef.current || dirtyRef.current || Object.values(tabDirty).some(Boolean)) return { status: 'not-submitted' }
-    let result: ComposerAgentSaveResult = { status: 'not-submitted' }
-    await action(async () => {
-      result = { status: 'unconfirmed' }
-      const savedAgent = await api.request('saveAgent', {
-        id: agent.id, expectedConfigVersion: agent.configVersion, executionBackend: agent.executionBackend,
-        avatar: agent.avatar, name: agent.name, role: agent.role, instructions: agent.instructions, color: agent.color,
-        nativeOptions: agent.nativeOptions, connectionId: agent.connectionId, modelId: agent.modelId, thinkingLevel: agent.thinkingLevel, skillIds: agent.skillIds,
-        knowledgeIds: agent.knowledgeIds, allowCommands: agent.allowCommands, active: agent.active, ...patch,
-      })
-      result = { status: 'saved', agent: savedAgent }
-      try { await refreshSnapshot() } catch (failure) { if (mounted.current) toast.error(`配置已保存，但资料刷新失败：${errorText(failure)}。请重新打开员工设置核对。`) }
-    })
-    return result
+    await api.request('setAgentChatModel', { id: agent.id, expectedConfigVersion: agent.configVersion, selection: patch })
+    try { await refreshSnapshot() } catch (failure) { if (mounted.current) toast.error(`模型选择已保存，刷新失败：${errorText(failure)}`) }
+    return { status: 'saved' }
   }
   const onOpenPath = (path: string) => { if (!api) return; void action(async () => { await api.request('openPath', { path }) }) }
   const previewMaterial = (material: ConversationMaterial, line?: number, scope = 'conversations', current?: () => boolean, navigated?: () => void, withinKey?: string) => openPanel({ type: 'material', id: material.id, conversationId: material.conversationId, name: material.name, revision: material.revision, line, requestId: crypto.randomUUID() }, scope, current, navigated, withinKey)

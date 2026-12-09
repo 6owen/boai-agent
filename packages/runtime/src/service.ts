@@ -385,6 +385,8 @@ import type { ChannelPublishInput, ChannelDelivery } from '@boai/shared/domain/c
 import { mergeRooms } from './modules/conversations/room-migration'
 import { testCodexConnection } from './adapters/codex/turn'
 import { EMPLOYEE_EXECUTION_LIMITS, type EmployeeExecutionDetail, type EmployeeExecutionSummary } from '@boai/shared/domain/employee-executions'
+import { isDeepStrictEqual } from 'node:util'
+import { directModelBaseUrl } from './adapters/mastra/model-config'
 import { listModelCatalog, modelCatalogUrl, probeMagpie } from './adapters/mastra/model-catalog'
 import { ConnectionCredentials } from './modules/backends/connection-credentials'
 import { GatewayCatalogStore, gatewayCatalogSource } from './modules/backends/gateway-catalog-store'
@@ -412,7 +414,7 @@ import { basename, isAbsolute, join, relative, resolve } from 'node:path'
 import { z } from 'zod'
 import { listPromptTemplates, savePromptTemplate, removePromptTemplate } from './modules/resources/prompt-templates'
 import { readPromptCollections, updatePromptCollections } from './modules/resources/prompt-collections'
-import type { AgentInput, AgentRun, Approval, Connection, Conversation, ConversationDetail, DigitalAgent, Message, Resource, Snapshot, DiscussionTurn, ConversationEvent, AgentDelivery, DecisionRecord, WorkItem, WorkBudget, MemoryQuery, MemoryView, MemoryEntry, Artifact } from '@boai/shared/domain'
+import type { ChatModelSelection, AgentInput, AgentRun, Approval, Connection, Conversation, ConversationDetail, DigitalAgent, Message, Resource, Snapshot, DiscussionTurn, ConversationEvent, AgentDelivery, DecisionRecord, WorkItem, WorkBudget, MemoryQuery, MemoryView, MemoryEntry, Artifact } from '@boai/shared/domain'
 import { isBrowserCapableAgent } from '@boai/shared/domain'
 import type { AppEvent, Method, Methods } from '@boai/shared/ipc'
 import type { AgentEngine, EngineContext, SecretStore, TeamPlanner } from './contracts'
@@ -460,7 +462,9 @@ import {
 } from '@boai/shared/domain/reading'
 import { GroupScheduler, type PublishReply } from './group-scheduler'
 import { WorkspaceService } from './modules/workspaces/workspace-service'
-import { EmployeeService, agentSchema } from './modules/employees/employee-service'
+import { assertThinkingPreference } from '@boai/shared/domain/model-preferences'
+import { chatModelForAgent, chatSelection } from '@boai/shared/domain'
+import { EmployeeService, agentSchema, chatModelChangeSchema } from './modules/employees/employee-service'
 import { CommandPermissions, canRememberCommands } from './modules/authorization/command-grants'
 import { memoryEvidenceMessages } from './modules/employees/memory-extraction'
 import { ScheduleListRepository } from './modules/automations/schedule-list'
@@ -609,6 +613,8 @@ export class AppService {
   private readonly contactList: ContactListRepository
   private readonly contactDeletion: ContactDeletionService
   private readonly connectionCredentials: ConnectionCredentials
+  private pendingAgentModels = new Map<string, { id: string; expectedConfigVersion: number; selection: ChatModelSelection }>()
+  private flushingAgentModels = false
   private connections = new Map<string, Connection>()
   private readonly gatewayCatalogs: GatewayCatalogStore
   private get contextHandoffs() {
@@ -729,7 +735,7 @@ export class AppService {
     })
     this.agentProfiles = new AgentProfileService(this.store)
     this.agentStates = new AgentStateService(this.store)
-    this.agentBehaviors = new AgentBehaviorService(this.store, { available: (agentId, conversationId) => !this.closing && !this.backingUp && !this.capabilityDrainingEmployees.has(agentId) && this.initialized && !!this.employees.find(agentId)?.active && !!this.conversations.get(conversationId)?.agentIds.includes(agentId) && !this.conversationBusy(conversationId), execute: (run, behavior, signal) => this.runAgentBehavior(run, behavior, signal), changed: () => this.changed(), error: error => this.emit({ type: 'runtime-error', error: this.errorMessage(error) }) })
+    this.agentBehaviors = new AgentBehaviorService(this.store, { available: (agentId, conversationId) => !this.closing && !this.backingUp && !this.capabilityDrainingEmployees.has(agentId) && !this.pendingAgentModels.has(agentId) && this.initialized && !!this.employees.find(agentId)?.active && !!this.conversations.get(conversationId)?.agentIds.includes(agentId) && !this.conversationBusy(conversationId), execute: (run, behavior, signal) => this.runAgentBehavior(run, behavior, signal), changed: () => this.changed(), error: error => this.emit({ type: 'runtime-error', error: this.errorMessage(error) }) })
     this.terminals = new TerminalService(this.dataPath)
     this.previews = new PreviewService(this.terminals)
     this.desktopActivity = new DesktopActivityService(this.store, {
@@ -993,7 +999,7 @@ export class AppService {
         await this.notifyScheduledReply(turn).catch(error => this.emit({ type: 'runtime-error', error: this.errorMessage(error) }))
         await this.updateMemories(turn, participants, signal)
       },
-      queueBlocked: conversationId => [...this.activeAdapters].some(id => {
+      queueBlocked: conversationId => this.conversations.get(conversationId)?.agentIds.some(id => this.pendingAgentModels.has(id)) || [...this.activeAdapters].some(id => {
         const run = this.runs.get(id)
         // Cancelled memory reads cannot hold up chat; invokeModel retains their capacity until actual exit.
         return run?.conversationId === conversationId && terminal.has(run.status) && !(run.phase === 'memory' && run.status === 'cancelled')
@@ -1337,6 +1343,8 @@ export class AppService {
       const received = await receiveConversationMessages(tx, messages, this.dataPath, this.reading)
       return () => this.installMessageReception(received)
     })
+    for (const pending of await this.store.load<ReturnType<typeof chatModelChangeSchema.parse>>('pendingAgentModels')) this.pendingAgentModels.set(pending.id, pending)
+    await this.flushAgentModels()
     this.initialized = true
     await this.agentBehaviors.init()
     this.employeeTasks = new EmployeeTaskService(this.store, this.automations, message => { if (message && this.messages.has(message.id)) this.messages.set(message.id, message); this.changed(message?.conversationId) }, this.dataPath, room => { this.conversations.set(room.id, room); this.emit({ type: 'changed' }) }, async employeeId => { if (employeeId === CORE_AGENT_ID) await this.ensureCoreConnection() })
@@ -1358,7 +1366,21 @@ export class AppService {
   }
 
   private emit(event: AppEvent) { if (!this.closing) { if (event.type === 'message') this.channels?.published(event.message); this.options.emit(clone(event)) } }
-  private changed(conversationId?: string) { this.automations?.observe(); this.emit({ type: 'changed', ...(conversationId ? { conversationId } : {}) }) }
+  private schedulePendingChatModels() {
+    if (this.initialized && !this.closing && !this.flushingAgentModels && [...this.pendingAgentModels.keys()].some(id => !this.chatModelBusy(id))) {
+      this.flushingAgentModels = true
+      void this.serialize(() => this.flushAgentModels()).then(() => {
+        this.flushingAgentModels = false
+        this.schedulePendingChatModels()
+      }, error => {
+        this.flushingAgentModels = false
+        this.emit({ type: 'runtime-error', error: this.errorMessage(error) })
+      })
+    }
+  }
+  private changed(conversationId?: string) {
+    this.schedulePendingChatModels()
+    this.automations?.observe(); this.emit({ type: 'changed', ...(conversationId ? { conversationId } : {}) }) }
   private installMessageReception(result: Awaited<ReturnType<typeof receiveConversationMessages>>) {
     for (const room of result.conversations) this.conversations.set(room.id, room)
     for (const message of result.messages) { this.messages.set(message.id, message); this.emit({ type: 'message', message }) }
@@ -1795,18 +1817,27 @@ export class AppService {
       return probeMagpie(z.object({ baseUrl: text(2000) }).strict().parse(input).baseUrl)
     }
     if (method === 'listConnectionModels' || method === 'getConnectionModelCatalog') {
-      const draft = modelCatalogSchema.parse(input)
-      const baseUrl = draft.gateway ? gatewayEndpoint(draft.baseUrl, 'v1') : draft.baseUrl
-      modelCatalogUrl(baseUrl)
-      const { key, ticket } = await this.serialize(async () => {
+      const stored = method === 'getConnectionModelCatalog' && z.object({ id, expectedRevision: z.number().int().positive().optional() }).strict().safeParse(input)
+      const { key, ticket, baseUrl, auth } = await this.serialize(async () => {
+        if (stored && stored.success) {
+          const connection = this.getConnection(stored.data.id)
+          if (stored.data.expectedRevision !== undefined && stored.data.expectedRevision !== (connection.revision ?? 1)) fail('连接已被修改，请刷新后读取模型')
+          return { baseUrl: connection.gateway ? gatewayEndpoint(connection.baseUrl, 'v1') : directModelBaseUrl(connection),
+            key: gatewayApiKey(connection, await this.connectionCredentials.get(connection.id) ?? ''),
+            auth: !connection.gateway && connection.provider === 'anthropic' ? 'anthropic' as const : 'bearer' as const,
+            ticket: connection.gateway ? this.gatewayCatalogs.begin(connection) : undefined }
+        }
+        const draft = modelCatalogSchema.parse(input)
+        const baseUrl = draft.gateway ? gatewayEndpoint(draft.baseUrl, 'v1') : draft.baseUrl
+        modelCatalogUrl(baseUrl)
         const connection = draft.id ? this.getConnection(draft.id) : undefined
         if (connection && draft.expectedRevision !== undefined && draft.expectedRevision !== (connection.revision ?? 1)) fail('连接已被修改，请刷新后读取模型')
         const matching = connection?.gateway && draft.gateway && draft.apiKey === undefined &&
           gatewayCatalogSource({ ...draft, revision: connection.revision }) === gatewayCatalogSource(connection)
-        return { key: await this.draftApiKey({ ...draft, provider: draft.gateway?.protocol === 'messages' ? 'anthropic' : 'openai-compatible' }), ticket: matching ? this.gatewayCatalogs.begin(connection) : undefined }
+        return { baseUrl, auth: 'bearer' as const, key: await this.draftApiKey({ ...draft, provider: draft.gateway?.protocol === 'messages' ? 'anthropic' : 'openai-compatible' }), ticket: matching ? this.gatewayCatalogs.begin(connection) : undefined }
       })
       try {
-        const catalog = await listModelCatalog(baseUrl, key)
+        const catalog = await listModelCatalog(baseUrl, key, undefined, auth)
         if (ticket) await this.serialize(async () => {
           if (this.closing || this.backingUp || !await this.gatewayCatalogs.commit(ticket, this.connections.get(ticket.id), catalog)) fail('模型目录读取期间连接或目录已变化，请重新刷新')
         })
@@ -1852,25 +1883,16 @@ export class AppService {
         case 'snapshot': z.undefined().parse(input); this.automations.observe(); return this.snapshot()
         case 'updateUserProfile': { const profile = await this.userProfile.update(input as import('@boai/shared/domain/profile').UserProfileInput); this.changed(); return profile }
         case 'getProfileActivity': return this.userProfile.activity(input)
+        case 'setAgentChatModel': return this.setAgentChatModel(chatModelChangeSchema.parse(input))
         case 'saveAgent': {
           const value = agentSchema.parse(input), previous = value.id ? this.getAgent(value.id) : undefined
           const backend = value.executionBackend ?? previous?.executionBackend ?? { kind: 'mastra-model' as const }
-          if (previous && backend.kind !== 'mastra-model') this.assertCapabilityRuntime({ ...previous, executionBackend: backend })
-          this.dataSources.validateBindings(value.sourceIds ?? previous?.sourceIds ?? [], backend.kind)
           value.webSearch = this.webSearch.normalizePreference(value.webSearch, previous)
-          if (backend.kind !== 'mastra-model') {
-            const profile = this.profiles.get(backend.profileId)
-            if (backendProtocol(backend.kind) !== (profile.protocol ?? 'acp')) fail('员工运行方式与本机连接协议不一致')
-            if (backend.kind === 'codex-local') await resolveCodexRuntime({ ...value, executionBackend: backend }, profile, this.connections.get(value.connectionId))
-            if (backend.kind === 'runtime-plugin') { resolvePluginRuntime({ ...value, executionBackend: backend }, profile, this.connections.get(value.connectionId)); this.runtimePlugins.resolve(profile.runtimePlugin!) }
-            if (backend.kind === 'claude-local') {
-              resolveClaudeRuntime({ ...value, executionBackend: backend }, profile, this.connections.get(value.connectionId))
-            }
-          }
+          await this.validateEmployeeBackend(value, previous, backend)
           const nativeModelChanged = previous && isNativeBackend(backend) && (previous.connectionId !== value.connectionId || previous.modelId !== value.modelId || JSON.stringify(previous.nativeOptions) !== JSON.stringify(value.nativeOptions))
           if (previous) for (const room of this.conversations.values()) if (room.agentIds.includes(previous.id)) await this.contextHandoffs.assertSwitchAllowed({ agentId: previous.id, conversationId: room.id })
           if (previous && (JSON.stringify(previous.executionBackend ?? { kind: 'mastra-model' }) !== JSON.stringify(backend) || nativeModelChanged)) {
-            if ([...this.runs.values()].some(run => run.agentId === previous.id && (!terminal.has(run.status) || this.runControllers.has(run.id) || this.activeAdapters.has(run.id) || this.externalRuns.has(run.id)))) fail('员工仍在执行，请等实际执行退出后再切换运行方式')
+            if ([...this.runs.values()].some(run => run.agentId === previous.id && (!terminal.has(run.status) || this.runControllers.has(run.id) || this.activeAdapters.has(run.id) || this.externalRuns.has(run.id) || this.adapterExitsByRun.has(run.id)))) fail('员工仍在执行，请等实际执行退出后再切换运行方式')
             const works = await this.store.load<WorkItem>('workItems')
             if (works.some(work => work.ownerAgentId === previous.id && (work.requiresReview || !['delivered', 'cancelled'].includes(work.status)))) fail('员工仍有未结束或待核对工作，请先处理原工作再切换运行方式')
           }
@@ -2165,6 +2187,100 @@ export class AppService {
     })
   }
 
+  private async validateEmployeeBackend(value: AgentInput, previous: DigitalAgent | undefined, backend: ChatModelSelection['executionBackend']) {
+    if (previous && backend.kind !== 'mastra-model') this.assertCapabilityRuntime({ ...previous, executionBackend: backend })
+    this.dataSources.validateBindings(value.sourceIds ?? previous?.sourceIds ?? [], backend.kind)
+    if (backend.kind !== 'mastra-model') {
+      const profile = this.profiles.get(backend.profileId)
+      if (backendProtocol(backend.kind) !== (profile.protocol ?? 'acp')) fail('员工运行方式与本机连接协议不一致')
+      if (backend.kind === 'codex-local') await resolveCodexRuntime({ ...value, executionBackend: backend }, profile, this.connections.get(value.connectionId))
+      if (backend.kind === 'runtime-plugin') { resolvePluginRuntime({ ...value, executionBackend: backend }, profile, this.connections.get(value.connectionId)); this.runtimePlugins.resolve(profile.runtimePlugin!) }
+      if (backend.kind === 'claude-local') {
+        resolveClaudeRuntime({ ...value, executionBackend: backend }, profile, this.connections.get(value.connectionId))
+      }
+    }
+  }
+
+  private chatModelBusy(id: string) {
+    return [...this.conversations.values()].some(room => room.agentIds.includes(id) && this.scheduler.activeInRoom(room.id)) || this.agentBehaviors.activeFor([id]) ||
+      [...this.runs.values()].some(run => run.agentId === id && (!terminal.has(run.status) || this.runControllers.has(run.id) || this.activeAdapters.has(run.id) || this.externalRuns.has(run.id)))
+  }
+
+  private async prepareChatModel({ id, expectedConfigVersion, selection }: ReturnType<typeof chatModelChangeSchema.parse>) {
+    const current = this.getAgent(id)
+    if (!current.active || current.configVersion !== expectedConfigVersion) fail('员工配置已变化，请重新选择模型')
+    const next = chatModelForAgent(current, selection)
+    await this.validateEmployeeBackend(next, current, selection.executionBackend)
+    if (selection.executionBackend.kind === 'mastra-model') {
+      const connection = this.getConnection(selection.connectionId)
+      if (!selection.modelId && !connection.defaultModel) fail('请选择模型')
+      assertThinkingPreference(connection, selection.modelId, next.thinkingLevel, this.gatewayCatalogs.get(connection))
+    } else {
+      if (selection.executionBackend.kind === 'acp-local' && (isCoreAgent(current) || current.skillIds.length || current.knowledgeIds.length || current.allowCommands || selection.connectionId)) fail('当前员工配置与该 ACP 连接不兼容')
+    }
+    return next
+  }
+
+  private async setAgentChatModel(change: ReturnType<typeof chatModelChangeSchema.parse>) {
+    const next = await this.prepareChatModel(change)
+    const current = this.getAgent(change.id)
+    if (isDeepStrictEqual(chatSelection(current), chatSelection(next))) {
+      if (this.pendingAgentModels.has(change.id)) {
+        await this.store.write([], [{ collection: 'pendingAgentModels', id: change.id }])
+        this.pendingAgentModels.delete(change.id)
+        this.resumeModelQueues(change.id)
+        this.changed()
+      }
+      return
+    }
+    // Hold new turns until the running turn has released the employee. Persist before acknowledging.
+    this.pendingAgentModels.set(change.id, change)
+    try {
+      if (!this.chatModelBusy(change.id)) return await this.commitChatModel(next)
+      await this.store.write([record('pendingAgentModels', change)])
+    } catch (error) {
+      const saved = await this.store.get<typeof change>('pendingAgentModels', change.id)
+      if (saved) this.pendingAgentModels.set(change.id, saved)
+      else this.pendingAgentModels.delete(change.id)
+      this.resumeModelQueues(change.id)
+      throw error
+    }
+    this.changed()
+  }
+
+  private resumeModelQueues(id: string) {
+    for (const room of this.conversations.values()) if (!room.mergedInto && !this.clearingConversations.has(room.id) && room.agentIds.includes(id)) this.scheduler.kick(room.id)
+  }
+
+  private async commitChatModel(next: DigitalAgent) {
+    try {
+      await this.employees.commitChatModel(next)
+    } finally {
+      // The database commit precedes the employee's on-disk manifest refresh.
+      if (this.employees.find(next.id)?.configVersion === next.configVersion + 1) {
+        this.pendingAgentModels.delete(next.id)
+        this.resumeModelQueues(next.id)
+        this.changed()
+      }
+    }
+  }
+
+  private async flushAgentModels() {
+    for (const [id, change] of this.pendingAgentModels) {
+      if (this.chatModelBusy(id)) continue
+      let next: DigitalAgent
+      try { next = await this.prepareChatModel(change) } catch (error) {
+        await this.store.write([], [{ collection: 'pendingAgentModels', id }])
+        this.pendingAgentModels.delete(id)
+        this.emit({ type: 'runtime-error', error: this.errorMessage(error) })
+        this.resumeModelQueues(id)
+        this.changed()
+        continue
+      }
+      if (!this.chatModelBusy(id)) await this.commitChatModel(next)
+    }
+  }
+
   private async snapshot(): Promise<Snapshot> {
     const connections = await Promise.all([...this.connections.values()].map(async connection => ({ ...connection, hasApiKey: await this.connectionCredentials.has(connection.id) })))
     const rooms = [...this.conversations.values()]
@@ -2178,7 +2294,7 @@ export class AppService {
       rooms: rooms.map(room => this.withConversationTitleState(room)), messages: this.messages.values(),
       runs: this.runs.values(), turns: this.scheduler.turns.values(), channelMessages, channelUnread,
     })
-    return clone({ userProfile: await this.userProfile.get(), agents: [...this.employees.values()], commandPermissions: await this.commandPermissions.list(), conversations, connections, resources: [...this.resources.values()], approvals: [...this.approvals.values()], dataPath: this.dataPath })
+    return clone({ userProfile: await this.userProfile.get(), agents: [...this.employees.values()], ...(this.pendingAgentModels.size ? { pendingAgentModels: Object.fromEntries([...this.pendingAgentModels].map(([id, item]) => [id, item.selection])) } : {}), commandPermissions: await this.commandPermissions.list(), conversations, connections, resources: [...this.resources.values()], approvals: [...this.approvals.values()], dataPath: this.dataPath })
   }
   private async detail(id: string, pageMessages?: Message[]): Promise<ConversationDetail> {
     const conversation = this.getConversation(id)
@@ -4128,13 +4244,13 @@ export class AppService {
     this.externalTasks.add(task)
     this.externalRuns.set(runId, task)
     try { await task }
-    finally { this.externalTasks.delete(task); this.externalRuns.delete(runId) }
+    finally { this.externalTasks.delete(task); this.externalRuns.delete(runId); if (this.pendingAgentModels.size) this.changed() }
   }
   private async executeExternal(run:AgentRun,agent:DigitalAgent,profile:import('@boai/shared/domain/backends').LaunchProfile,trigger:Message,controller:AbortController, publish?: PublishReply){
     const signal = controller.signal
     try{
       const cwd=this.externalWorkspace(run).runPath;await mkdir(cwd,{recursive:true});this.runDirectories.set(run.id,cwd)
-      const result=await runAcp({profile,cwd,privateHome:join(this.dataPath,'external-runtime',run.id),signal,prompt:`员工工作规则：\n${agent.instructions}\n\n${publish ? '用户消息' : '本次明确任务'}：\n${messageContentWithExcerpt(trigger)}`,executionPermission:agent.executionPermission,approve:description=>this.requestApproval(run,controller,description,cwd,true,'command',undefined,agent.configVersion),onTool:async event=>{if(signal.aborted||terminal.has(run.status))return;const index=run.toolEvents.findIndex(t=>t.id===event.id);if(index<0)run.toolEvents.push(event);else run.toolEvents[index]=event;await this.store.write([record('runs',run)]);this.changed(run.conversationId)}})
+      const result=await runAcp({profile,cwd,privateHome:join(this.dataPath,'external-runtime',run.id),signal,modelId:chatSelection(agent).modelId,prompt:`员工工作规则：\n${agent.instructions}\n\n${publish ? '用户消息' : '本次明确任务'}：\n${messageContentWithExcerpt(trigger)}`,executionPermission:agent.executionPermission,approve:description=>this.requestApproval(run,controller,description,cwd,true,'command',undefined,agent.configVersion),onTool:async event=>{if(signal.aborted||terminal.has(run.status))return;const index=run.toolEvents.findIndex(t=>t.id===event.id);if(index<0)run.toolEvents.push(event);else run.toolEvents[index]=event;await this.store.write([record('runs',run)]);this.changed(run.conversationId)}})
       await this.serialize(async () => {
         signal.throwIfAborted()
         if (terminal.has(run.status) || this.closing) fail('任务已结束')
@@ -6385,7 +6501,7 @@ export class AppService {
     this.adapterExits.add(execution)
     const runExits = this.adapterExitsByRun.get(run.id) ?? new Set<Promise<unknown>>()
     runExits.add(execution); this.adapterExitsByRun.set(run.id, runExits)
-    const exited = () => { this.adapterExits.delete(execution); runExits.delete(execution); if (!runExits.size) this.adapterExitsByRun.delete(run.id) }
+    const exited = () => { this.adapterExits.delete(execution); runExits.delete(execution); if (!runExits.size) { this.adapterExitsByRun.delete(run.id); this.schedulePendingChatModels() } }
     void execution.then(exited, exited)
     return withAbort(execution, signal)
   }

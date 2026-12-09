@@ -50,6 +50,23 @@ async function serviceFixture(test: AgentEngine['test'] = async () => 'OK') {
   return { service, keys, create, emit }
 }
 
+it.each(['openai', 'anthropic'] as const)('loads a saved %s catalog using its own credentials and revision', async provider => {
+  const seen: IncomingMessage[] = []
+  const baseUrl = await serve((request, response) => {
+    seen.push(request)
+    response.end(JSON.stringify({ data: [{ id: 'catalog-model' }] }))
+  })
+  const { service } = await serviceFixture()
+  const saved = await service.handle('saveConnection', { provider, name: provider, baseUrl, defaultModel: 'model', apiKey: 'fixture-key' }) as Connection
+  await expect(service.handle('getConnectionModelCatalog', { id: saved.id, expectedRevision: saved.revision }))
+    .resolves.toMatchObject({ models: [{ id: 'catalog-model' }] })
+  await expect(service.handle('getConnectionModelCatalog', { id: saved.id, expectedRevision: 999 })).rejects.toThrow('连接已被修改')
+  expect(seen).toHaveLength(1)
+  expect(seen[0].url).toBe('/v1/models')
+  expect(seen[0].headers.authorization).toBe(provider === 'openai' ? 'Bearer fixture-key' : undefined)
+  expect(seen[0].headers['x-api-key']).toBe(provider === 'anthropic' ? 'fixture-key' : undefined)
+})
+
 it('preserves a legacy key through failed rotation, clear and delete, and switches it once on success', async () => {
   const model = vi.fn<AgentEngine['test']>(async () => 'OK')
   const { service, keys, create } = await serviceFixture(model)

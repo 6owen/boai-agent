@@ -67,6 +67,13 @@ const avatarSchema = z.discriminatedUnion('kind', [
 ])
 export const agentSchema = z.object({ templateId: id.optional(), templateVersion: id.optional(), projectDefaultChanges: z.number().int().nonnegative().optional(), defaultProjectDirectoryRequested: z.string().optional(), defaultProjectDirectory: z.string().trim().max(4096).optional(), initialSoul: z.string().max(64000).optional(), webSearch: webSearchPreferenceSchema.optional(), directoryGrants: directoryGrantsSchema.optional(), expectedDirectoryRevision: z.number().int().nonnegative().optional(), executionPermission: z.enum(['read-only','ask','full-access']).optional(), nativeOptions: z.object({ useNativePermissions: z.boolean().optional(), effort: z.string().max(40).optional(), codexApprovalPolicy: z.enum(['untrusted','on-request','never']).optional(), codexSandbox: z.enum(['read-only','workspace-write','danger-full-access']).optional(), claudePermissionMode: z.enum(['default','acceptEdits','plan','dontAsk','bypassPermissions']).optional() }).strict().optional(), systemRole: z.literal('core').optional(), avatar: avatarSchema.optional(), thinkingLevel: z.string().regex(thinkingLevelPattern).optional(), executionBackend: backendSchema.optional(), id: id.optional(), expectedConfigVersion: z.number().int().positive().optional(), name: text(100), role: z.string().max(1000), instructions: z.string().max(40000), color: z.string().regex(/^#[0-9a-f]{6}$/i), connectionId: z.string().max(200), modelId: z.string().trim().max(MODEL_ID_MAX_LENGTH).refine(value => validModelId(value, true), '无效的模型 ID'), sourceIds: ids.optional(), skillIds: ids, knowledgeIds: ids, allowBrowser: z.boolean().optional(), allowCommands: z.boolean(), active: z.boolean() }).strict()
 
+export const chatModelChangeSchema = z.object({
+  id, expectedConfigVersion: z.number().int().positive(),
+  selection: agentSchema.pick({ connectionId: true, modelId: true }).extend({
+    executionBackend: backendSchema, effort: z.string().max(40),
+  }).strict(),
+}).strict()
+
 const clone = <T>(value: T): T => structuredClone(value)
 const record = (collection: string, value: { id: string }): StoredRecord => ({ collection, id: value.id, value })
 const fail = (message: string): never => { throw new Error(message) }
@@ -269,6 +276,14 @@ export class EmployeeService {
       await this.hooks.invalidateMemory(agent.id, entry => entry.sourceResourceIds.some(id => ![...agent.skillIds, ...agent.knowledgeIds].includes(id)))
     }
     this.hooks.changed(); return clone(agent)
+  }
+  async commitChatModel(next: DigitalAgent) {
+    const saved = { ...next, configVersion: next.configVersion + 1 }
+    const removals = [{ collection: 'pendingAgentModels', id: saved.id }]
+    if (!canRememberCommands(saved)) removals.push({ collection: commandPermissionCollection, id: saved.id })
+    await this.store.write([record('agents', saved)], removals)
+    this.install(saved.id, saved)
+    await this.homes.commit(saved)
   }
   async saveFile(input: { agentId: string; name: AgentSourceName; content: string; expectedHash: string; expectedConfigVersion: number }) {
     const agent = this.get(input.agentId)

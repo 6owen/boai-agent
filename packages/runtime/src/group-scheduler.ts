@@ -172,6 +172,9 @@ export class GroupScheduler {
     if (!prepared.turn.wakeId && (!this.hooks.conversation(prepared.turn.conversationId).employeeTaskId || prepared.turn.replyToTurnIds?.length)) for (const previous of this.active.values()) if (previous.turn.conversationId === prepared.turn.conversationId) { previous.yielded = true; if (previous.done) previous.controller.abort(new Error('优先处理用户的新消息')); previous.wake() }
     this.kick(prepared.turn.conversationId)
   }
+  activeInRoom(conversationId: string) {
+    return [...this.active.values()].some(({ turn }) => turn.conversationId === conversationId)
+  }
   hasActiveTurn(turnId: string) { return [...this.active.values()].some(active => active.turn.id === turnId) }
   canStartWork(turnId: string, agentId?: string) { return [...this.active.values()].some(active => active.turn.id === turnId && this.alive(active, agentId) && !active.yielded) }
   executionStarted(turnId: string, agentId: string) {
@@ -245,7 +248,7 @@ export class GroupScheduler {
     for (const active of this.active.values()) if (active.turn.conversationId === conversationId) active.wake()
     this.kick(conversationId); this.hooks.idle?.(conversationId)
   }
-  private kick(conversationId: string) {
+  kick(conversationId: string) {
     if (this.closing || this.cancelling.has(conversationId) || this.hooks.queueBlocked?.(conversationId)) return
     const running = [...this.active.values()].filter(active => active.turn.conversationId === conversationId)
     const queued = [...this.turns.values()].filter(turn => turn.conversationId === conversationId && turn.status === 'queued')

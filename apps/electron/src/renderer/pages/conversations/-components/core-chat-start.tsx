@@ -80,7 +80,7 @@ export function CoreChatStart({ pageActive, api, snapshot, draft, setDraft, busy
         addFiles(selected)
       }} />}
       <PromptBar attachments={attachments} pageActive={pageActive} api={api} resources={snapshot.resources} draft={draft} setDraft={setDraft} members={members} group={false} external={false} conversationReady={false} placeholder={topic ? `给${name}发送新话题的第一条消息` : "说说你想完成什么，/ 查看命令…"} onSend={onSend} onActivity={noConversation} onOpenWorkspace={noConversation}>
-      {(choices, voice) => <ComposerToolbar choices={choices} key={employeeId ?? name} voice={voice.controls} pageActive={pageActive} api={api} members={members} snapshot={snapshot} group={false} external={false} busy={busy} active={false} canSend={Boolean(draftContent(draft) || files.length)} configurationLocked={configurationLocked} onAddMaterial={supportsAttachments ? () => fileInput.current?.click() : undefined} materialsDisabled={!canChooseFiles} sourcesDisabled={Boolean(draft.submission)} onSettings={onSettings} onConfigureAgent={onConfigureAgent} onChangeAgent={onChangeAgent} onSend={voice.onSend} />}
+      {(choices, voice) => <ComposerToolbar choices={choices} key={employeeId ?? name} voice={voice.controls} pageActive={pageActive} api={api} members={members} snapshot={snapshot} group={false} external={false} busy={busy} canSend={Boolean(draftContent(draft) || files.length)} configurationLocked={configurationLocked} onAddMaterial={supportsAttachments ? () => fileInput.current?.click() : undefined} materialsDisabled={!canChooseFiles} sourcesDisabled={Boolean(draft.submission)} onSettings={onSettings} onConfigureAgent={onConfigureAgent} onChangeAgent={onChangeAgent} onSend={voice.onSend} />}
     </PromptBar></div>
   </div>
 }
