@@ -1,5 +1,6 @@
 // @vitest-environment jsdom
 /*
+ * [OUTPUT]: 核对本机 Agent 未选时的提示、菜单选项和选中结果。
  * [OUTPUT]: 员工头像在 Popover 直接应用，预览图标进入分栏 Dialog，确认后再保存。
  * [OUTPUT]: 联系人排序在保存回执前更新，保存失败恢复原顺序。
  * [OUTPUT]: 2026-11-09夹具移除已退役的通讯录工作区回调；本轮按用户要求未运行测试。
@@ -462,6 +463,28 @@ test('inline cancellation preserves the draft until explicit discard without sub
   expect(host.querySelector('textarea')).toBeNull()
   expect(host.textContent).toContain('原工作方式')
   expect(request.mock.calls.some(([method]) => method === 'saveAgent')).toBe(false)
+})
+
+test('shows the local Agent prompt only on the empty trigger and lists the actual profiles', async () => {
+  const original = request.getMockImplementation()!
+  const profiles = [
+    { id: 'claude', name: 'Claude', protocol: 'claude-cli', verified: { name: 'Claude' } },
+    { id: 'pi', name: 'Pi', protocol: 'runtime-plugin', runtimePlugin: { pluginId: 'pi', providerId: 'pi' }, verified: { name: 'Pi' } },
+  ]
+  request.mockImplementation((method, input) => method === 'listLaunchProfiles' ? Promise.resolve(profiles) : original(method, input))
+  await fixture()
+  await click('编辑模型与权限')
+  await click('运行方式')
+  const local = [...document.querySelectorAll<HTMLElement>('[role="option"]')].find(option => option.textContent === '本机 Agent')!
+  await act(async () => { local.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true })); local.click() })
+  const trigger = host.querySelector<HTMLButtonElement>('[role="combobox"][aria-label="本机 Agent"]')!
+  expect(trigger.querySelector('[data-slot="select-value"]')?.textContent).toBe('请选择本机 Agent')
+  await act(async () => trigger.click())
+  const menu = document.getElementById(trigger.getAttribute('aria-controls')!)!
+  const options = [...menu.querySelectorAll<HTMLElement>('[role="option"]')]
+  expect(options.map(option => option.textContent)).toEqual(['Claude', 'Pi'])
+  await act(async () => { options[1].dispatchEvent(new PointerEvent('pointerdown', { bubbles: true })); options[1].click() })
+  expect(trigger.querySelector('[data-slot="select-value"]')?.textContent).toBe('Pi')
 })
 
 test('switching sections discards only after confirmation and advanced configuration excludes basic fields', async () => {

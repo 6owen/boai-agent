@@ -12,7 +12,7 @@
  * [OUTPUT]: 2026-10-10 恢复共用本机执行能力入口，Codex支持显式目录/手动模型，Claude仅列宿主认可的API来源；员工绑定仍按实际协议。
  * [INPUT]: 共用运行配置选择合同、实际API连接/本机启动项及受控草稿。
  * [OUTPUT]: 创建/配置/聊天共用模型API/本机入口，沿原协议/来源字段，已保存绑定不自动换绑。
- * [OUTPUT]: 连接选项仅含实际连接；模型与设置页共用列表获取/手动编辑，默认模型作为当前值和输入占位，不重复显示说明。
+ * [OUTPUT]: 本机 Agent 的空值提示仅显示在触发器；连接选项仅含实际连接；模型与设置页共用列表获取/手动编辑，默认模型作为当前值和输入占位，不重复显示说明。
  * [POS]: 员工创建、配置和聊天模型选择共用字段。
  * [PROTOCOL]: 一旦本文件变化，必须同步更新 Header，并上浮检查所属目录 .folder.md。
  */
@@ -49,7 +49,7 @@ export function AgentModelFields({ api, value, connections, profiles, onChange, 
   return <>
     <ConnectionSettingRow label="运行方式" full={full} hint={localUnavailable ? '已保存的本机配置保留，可选择模型 API。' : undefined}><SelectField disabled={disabled} value={mode} onValueChange={selected => { if (selected === 'local' && !localAgentSetupEnabled) return; onChange(changeAgentRunMode(value, selected === 'local' ? 'local' : 'api')) }} options={modeOptions} /></ConnectionSettingRow>
     {localAgentSetupEnabled && mode === 'local' && <ConnectionSettingRow label="本机 Agent" full={full} hint={profileError || (!profiles.length && !discovery?.candidates.length ? '可在设置 → 服务商中手动添加本机 Agent。' : taskOnly ? '此连接仅支持显式任务，不支持普通聊天、群协作或资源绑定。' : discovery ? '首次选择会在本机测试并保存此 Agent。' : '选择已添加并测试的本机连接。')}>
-      <SelectField required disabled={disabled} value={discovery?.pendingId ?? profileId} onValueChange={id => {
+      <SelectField required disabled={disabled} value={discovery?.pendingId ?? profileId} placeholder="请选择本机 Agent" onValueChange={id => {
         const candidate = discovery?.candidates.find(item => 'candidate:' + item.candidateId === id)
         if (candidate && discovery) { discovery.select(candidate); return }
         const selected = profiles.find(item => item.id === id)
@@ -57,7 +57,6 @@ export function AgentModelFields({ api, value, connections, profiles, onChange, 
         if (selected.verified) onChange(selectAgentProfile(value, selected))
         else discovery?.select(selected)
       }} options={[
-        { value: '', label: '请选择本机 Agent' },
         ...(profileId && !profile ? [{ value: profileId, label: '原本机 Agent 已不可用', disabled: true }] : []),
         ...profiles.map(item => {
           const taskOnly = (item.protocol ?? 'acp') === 'acp'
