@@ -195,6 +195,49 @@ test('refreshes source availability while editing and discards a pending catalog
   expect(request.mock.calls).toHaveLength(reads)
 })
 
+test('can switch an existing employee from Pi to a discovered Codex and retain Pi if verification fails', async () => {
+  const piBackend = { kind: 'runtime-plugin', profileId: 'pi', pluginId: 'boai.runtime.pi', providerId: 'pi' } as const
+  committed = { ...agent, connectionId: '', executionBackend: piBackend }
+  const pi = { id: 'pi', name: 'Pi', protocol: 'runtime-plugin', args: [], useExistingLogin: true, runtimePlugin: { pluginId: piBackend.pluginId, providerId: 'pi' }, verified: { name: 'Pi' } }
+  const codex = { name: 'Codex', executable: '/bin/codex', protocol: 'codex-app-server', args: [], useExistingLogin: true }
+  let failTest = true
+  const original = request.getMockImplementation()!
+  request.mockImplementation(async (method, input) => {
+    if (method === 'listLaunchProfiles') return [pi]
+    if (method === 'listLaunchProfileModels') return []
+    if (method === 'scanLocalAgents') return { agents: [{ ...codex, candidateId: 'detected-codex', availability: 'available' }] }
+    if (method === 'prepareDetectedLocalAgent') return codex
+    if (method === 'testLaunchProfileDraft') {
+      if (failTest) throw new Error('Codex 验证失败')
+      return { name: 'Codex', version: '1' }
+    }
+    if (method === 'saveLaunchProfile') return { ...codex, id: 'verified-codex', verified: { name: 'Codex', version: '1' } }
+    return original(method, input)
+  })
+  await fixture()
+  await click('编辑模型与权限')
+  const chooseCodex = async () => {
+    await click('本机 Agent')
+    const option = [...document.querySelectorAll<HTMLElement>('[role="option"]')].find(item => item.textContent === 'Codex')
+    expect(option).toBeDefined()
+    await act(async () => { option!.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true })); option!.click() })
+  }
+  expect(request).toHaveBeenCalledWith('scanLocalAgents', undefined)
+  expect(request.mock.calls.some(([method]) => method === 'testLaunchProfileDraft')).toBe(false)
+  await chooseCodex()
+  expect(host.querySelector('[role="combobox"][aria-label="本机 Agent"]')?.textContent).toContain('Pi')
+  expect(request.mock.calls.some(([method]) => method === 'saveLaunchProfile' || method === 'saveAgent')).toBe(false)
+  failTest = false
+  await chooseCodex()
+  expect(request).toHaveBeenCalledWith('prepareDetectedLocalAgent', { global: true, candidateId: 'detected-codex' })
+  expect(request).toHaveBeenCalledWith('saveLaunchProfile', { ...codex, hostAccessAcknowledged: true })
+  expect(host.querySelector('[role="combobox"][aria-label="本机 Agent"]')?.textContent).toContain('Codex')
+  expect(button('保存').disabled).toBe(false)
+  expect(committed.executionBackend).toEqual(piBackend)
+  await act(async () => button('保存').click())
+  expect(committed.executionBackend).toEqual({ kind: 'codex-local', profileId: 'verified-codex' })
+})
+
 test('profile edits only the selected section and saves the original version without changing hidden permissions', async () => {
   const f = await fixture()
   expect(host.querySelectorAll('form[data-edit-form]')).toHaveLength(0)

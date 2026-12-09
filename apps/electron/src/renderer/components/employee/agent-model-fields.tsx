@@ -1,5 +1,5 @@
 /*
- * [OUTPUT]: 创建模式可选择服务商自动发现的程序，已有连接沿用原绑定。
+ * [OUTPUT]: 创建和编辑可选择服务商发现的程序；候选转为已验证连接时保留明确选择。
  * [OUTPUT]: 2026-10-19本机目录限制按用户要求退役；原生配置/工具保持，显式权限可返回本机配置；API目录授权及产品资源核验保持。
  * [OUTPUT]: Codex/Claude权限只展示整体执行权限，选择同步访问范围与审批；API模型默认继承连接模型。
  * [OUTPUT]: 员工运行方式/连接直接复用ConnectionSettingRow横向行；模型选择复用连接设置的分组与模型ID横向布局。
@@ -49,7 +49,9 @@ export function AgentModelFields({ api, value, connections, profiles, onChange, 
   return <>
     <ConnectionSettingRow label="运行方式" full={full} hint={localUnavailable ? '已保存的本机配置保留，可选择模型 API。' : undefined}><SelectField disabled={disabled} value={mode} onValueChange={selected => { if (selected === 'local' && !localAgentSetupEnabled) return; onChange(changeAgentRunMode(value, selected === 'local' ? 'local' : 'api')) }} options={modeOptions} /></ConnectionSettingRow>
     {localAgentSetupEnabled && mode === 'local' && <ConnectionSettingRow label="本机 Agent" full={full} hint={profileError || (!profiles.length && !discovery?.candidates.length ? '可在设置 → 服务商中手动添加本机 Agent。' : taskOnly ? '此连接仅支持显式任务，不支持普通聊天、群协作或资源绑定。' : discovery ? '首次选择会在本机测试并保存此 Agent。' : '选择已添加并测试的本机连接。')}>
-      <SelectField required disabled={disabled} value={discovery?.pendingId ?? profileId} placeholder="请选择本机 Agent" onValueChange={id => {
+      <SelectField required disabled={disabled} value={discovery?.pendingId ?? profileId} placeholder="请选择本机 Agent" onValueChange={(id, details) => {
+        // A verified candidate acquires a profile ID. Base UI may propose the first item when the list changes.
+        if (details.reason === 'none') { details.cancel(); return }
         const candidate = discovery?.candidates.find(item => 'candidate:' + item.candidateId === id)
         if (candidate && discovery) { discovery.select(candidate); return }
         const selected = profiles.find(item => item.id === id)
