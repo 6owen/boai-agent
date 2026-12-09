@@ -4,7 +4,7 @@
  * [OUTPUT]: 流式回复头像随正文底边平滑移动；已结束回复的步骤行随悬停或键盘焦点显示。
  * [OUTPUT]: 员工回复将思考、工具活动和整轮轨迹收进正文下方的 message-meta。
  * [OUTPUT]: 实时动作常显；完成的执行轨迹入口随鼠标或键盘焦点出现，触屏常显。
- * [OUTPUT]: 消息头像与气泡底边留出 mb-1.5 的间距；Claude 已完成的步骤使用气泡下方的元信息。
+ * [OUTPUT]: 正文气泡头像保留 mb-1.5，只有执行状态时头像与状态行居中对齐；Claude 已完成的步骤使用气泡下方的元信息。
  * [OUTPUT]: 分段 Claude 回复的消息操作栏对齐已发布正文，查看过程说明或步骤时收起。
  * [OUTPUT]: 聊天状态头像在标题左侧居中，长标题保留截断，消息区沿用渐隐间距。
  * [OUTPUT]: 普通收发消息按内容适宽，宽面板上限80%，聊天面板至480px时上限90%。
@@ -38,7 +38,8 @@
 .chat-panel .messages { margin-top:0;padding:40px 28px 16px }
 .chat-panel .message-row { max-width:var(--content-width);--message-avatar-gap:12px;gap:var(--message-avatar-gap);margin-bottom:24px;justify-content:flex-start }
 .chat-panel .message-row .message-avatar { display:block;flex:none;margin-top:auto;padding-top:0 }
-.chat-panel .message-row [data-slot="message-avatar"] {
+.chat-panel .message-row > [data-slot="message-avatar"],
+.chat-panel .employee-reply-body:has(.message-bubble,.message-card) > [data-slot="message-avatar"] {
   --message-avatar-inset:calc(var(--spacing) * 1.5);
   margin-bottom:var(--message-avatar-inset)
 }
