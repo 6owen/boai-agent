@@ -1,5 +1,5 @@
 /*
- * [OUTPUT]: 独立 DESIGN.md/Agent 原文与目录白名单合同，设计规范不进入页面树。
+ * [OUTPUT]: 同源分类、固定导航、组合依赖及独立 DESIGN.md/Agent 原文合同。
  * [OUTPUT]: 全量目录覆盖、Token闭包/循环/缺失引用与各公开出口一致性合同。
  * [INPUT]: 公共tokens、原应用兼容入口及公开设计目录。
  * [OUTPUT]: Node消费、同一实现、变量闭包及公开内容/Fumadocs编译入口白名单回归。
@@ -168,5 +168,43 @@ it('static design documents declare UTF-8, preserve Chinese and never fall back 
   } finally {
     await new Promise<void>(accept => server.close(() => accept()))
     await rm(directory, { recursive: true, force: true })
+  }
+})
+
+
+it('navigation, full inventory and exports share responsibility layers and real composition dependencies', async () => {
+  const content = await readDesignContent()
+  const files = designPublicFiles(content)
+  expect(content.sections).toEqual(['开始', '设计基础', '基础组件', '页面组件'])
+  for (const component of content.components) {
+    expect(content.pages.find((page: { slug: string }) => page.slug === component.slug).section).toBe(component.layer)
+  }
+  const bySource = new Map<string, { id: string; layer: string; dependencies: { source: string; url: string; name: string }[] }>(content.inventory.components.map((item: { source: string }) => [item.source, item]))
+  for (const name of ['button', 'tabs', 'card', 'scroll-area']) {
+    expect(bySource.get(`packages/ui/src/components/${name}.tsx`)?.layer).toBe('基础组件')
+    expect(bySource.get(`apps/electron/src/renderer/components/ui/${name}.tsx`)?.layer).toBe('基础组件')
+  }
+  expect(bySource.get('packages/ui/src/components/chat-composer.tsx')?.layer).toBe('页面组件')
+  expect(bySource.get('apps/electron/src/renderer/components/common/detail-panel-header.tsx')?.layer).toBe('页面组件')
+  const board = bySource.get('apps/electron/src/renderer/components/detail-panel/employee-task-board.tsx')!
+  expect(board.layer).toBe('页面组件')
+  const dependencies = board.dependencies.map(item => item.source)
+  for (const name of ['card', 'scroll-area', 'kanban']) expect(dependencies).toContain(`packages/ui/src/components/${name}.tsx`)
+  expect(dependencies).not.toContain('packages/ui/src/components/scroll-fade.tsx')
+  expect(dependencies).not.toContain('apps/electron/src/renderer/pages/schedules/automation-history.tsx')
+  const composer = bySource.get('packages/ui/src/components/chat-composer.tsx')!
+  expect(composer.dependencies.some(item => item.url === '/components/button#api-button')).toBe(true)
+  expect(composer.dependencies.some(item => item.source.endsWith('/card.tsx'))).toBe(false)
+  const inventory = JSON.parse(files['inventory.json']).components
+  expect(inventory).toEqual(content.inventory.components)
+  for (const layer of ['基础组件', '页面组件']) expect(files['inventory-export.md']).toContain(`## ${layer}`)
+  expect(files['inventory-export.md']).toContain('[Card、CardContent](/components/card#api-card)（基础组件）')
+  expect(files['patterns/cards.md']).toContain(`/inventory#${board.id}`)
+  expect(files['components.md']).not.toContain('@boai/ui/chat-composer')
+  expect(files['patterns.md']).toContain('@boai/ui/chat-composer')
+  for (const item of content.inventory.components) for (const dependency of item.dependencies) {
+    expect(bySource.has(dependency.source)).toBe(true)
+    const path = dependency.url.split('#')[0]
+    expect(content.pages.some((page: { path: string }) => page.path === path)).toBe(true)
   }
 })

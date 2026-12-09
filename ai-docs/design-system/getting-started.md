@@ -70,7 +70,7 @@ const style = typographyVariables(typographyDefaults)
 
 ## 全量组件子路径
 
-根入口保留原有基础组件；完整目录使用明确子路径，例如 `@boai/ui/dialog`、`@boai/ui/tabs`、`@boai/ui/chat-composer`。通过[组件总览](/components)按名称查找。图表、代码高亮等示例按页面加载，基础按钮不会主动加载 Recharts 或 Shiki。
+根入口保留原有基础组件；完整目录使用明确子路径，例如 `@boai/ui/dialog`、`@boai/ui/tabs`、`@boai/ui/chat-composer`。通过[组件索引](/inventory)按名称查找。图表、代码高亮等示例按页面加载，基础按钮不会主动加载 Recharts 或 Shiki。
 
 `@boai/ui/styles.css` 包括 Soft 皮肤、状态/滚动工具类、本地图标、Tabs/Composer/面板/选文样式。公共组件使用自己的语义圆角与字号，允许 Fumadocs 保留默认通用刻度。
 
@@ -94,3 +94,7 @@ patchedDependencies:
 构建后执行 `pnpm preview:design`，默认在 `http://127.0.0.1:5193` 预览静态产物。该服务为 Markdown、文本、JSON 和网页明确声明 UTF-8；缺失文件返回 404。部署到其他静态服务器时也需为 `.md` 与 `.txt` 配置 `Content-Type: text/plain; charset=utf-8`。
 
 文档外壳使用 Fumadocs 的默认 Cards、Tabs、Accordions、代码块和 MDX 表格。组件示例保留 BOAI 的真实外观；预览设置中可展开字号、明暗对照和窄屏选项。
+
+## 目录登记
+
+侧栏固定为开始、设计基础、基础组件、页面组件。通用 Button、Tabs、Card 等归基础组件；Composer、Header、业务卡片等归页面组件。`catalog.json` 的公开入口必须登记 `layer`，与目标页面 `section` 一致；新增业务模块由源码索引发现，可通过页面 `sources` 登记到专门的组合入口。组合依赖按真实值导入解析，源码来源分类不替代职责分类。

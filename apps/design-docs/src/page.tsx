@@ -1,6 +1,6 @@
 /*
  * [INPUT]: Registered MDX, generated inventory and real BOAI examples.
- * [OUTPUT]: Standard Fumadocs pages, prose and visual project overview.
+ * [OUTPUT]: Standard Fumadocs pages, layer-filtered catalogs and visual project overview.
  * [POS]: Documentation assembly; project components appear only as specimens.
  * [PROTOCOL]: Update src/.folder.md when changing page composition.
  */
@@ -16,11 +16,12 @@ import { ComponentReference } from './component-reference'
 import { ComponentCatalog } from './component-catalog'
 import { Overview, ColorGallery } from './overview'
 
-function Foundations({ kind }: { kind: string }) {
+function Foundations({ page }: { page: Page }) {
+  const kind = page.example
   if (kind === 'colors') return <ColorGallery />
-  if (kind === 'inventory') return <SourceCatalog />
+  if (kind === 'inventory') return <SourceCatalog layer={page.layer} sources={page.sources} />
   if (kind === 'icons') return <IconCatalog />
-  if (kind === 'catalog') return <ComponentCatalog />
+  if (kind === 'catalog') return <ComponentCatalog layer={page.layer} />
   if (kind === 'tokens') return <TokenBrowser />
   if (kind === 'surfaces') return <div className="surface-grid not-prose">{['shadow-input', 'shadow-control', 'shadow-card', 'shadow-popover'].map(name => <div className="surface-sample" key={name} style={{ boxShadow: `var(--${name})` }}><span>{name}</span><small>Soft 表面</small></div>)}</div>
   return null
@@ -35,7 +36,7 @@ export function DesignPage({ page }: { page: Page }) {
     <DocsDescription>{page.description}</DocsDescription>
     <DocsBody className="docs-prose">
       {overview ? <Overview /> : <>
-        <Foundations kind={page.example} />
+        <Foundations page={page} />
         {hasExample(page.example) && <Preview name={page.example} label={page.title} />}
         <ComponentReference slug={page.slug} />
         <MDX components={mdxComponents} />
