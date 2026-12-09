@@ -2,7 +2,7 @@
  * [OUTPUT]: 工具条引用与整条回复共用草稿预览和已发送消息卡片。
  * [OUTPUT]: 已发布聊天正文可选择片段并直接发送到本会话。
  * [OUTPUT]: 输入框跟随本会话的运行与调度状态，支持停止当前员工或全群；任务排队、补充与人工答复沿用各自入口。
- * [OUTPUT]: 普通员工回复沿用共享 Message 和消息头像。公开正文结束处显示同一轮的底部元信息。
+ * [OUTPUT]: 消息行统一承载首行头像。公开正文结束处显示同一轮的底部元信息。
  * [OUTPUT]: 会话状态动画集中在聊天标题左侧与实时动作行，历史消息头像使用封面。
  * [OUTPUT]: 回复正文在普通消息卡内逐步增长，沿原消息标识接收最终发布；停止入口在执行卡显示。
  * [OUTPUT]: 隐藏期间解除内容尺寸监听，恢复会话时沿用原阅读锚点或贴底意图。
@@ -321,11 +321,11 @@ function ChatHistory({ onSendSelection, historyHeader, api, onTasks, onEmployeeT
     const isFailedReply = employeeRunIds.has(run.id) && ['failed', 'cancelled', 'interrupted'].includes(run.status)
     const avatar = <div className="message-avatar" data-slot="message-avatar">{agent ? <AgentInfoPopover agent={agent} resources={snapshot.resources} onConfigure={() => onConfigureAgent(agent)} /> : <Avatar name={run.agentName} seed={run.agentId} />}</div>
     return <article key={run.id} className="message-row agent">
-      {!isFailedReply && avatar}
+      {avatar}
       <div className="message-main min-w-0">{group && <div className="message-meta"><strong>{run.agentName}</strong></div>}
         {isFailedReply
           ? <div className="min-w-0" data-chat-execution-run={run.id} data-execution-run-id={run.id} aria-label={`${run.agentName}的执行过程`}>
-            <EmployeeReplySteps avatar={avatar} api={api} run={run} active={pageActive} timestamp={<time dateTime={run.createdAt}>{timeText(run.createdAt)}</time>} publishedTexts={publishedByRun.get(run.id)} />
+            <EmployeeReplySteps api={api} run={run} active={pageActive} timestamp={<time dateTime={run.createdAt}>{timeText(run.createdAt)}</time>} publishedTexts={publishedByRun.get(run.id)} />
           </div>
           : <ChatExecutionCard api={api} run={run} active={pageActive} />}
       </div>
@@ -516,7 +516,7 @@ function ChatHistory({ onSendSelection, historyHeader, api, onTasks, onEmployeeT
         const thinking = replyRun?.status === 'running' && detail.thinkingRunIds?.includes(replyRun.id)
         const avatarActivity = liveReply && pageActive ? (thinking ? { state: 'thinking' as const } : runAvatarActivity(replyRun)) : undefined
         const avatar = showUserAvatar ? <UserInfoPopover profile={snapshot.userProfile} onProfile={onProfile} /> : message.channel ? <Avatar name={message.senderName} seed={message.senderId} /> : message.senderType === 'system' ? <span className="avatar system-avatar" aria-hidden="true">·</span> : agent ? <AgentInfoPopover agent={agent} activity={avatarActivity} resources={snapshot.resources} onConfigure={() => onConfigureAgent(agent)} /> : <Avatar name={message.senderName || '系统'} seed={message.senderId} />
-        const messageAvatar = <MessageAvatar className="message-avatar w-[32px] min-w-0 overflow-visible rounded-none bg-transparent">{avatar}</MessageAvatar>
+        const messageAvatar = <MessageAvatar className="message-avatar self-start w-[32px] min-w-0 overflow-visible rounded-none bg-transparent">{avatar}</MessageAvatar>
         const replyContent = (message.content || message.browserReference || (group && mentioned.length > 0)) ? <>
           {message.browserReference && <div className="mb-2 min-w-0 text-sm" aria-label="消息引用网页">
             <div>{message.browserReference.title}</div>
@@ -544,7 +544,7 @@ function ChatHistory({ onSendSelection, historyHeader, api, onTasks, onEmployeeT
         }
         return <Fragment key={message.id}><ChatMessage as="article" align={message.senderType === 'user' ? 'end' : 'start'}
           className={`message-row gap-[var(--message-avatar-gap)] ${message.senderType}${continued ? ' message-continuation' : ''}${focusMessage?.id === message.id ? ' message-target' : ''}`} aria-label={`${sender} ${timeText(message.createdAt)}`} tabIndex={-1} key={message.id} id={preview ? undefined : `message-${message.id}`} data-reading-message-id={preview ? undefined : message.id}>
-          {!replyRun && messageAvatar}
+          {messageAvatar}
           <MessageContent className="message-main block w-auto">
             {(group || !replyRun) && <div className={`message-meta${!group ? ' message-meta-direct' : ''}`}>
               {group && <>
@@ -554,7 +554,7 @@ function ChatHistory({ onSendSelection, historyHeader, api, onTasks, onEmployeeT
               {!useCard && <Button variant="ghost" size="icon-sm" className="reply-action" aria-label={`引用 ${messageDisplayName(message, snapshot.userProfile)} 的消息`} disabled={sendingLocked} onClick={() => quote(message.id)}><Reply size={14} /></Button>}
             </div>}
             {replyRun ? <EmployeeReplySteps api={api} run={replyRun} active={pageActive} thinking={thinking} publishedTexts={publishedByRun.get(replyRun.id)}
-              publishedReplyText={message.content} finalReply={replyContent} timestamp={timestamp} avatar={messageAvatar} renderMessage={renderMessage} />
+              publishedReplyText={message.content} finalReply={replyContent} timestamp={timestamp} renderMessage={renderMessage} />
               : renderMessage()}
 
             {interruptedTurn && <div role="status" className="field-hint" data-interrupted-turn-id={interruptedTurn.id}><span>该轮处理已中断，已有回复和成果保留；未自动重新执行。</span><Button variant="link" size="sm" onClick={() => onTrace(message)}>查看执行过程</Button></div>}

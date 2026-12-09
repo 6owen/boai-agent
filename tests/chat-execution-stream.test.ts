@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 /*
- * [OUTPUT]: 数字员工运行中与完成后共用消息下方唯一的元信息行，时间在首位，步骤按原顺序展开。
+ * [OUTPUT]: 数字员工从思考到回复完成沿用同一消息行头像，运行中与完成后共用消息下方唯一的元信息行，时间在首位，步骤按原顺序展开。
  * [OUTPUT]: Claude 公开说明、原生思考和工具间隙均保留在途动作行，流式正文至完成沿用同一气泡，重开历史显示最终回复。
  * [OUTPUT]: 时间排在步骤左侧，同一条流式消息在终稿先到或切换分页时保留气泡节点。
  * [OUTPUT]: Claude 运行时展开实时步骤，结束后从底部摘要或消息工具栏打开同一轮轨迹，关闭后焦点回到原按钮。
@@ -473,6 +473,8 @@ test.each(['claude-local', 'codex-local'] as const)('keeps %s text and its singl
   expect(stepToggle()?.getAttribute('aria-expanded')).toBe('false')
   expect(host.querySelector('[data-slot="message-steps-status"]')?.textContent).toContain('思考中')
   expect(host.querySelector('[data-slot="message-steps-list"]')).toBeNull()
+  const avatar = host.querySelector('.message-row.agent > [data-slot="message-avatar"]')
+  expect(avatar).not.toBeNull()
   fixture.evidence = [...fixture.evidence, { ...textEvent('你', 1), id: 'word' }]
   await render()
   const [bubble] = publicBubbles()
@@ -484,8 +486,7 @@ test.each(['claude-local', 'codex-local'] as const)('keeps %s text and its singl
   expect(row.querySelectorAll('.message-meta')).toHaveLength(1)
   expect(bubble.compareDocumentPosition(meta) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
   expect(row.querySelector('[class*="claude-"],[data-slot^="claude-"]')).toBeNull()
-  const avatar = row.querySelector('.employee-reply-body > [data-slot="message-avatar"]')
-  expect(avatar).not.toBeNull()
+  expect(row.querySelector(':scope > [data-slot="message-avatar"]')).toBe(avatar)
   expect(meta.querySelector('[role="status"].shimmer')?.textContent).toContain('正在回复')
   expect(row.querySelector('[data-slot="message-content"]')).not.toBeNull()
   expect(bubble.textContent).toBe('你')

@@ -1,10 +1,10 @@
 /*
  * [OUTPUT]: 选区工具条输入时仍可辨认引用的正文；选文包装层内的末块不额外占用段间距。
  * [OUTPUT]: 执行步骤摘要紧凑排列，悬停或键盘聚焦时在摘要旁显示停止按钮；展开明细限高滚动。
- * [OUTPUT]: 流式回复头像随正文底边平滑移动；已结束回复的步骤行随悬停或键盘焦点显示。
+ * [OUTPUT]: 已结束回复的步骤行随悬停或键盘焦点显示。
  * [OUTPUT]: 员工回复将思考、工具活动和整轮轨迹收进正文下方的 message-meta。
  * [OUTPUT]: 实时动作常显；完成的执行轨迹入口随鼠标或键盘焦点出现，触屏常显。
- * [OUTPUT]: 正文气泡头像保留 mb-1.5，只有执行状态时头像与状态行居中对齐；Claude 已完成的步骤使用气泡下方的元信息。
+ * [OUTPUT]: 聊天头像固定在消息首行旁；Claude 已完成的步骤使用气泡下方的元信息。
  * [OUTPUT]: 分段 Claude 回复的消息操作栏对齐已发布正文，查看过程说明或步骤时收起。
  * [OUTPUT]: 聊天状态头像在标题左侧居中，长标题保留截断，消息区沿用渐隐间距。
  * [OUTPUT]: 普通收发消息按内容适宽，宽面板上限80%，聊天面板至480px时上限90%。
@@ -38,11 +38,7 @@
 .chat-panel .messages { margin-top:0;padding:40px 28px 16px }
 .chat-panel .message-row { max-width:var(--content-width);--message-avatar-gap:12px;gap:var(--message-avatar-gap);margin-bottom:24px;justify-content:flex-start }
 .chat-panel .message-row .message-avatar { display:block;flex:none;margin-top:auto;padding-top:0 }
-.chat-panel .message-row > [data-slot="message-avatar"],
-.chat-panel .employee-reply-body:has(.message-bubble,.message-card) > [data-slot="message-avatar"] {
-  --message-avatar-inset:calc(var(--spacing) * 1.5);
-  margin-bottom:var(--message-avatar-inset)
-}
+.chat-panel .message-row > [data-slot="message-avatar"] { margin-top:calc(var(--spacing) * 1.5) }
 .chat-panel .message-row .avatar { width:32px;height:32px;border-radius:var(--radius-md);box-shadow:none }
 .chat-panel .system-avatar { background:var(--muted);color:var(--muted-foreground) }
 .chat-panel .user-avatar { background:var(--muted);color:var(--muted-foreground) }
@@ -101,14 +97,6 @@
 .chat-panel .message-continuation .message-meta { height:0;min-height:0;margin:0;position:relative;overflow:visible }
 .chat-panel .message-continuation .message-meta>:is(strong,.message-author,time) { display:none }
 .chat-panel .message-continuation .message-meta :is(.trace-action,.reply-action) { position:absolute;top:-4px;right:0;background:var(--surface-content) }
-.chat-panel .message-row:has(.employee-reply-body) { padding-inline-start:calc(32px + var(--message-avatar-gap));min-height:32px }
-.employee-reply-body { position:relative }
-.chat-panel .employee-reply-body>.message-avatar {
-  position:absolute;inset-inline-end:calc(100% + var(--message-avatar-gap));top:max(32px,var(--reply-body-height,100%));translate:0 calc(-100% - var(--message-avatar-inset, 0px))
-}
-@media (prefers-reduced-motion:no-preference) {
-  .chat-panel .employee-reply-body>.message-avatar { transition:top 160ms ease-out }
-}
 .chat-panel:not(.group-chat) .message-row.agent:has(+ .message-row.agent.message-continuation) .message-avatar { visibility:hidden }
 .chat-panel:not(.group-chat) .message-row.agent.message-continuation:not(:has(+ .message-row.agent.message-continuation)) .message-avatar { visibility:visible }
 /* One caption below the reply, independent of the employee's execution backend. */
@@ -125,7 +113,7 @@
 .chat-panel .message-steps[data-error-expanded] .message-meta-bottom { position:relative }
 .chat-panel .message-row .message-meta-bottom time { display:inline;flex:none;opacity:1 }
 .chat-panel .message-main:not(:has(.message-bubble,.message-card)) .message-meta-bottom {
-  position:relative;min-height:32px;padding:0
+  position:relative;min-height:calc(32px + var(--spacing) * 3);padding:0
 }
 .chat-panel .message-step-toggle { display:inline-flex;align-items:center;gap:6px;min-width:0;max-width:100%;text-align:start;font-weight:normal }
 .chat-panel .message-step-toggle>span:not(.truncate) { flex:none }
