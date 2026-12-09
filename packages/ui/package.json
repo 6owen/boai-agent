@@ -608,6 +608,22 @@
       "node": "./dist/kanban.js",
       "development": "./src/components/kanban.tsx",
       "default": "./dist/kanban.js"
+    },
+    "./file-preview-header": {
+      "types": "./dist/components/file-preview-header.d.ts",
+      "node": "./dist/file-preview-header.js",
+      "development": "./src/components/file-preview-header.tsx",
+      "default": "./dist/file-preview-header.js"
+    },
+    "./contact-profile": {
+      "types": "./dist/components/contact-profile.d.ts",
+      "node": "./dist/contact-profile.js",
+      "development": "./src/components/contact-profile.tsx",
+      "default": "./dist/contact-profile.js"
+    },
+    "./profile-layout.css": {
+      "development": "./src/profile-layout.css",
+      "default": "./dist/styles/profile-layout.css"
     }
   },
   "scripts": {

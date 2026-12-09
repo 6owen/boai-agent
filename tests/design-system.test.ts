@@ -1,4 +1,5 @@
 /*
+ * [OUTPUT]: Shared product compositions preserve page-layer ownership and real application consumers.
  * [OUTPUT]: 独立基础组件、原主题尺度与旧组合地址兼容合同。
  * [OUTPUT]: 项目主题变量、真实样例画廊与独立原文导出同步，保留默认文档组件。
  * [OUTPUT]: 同源分类、固定导航、组合依赖及 DESIGN.md/Agent/组件索引原文合同。
@@ -130,6 +131,11 @@ it('catalog discovers product modules and resolves actual theme mappings without
   const { inventory } = await readDesignContent()
   expect(inventory.components.find((c: { source: string }) => c.source === 'apps/electron/src/renderer/components/common/file-preview/header.tsx').preview).toBe('/patterns/headers')
   expect(inventory.components.find((c: { source: string }) => c.source === 'apps/electron/src/renderer/components/employee/profile-card.tsx').preview).toBe('/patterns/cards')
+  for (const name of ['file-preview-header', 'contact-profile']) {
+    const component = inventory.components.find((c: { source: string }) => c.source === `packages/ui/src/components/${name}.tsx`)
+    expect(component.layer).toBe('页面组件')
+    expect(component.usedBy.some((source: string) => source.startsWith('apps/electron/'))).toBe(true)
+  }
   expect(new Set(inventory.components.map((c: { id: string }) => c.id)).size).toBe(inventory.components.length)
   expect(inventory.components.some((c: { source: string }) => c.source.includes('/pages/settings/'))).toBe(true)
   const button = inventory.components.find((c: { source: string }) => c.source === 'packages/ui/src/components/button.tsx')

@@ -642,12 +642,14 @@
       "example": "headers",
       "layer": "页面组件",
       "sources": [
+        "packages/ui/src/components/file-preview-header.tsx",
         "apps/electron/src/renderer/components/common/detail-panel-header.tsx",
         "apps/electron/src/renderer/components/common/file-preview/header.tsx",
         "apps/electron/src/renderer/components/detail-panel/index.tsx",
         "apps/electron/src/renderer/pages/conversations/-components/conversation-header.tsx"
       ],
       "previewSources": [
+        "packages/ui/src/components/file-preview-header.tsx",
         "apps/electron/src/renderer/components/common/file-preview/header.tsx"
       ]
     },
@@ -660,6 +662,7 @@
       "example": "project-cards",
       "layer": "页面组件",
       "sources": [
+        "packages/ui/src/components/contact-profile.tsx",
         "apps/electron/src/renderer/components/employee/profile-card.tsx",
         "apps/electron/src/renderer/components/work-views/work-card.tsx",
         "apps/electron/src/renderer/components/detail-panel/employee-task-board.tsx",
@@ -668,6 +671,7 @@
         "apps/electron/src/renderer/pages/conversations/-components/message-card.tsx"
       ],
       "previewSources": [
+        "packages/ui/src/components/contact-profile.tsx",
         "apps/electron/src/renderer/components/employee/profile-card.tsx"
       ]
     },
@@ -2192,6 +2196,30 @@
       ],
       "source": "packages/ui/src/components/user-avatar.tsx",
       "import": "@boai/ui/user-avatar",
+      "types": [],
+      "layer": "页面组件"
+    },
+    {
+      "name": "FilePreviewHeader",
+      "exports": [
+        "FilePreviewHeader"
+      ],
+      "slug": "patterns/headers",
+      "source": "packages/ui/src/components/file-preview-header.tsx",
+      "import": "@boai/ui/file-preview-header",
+      "types": [],
+      "layer": "页面组件"
+    },
+    {
+      "name": "ContactProfile",
+      "exports": [
+        "ContactProfileSection",
+        "ContactProfileCard",
+        "ContactProfileRow"
+      ],
+      "slug": "patterns/cards",
+      "source": "packages/ui/src/components/contact-profile.tsx",
+      "import": "@boai/ui/contact-profile",
       "types": [],
       "layer": "页面组件"
     }

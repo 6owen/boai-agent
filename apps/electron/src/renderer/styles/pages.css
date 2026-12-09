@@ -1,4 +1,5 @@
 /*
+ * [OUTPUT]: Contact and detail-field layout rules come from shared profile-layout.css.
  * [OUTPUT]: 服务商列表中的模型连接与本机 Agent 名称共用 550 字重。
  * [OUTPUT]: 本机 Agent 行的悬停与键盘焦点高亮由外层卡片沿自身轮廓裁切。
  * [OUTPUT]: 会话执行轨迹在独立弹窗中共用节点标签、等宽时间轴及单时刻标记。
@@ -76,6 +77,7 @@
  * [POS]: 页面表现层；从 global.css 的 components 层加载。
  * [PROTOCOL]: 一旦本文件变化，必须同步更新 Header，并上浮检查所属目录 .folder.md。
  */
+@import '@boai/ui/profile-layout.css';
 .settings-page .page-subnav { display:flex;flex-direction:column;min-height:0;width:var(--list-width,312px);padding:0 10px;border:0;overflow:hidden }
 .page-subnav .list-heading h2 { font-size:var(--text-ui-heading);margin:0 }
 .settings-search { flex-shrink:0 }
@@ -283,7 +285,6 @@
   .schedule-content-transition.t-panel-slide[data-open] { transform:none;filter:none;will-change:auto }
 }
 .schedule-document>h3 { margin:28px 0 16px;font-size:var(--text-ui-heading);font-weight:600 }
-.automation-details { margin-bottom:16px;container-type:inline-size;font-size:var(--text-ui-body);line-height:var(--leading-ui-body) }
 .automation-records { display:flex;flex-direction:column;gap:12px;min-width:0 }
 .automation-records-heading { display:flex;align-items:center;justify-content:space-between;gap:12px;min-height:32px }
 .automation-records-heading h3 { margin:0;font-size:var(--text-ui-heading);font-weight:600 }
@@ -310,16 +311,6 @@
 .automation-occurrence-panel { display:flex;flex:1;flex-direction:column;height:100%;min-height:0;min-width:0 }
 /* Base UI hides native scrollbars; reserve its 10px overlay track independently of overflow. */
 .automation-occurrence-panel :is(.execution-history-body,.execution-drawer-body) { scrollbar-gutter:stable;padding-inline-end:10px;box-sizing:border-box }
-.automation-detail-fields { margin:0;padding:4px 14px }
-.automation-detail-row { display:grid;grid-template-columns:112px minmax(0,1fr);gap:12px;align-items:start;padding:8px 0 }
-.automation-detail-row dt { display:flex;align-items:center;gap:8px;min-height:24px;font-weight:500 }
-.automation-detail-row dt>.app-icon { width:14px;height:14px;flex-shrink:0;color:var(--muted-foreground) }
-.automation-detail-row dd { min-width:0;min-height:24px;margin:0;padding:2px 0;line-height:var(--leading-ui-body);white-space:pre-wrap;overflow-wrap:anywhere }
-@container(max-width:360px) {
-  .automation-detail-row { grid-template-columns:minmax(0,1fr);gap:4px }
-  .automation-detail-row dt { min-height:20px }
-  .automation-detail-row dd { min-height:0;padding:0 0 0 22px }
-}
 .automation-prompt { white-space:pre-wrap;line-height:1.8 }
 .automation-actions { flex-wrap:wrap;margin:20px 0 }
 .automation-history { display:grid;gap:12px }
@@ -499,14 +490,6 @@
 .contacts-detail { flex:1;min-width:0;min-height:0;overflow:auto;scrollbar-gutter:stable;container-type:inline-size }
 .contact-content-transition { min-width:0;min-height:100% }
 .contact-content-transition:has(> .illustrated-empty) { height:100% }
-.contact-section { margin:20px 0 }
-.contact-section-title { margin:0;font-size:var(--text-ui-heading);font-weight:600 }
-.contact-section-heading { display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:8px;margin-bottom:12px }
-.contact-section .soft-button.contact-section-edit { opacity:0 }
-.contact-section:is(:hover,:focus-within) .soft-button.contact-section-edit { opacity:1 }
-@media (hover:none) { .contact-section .soft-button.contact-section-edit { opacity:1 } }
-.contact-section>.contact-profile-card { margin-bottom:0 }
-.contact-card-content { padding:12px 14px }
 .contact-card-copy { margin:0;white-space:pre-wrap;overflow-wrap:anywhere;line-height:1.65 }
 .contact-card-empty { margin:0;color:var(--muted-foreground) }
 .contact-value-status { display:flex;align-items:center;flex-wrap:wrap;gap:8px;white-space:normal }

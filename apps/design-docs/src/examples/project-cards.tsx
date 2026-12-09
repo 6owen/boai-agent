@@ -1,4 +1,5 @@
 /*
+ * [OUTPUT]: Consumes the shared public composition and its common stylesheet.
  * [INPUT]: Actual contact profile components and their product stylesheet.
  * [OUTPUT]: Contact card composition with local fixture data and edit state.
  * [POS]: Isolated design iframe; no employee service or persistence.
@@ -11,15 +12,14 @@ import {
   ContactProfileCard,
   ContactProfileRow,
   ContactProfileSection,
-} from '../../../electron/src/renderer/components/employee/profile-card'
-import pageStyles from '../../../electron/src/renderer/styles/pages.css?inline'
+} from '@boai/ui/contact-profile'
+import '@boai/ui/profile-layout.css'
 
 export default function ProjectCardExample() {
   const [editing, setEditing] = useState(false),
     [name, setName] = useState('设计助手')
   return (
     <div className="w-full">
-      <style>{pageStyles}</style>
       <ContactProfileSection
         title="基本资料"
         actions={

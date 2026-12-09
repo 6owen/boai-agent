@@ -1,4 +1,5 @@
 /*
+ * [OUTPUT]: Consumes the shared public header export without crossing an app boundary.
  * [INPUT]: Product FilePreviewHeader and shared buttons/icons.
  * [OUTPUT]: Real document header with local copy interaction.
  * [POS]: Standalone design example; no file access or business API.
@@ -7,7 +8,7 @@
 import { Button } from '@boai/ui'
 import { Copy, MoreHorizontal } from '@boai/ui/icons'
 import { toast } from 'sonner'
-import { FilePreviewHeader } from '../../../electron/src/renderer/components/common/file-preview/header'
+import { FilePreviewHeader } from '@boai/ui/file-preview-header'
 
 export default function HeaderExample() {
   return (
