@@ -1,8 +1,8 @@
 /*
  * [INPUT]: 数字员工公开消息和当前执行的思考、工具事件。
- * [OUTPUT]: 聊天正文随到达更新，头像沿正文底边移动，步骤共用正文下方的消息元信息行。
+ * [OUTPUT]: 聊天正文随到达更新，步骤共用正文下方的消息元信息行。
  */
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import type { AgentRun } from '@boai/shared/domain'
 import type { ExecutionEvidence } from '@boai/shared/domain/execution'
 import type { DesktopApi } from '@boai/shared/ipc'
@@ -34,9 +34,9 @@ function activityLabel(status: AgentRun['status']) {
   }
 }
 
-export function EmployeeReplyFeed({ api, run, active, thinking = false, cache, stop, finalReply, publishedReplyText, publishedTexts, timestamp, avatar, renderMessage }: {
+export function EmployeeReplyFeed({ api, run, active, thinking = false, cache, stop, finalReply, publishedReplyText, publishedTexts, timestamp, renderMessage }: {
   api: DesktopApi; run: AgentRun; active: boolean; thinking?: boolean; cache: ExecutionContentCache
-  avatar?: ReactNode; timestamp?: ReactNode; renderMessage?(bubbles: ReactNode, openTrace?: (trigger: HTMLButtonElement) => void): ReactNode
+  timestamp?: ReactNode; renderMessage?(bubbles: ReactNode, openTrace?: (trigger: HTMLButtonElement) => void): ReactNode
   stop?: ReactNode; finalReply?: ReactNode; publishedReplyText?: string; publishedTexts?: string[]
 }) {
   const { root, events, error, retry } = useMessageReplyEvidence(api, run, active)
@@ -50,20 +50,6 @@ export function EmployeeReplyFeed({ api, run, active, thinking = false, cache, s
   const hasPublicBlocks = run.backend?.kind === 'claude-local' || run.backend?.kind === 'codex-local'
   const { texts, steps } = useMemo(() => messageTimeline(events, run.finishedAt), [events, run.finishedAt])
   const live = ['queued', 'running', 'waiting_approval'].includes(run.status)
-  const body = useRef<HTMLDivElement>(null)
-  useLayoutEffect(() => {
-    const element = body.current
-    if (!element || !active || !live) return
-    // Track the bubbles alone. Opening the steps or scrolling must not move the avatar.
-    const measure = () => element.style.setProperty('--reply-body-height', `${element.offsetHeight}px`)
-    measure()
-    const observer = new ResizeObserver(measure)
-    observer.observe(element)
-    return () => {
-      observer.disconnect()
-      element.style.removeProperty('--reply-body-height')
-    }
-  }, [active, live])
   const preview = (event?: ExecutionEvidence) => String((event?.payload as { text?: string } | null)?.text ?? '')
   const showText = (text: string) => Boolean(text.trim()) && !publishedTexts?.includes(text.trim())
   const state = live && run.cancellation ? '正在停止…' : activityLabel(run.status)
@@ -104,7 +90,7 @@ export function EmployeeReplyFeed({ api, run, active, thinking = false, cache, s
   </div>
   const content = renderMessage ? renderMessage(bubbles, !live && steps.length > 0 ? openTrace : undefined) : <div className="message-content">{bubbles}</div>
   return <ExecutionContentContext value={cache}><div ref={root} className="min-w-0">
-    {avatar ? <div className="employee-reply-body" ref={body}>{avatar}{content}</div> : content}
+    {content}
     {error && <Button variant="link" size="sm" title={error} onClick={retry}>步骤读取失败，重试</Button>}
     <MessageStepsMeta api={api} run={run} steps={steps} live={live} active={active} thinking={thinking}
       replying={replying}

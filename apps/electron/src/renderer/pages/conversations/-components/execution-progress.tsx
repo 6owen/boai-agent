@@ -1,6 +1,6 @@
 /*
  * [OUTPUT]: 聊天步骤沿当前轮思考状态显示动作，并在完成时打开本轮执行轨迹。
- * [OUTPUT]: 普通数字员工聊天共用底部时间、活动状态与轨迹入口。
+ * [OUTPUT]: 普通数字员工聊天共用底部时间、活动状态与轨迹入口，头像由消息行渲染。
  * [OUTPUT]: Claude 的公开回复与执行步骤共用一处实时状态、展开和停止入口。
  * [OUTPUT]: Claude 会话提交回执可在员工首次输出前显示。
  * [OUTPUT]: Claude 回复气泡直接消费同一次执行的公开步骤，等待和批准沿原 Run 状态及停止入口。
@@ -76,7 +76,7 @@ export function isEmployeeChatReply(run: AgentRun, conversation: Conversation) {
 }
 
 /** The provider owns the ordered public blocks. The message owns its final content. */
-export function EmployeeReplySteps({ api, run, active, thinking, publishedTexts, publishedReplyText, finalReply, timestamp, avatar, renderMessage }: {
+export function EmployeeReplySteps({ api, run, active, thinking, publishedTexts, publishedReplyText, finalReply, timestamp, renderMessage }: {
   api: DesktopApi
   run: AgentRun
   active: boolean
@@ -85,12 +85,11 @@ export function EmployeeReplySteps({ api, run, active, thinking, publishedTexts,
   publishedReplyText?: string
   finalReply?: ReactNode
   timestamp?: ReactNode
-  avatar?: ReactNode
   renderMessage?(bubbles: ReactNode, openTrace?: (trigger: HTMLButtonElement) => void): ReactNode
 }) {
   const [cache] = useState(() => new ExecutionContentCache())
   return <EmployeeReplyFeed api={api} run={run} active={active} thinking={thinking} cache={cache}
-    publishedTexts={publishedTexts} publishedReplyText={publishedReplyText} finalReply={finalReply} timestamp={timestamp} avatar={avatar} renderMessage={renderMessage}
+    publishedTexts={publishedTexts} publishedReplyText={publishedReplyText} finalReply={finalReply} timestamp={timestamp} renderMessage={renderMessage}
     stop={<ExecutionStopButton api={api} run={run} active={active} compact />} />
 }
 
