@@ -1,4 +1,5 @@
 /*
+ * [OUTPUT]: 独立组件分类、紧凑总览与原生预览样式；基础尺度使用项目映射。
  * [INPUT]: 公共示例目录、BOAI组件及共享字体/主题。
  * [OUTPUT]: 独立主题与排版的真实示例，按内容自然高度通知父页面。
  * [POS]: 设计站展示层，无业务API。
@@ -34,5 +35,5 @@ export function PreviewDocument() {
   const observer = new ResizeObserver(report); observer.observe(element); report()
   return () => observer.disconnect()
  }, [])
- return <><title>{name} · BOAI 组件预览</title><div ref={root} className="preview-document" data-example={name}><ExampleContent name={name} /></div><Toaster theme={mode} /></>
+ return <><title>{name} · BOAI 组件预览</title><div ref={root} className="preview-document" data-example={name} data-compact={params.get('compact') === 'true'}><ExampleContent name={name} /></div><Toaster theme={mode} /></>
 }

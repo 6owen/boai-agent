@@ -1,4 +1,5 @@
 /*
+ * [OUTPUT]: 独立组件分类、紧凑总览与原生预览样式；基础尺度使用项目映射。
  * [OUTPUT]: 四个固定职责分组与原始组件索引外链；Spacious 导航直达 UTF-8 DESIGN.md/Agent 文档；旧 /design 转向原始文件。
  * [INPUT]: 公开目录、Fumadocs布局/翻译Provider和React Router。
  * [OUTPUT]: 使用指定SVG标志的中文文档导航、移动侧栏、主题和搜索，不展示预览版本说明。
@@ -59,14 +60,18 @@ function SiteContent() {
   const { resolvedTheme } = useTheme()
   const path = pathname.replace(/\/+$/, '') || '/'
   const page = content.pages.find(page => page.path === path)
+  const redirect = content.redirects[path]
+  const legacyComponent = redirect && hash.startsWith('#api-') ? content.components.find(item => `#api-${item.import.split('/').pop()}` === hash) : undefined
+  const destination = legacyComponent ? `/${legacyComponent.slug}${hash}` : redirect
   useLayoutEffect(() => {
     // Spacious remounts its desktop scroll panel per pathname; reset the mobile window too.
+    if (destination) { window.location.replace(destination); return }
     if (path === '/design') { window.location.replace('/DESIGN.md'); return }
     if (path === '/inventory') { window.location.replace('/inventory.json'); return }
     if (!hash) window.scrollTo({ top: 0 })
-  }, [pathname, hash, path])
+  }, [pathname, hash, path, destination])
 
-  if (path === '/inventory' || path === '/design') return null
+  if (destination || path === '/inventory' || path === '/design') return null
   if (path === '/preview') return <PreviewDocument />
   return <>
     <DocsLayout

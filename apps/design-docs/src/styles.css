@@ -1,4 +1,6 @@
 /*
+ * [OUTPUT]: 独立组件分类、紧凑总览与原生预览样式；基础尺度使用项目映射。
+ * [OUTPUT]: 项目主题变量、真实样例画廊与独立原文导出同步，保留默认文档组件。
  * [OUTPUT]: 文档沿 Fumadocs 默认比例；样张与独立预览保留 BOAI 的语义排版。
  * [OUTPUT]: Fumadocs默认刻度与BOAI语义圆角/字体独立，预览iframe、Token表和组件索引共享表面。
  * [INPUT]: Fumadocs预设、Tailwind v4与BOAI共享语义变量。
@@ -11,6 +13,8 @@
 @import 'fumadocs-ui/css/neutral.css';
 @import 'fumadocs-ui/css/preset.css';
 @import '@boai/ui/styles.css';
+@source '../../electron/src/renderer/components/common/file-preview/header.tsx';
+@source '../../electron/src/renderer/components/employee/profile-card.tsx';
 
 /* Keep Fumadocs on the default Tailwind type, radius and shadow scales. */
 @theme {
@@ -102,21 +106,8 @@ button,input,textarea,select { font-family:inherit }
 .example-settings-footer { justify-content:space-between;gap:12px;flex-wrap:wrap }
 .example-loading-body { display:flex;flex-direction:column;gap:10px;min-height:52px }
 .example-loading-body p { margin:0 }
-.typography-specimen { width:100%;min-width:0 }
-.typography-specimen>div { display:grid;grid-template-columns:110px minmax(0,1fr) 45px;gap:20px;align-items:baseline;padding:15px 0;border-bottom:1px solid var(--border) }
-.typography-specimen>div:last-child { border:0 }
-.typography-specimen code { font-size:var(--text-code-compact);color:var(--muted-foreground) }
-.typography-specimen small { display:block;font-size:inherit;color:var(--muted-foreground) }
-.surface-grid { display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:24px;margin:30px 0 40px;padding:24px;border-radius:var(--radius-card);background:var(--background) }
-.surface-sample { display:flex;flex-direction:column;justify-content:center;gap:8px;min-height:100px;padding:16px;border-radius:var(--radius-card);background:var(--card);font-family:var(--font-code-family);font-size:var(--text-code-compact);overflow-wrap:anywhere }
-.surface-sample small { color:var(--muted-foreground);font-family:var(--font-ui-family);font-size:var(--text-ui-caption) }
-@media(max-width:800px) {
-  .typography-specimen>div { grid-template-columns:78px minmax(0,1fr);gap:12px }
-  .typography-specimen>div>.example-hint { display:none }
-}
 .skeleton-demo [data-slot=card-title] { min-height:1.5em }
 .skeleton-demo [data-slot=card-description] { min-height:1.5em }
-
 .preview-frames { display:flex;flex-wrap:wrap }
 .preview-frame { min-width:0;flex:1 1 320px;background:var(--surface-content);color:var(--foreground) }
 .preview-frame iframe { display:block;width:100%;border:0;background:transparent }
@@ -153,7 +144,6 @@ button,input,textarea,select { font-family:inherit }
 .component-catalog { display:flex;flex-direction:column;gap:16px }
 
 
-.component-catalog-list code { width:100%;font-size:var(--text-code-compact);color:var(--muted-foreground);overflow-wrap:anywhere }
 .component-reference [id] { scroll-margin-top:100px }
 .component-reference :target { background:var(--muted) }
 
@@ -161,12 +151,15 @@ button,input,textarea,select { font-family:inherit }
 .source-catalog :is(code,small) { display:block;overflow-wrap:anywhere }
 .source-catalog small { color:var(--muted-foreground);margin-block:6px }
 .source-catalog .example-row { margin-block:16px }
-.icon-catalog { display:grid;grid-template-columns:repeat(auto-fit,minmax(min(210px,100%),1fr));gap:20px }
-.icon-catalog>div { padding:20px;border-bottom:1px solid var(--border);display:flex;flex-direction:column;align-items:flex-start;gap:12px;min-width:0;scroll-margin-top:100px }
-.icon-catalog .app-icon { width:24px;height:24px }
-.icon-catalog details { max-width:100%;width:100% }
-.token-browser table { min-width:900px }
-.scoped-tokens { margin-top:24px }
+.icon-catalog { display:grid;grid-template-columns:repeat(auto-fill,minmax(min(160px,100%),1fr));gap:12px }
+.icon-tile { position:relative;min-width:0;min-height:140px;padding:24px 12px;border:1px solid var(--color-fd-border);border-radius:12px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:18px;background:var(--color-fd-background);cursor:pointer }
+.icon-tile:hover { background:var(--color-fd-muted) }
+.icon-tile:focus-visible { outline:2px solid var(--color-fd-ring);outline-offset:2px }
+.icon-catalog .app-icon { width:32px;height:32px }
+.icon-label { font-family:var(--font-code-family);font-size:var(--text-code-body);color:var(--color-fd-muted-foreground);overflow-wrap:anywhere;line-height:1.5 }
+.icon-anchor { position:absolute;top:0;scroll-margin-top:24px }
+.token-browser table { min-width:680px }
+.gallery-frame { border:1px solid var(--color-fd-border);border-radius:8px;overflow:hidden;margin-top:12px }
 
 /* Only BOAI specimens use the product's compact root scale. */
 :root:has(.preview-document) { font-size:var(--text-ui-body) }
@@ -211,4 +204,32 @@ button,input,textarea,select { font-family:inherit }
 }
 
 @font-face { font-family:Geist;src:url('../../electron/src/renderer/assets/Geist.woff2') format('woff2');font-weight:100 900;font-style:normal;font-display:swap }
-.preview-document:is([data-example=containers],[data-example=overlays],[data-example=menus],[data-example=selectors]) { min-height:400px }
+.preview-document:not([data-compact=true]):is([data-example=dialog],[data-example=alert-dialog],[data-example=sheet],[data-example=drawer],[data-example=popover],[data-example=tooltip],[data-example=hover-card],[data-example=popconfirm],[data-example=dropdown-menu],[data-example=context-menu],[data-example=menubar],[data-example=navigation-menu],[data-example=command],[data-example=select],[data-example=combobox]) { min-height:400px }
+
+/* Galleries are compact scans; detail previews keep their natural height. */
+.component-catalog .catalog-cards { grid-template-columns:repeat(3,minmax(0,1fr)) }
+.preview-document[data-compact=true] { zoom:.8;padding:16px;min-height:180px }
+.component-catalog .gallery-frame { margin-top:8px }
+@media(max-width:1100px) { .component-catalog .catalog-cards { grid-template-columns:repeat(2,minmax(0,1fr)) } }
+@media(max-width:640px) { .component-catalog .catalog-cards { grid-template-columns:minmax(0,1fr) } }
+.foundation-scales { min-width:0 }
+.foundation-scales h2 { margin-block:32px 16px }
+.font-specimens,.weight-specimens { display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px }
+.font-specimen,.weight-specimens>div { min-width:0;border:1px solid var(--border);border-radius:12px;padding:20px }
+.font-specimen>div { margin-block:16px;font-size:var(--text-ui-hero);line-height:1.4 }
+.font-specimen>span,.scale-meta>span,.scale-value,.weight-specimens span,.scale-note { color:var(--muted-foreground);font-size:var(--text-ui-secondary) }
+.type-scale { border:1px solid var(--border);border-radius:12px;overflow:hidden }
+.scale-type { display:grid;grid-template-columns:180px minmax(0,1fr);align-items:center;gap:24px;padding:20px;border-bottom:1px solid var(--border) }
+.scale-type:last-child { border:0 }
+.scale-meta { display:flex;align-items:baseline;gap:16px;font-family:var(--font-code-family) }
+.scale-type-sample { font-family:var(--font-ui-family);line-height:1.5;overflow-wrap:anywhere }
+.weight-specimens { grid-template-columns:repeat(4,minmax(0,1fr)) }
+.weight-specimens>div>div { font-size:var(--text-ui-title);margin-bottom:12px }
+.shape-scale { display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:24px }
+.scale-stage { display:grid;place-items:center;height:150px;background:var(--muted);border:1px solid var(--border);border-radius:12px;margin-bottom:12px }
+.scale-shape { display:grid;place-items:center;width:88px;height:88px;background:var(--card);font-size:var(--text-ui-display);font-family:var(--font-ui-family) }
+.scale-radius .scale-shape { border:2px solid var(--foreground) }
+.scale-shadow .scale-shape { border-radius:var(--radius-control) }
+.scale-item>strong,.scale-value { display:block;font-family:var(--font-code-family) }
+.scale-value { margin-top:4px }
+@media(max-width:700px) { .font-specimens { grid-template-columns:1fr }.weight-specimens,.shape-scale { grid-template-columns:repeat(2,minmax(0,1fr)) }.scale-type { grid-template-columns:1fr;gap:8px }.scale-stage { height:128px } }

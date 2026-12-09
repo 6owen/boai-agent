@@ -8,8 +8,60 @@ import { useRef, useState } from 'react'
 import { Button } from '@boai/ui/button'
 import { SelectionActions } from '@boai/ui/selection-actions'
 export default function Selection() {
- const target = useRef<HTMLParagraphElement>(null)
- const [anchor,setAnchor] = useState<DOMRect>(), [open,setOpen] = useState(false), [prompt,setPrompt] = useState(''), [result,setResult] = useState(''), [busy,setBusy] = useState(false)
- const show = () => { if (target.current) { setAnchor(target.current.getBoundingClientRect()); setOpen(true) } }
- return <div className="example-stack"><p ref={target} onMouseUp={() => { const selection = window.getSelection(); if (selection && !selection.isCollapsed && selection.rangeCount) { setAnchor(selection.getRangeAt(0).getBoundingClientRect()); setOpen(true) } }}>选择这段文字，展开选文工具条，或使用下面的按钮通过键盘打开。</p><Button onClick={show}>打开选文操作</Button><Button variant="secondary" disabled={!busy} onClick={() => { setBusy(false); setOpen(false) }}>结束演示</Button>{anchor && <SelectionActions anchor={anchor} open={open} onOpenChange={setOpen} prompt={prompt} onPromptChange={setPrompt} busy={busy} onAction={instruction => { setResult(instruction); setBusy(true) }} />}<output>{result ? `演示指令：${result}` : '此预览不会修改文件或调用员工。'}</output></div>
+  const target = useRef<HTMLParagraphElement>(null)
+  const [anchor, setAnchor] = useState<DOMRect>(),
+    [open, setOpen] = useState(false),
+    [prompt, setPrompt] = useState(''),
+    [result, setResult] = useState(''),
+    [busy, setBusy] = useState(false)
+  const show = () => {
+    if (target.current) {
+      setAnchor(target.current.getBoundingClientRect())
+      setOpen(true)
+    }
+  }
+  return (
+    <div className="example-stack">
+      <p
+        ref={target}
+        onMouseUp={() => {
+          const selection = window.getSelection()
+          if (selection && !selection.isCollapsed && selection.rangeCount) {
+            setAnchor(selection.getRangeAt(0).getBoundingClientRect())
+            setOpen(true)
+          }
+        }}
+      >
+        选择这段文字，展开选文工具条，或使用下面的按钮通过键盘打开。
+      </p>
+      <Button onClick={show}>打开选文操作</Button>
+      <Button
+        variant="secondary"
+        disabled={!busy}
+        onClick={() => {
+          setBusy(false)
+          setOpen(false)
+        }}
+      >
+        结束演示
+      </Button>
+      {anchor && (
+        <SelectionActions
+          anchor={anchor}
+          open={open}
+          onOpenChange={setOpen}
+          prompt={prompt}
+          onPromptChange={setPrompt}
+          busy={busy}
+          onAction={(instruction) => {
+            setResult(instruction)
+            setBusy(true)
+          }}
+        />
+      )}
+      <output>
+        {result ? `演示指令：${result}` : '此预览不会修改文件或调用员工。'}
+      </output>
+    </div>
+  )
 }

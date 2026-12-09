@@ -1,18 +1,16 @@
 /*
- * [INPUT]: BOAI共享组件与局部示例状态。
- * [OUTPUT]: input真实示例；页面展示此文件的实际源码。
- * [POS]: 设计站公开示例，不连接BOAI业务服务。
- * [PROTOCOL]: 一旦本文件变化，必须同步更新Header，并上浮检查所属目录.folder.md。
+ * [INPUT]: Shared input implementation and local fixture state.
+ * [OUTPUT]: One component family per example; actual source is shown in docs.
+ * [POS]: Design preview without business services.
+ * [PROTOCOL]: Update examples/.folder.md on changes.
  */
-import { useId, useState } from 'react'
-import { Field, FieldDescription, FieldGroup, FieldLabel, Input, Textarea } from '@boai/ui'
-
-export default function InputExample() {
-  const id = useId()
-  const [value, setValue] = useState('')
-  return <FieldGroup className="example-form">
-    <Field><FieldLabel htmlFor={`${id}-name`}>项目名称</FieldLabel><Input id={`${id}-name`} aria-describedby={`${id}-description`} placeholder="为项目起个名字" value={value} onChange={event => setValue(event.currentTarget.value)} /><FieldDescription id={`${id}-description`}>{value ? `当前输入：${value}` : '名称可以随时修改。'}</FieldDescription></Field>
-    <Field><FieldLabel htmlFor={`${id}-notes`}>说明</FieldLabel><Textarea id={`${id}-notes`} rows={3} placeholder="记录一些想法…" /></Field>
-    <Field data-disabled><FieldLabel htmlFor={`${id}-disabled`}>不可编辑</FieldLabel><Input id={`${id}-disabled`} value="由管理员管理" disabled /></Field>
-  </FieldGroup>
+import { Input } from '@boai/ui/input'
+export default function Example() {
+  return (
+    <div className="example-stack example-form">
+      <Input aria-label="项目名称" placeholder="项目名称" />
+      <Input aria-label="只读输入" value="只读内容" readOnly />
+      <Input aria-label="禁用输入" placeholder="不可编辑" disabled />
+    </div>
+  )
 }

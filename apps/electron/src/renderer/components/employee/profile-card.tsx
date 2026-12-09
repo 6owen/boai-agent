@@ -1,4 +1,5 @@
 /*
+ * [OUTPUT]: Pure ContactProfile composition is shared; employee editing remains in the application.
  * [OUTPUT]: 2026-10-20文字尺寸与行高接入共享字体角色，随外观设置即时缩放。
  * [OUTPUT]: 资料页基础分区共用编辑入口与单分区编辑状态，标题右侧小尺寸按钮仅悬停或键盘聚焦时显示。
  * [OUTPUT]: 员工表单分区支持标题说明Tooltip与右侧操作；没有内容时不渲染空Card。
@@ -10,8 +11,9 @@
 import type { ReactNode } from 'react'
 import { Card } from '@/components/ui/card'
 import { Button } from '@/components/ui/button'
-import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
-import { InfoIcon, Pencil } from '@/components/icons'
+import { Pencil } from '@/components/icons'
+import { ContactProfileSection } from '@boai/ui/contact-profile'
+export { ContactProfileCard, ContactProfileRow, ContactProfileSection } from '@boai/ui/contact-profile'
 import type { AgentConfigurationSection } from './editors'
 
 export interface EmployeeSectionEditing {
@@ -22,18 +24,6 @@ export interface EmployeeSectionEditing {
 }
 export function EmployeeSectionEdit({ editing, section, label }: { editing?: EmployeeSectionEditing; section: AgentConfigurationSection; label: string }) {
   return editing ? <Button type="button" variant="ghost" size="sm" className="contact-section-edit" aria-label={`编辑${label}`} disabled={editing.locked} onClick={() => editing.onEdit(section)}><Pencil />编辑</Button> : null
-}
-export function ContactProfileSection({ title, hint, actions, children }: { title: string; hint?: string; actions?: ReactNode; children: ReactNode }) {
-  return <section className="contact-section" aria-label={title}>
-    <div className="contact-section-heading"><div className="flex items-center gap-1"><h2 className="contact-section-title">{title}</h2>{hint && <Tooltip><TooltipTrigger render={<Button variant="ghost" size="icon-xs" aria-label={`${title}说明`} />}><InfoIcon /></TooltipTrigger><TooltipContent>{hint}</TooltipContent></Tooltip>}</div>{actions}</div>
-    {children}
-  </section>
-}
-export function ContactProfileCard({ label, children, fields = true }: { label: string; children: ReactNode; fields?: boolean }) {
-  return <Card className="automation-details contact-profile-card gap-0 bg-muted p-0" role="region" aria-label={label}>{fields ? <dl className="automation-detail-fields soft-divide-y">{children}</dl> : <div className="contact-card-content">{children}</div>}</Card>
-}
-export function ContactProfileRow({ icon, title, children }: { icon: ReactNode; title: string; children: ReactNode }) {
-  return <div className="automation-detail-row"><dt>{icon}<span>{title}</span></dt><dd>{children}</dd></div>
 }
 
 export function EmployeeFormSection({ title, hint, actions, children }: { title: string; hint?: string; actions?: ReactNode; children?: ReactNode }) {

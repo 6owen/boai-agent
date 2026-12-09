@@ -1,4 +1,5 @@
 /*
+ * [OUTPUT]: 项目主题变量、真实样例画廊与独立原文导出同步，保留默认文档组件。
  * [INPUT]: Product TSX modules, shared icon exports, foundation tokens and theme CSS.
  * [OUTPUT]: Responsibility layers, symbol-resolved composition dependencies, source usage, direct component links, icons and tokens.
  * [POS]: Build-time design catalog discovery; never imports desktop components or runtime data.
@@ -95,6 +96,7 @@ export async function readDesignInventory(tokenModule, catalog) {
   }
   const components = modules.filter(item => item.source.endsWith('.tsx') && item.exports.length).map(item => {
     const registered = catalog.components.find(c => c.source === item.source || item.source === `apps/electron/src/renderer/components/ui/${c.import.split('/').pop()}.tsx`)
+    const previewPage = catalog.pages.find(page => page.previewSources?.includes(item.source))
     const shared = item.source.startsWith('packages/ui/')
     return { id: item.source.replace(/[^\w-]/g, '-'), source: item.source, exports: item.exports, types: item.types,
       layer: registered?.layer ?? '页面组件',
@@ -102,7 +104,7 @@ export async function readDesignInventory(tokenModule, catalog) {
       purpose: item.text.match(/\[POS\]:\s*([^\r\n]+)/)?.[1] ?? '项目组件模块',
       import: registered && shared ? registered.import : item.source.startsWith('apps/electron/src/renderer/') ? '@/' + item.source.slice('apps/electron/src/renderer/'.length).replace(/\.tsx$/, '') : item.source,
       kind: shared ? '共享 UI' : item.source.includes('/pages/') ? '页面与页面组件' : item.source.includes('/components/ui/') ? '兼容入口' : '应用组件与布局',
-      usedBy: [...new Set(usedBy.get(item.source) ?? [])].sort(), preview: registered ? `/${registered.slug}#api-${registered.import.split('/').pop()}` : null }
+      usedBy: [...new Set(usedBy.get(item.source) ?? [])].sort(), preview: registered ? `/${registered.slug}#api-${registered.import.split('/').pop()}` : previewPage ? `/${previewPage.slug}` : null }
   })
   const indexed = new Map(components.map(item => [item.source, item]))
   for (const component of components) {
@@ -118,7 +120,7 @@ export async function readDesignInventory(tokenModule, catalog) {
           const dependency = indexed.get(source)
           if (!dependency || source === component.source) continue
           const names = new Set([...(dependencies.get(source)?.exports ?? []), name === 'default' ? specifier.local.name : name])
-          dependencies.set(source, { source, name: [...names].join('、'), exports: [...names], layer: dependency.layer, url: dependency.preview ?? `/patterns#${dependency.id}` })
+          dependencies.set(source, { source, name: [...names].join('、'), exports: [...names], layer: dependency.layer, url: dependency.preview ?? `https://github.com/6owen/boai-agent/blob/main/${dependency.source}` })
         }
       }
     }
@@ -153,5 +155,7 @@ export async function readDesignInventory(tokenModule, catalog) {
       scoped.push({ name: d.prop, value: d.value, scope: parents.join(' → '), source, line: d.source.start.line })
     })
   }
-  return { components, icons, tokens: [...rows.values()].map(row => ({ ...row, usage: [...new Set(row.usage)] })), scoped }
+  // The theme table follows the generated global CSS, not Tailwind's complete palette.
+  const themeTokens = tokenModule.tokenRows().map(row => ({ ...row, source: `packages/tokens/src/${row.source}`, scope: '项目语义', usage: [...new Set(rows.get(row.name)?.usage ?? [`var(${row.name})`])], aliases: rows.get(row.name)?.aliases ?? [] }))
+  return { components, icons, themeTokens, tokens: [...rows.values()].map(row => ({ ...row, usage: [...new Set(row.usage)] })), scoped }
 }
