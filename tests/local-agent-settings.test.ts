@@ -59,6 +59,25 @@ async function editFromMenu(label: string) {
 }
 const renderAgents = () => act(async () => root.render(createElement(LocalAgents, { active: true, api, employees, refresh })))
 
+it.each(['管理 我的 Claude', '我的 ACP 配置'])('removes the row menu as soon as %s opens details', async label => {
+  await renderAgents()
+  await click(label)
+  const menu = document.querySelector<HTMLElement>('[data-slot="dropdown-menu-content"]')!
+  // jsdom has no CSS animations. Keep this popup's exit pending while the list hides.
+  let finishExit!: () => void
+  const finished = new Promise<void>(resolve => { finishExit = resolve })
+  Object.defineProperty(menu, 'getAnimations', { value: () => [{ finished }] })
+  const edit = menu.querySelector<HTMLElement>('[role="menuitem"]')!
+  await act(async () => edit.click())
+  expect(host.querySelector('[aria-label="本机 Agent 详情"]')).not.toBeNull()
+  expect(menu.isConnected).toBe(false)
+  finishExit()
+  await click('关闭本机 Agent 详情')
+  expect(document.querySelector('[data-slot="dropdown-menu-content"]')).toBeNull()
+  await click(label)
+  expect(document.querySelector('[role="menuitem"]')?.textContent).toBe('编辑')
+})
+
 it('lists API connections above local agents under one provider destination', async () => {
   expect(configurationSettingsShortcuts.filter(item => item.id === 'connections').map(item => item.label)).toEqual(['服务商'])
   expect(configurationSettingsShortcuts.map(item => item.label)).not.toContain('本机 Agent')
@@ -195,7 +214,13 @@ it('reconnects a globally discovered Pi without saving it or launching login dur
   const props = { api: { request: req } as unknown as DesktopApi, active: true, employees: [], refresh }
   await act(async () => root.render(createElement(LocalAgents, props)))
   await editFromMenu('Pi 配置')
-  expect(host.querySelector('[data-page-id="1"]')?.hasAttribute('inert')).toBe(true)
+  const list = host.querySelector('[aria-label="服务商"]')!.closest<HTMLElement>('.page-scroll')!
+  expect(list.hidden).toBe(true)
+  const detail = host.querySelector('[aria-label="本机 Agent 详情"]')!
+  const viewport = detail.querySelector('[data-slot="scroll-fade"]')!
+  expect(viewport.classList.contains('scroll-fade-t')).toBe(true)
+  expect(viewport.previousElementSibling).toBe(detail.querySelector('header'))
+  expect(detail.closest('.settings-page-transition.t-panel-slide')).toBe(list.parentElement)
   expect(host.textContent).not.toContain('在 Pi 终端输入 /login')
   const help = findButton('登录命令说明')!
   await act(async () => help.focus())
@@ -205,7 +230,7 @@ it('reconnects a globally discovered Pi without saving it or launching login dur
   await click('重新连接')
   expect(req).toHaveBeenCalledWith('openLocalAgentLogin', { candidateId: 'pi-found' })
   await click('关闭本机 Agent 详情')
-  expect(host.querySelector('[data-page-id="1"]')?.hasAttribute('inert')).toBe(false)
+  expect(list.isConnected && !list.hidden).toBe(true)
   expect(host.querySelector('[aria-label="本机 Agent 详情"]')).toBeNull()
   expect(req.mock.calls.filter(([method]) => method === 'scanLocalAgents')).toHaveLength(1)
   expect(req.mock.calls.map(([method]) => method)).not.toContain('saveLaunchProfile')

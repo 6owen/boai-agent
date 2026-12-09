@@ -1,6 +1,6 @@
 /*
  * [INPUT]: 本机启动配置、数字员工、DesktopApi、更新通知及员工设置定位。
- * [OUTPUT]: 服务商列表与本机程序详情以双页切换，列表与详情共用连接测试、版本检查和启停操作。
+ * [OUTPUT]: 服务商列表与本机程序详情沿用设置页上移动效，进入详情时同步收起列表浮层，列表与详情共用连接测试、版本检查和启停操作。
  * [POS]: 设置 > 服务商，管理本机 Agent。
  */
 import { useEffect, useRef, useState, type ReactNode } from 'react'
@@ -14,12 +14,13 @@ import { MoreHorizontal, Pencil, Plug, Plus, Power, RefreshCw } from '@/componen
 import { Button } from '@/components/ui/button'
 import { Card } from '@/components/ui/card'
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from '@/components/ui/dropdown-menu'
+import { FloatingLayerScope } from '@/components/ui/floating-layer-scope'
 import { LocalAgentDetails } from './local-agent-details'
 import { AgentBrandIcon } from './local-agent-visuals'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
 import { availableAgentCandidates } from './local-agent-catalog'
 import { LocalAgentDialog, profileSelection, type AgentSelection } from './local-connections'
-import { SettingsLayout, SettingsSection } from './settings-layout'
+import { SettingsLayout, SettingsPageTransition, SettingsSection } from './settings-layout'
 
 export interface LocalAgentTarget { profileId: string; requestId: string; profiles: LaunchProfile[] }
 
@@ -130,48 +131,48 @@ export function LocalAgents({ api, employees, refresh, active, target, children 
   const back = () => { setFound(null); setSelectedId(undefined) }
   if (!active) return null
   return <>
-    <div className="t-page-slide min-h-0 min-w-0 flex-1 overflow-hidden" data-page={selected ? '2' : '1'}>
-      <div className="t-page settings-content page-scroll settings-document-content" data-page-id="1" inert={!!selected}>
-        <SettingsLayout title="服务商" aria-label="服务商">
-          {children}
-          <SettingsSection title="本机 Agent" actions={<div className="flex min-w-0 items-center gap-2">
-            <Tooltip><TooltipTrigger delay={500} render={<Button variant="ghost" size="icon-sm" disabled={scanning}
-              aria-label="扫描本机 Agent" onClick={() => setScanRevision(value => value + 1)} />}>
-              <RefreshCw className={scanning ? 'spinner' : undefined} />
-            </TooltipTrigger><TooltipContent>重新扫描</TooltipContent></Tooltip>
-            <Button variant="secondary" ref={addButton} disabled={busy}
-              onClick={() => choose({ manual: true, draft: { name: '', executable: '', args: [], useExistingLogin: true } })}><Plus />手动添加</Button>
-          </div>}>
-            {(profiles.length > 0 || discovered.length > 0) && <Card className="soft-divide-y gap-0 p-0">
-              {profiles.map(item => <AgentRow key={item.id} label={`管理 ${item.name}`} name={item.name} executable={item.executable}
-                description={[item.disabled ? '已停用' : '已配置', item.verified?.name !== item.name ? item.verified?.name : undefined, item.observedProgram?.version ?? item.verified?.version].filter(Boolean).join(' · ')}
-                disabled={busy} enabled={!item.disabled} onTest={() => testConnection(item)}
-                onCheckUpdate={localAgentProvider(item) ? () => checkUpdate(item) : undefined} onToggle={() => toggleEnabled(item, !!item.disabled)} onEdit={() => setSelectedId(item.id)} />)}
-              {discovered.map(item => <AgentRow key={item.candidateId} label={item.name + ' 配置'} name={item.name} executable={item.executable}
-                description={item.disabled ? '已停用' : item.availability === 'available' ? '在这台电脑上可用' : '已发现程序 · 当前未接入'}
-                disabled={busy || scanning || item.availability !== 'available'} enabled={!item.disabled} onTest={() => testConnection(item)}
-                onCheckUpdate={localAgentProvider(item) ? () => checkUpdate(item) : undefined} onToggle={() => toggleEnabled(item, !!item.disabled)} onEdit={() => void run(async () => {
-                  const epoch = listEpoch.current
-                  const draft = await api.request('prepareDetectedLocalAgent', { candidateId: item.candidateId, global: true, ...(item.disabled && { viewOnly: true }) })
-                  if (epoch === listEpoch.current) setFound({ draft, source: item })
-                })} />)}
-            </Card>}
-            {readError && <Button size="sm" variant="secondary" onClick={reloadProfiles}>重新读取配置</Button>}
-            {!profiles.length && !discovered.length && (!loaded && !readError || scanning ? <Loading>正在查找本机 Agent…</Loading> :
-              <p className="text-ui-secondary text-muted-foreground">{scanFailed ? '扫描失败，可重新扫描或手动添加。' : '没有发现本机 Agent，可手动添加。'}</p>)}
-            {!!scan?.skippedFiles && <p className="text-ui-caption text-muted-foreground">部分登录配置未能读取。</p>}
-          </SettingsSection>
-        </SettingsLayout>
-      </div>
-      <div className="t-page flex min-h-0 min-w-0 flex-col" data-page-id="2" inert={!selected}>
-        {selected && <LocalAgentDetails key={profile ? profile.id + ':' + profile.revision : found!.source.candidateId}
-          api={api} profile={profile} found={profile ? undefined : found!} employees={employees} busy={busy}
-          update={profile && updates?.find(item => item.profileId === profile.id && item.profileRevision >= profile.revision)}
-          onReload={reloadProfiles} onBack={back} onEdit={() => choose(profile ? profileSelection(profile) : found!)}
-          release={provider && releases[provider]} onCheckUpdate={provider ? () => checkUpdate(selected) : undefined}
-          onTest={() => testConnection(selected)} onEnabledChange={enabled => toggleEnabled(selected, enabled)} />}
-      </div>
-    </div>
+    <SettingsPageTransition page={selected ? 'detail' : 'list'} active={active} className="flex min-h-0 flex-1 flex-col overflow-hidden">
+      <FloatingLayerScope active={!selected}>
+        <div className="settings-content page-scroll settings-document-content" hidden={!!selected}>
+          <SettingsLayout title="服务商" aria-label="服务商">
+            {children}
+            <SettingsSection title="本机 Agent" actions={<div className="flex min-w-0 items-center gap-2">
+              <Tooltip><TooltipTrigger delay={500} render={<Button variant="ghost" size="icon-sm" disabled={scanning}
+                aria-label="扫描本机 Agent" onClick={() => setScanRevision(value => value + 1)} />}>
+                <RefreshCw className={scanning ? 'spinner' : undefined} />
+              </TooltipTrigger><TooltipContent>重新扫描</TooltipContent></Tooltip>
+              <Button variant="secondary" ref={addButton} disabled={busy}
+                onClick={() => choose({ manual: true, draft: { name: '', executable: '', args: [], useExistingLogin: true } })}><Plus />手动添加</Button>
+            </div>}>
+              {(profiles.length > 0 || discovered.length > 0) && <Card className="soft-divide-y gap-0 p-0">
+                {profiles.map(item => <AgentRow key={item.id} label={`管理 ${item.name}`} name={item.name} executable={item.executable}
+                  description={[item.disabled ? '已停用' : '已配置', item.verified?.name !== item.name ? item.verified?.name : undefined, item.observedProgram?.version ?? item.verified?.version].filter(Boolean).join(' · ')}
+                  disabled={busy} enabled={!item.disabled} onTest={() => testConnection(item)}
+                  onCheckUpdate={localAgentProvider(item) ? () => checkUpdate(item) : undefined} onToggle={() => toggleEnabled(item, !!item.disabled)} onEdit={() => setSelectedId(item.id)} />)}
+                {discovered.map(item => <AgentRow key={item.candidateId} label={item.name + ' 配置'} name={item.name} executable={item.executable}
+                  description={item.disabled ? '已停用' : item.availability === 'available' ? '在这台电脑上可用' : '已发现程序 · 当前未接入'}
+                  disabled={busy || scanning || item.availability !== 'available'} enabled={!item.disabled} onTest={() => testConnection(item)}
+                  onCheckUpdate={localAgentProvider(item) ? () => checkUpdate(item) : undefined} onToggle={() => toggleEnabled(item, !!item.disabled)} onEdit={() => void run(async () => {
+                    const epoch = listEpoch.current
+                    const draft = await api.request('prepareDetectedLocalAgent', { candidateId: item.candidateId, global: true, ...(item.disabled && { viewOnly: true }) })
+                    if (epoch === listEpoch.current) setFound({ draft, source: item })
+                  })} />)}
+              </Card>}
+              {readError && <Button size="sm" variant="secondary" onClick={reloadProfiles}>重新读取配置</Button>}
+              {!profiles.length && !discovered.length && (!loaded && !readError || scanning ? <Loading>正在查找本机 Agent…</Loading> :
+                <p className="text-ui-secondary text-muted-foreground">{scanFailed ? '扫描失败，可重新扫描或手动添加。' : '没有发现本机 Agent，可手动添加。'}</p>)}
+              {!!scan?.skippedFiles && <p className="text-ui-caption text-muted-foreground">部分登录配置未能读取。</p>}
+            </SettingsSection>
+          </SettingsLayout>
+        </div>
+      </FloatingLayerScope>
+      {selected && <LocalAgentDetails key={profile ? profile.id + ':' + profile.revision : found!.source.candidateId}
+        api={api} profile={profile} found={profile ? undefined : found!} employees={employees} busy={busy}
+        update={profile && updates?.find(item => item.profileId === profile.id && item.profileRevision >= profile.revision)}
+        onReload={reloadProfiles} onBack={back} onEdit={() => choose(profile ? profileSelection(profile) : found!)}
+        release={provider && releases[provider]} onCheckUpdate={provider ? () => checkUpdate(selected) : undefined}
+        onTest={() => testConnection(selected)} onEnabledChange={enabled => toggleEnabled(selected, enabled)} />}
+    </SettingsPageTransition>
     {editing && <LocalAgentDialog directory={directory} onDirectory={setDirectory} api={api} profiles={profiles} selection={editing} onChoose={setEditing}
       onSaved={async saved => {
         setProfiles(items => [...items.filter(item => item.id !== saved.id), saved])
