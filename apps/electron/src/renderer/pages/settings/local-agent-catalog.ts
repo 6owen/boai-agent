@@ -1,5 +1,5 @@
 import type { LaunchProfile } from '@boai/shared/domain'
-import type { DetectedLocalAgent } from '@boai/shared/domain/local-configs'
+import { localAgentProvider, type DetectedLocalAgent } from '@boai/shared/domain/local-configs'
 
 export function matchesCandidate(profile: LaunchProfile, candidate: DetectedLocalAgent) {
   return (profile.protocol ?? 'acp') === candidate.protocol
@@ -25,8 +25,12 @@ export function availableAgentCandidates(profiles: LaunchProfile[], candidates: 
       if (!profile.useExistingLogin || profile.args.length || Object.keys(profile.runtimePlugin?.config ?? {}).length) return false
       if (profile.codexHome && !candidate.localConfigId) return false
       if (matchesCandidate(profile, candidate)) return true
-      // BOAI-managed upgrades can install the same native CLI at another path.
-      return native && profile.protocol === native && profile.localConfigId === candidate.localConfigId
+      if (profile.localConfigId !== candidate.localConfigId) return false
+      // Managed updates can move a provider's default executable away from its PATH install.
+      if (native) return profile.protocol === native
+      const provider = localAgentProvider(candidate)
+      return candidate.protocol === 'runtime-plugin' && !!provider && localAgentProvider(profile) === provider
+        && profile.runtimePlugin?.packageHash === candidate.runtimePlugin?.packageHash
     })
   })
 }

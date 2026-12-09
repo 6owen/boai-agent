@@ -1,4 +1,5 @@
 /*
+ * [OUTPUT]: 员工模型编辑可直接选择本机发现的 Agent，验证通过后沿原保存流程绑定。
  * [OUTPUT]: 2026-11-09资料页项目目录沿共享左右行直接选择，查看/编辑尺寸一致，原版本化保存保持。
  * [OUTPUT]: 2026-11-09 普通员工在配置中维护项目目录；bobo不显示项目配置，授权目录保持独立。
  * [OUTPUT]: 创建预填改用shared稳定ID助手目录，旧数字输入只通过兼容映射解析。
@@ -60,7 +61,6 @@ import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Textarea } from '@/components/ui/textarea'
 import { Popover, PopoverContent, PopoverHeader, PopoverTitle, PopoverDescription, PopoverTrigger } from '@/components/ui/popover'
-import type { LaunchProfile } from '@boai/shared/domain'
 import { useCallback, useContext, useEffect, useId, useRef, useState, type FormEvent } from 'react'
 import { createPortal } from 'react-dom'
 import { LoaderCircle, Settings } from '@/components/icons/index'
@@ -77,6 +77,8 @@ import { ProjectDirectorySection } from './project-directory-picker'
 import { AvatarPicker } from './avatar-picker'
 import { ProfileText } from './profile-text'
 import { AgentModelFields, agentModelSelectionReady } from './agent-model-fields'
+import { selectAgentProfile } from './agent-model-selection'
+import { useEmployeeLocalAgents } from './use-employee-local-agents'
 import { AgentPermissionField } from './agent-permission-field'
 import { LocalSkillBinding } from './local-skill-binding'
 import { BoundSkillList } from './bound-skill-list'
@@ -91,13 +93,6 @@ export function AgentEditor({ api, snapshot, agent, template, onClose, onSaved, 
   const formId = useId()
   const [uploading, setUploading] = useState(false), [choosingDirectory, setChoosingDirectory] = useState(false)
   const [identityPending, setIdentityPending] = useState(false), [identitySaving, setIdentitySaving] = useState(false)
-  const [profiles, setProfiles] = useState<LaunchProfile[]>([]), [profileError, setProfileError] = useState('')
-  useEffect(() => {
-    if (!active || section && section !== 'model') return
-    let current = true
-    void api.request('listLaunchProfiles', undefined).then(value => { if (current) { setProfiles(value); setProfileError('') } }, () => { if (current) setProfileError('本机连接读取失败，请重新打开员工配置。') })
-    return () => { current = false }
-  }, [api, active, section])
   const initialVersion = useRef(agent?.configVersion)
   const preset = resolveEmployeePreset(template)
   const [form, setForm] = useState<AgentInput>(() => {
@@ -105,6 +100,11 @@ export function AgentEditor({ api, snapshot, agent, template, onClose, onSaved, 
     return { name: preset?.name ?? '', role: preset?.role ?? '', instructions: preset?.instructions ?? '', color: colors[0], connectionId: '', modelId: '', skillIds: [], knowledgeIds: [], allowCommands: true, active: true }
   })
   const { busy, error, run, setError } = useMutation()
+  const { profiles, profileError, discovery } = useEmployeeLocalAgents({
+    api, active: active && (!section || section === 'model'),
+    local: configurationVisible && !!form.executionBackend && form.executionBackend.kind !== 'mastra-model', run,
+    onVerified: profile => setForm(current => ({ ...current, ...selectAgentProfile(current, profile) })),
+  })
   const guard = useContext(GuardContext)
   const resourceNavigation = useContext(EmployeeResourceNavigation)
   const [bindingLocked, setBindingLocked] = useState(false), [boundResources, setBoundResources] = useState<Resource[]>([])
@@ -240,7 +240,7 @@ export function AgentEditor({ api, snapshot, agent, template, onClose, onSaved, 
       {saveUnconfirmed && <div className="button-row full"><Button type="button" variant="secondary" size="sm" disabled={busy} onClick={() => { void run(readCommittedConfiguration) }}>重新核对配置</Button>{checkedAgent && <Button type="button" variant="secondary" size="sm" disabled={busy} onClick={loadCommittedConfiguration}>载入已提交配置</Button>}</div>}
       <fieldset className="contents" disabled={locked}>
       {visible('model') && <EmployeeFormSection title="模型与权限" actions={inlineActions}>
-      <AgentModelFields api={api} value={form} connections={snapshot.connections} profiles={profiles} profileError={profileError} allowTaskOnly={allowTaskOnly} disabled={locked} full onChange={selection => { if (!locked) setForm(current => ({ ...current, ...selection })) }} />
+      <AgentModelFields api={api} value={form} connections={snapshot.connections} profiles={profiles} profileError={profileError} discovery={discovery} allowTaskOnly={allowTaskOnly} disabled={locked} full onChange={selection => { if (!locked) setForm(current => ({ ...current, ...selection })) }} />
       {(form.executionBackend?.kind ?? 'mastra-model') === 'mastra-model' && <AgentPermissionField value={core ? form.executionPermission : form.executionPermission ?? (commandPermission ? 'full-access' : form.allowCommands ? 'ask' : 'read-only')} onChange={executionPermission => { if (!locked) setForm(current => ({ ...current, executionPermission, allowCommands: executionPermission !== 'read-only' })) }} disabled={locked} full />}
       </EmployeeFormSection>}
       {agent && !core && (visible('project') || section === 'directories') && <ProjectDirectorySection api={api} active={active && configurationVisible} directory={form.defaultProjectDirectory} disabled={locked} actions={inlineActions} onBusyChange={setChoosingDirectory} onChange={directory => setForm(current => ({ ...current, defaultProjectDirectory: directory }))} />}

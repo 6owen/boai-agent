@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 /*
  * [INPUT]: 本机启动配置、扫描候选、员工和隔离的 DesktopApi。
- * [OUTPUT]: 验证 服务商页的 API 与本机 Agent 分区、按需发现和按 ID 定位/编辑配置。
+ * [OUTPUT]: 验证 服务商页的 API 与本机 Agent 分区、按需发现、托管升级后的程序去重和按 ID 定位/编辑配置。
  * [POS]: 设置组件交互回归。
  */
 import { act, createElement } from 'react'
@@ -260,4 +260,20 @@ it('prefers the native install for each login and preserves standalone bridges a
   expect(availableAgentCandidates([managed], [bridge, native, other])).toEqual([other])
   expect(availableAgentCandidates([{ ...managed, useExistingLogin: false }], [bridge, native])).toEqual([native])
   expect(availableAgentCandidates([], [bridge])).toEqual([bridge])
+})
+
+
+it('shows the configured default Pi once after an upgrade and keeps distinct plugin configurations', () => {
+  const plugin = { pluginId: 'boai.runtime.pi', providerId: 'pi', packageHash: 'hash' }
+  const pi: DetectedLocalAgent = { candidateId: 'pi', executable: '/global/pi', name: 'Pi', protocol: 'runtime-plugin', availability: 'available', runtimePlugin: plugin }
+  const managed: LaunchProfile = { ...profile, name: 'Pi', executable: '/managed/pi', protocol: 'runtime-plugin', runtimePlugin: plugin }
+  expect(availableAgentCandidates([managed], [pi])).toEqual([])
+  expect(availableAgentCandidates([{ ...managed, disabled: true }], [pi])).toEqual([])
+  for (const distinct of [
+    { ...managed, useExistingLogin: false },
+    { ...managed, args: ['--profile', 'work'] },
+    { ...managed, runtimePlugin: { ...plugin, config: { account: 'work' } } },
+    { ...managed, runtimePlugin: { ...plugin, pluginId: 'another.plugin' } },
+    { ...managed, runtimePlugin: { ...plugin, packageHash: 'other-package' } },
+  ]) expect(availableAgentCandidates([distinct], [pi])).toEqual([pi])
 })
