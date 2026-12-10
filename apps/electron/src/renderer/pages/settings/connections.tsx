@@ -16,9 +16,7 @@ import { SettingsSection } from './settings-layout'
 import { showErrorToast } from '@/components/common/error-feedback'
 import { notify as toast } from '@boai/ui/sonner'
 import { useContext, useId, useRef, useState, type RefObject } from 'react'
-import openaiIcon from '@lobehub/icons-static-svg/icons/openai.svg'
-import anthropicIcon from '@lobehub/icons-static-svg/icons/anthropic.svg'
-import magpieIcon from '@/assets/magpie-small.svg'
+import { ProviderIcon, providers } from '@/components/connection-provider-icon'
 import { LocalModelImport } from './local-model-import'
 import { SelectField } from '@/components/ui/select-field'
 import { Input } from '@/components/ui/input'
@@ -38,18 +36,6 @@ import { ConnectionIllustration } from './connection-illustration'
 import { ConnectionDialogLayout, ConnectionForm, ConnectionSettingRow } from './connection-layout'
 import { GatewayConnectionFields } from './gateway-connection-fields'
 import { MAGPIE_DEFAULT_URL } from '@boai/shared/domain/model-gateway'
-
-const providers = {
-  openai: { label: 'OpenAI', description: '使用 OpenAI API Key 连接官方模型。', icon: openaiIcon },
-  anthropic: { label: 'Anthropic', description: '使用 Anthropic API Key 连接 Claude。', icon: anthropicIcon },
-  'openai-compatible': { label: 'OpenAI 兼容接口', description: '连接第三方模型服务或本地部署的模型。', icon: openaiIcon },
-} satisfies Record<Provider, { label: string; description: string; icon: string }>
-
-function ProviderIcon({ provider, gateway = false }: { provider: Provider; gateway?: boolean }) {
-  const icon = gateway ? magpieIcon : providers[provider].icon
-  return <span className="connection-provider-icon" aria-hidden="true"><span className="connection-brand-icon" style={{ maskImage: `url("${icon}")` }} /></span>
-}
-
 
 export function ConnectionSettings({ connections, api, refresh }: { connections: Connection[]; api: DesktopApi; refresh: () => Promise<void> }) {
   const [editing, setEditing] = useState<{ connection: Connection; apiKey: string } | 'new' | null>(null)

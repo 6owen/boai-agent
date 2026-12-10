@@ -340,3 +340,24 @@
 ::highlight(chat-selection) { background-color: Highlight; color: HighlightText }
 
 .chat-panel .message-content:has([data-active-selection]) > .message-tools { visibility: hidden }
+
+/* The conversation column can be much narrower than the Electron window. */
+.chat-panel > .chat-header { container-type:inline-size }
+.chat-model-trigger { max-width:13rem }
+.chat-model-trigger .connection-provider-icon,.chat-model-source .connection-provider-icon { width:1em;height:1em;background:transparent }
+.chat-model-trigger .connection-brand-icon,.chat-model-source .connection-brand-icon { width:1em;height:1em }
+.chat-model-source .connection-brand-icon { width:18px;height:18px }
+.chat-model-picker { height:min(17rem,var(--available-height));max-height:calc(100dvh - 16px) }
+.chat-model-option { position:relative;display:flex;align-items:center;gap:8px;min-width:0;padding:6px 8px;border-radius:var(--radius-control);cursor:pointer }
+.chat-model-option:hover,.chat-model-option:focus-within { background:var(--accent) }
+.chat-model-option:has(:disabled) { opacity:.5;cursor:default }
+.chat-model-check { display:grid;place-items:center;width:16px;height:16px;flex:none;border:1px solid var(--border);border-radius:50% }
+.chat-model-option input:checked + .chat-model-check { color:var(--background);background:var(--foreground);border-color:var(--foreground) }
+.chat-model-check > * { width:12px;height:12px }
+@container (max-width:480px) {
+  .chat-model-trigger { max-width:8rem }
+  .chat-model-effort { display:none }
+}
+@container (max-width:340px) {
+  .chat-model-trigger .chat-model-name { display:none }
+}
