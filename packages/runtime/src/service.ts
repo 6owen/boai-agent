@@ -1,4 +1,5 @@
 /*
+ * [OUTPUT]: 按启用的本机登录目录查询订阅额度，退出时收回在途查询。
  * [OUTPUT]: 普通消息与外部任务保存回复选文，在员工输入中附上原文。
  * [OUTPUT]: 本机连接测试和执行按 ACP 错误码识别登录状态，兼容 Mastra 内部的 SDK 实例。
  * [OUTPUT]: 聊天步骤沿原运行权限读取公开证据摘要与变更游标。
@@ -378,6 +379,7 @@ import { persistentObservation, publicNativeRecord } from './modules/conversatio
 import { nativeActivity } from './adapters/native-events'
 import { CodexEmployeeEngine } from './adapters/codex/engine'
 import { ClaudeEmployeeEngine } from './adapters/claude/engine'
+import { quotaProfiles, readPlanUsage } from './modules/backends/plan-usage'
 import { testClaudeProgram } from './adapters/claude/turn'
 import { backendProtocol, isNativeBackend } from '@boai/shared/domain/backends'
 import { assertChannelSourceAccess, channelContentHash, channelReferenceMessage } from './modules/channels/channel-workspace'
@@ -1139,6 +1141,21 @@ export class AppService {
       this.externalTests.delete(controller)
       this.externalProfileTests.delete(controller)
       await rm(directory, { recursive: true, force: true })
+    }
+  }
+
+  async readPlanUsage() {
+    const disabled = new Set(await this.localSettings.disabledIds('profile'))
+    const profiles = quotaProfiles(this.profiles.list().filter(profile => !disabled.has(profile.id)))
+    if (!profiles.length || this.closing || this.backingUp) return []
+    const controller = new AbortController()
+    const signal = AbortSignal.any([controller.signal, AbortSignal.timeout(20_000)])
+    const directory = join(this.dataPath, 'external-probes', 'quota-' + randomUUID())
+    this.externalTests.add(controller)
+    try {
+      return await Promise.all(profiles.map((profile, index) => readPlanUsage(profile, join(directory, String(index)), signal)))
+    } finally {
+      try { await rm(directory, { recursive: true, force: true }) } finally { this.externalTests.delete(controller) }
     }
   }
 

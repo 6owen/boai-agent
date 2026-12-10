@@ -1,4 +1,5 @@
 /*
+ * [OUTPUT]: 提供内存条和物理磁盘的离线图标。
  * [OUTPUT]: 2026-11-27 新增全局 Carbon 播放图标。
  * [OUTPUT]: 共享离线 Carbon Model Alt 图标。
  * [OUTPUT]: 共享通知中心图标。
@@ -54,6 +55,8 @@ const classes = {
   ChevronRight: 'i-carbon-chevron-right',
   CircleHelp: 'i-carbon-help',
   Cpu: 'i-carbon-chip',
+  DiskDrive: 'i-lucide-hard-drive',
+  MemoryStick: 'i-lucide-memory-stick',
   ModelAlt: 'i-carbon-model-alt',
   Eye: 'i-carbon-view',
   EyeOff: 'i-carbon-view-off',
@@ -133,6 +136,8 @@ export const EyeOff = component('EyeOff')
 export const FileText = component('FileText')
 export const FolderOpen = component('FolderOpen')
 export const HardDrive = component('HardDrive')
+export const DiskDrive = component('DiskDrive')
+export const MemoryStick = component('MemoryStick')
 export const Database = component('Database')
 export const Key = component('Key')
 export const List = component('List')

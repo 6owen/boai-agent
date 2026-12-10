@@ -1,4 +1,5 @@
 /*
+ * [OUTPUT]: 标题栏展示本机性能，侧栏额度圆环定位到个人资料中的 Token 活动。
  * [OUTPUT]: 仅开发模式在本人菜单提供设计系统外链，正式构建不显示入口及分隔线。
  * [OUTPUT]: 选文作为回复字段随草稿或快捷指令发送。
  * [OUTPUT]: 聊天选文独立冻结发送正文，沿原消息请求与回执处理，保留输入器草稿。
@@ -180,6 +181,7 @@ import { ARTIFACT_PENDING_KEY, restoreArtifactPending, updateArtifactPending, ty
 import { useChatMaterials } from './use-chat-materials'
 import { withFirstMessageUploads } from './first-message-uploads'
 import { getDesktopClient } from '@/services/request/desktop-client'
+import { MachineMeter, UsageRail } from './usage-monitors'
 import { DesktopToolbar } from './desktop-toolbar'
 // import { ConversationIdentityTab } from './conversation-identity-tab'
 import { DesktopNotificationProvider } from './notification-center'
@@ -399,6 +401,12 @@ export function AppShell() {
   const settingsMounted = useRef(route.page === 'settings')
   if (route.page === 'settings') settingsMounted.current = true
   const [settingsSection,setSettingsSection]=useState<SettingsTab>('connections')
+  const [focusUsage, setFocusUsage] = useState(false)
+  useEffect(() => {
+    if (!focusUsage || route.page !== 'settings' || settingsSection !== 'profile') return
+    document.querySelector('.profile-activity')?.scrollIntoView({ block: 'start' })
+    setFocusUsage(false)
+  }, [focusUsage, route.page, settingsSection])
   const [localAgentTarget, setLocalAgentTarget] = useState<LocalAgentTarget>()
   const userMenuOpen = useRef(false)
   const userMenuActions = useRef<{ close(): void; unmount(): void } | null>(null)
@@ -640,7 +648,7 @@ export function AppShell() {
     setRoute(next); setCreation(null); userMenuActions.current?.close(); navigated?.()
   }
   const goPage = (page: Page) => navigate(() => applyRoute({ ...route, page }))
-  const openSettings = (tab: SettingsTab) => navigate(() => { setLocalAgentTarget(undefined); setSettingsSection(tab); applyRoute({ ...routeRef.current, page: 'settings' }) })
+  const openSettings = (tab: SettingsTab, focusActivity = false) => navigate(() => { setFocusUsage(focusActivity); setLocalAgentTarget(undefined); setSettingsSection(tab); applyRoute({ ...routeRef.current, page: 'settings' }) })
   const openUserProfile = () => openSettings('profile')
   const selectConversation = (id: string, _clearSearch = false, messageId?: string, current?: () => boolean, navigated?: () => void) => {
     let pending: Promise<void> | undefined
@@ -1297,7 +1305,7 @@ export function AppShell() {
     })).catch(error => toast.error(errorText(error)))
     else void openAutomationResult(target).catch(error => toast.error(errorText(error)))
   }
-  const headerActions = <>{canvasEnabled && route.page === 'conversations' && conversation?.agentIds.length === 1 && <CanvasMenu key={`${conversation.agentIds[0]}:${conversation.id}`} api={api} scope={{ employeeId: conversation.agentIds[0]!, conversationId: conversation.id }} onOpen={target => openPanel(target, 'conversations')} />}{route.page === 'conversations' && <HeaderBrowser api={api} />}<Dialog open={conversationSearchOpen} onOpenChange={setConversationSearchOpen}>
+  const headerActions = <><MachineMeter api={api} openStorage={() => openSettings('data')} />{canvasEnabled && route.page === 'conversations' && conversation?.agentIds.length === 1 && <CanvasMenu key={`${conversation.agentIds[0]}:${conversation.id}`} api={api} scope={{ employeeId: conversation.agentIds[0]!, conversationId: conversation.id }} onOpen={target => openPanel(target, 'conversations')} />}{route.page === 'conversations' && <HeaderBrowser api={api} />}<Dialog open={conversationSearchOpen} onOpenChange={setConversationSearchOpen}>
     <Tooltip><TooltipTrigger delay={500} render={<DialogTrigger render={<Button className="titlebar-no-drag" variant="ghost" size="icon-sm" aria-label="搜索会话内容" />} onClick={openSearch} />}><Search /></TooltipTrigger><TooltipContent side="bottom">搜索会话内容</TooltipContent></Tooltip>
     <ConversationSearch api={api} active={conversationSearchOpen} snapshot={snapshot} selectedId={selectedId} request={searchRequest} onOpen={(result, current) => openSearchResult(result, current, () => setConversationSearchOpen(false))} onUnavailable={searchSourceUnavailable} />
   </Dialog></>
@@ -1317,7 +1325,7 @@ export function AppShell() {
       {page:'conversations',icon:Home,label:'会话'},
       {page:'contacts',icon:Contact,label:'通讯录'},
       {page:'schedules',icon:Clock,label:'定时任务'},
-    ] as const).map(item=><Button variant="ghost" size="content" className={`rail-item${route.page===item.page?' selected':''}`} key={item.page} aria-label={item.label} title={item.label} aria-current={route.page===item.page?'page':undefined} onClick={()=>goPage(item.page)}><item.icon size={16}/>{item.page==='conversations'&&snapshot.approvals.length>0&&<i className="attention-dot"/>}</Button>)}<SkillsNavigation page={route.page} onSkills={()=>goPage('skills')} /></div><div className="rail-bottom"><DropdownMenu actionsRef={userMenuActions} onOpenChange={open => { userMenuOpen.current = open }}>
+    ] as const).map(item=><Button variant="ghost" size="content" className={`rail-item${route.page===item.page?' selected':''}`} key={item.page} aria-label={item.label} title={item.label} aria-current={route.page===item.page?'page':undefined} onClick={()=>goPage(item.page)}><item.icon size={16}/>{item.page==='conversations'&&snapshot.approvals.length>0&&<i className="attention-dot"/>}</Button>)}<SkillsNavigation page={route.page} onSkills={()=>goPage('skills')} /></div><div className="rail-bottom"><UsageRail api={api} openUsage={() => openSettings('profile', true)} /><DropdownMenu actionsRef={userMenuActions} onOpenChange={open => { userMenuOpen.current = open }}>
       <DropdownMenuTrigger render={<Button variant={route.page === 'settings' ? 'secondary' : 'ghost'} size="icon-lg" className="rail-item" aria-label="我的菜单" title="我" />}><UserAvatar profile={snapshot.userProfile} /></DropdownMenuTrigger>
       <DropdownMenuContent side="right" align="end" sideOffset={10} className="w-[224px] data-open:duration-250 data-closed:duration-150 motion-reduce:animate-none">
         <DropdownMenuItem className="user-menu-profile" aria-label="个人资料" onClick={openUserProfile}><UserAvatar profile={snapshot.userProfile} /><span><strong>{snapshot.userProfile?.displayName ?? '我'}</strong>{snapshot.userProfile?.username && <small>@{snapshot.userProfile.username}</small>}</span></DropdownMenuItem>
