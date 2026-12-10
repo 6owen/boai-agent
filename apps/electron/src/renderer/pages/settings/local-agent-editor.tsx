@@ -1,5 +1,4 @@
 /*
- * [OUTPUT]: 自定义 ACP 入口按已知命令识别原生程序，其余命令使用所选的 ACP 接入。
  * [OUTPUT]: 手动输入命令时，登录目录加载随已识别的协议显示。
  * [OUTPUT]: 运行时插件安装/更新/启停/卸载与当前租约状态；本机扫描及动态配置/测试/保存接入。
  * [OUTPUT]: 2026-10-11 第13组原生员工与Rovai执行过程接线，沿用BOAI视觉组件；消息流程卡片退役，输入框工具栏保持。
@@ -31,8 +30,8 @@ import { ConnectionForm, ConnectionSettingRow } from './connection-layout'
 
 export type LocalAgentDraft = Omit<LaunchProfileInput, 'hostAccessAcknowledged'>
 
-export function LocalAgentEditor({ api, initial, onBack, onSaved, onWorking, leading, details, customAcp = false, manual = false, pending = false }: {
-  api: DesktopApi; initial: LocalAgentDraft; onBack?: () => void; onSaved: (profile: LaunchProfile) => Promise<void>; onWorking: (busy: boolean) => void; leading?: ReactNode; details?: ReactNode; manual?: boolean; customAcp?: boolean; pending?: boolean
+export function LocalAgentEditor({ api, initial, onBack, onSaved, onWorking, leading, details, manual = false, pending = false }: {
+  api: DesktopApi; initial: LocalAgentDraft; onBack: () => void; onSaved: (profile: LaunchProfile) => Promise<void>; onWorking: (busy: boolean) => void; leading?: ReactNode; details?: ReactNode; manual?: boolean; pending?: boolean
 }) {
   const [form, setForm] = useState({ name: initial.name, executable: initial.executable, args: initial.args, codexHome: initial.codexHome ?? '', useExistingLogin: initial.useExistingLogin, acknowledged: true, protocol: initial.runtimePlugin ? `plugin:${initial.runtimePlugin.pluginId}` : (initial.protocol ?? (initial.id ? 'acp' : 'auto')) as string, config: initial.runtimePlugin?.config ?? {} })
   const [advanced, setAdvanced] = useState(false)
@@ -40,7 +39,7 @@ export function LocalAgentEditor({ api, initial, onBack, onSaved, onWorking, lea
   const [plugins, setPlugins] = useState<RuntimePluginSummary[]>([])
   useEffect(() => { let active = true; void api.request('listRuntimePlugins', undefined).then(value => { if (active) setPlugins(value.plugins) }).catch(() => {}); return () => { active = false } }, [api])
   const plugin = plugins.find(item => form.protocol === `plugin:${item.manifest.id}` || form.protocol === 'auto' && item.enabled && item.manifest.contributions[0].discovery.commands.includes(form.executable.trim().split(/[\\/]/).pop() ?? ''))
-  const protocol = (plugin || form.protocol.startsWith('plugin:') ? 'runtime-plugin' : form.protocol === 'auto' ? (localAgentProtocol(form.executable) ?? (customAcp ? 'acp' : undefined)) : form.protocol) as LaunchProfileInput['protocol']
+  const protocol = (plugin || form.protocol.startsWith('plugin:') ? 'runtime-plugin' : form.protocol === 'auto' ? localAgentProtocol(form.executable) : form.protocol) as LaunchProfileInput['protocol']
   const codexConfig = protocol !== 'claude-cli' && (!!form.codexHome || protocol === 'codex-app-server' || localAgentProtocol(form.executable) === 'codex-app-server')
   const [operation, setOperation] = useState<'test' | 'save' | null>(null)
   const { busy, run } = useMutation(), guard = useContext(GuardContext)
@@ -73,7 +72,7 @@ export function LocalAgentEditor({ api, initial, onBack, onSaved, onWorking, lea
     })
   }
   const commandFields = <>
-    <ConnectionSettingRow label="启动命令" htmlFor={`${fieldId}-executable`} icon={<Terminal />} hint={customAcp ? '填写本机程序名或绝对路径。已知命令自动识别，其他程序通过 ACP 连接。' : '填写已安装程序的名称或绝对路径；已知命令自动识别，其他兼容程序可在高级设置中选择接入协议。'}><Input id={`${fieldId}-executable`} required value={form.executable} onChange={event => set('executable', event.target.value)} placeholder="例如 codex、claude，或程序绝对路径" /></ConnectionSettingRow>
+    <ConnectionSettingRow label="启动命令" htmlFor={`${fieldId}-executable`} icon={<Terminal />} hint="填写已安装程序的名称或绝对路径；已知命令自动识别，其他兼容程序可在高级设置中选择接入协议。"><Input id={`${fieldId}-executable`} required value={form.executable} onChange={event => set('executable', event.target.value)} placeholder="例如 codex、claude，或程序绝对路径" /></ConnectionSettingRow>
     {(!protocol || protocol === 'acp') && <ConnectionSettingRow label="启动参数" icon={<List />} hint="可选；每项为一个参数，可包含空格，无需添加引号。">
       <div className="flex min-w-0 flex-col items-start gap-2">
         {form.args.map((arg, index) => <InputGroup key={index}>
@@ -85,8 +84,8 @@ export function LocalAgentEditor({ api, initial, onBack, onSaved, onWorking, lea
     </ConnectionSettingRow>}
   </>
   return <ConnectionForm ref={editor} disabled={working} onSubmit={event => { event.preventDefault(); submit('save') }} footer={<>
-      {onBack && <Button type="button" variant="ghost" disabled={working} onClick={() => guard.navigate(onBack, { resetOnDiscard: false })}><ArrowLeft />返回</Button>}
-      <div className="connection-editor-actions ml-auto">
+      <Button type="button" variant="ghost" disabled={working} onClick={() => guard.navigate(onBack, { resetOnDiscard: false })}><ArrowLeft />返回</Button>
+      <div className="connection-editor-actions">
         <Button type="button" variant="outline" className="relative" aria-label="测试" aria-busy={operation === 'test'} disabled={working || !form.acknowledged} onClick={() => submit('test')}><span className={operation === 'test' ? 'invisible' : undefined}>测试</span>{operation === 'test' && <span className="absolute inset-0 flex items-center justify-center"><LoaderCircle className="spinner" /></span>}</Button>
         <Button type="submit" aria-busy={operation === 'save'} disabled={working || !form.acknowledged}>{operation === 'save' && <LoaderCircle className="spinner" />}保存</Button>
       </div>
@@ -98,7 +97,7 @@ export function LocalAgentEditor({ api, initial, onBack, onSaved, onWorking, lea
       <CollapsibleTrigger render={<Button type="button" variant="ghost" className="w-full justify-between px-0" />} disabled={working}>高级设置<ChevronRight /></CollapsibleTrigger>
       <CollapsibleContent><div className="soft-divide-y">
         {!showCommand && commandFields}
-        <ConnectionSettingRow label="接入协议" htmlFor={`${fieldId}-protocol`} icon={<Terminal />} hint="仅选择程序实际支持的协议；选择协议不会安装或增加程序能力。"><SelectField id={`${fieldId}-protocol`} value={form.protocol} onValueChange={value => set('protocol', value as typeof form.protocol)} options={[...plugins.map(item => ({value:`plugin:${item.manifest.id}`,label:`${item.manifest.name} 插件`,disabled:!item.enabled})), { value: 'auto', label: customAcp ? '自动识别（其他程序使用 ACP）' : '自动识别' }, { value: 'acp', label: 'ACP 兼容程序' }, { value: 'codex-app-server', label: 'Codex 原生程序' }, { value: 'claude-cli', label: 'Claude 原生程序' }]} /></ConnectionSettingRow>
+        <ConnectionSettingRow label="接入协议" htmlFor={`${fieldId}-protocol`} icon={<Terminal />} hint="仅选择程序实际支持的协议；选择协议不会安装或增加程序能力。"><SelectField id={`${fieldId}-protocol`} value={form.protocol} onValueChange={value => set('protocol', value as typeof form.protocol)} options={[...plugins.map(item => ({value:`plugin:${item.manifest.id}`,label:`${item.manifest.name} 插件`,disabled:!item.enabled})), { value: 'auto', label: '自动识别' }, { value: 'acp', label: 'ACP 兼容程序' }, { value: 'codex-app-server', label: 'Codex 原生程序' }, { value: 'claude-cli', label: 'Claude 原生程序' }]} /></ConnectionSettingRow>
         <ConnectionSettingRow label="登录与配置" htmlFor={`${fieldId}-login`} icon={<Key />}>
           <label className="flex min-h-9 items-center gap-2"><Checkbox id={`${fieldId}-login`} checked={form.useExistingLogin} onCheckedChange={checked => set('useExistingLogin', checked)} /><span>使用本机已有配置</span></label>
         </ConnectionSettingRow>

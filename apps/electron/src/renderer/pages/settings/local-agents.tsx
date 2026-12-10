@@ -10,7 +10,7 @@ import { localAgentProvider, type DetectedLocalAgent, type LocalConfigScanResult
 import type { DesktopApi } from '@boai/shared/ipc'
 import { errorText, Loading, showErrorToast, useMutation } from '@/components/common'
 import { useDesktopNotifications } from '@/components/app-shell/notification-center'
-import { MoreHorizontal, Pencil, Plug, Power, RefreshCw } from '@/components/icons'
+import { MoreHorizontal, Pencil, Plug, Plus, Power, RefreshCw } from '@/components/icons'
 import { Button } from '@/components/ui/button'
 import { Card } from '@/components/ui/card'
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from '@/components/ui/dropdown-menu'
@@ -49,6 +49,7 @@ export function LocalAgents({ api, employees, refresh, active, target, connectio
   const openedTarget = useRef<string>(undefined)
   const trigger = useRef<HTMLButtonElement | null>(null)
   const addButton = useRef<HTMLButtonElement>(null)
+  const manualButton = useRef<HTMLButtonElement>(null)
   const { busy, run } = useMutation()
   const updates = inbox?.state?.agentUpdates
   const profileChanged = profiles.some(profile => updates?.some(item => item.profileId === profile.id && item.profileRevision > profile.revision))
@@ -87,7 +88,7 @@ export function LocalAgents({ api, employees, refresh, active, target, connectio
     return () => { current = false; listEpoch.current++ }
   }, [api, scanRevision, showList])
   const choose = (item: AgentSelection) => {
-    trigger.current = document.activeElement instanceof HTMLButtonElement ? document.activeElement : addButton.current
+    trigger.current = document.activeElement instanceof HTMLButtonElement ? document.activeElement : manualButton.current
     setEditing(item)
   }
   const reloadProfiles = () => setReload(value => value + 1)
@@ -165,6 +166,8 @@ export function LocalAgents({ api, employees, refresh, active, target, connectio
                 aria-label="扫描本机 Agent" onClick={() => setScanRevision(value => value + 1)} />}>
                 <RefreshCw className={scanning ? 'spinner' : undefined} />
               </TooltipTrigger><TooltipContent>重新扫描</TooltipContent></Tooltip>
+              <Button ref={manualButton} variant="secondary" disabled={busy}
+                onClick={() => choose({ manual: true, draft: { name: '', executable: '', args: [], useExistingLogin: true } })}><Plus />手动添加</Button>
             </div>}>
               {(profiles.length > 0 || discovered.length > 0) && <Card className="soft-divide-y gap-0 p-0">
                 {profiles.map(item => <AgentRow key={item.id} label={`管理 ${item.name}`} name={item.name} executable={item.executable}
@@ -182,7 +185,7 @@ export function LocalAgents({ api, employees, refresh, active, target, connectio
               </Card>}
               {readError && <Button size="sm" variant="secondary" onClick={reloadProfiles}>重新读取配置</Button>}
               {!profiles.length && !discovered.length && (!loaded && !readError || scanning ? <Loading>正在查找本机 Agent…</Loading> :
-                <p className="text-ui-secondary text-muted-foreground">{scanFailed ? '扫描失败，可重新扫描或通过「添加连接」添加。' : '没有发现本机 Agent，可通过「添加连接」添加。'}</p>)}
+                <p className="text-ui-secondary text-muted-foreground">{scanFailed ? '扫描失败，可重新扫描或手动添加。' : '没有发现本机 Agent，可手动添加。'}</p>)}
               {!!scan?.skippedFiles && <p className="text-ui-caption text-muted-foreground">部分登录配置未能读取。</p>}
             </SettingsSection>
           </SettingsLayout>
@@ -195,10 +198,10 @@ export function LocalAgents({ api, employees, refresh, active, target, connectio
         release={provider && releases[provider]} onCheckUpdate={provider ? () => checkUpdate(selected) : undefined}
         onTest={() => testConnection(selected)} onEnabledChange={enabled => toggleEnabled(selected, enabled)} />}
     </SettingsPageTransition>
-    {adding && <ProviderManager api={api} connections={connections} profiles={profiles} discovered={discovered}
-      onSaved={refresh} onProfileSaved={savedProfile} onClose={() => setAdding(false)} finalFocus={addButton} />}
+    {adding && <ProviderManager api={api} connections={connections}
+      onSaved={refresh} onClose={() => setAdding(false)} finalFocus={addButton} />}
     {editing && <LocalAgentDialog directory={directory} onDirectory={setDirectory} api={api} profiles={profiles} selection={editing} onChoose={setEditing}
-      onSaved={savedProfile} onClose={() => setEditing(null)} finalFocus={trigger} />}
+      onSaved={savedProfile} onClose={() => { setEditing(null); setDirectory(null) }} finalFocus={trigger} />}
   </>
 }
 
