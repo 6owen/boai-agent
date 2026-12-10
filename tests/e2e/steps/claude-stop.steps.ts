@@ -31,8 +31,7 @@ When('用户为Claude换绑核对准备不同模型ID和独立本机配置', asy
   await page.getByRole('button', { name: '我的菜单', exact: true }).click()
   await page.getByRole('menuitem', { name: '其他配置', exact: true }).click()
   await page.getByRole('menuitem', { name: '服务商', exact: true }).click()
-  await page.getByRole('button', { name: '添加连接', exact: true }).click()
-  await page.getByRole('button', { name: '添加自定义 ACP 服务商', exact: true }).click()
+  await page.getByRole('button', { name: '手动添加', exact: true }).click()
   const dialog = page.getByRole('dialog', { name: '手动添加 Agent', exact: true }), name = '本场独立Claude配置'
   await dialog.getByRole('textbox', { name: 'Agent 名称', exact: true }).fill(name)
   await dialog.getByRole('textbox', { name: '启动命令', exact: true }).fill(claudeEmployee.program!)
@@ -44,7 +43,6 @@ When('用户为Claude换绑核对准备不同模型ID和独立本机配置', asy
   await expect(page.locator('[data-sonner-toaster]')).toContainText('程序已核对', { timeout: 30000 })
   await dialog.getByRole('button', { name: '保存', exact: true }).click()
   await expect(dialog).toBeHidden()
-  await page.getByRole('button', { name: '关闭模型连接配置' }).click()
   const after = await page.evaluate(() => window.boai.request('snapshot', undefined))
   const afterProfiles = await page.evaluate(() => window.boai.request('listLaunchProfiles', undefined)), target = afterProfiles.find(value => value.name === name)!
   expect(target.id).not.toBe(original.id)

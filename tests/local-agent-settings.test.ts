@@ -94,7 +94,7 @@ it('lists API connections above local agents under one provider destination', as
   expect(host.textContent).toContain('我的 Claude')
   const toolbar = host.querySelector('[aria-label="扫描本机 Agent"]')!.parentElement!
   expect(toolbar.querySelector('input')).toBeNull()
-  expect(findButton('手动添加')).toBeUndefined()
+  expect(findButton('手动添加')?.disabled).toBe(false)
   expect(request.mock.calls.map(([method]) => method)).toEqual(['listLaunchProfiles', 'scanLocalAgents'])
   expect(findButton('我的 ACP 配置')).toBeDefined()
   await click('扫描本机 Agent')
@@ -124,17 +124,19 @@ it('opens the exact runtime and lists only employees bound to it', async () => {
   await click('测试连接')
   expect(request).toHaveBeenCalledWith('testLaunchProfile', { id: 'a' })
   await click('返回服务商')
-  await click('添加连接')
-  await click('我的 ACP')
+  await editFromMenu('我的 ACP 配置')
+  await click('添加配置')
   expect(document.querySelector<HTMLInputElement>('input[value="我的 ACP"]')?.value).toBe('我的 ACP')
-  await click('添加自定义 ACP 服务商')
-  expect(document.querySelectorAll('[role=dialog]')).toHaveLength(2)
+  await click('关闭 Agent 配置')
+  await click('返回服务商')
+  await click('手动添加')
+  expect(document.querySelectorAll('[role=dialog]')).toHaveLength(1)
   expect(findButton('选择目录加载')).toBeDefined()
   await click('关闭 Agent 配置')
-  expect(findButton('添加自定义服务商')).toBeDefined()
+  expect(document.querySelector('[role=dialog]')).toBeNull()
 })
 
-it('saves custom API and ACP providers through their own forms and returns to the catalog', async () => {
+it('saves a custom API in the catalog and a manual ACP program from the local agent section', async () => {
   const desktop = { request: vi.fn(async (method: string, input?: unknown) => {
     if (method === 'saveConnection') return { id: 'custom-api', revision: 1 }
     if (method === 'saveLaunchProfile') return { ...profile, id: 'custom-agent' }
@@ -155,13 +157,16 @@ it('saves custom API and ACP providers through their own forms and returns to th
   await act(async () => nested().querySelector<HTMLButtonElement>('button[type=submit]')!.click())
   expect(desktop.request).toHaveBeenCalledWith('saveConnection', expect.objectContaining({ name: '私有模型', providerPreset: 'openai-compatible', defaultModel: 'example-model' }))
   expect(nested()).toBeNull()
-  await click('添加自定义 ACP 服务商')
-  await fill(nested().querySelector('input[placeholder="为这个 Agent 起个名字"]')!, '私有 Agent')
-  await fill(nested().querySelector('input[placeholder^="例如 codex"]')!, '/example/my-agent')
-  await act(async () => nested().querySelector<HTMLButtonElement>('button[type=submit]')!.click())
-  expect(desktop.request).toHaveBeenCalledWith('saveLaunchProfile', expect.objectContaining({ name: '私有 Agent', executable: '/example/my-agent', protocol: 'acp' }))
-  expect(nested()).toBeNull()
   expect(document.querySelector('.provider-manager')).not.toBeNull()
+  expect(findButton('添加自定义 ACP 服务商')).toBeUndefined()
+  await click('关闭模型连接配置')
+  await click('手动添加')
+  await fill(nested().querySelector('input[placeholder="为这个 Agent 起个名字"]')!, '私有 Agent')
+  await fill(nested().querySelector('input[placeholder^="例如 codex"]')!, '/example/codex-acp')
+  await act(async () => nested().querySelector<HTMLButtonElement>('button[type=submit]')!.click())
+  expect(desktop.request).toHaveBeenCalledWith('saveLaunchProfile', expect.objectContaining({ name: '私有 Agent', executable: '/example/codex-acp', protocol: 'acp' }))
+  expect(nested()).toBeNull()
+  expect(document.querySelector('.provider-manager')).toBeNull()
   expect(refresh).toHaveBeenCalledTimes(2)
 })
 
@@ -306,8 +311,8 @@ it('keeps manual addition available after a failed scan and retries on rescan', 
     return request(method, input)
   })
   await act(async () => root.render(createElement(LocalAgents, { api: { request: req } as unknown as DesktopApi, active: true, employees, refresh })))
-  expect(findButton('添加连接')?.disabled).toBe(false)
-  expect(host.textContent).toContain('可重新扫描或通过「添加连接」添加')
+  expect(findButton('手动添加')?.disabled).toBe(false)
+  expect(host.textContent).toContain('可重新扫描或手动添加')
   fail = false
   await click('扫描本机 Agent')
   expect(findButton('我的 ACP 配置')).toBeDefined()
