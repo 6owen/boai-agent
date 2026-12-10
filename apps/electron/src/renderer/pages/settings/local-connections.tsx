@@ -50,8 +50,8 @@ function CandidateRows({ result, profiles, api, onChoose, busy, run }: {
   </>
 }
 
-export function LocalAgentDialog({ directory, onDirectory, profiles, api, selection, onChoose, onSaved, onClose, finalFocus }: {
-  profiles: LaunchProfile[]; api: DesktopApi; selection: AgentSelection; onChoose: (value: AgentSelection) => void
+export function LocalAgentDialog({ directory, onDirectory, profiles, api, selection, onChoose, onSaved, onClose, finalFocus, customAcp = false }: {
+  customAcp?: boolean; profiles: LaunchProfile[]; api: DesktopApi; selection: AgentSelection; onChoose: (value: AgentSelection) => void
   directory: LocalConfigScanResult | null; onDirectory: (result: LocalConfigScanResult) => void
   onSaved: (profile: LaunchProfile) => Promise<void>; onClose: () => void; finalFocus: RefObject<HTMLButtonElement | null>
 }) {
@@ -71,7 +71,7 @@ export function LocalAgentDialog({ directory, onDirectory, profiles, api, select
     <ConnectionDialogLayout choosing={false} label={selection.draft.id ? '编辑 Agent 配置' : '添加本机 Agent'}
       title={selection.manual ? '手动添加 Agent' : '配置本机 Agent'} illustration={<LocalAgentIllustration configuring />}
       working={working} onClose={close} closeLabel="关闭 Agent 配置" finalFocus={finalFocus} initialFocus={false}>
-      <LocalAgentEditor key={selection.draft.id ?? selection.source?.candidateId ?? 'manual'} api={api} initial={selection.draft} manual={selection.manual} onBack={onClose} onWorking={setEditorBusy} pending={busy}
+      <LocalAgentEditor key={selection.draft.id ?? selection.source?.candidateId ?? 'manual'} api={api} initial={selection.draft} manual={selection.manual} customAcp={customAcp && selection.manual} onBack={onClose} onWorking={setEditorBusy} pending={busy}
         leading={selection.manual ? directoryLoader : undefined}
         details={selection.source?.sourcePath && <ConnectionSettingRow label="配置文件" icon={<FolderOpen />}><Input aria-label="配置文件" readOnly value={selection.source.sourcePath} /></ConnectionSettingRow>}
         onSaved={async profile => { await onSaved(profile); guard.saved(onClose) }} />

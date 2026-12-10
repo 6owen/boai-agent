@@ -205,7 +205,8 @@ Then('原员工正常更换独立本机配置并切回后只执行明确新交�
     await runtime.page.getByRole('button', { name: '我的菜单', exact: true }).click()
     await runtime.page.getByRole('menuitem', { name: '其他配置', exact: true }).click()
     await runtime.page.getByRole('menuitem', { name: '服务商', exact: true }).click()
-    await runtime.page.getByRole('button', { name: '手动添加', exact: true }).click()
+    await runtime.page.getByRole('button', { name: '添加连接', exact: true }).click()
+    await runtime.page.getByRole('button', { name: '添加自定义 ACP 服务商', exact: true }).click()
     const dialog = runtime.page.getByRole('dialog', { name: '手动添加 Agent', exact: true }), name = kind === 'codex-local' ? '本场正常换绑Codex配置' : '本场正常换绑Claude配置'
     await dialog.getByRole('textbox', { name: 'Agent 名称', exact: true }).fill(name)
     await dialog.getByRole('textbox', { name: '启动命令', exact: true }).fill(original.executable)
@@ -220,6 +221,7 @@ Then('原员工正常更换独立本机配置并切回后只执行明确新交�
     await expect(runtime.page.locator('[data-sonner-toaster]')).toContainText(kind === 'codex-local' ? '测试成功' : '程序已核对', { timeout: 30000 })
     await runtime.reviewNativeCheckpoint('正常换绑目标配置在原设置实际核对')
     await dialog.getByRole('button', { name: '保存', exact: true }).click(); await expect(dialog).toBeHidden()
+    await runtime.page.getByRole('button', { name: '关闭模型连接配置' }).click()
     const all = await profiles(), target = all.find(value => value.name === name)!
     expect(target.id).not.toBe(original.id)
     expect(target).toMatchObject({ protocol: original.protocol, executable: original.executable, executableHash: original.executableHash, verified: { name: original.verified!.name, version: original.verified!.version, protocolVersion: original.verified!.protocolVersion } })

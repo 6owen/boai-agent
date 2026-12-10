@@ -37,7 +37,6 @@ import type { Snapshot } from '@boai/shared/domain'
 import type { DesktopApi } from '@boai/shared/ipc'
 import { Banner, GuardContext, useMutation } from '@/components/common/index'
 import { SettingsPageTransition } from './settings-layout'
-import { ConnectionSettings } from './connections'
 import { LocalAgents, type LocalAgentTarget } from './local-agents'
 export type SettingsTab = 'profile' | 'connections' | 'data' | 'appearance' | 'shortcuts' | 'desktop' | 'desktop-activity' | 'plugins' | 'web-search' | 'voice-input'
 export function SettingsPage({ api, snapshot, refresh, divider, tab: requestedTab, setTab, active, onOpenSkills, localAgentTarget }: { api: DesktopApi; snapshot: Snapshot; refresh: () => Promise<void>; divider: ReactNode; tab: SettingsTab; setTab: (tab: SettingsTab) => void; active: boolean; onOpenSkills: () => void; localAgentTarget?: LocalAgentTarget }) {
@@ -63,9 +62,7 @@ export function SettingsPage({ api, snapshot, refresh, divider, tab: requestedTa
     <SettingsPageTransition page={tab} active={active} className={providers ? 'flex min-h-0 flex-1 flex-col' : undefined}>
     {error && <Banner>{error}</Banner>}
     {tab === 'profile' && <ProfileSettings api={api} profile={snapshot.userProfile} active={active} refresh={refresh} onOpenSkills={onOpenSkills} />}
-    {providers && <LocalAgents api={api} employees={snapshot.agents} refresh={refresh} active={active} target={localAgentTarget}>
-      <ConnectionSettings connections={snapshot.connections} api={api} refresh={refresh} />
-    </LocalAgents>}
+    {providers && <LocalAgents api={api} employees={snapshot.agents} refresh={refresh} active={active} target={localAgentTarget} connections={snapshot.connections} />}
     {tab === 'appearance' && <AppearanceSettings active={active} />}
     {tab === 'shortcuts' && <ShortcutSettings active={active} />}
     {tab === 'desktop' && <DesktopSettingsPage api={api} active={active} />}
