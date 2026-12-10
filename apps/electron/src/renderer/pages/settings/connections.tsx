@@ -1,4 +1,5 @@
 /*
+ * [OUTPUT]: 服务商下拉按品牌预填请求协议和地址，自定义名称和端点可独立保存。
  * [OUTPUT]: 页面布局复用settings-layout，标题/分组留白与卡片/设置行统一，原业务回调保持。
  * [OUTPUT]: 全部模型连接草稿/保存携带revision，避免CLI和桌面并发覆盖旧配置。
  * [OUTPUT]: Magpie连接入口与列表共用官网下载的本地SVG，单色mask沿主题着色。
@@ -16,7 +17,7 @@ import { SettingsSection } from './settings-layout'
 import { showErrorToast } from '@/components/common/error-feedback'
 import { notify as toast } from '@boai/ui/sonner'
 import { useContext, useId, useRef, useState, type RefObject } from 'react'
-import { ProviderIcon, providers } from '@/components/connection-provider-icon'
+import { connectionPreset, connectionPresetId, presets, ProviderIcon, providers } from '@/components/connection-provider-icon'
 import { LocalModelImport } from './local-model-import'
 import { SelectField } from '@/components/ui/select-field'
 import { Input } from '@/components/ui/input'
@@ -24,18 +25,18 @@ import { Button } from '@/components/ui/button'
 import { Card } from '@/components/ui/card'
 import { Dialog } from '@/components/ui/dialog'
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from '@/components/ui/dropdown-menu'
-import { Field as UiField, FieldLabel, FieldTitle } from '@/components/ui/field'
+import { Field as UiField, FieldLabel } from '@/components/ui/field'
 import { InputGroup, InputGroupAddon, InputGroupButton, InputGroupInput } from '@/components/ui/input-group'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
 import { ArrowLeft, Check, ChevronRight, Cpu, Eye, EyeOff, FolderOpen, InfoIcon, Key, LoaderCircle, MoreHorizontal, Pencil, Plus, ShieldCheck, Sparkles, Trash2 } from '@/components/icons/index'
-import type { Connection, ConnectionInput, Provider } from '@boai/shared/domain'
+import type { Connection, ConnectionInput, ConnectionPresetId, Provider } from '@boai/shared/domain'
 import { unsupportedRequestMessage, type DesktopApi } from '@boai/shared/ipc'
 import { errorText, GuardContext, useDirty, useMutation } from '@/components/common/index'
 import { ConnectionModelPicker } from './connection-model-picker'
 import { ConnectionIllustration } from './connection-illustration'
 import { ConnectionDialogLayout, ConnectionForm, ConnectionSettingRow } from './connection-layout'
 import { GatewayConnectionFields } from './gateway-connection-fields'
-import { MAGPIE_DEFAULT_URL } from '@boai/shared/domain/model-gateway'
+import { ConnectionProviderSelect } from './connection-provider-select'
 
 export function ConnectionSettings({ connections, api, refresh }: { connections: Connection[]; api: DesktopApi; refresh: () => Promise<void> }) {
   const [editing, setEditing] = useState<{ connection: Connection; apiKey: string } | 'new' | null>(null)
@@ -56,11 +57,12 @@ export function ConnectionSettings({ connections, api, refresh }: { connections:
     <SettingsSection first title="模型连接" className="connection-settings" actions={<Button ref={addButton} variant="secondary" disabled={busy} onClick={() => setEditing('new')}><Plus />添加连接</Button>}>
     <Card className="connection-rows soft-divide-y gap-0 p-0">
       {connections.length ? connections.map(connection => {
+        const preset = connectionPreset(connection)
         return <div className="connection-row" key={connection.id}>
-          <ProviderIcon provider={connection.provider} gateway={!!connection.gateway} />
+          <ProviderIcon preset={preset} />
           <div className="connection-row-body">
             <div className="connection-row-title"><strong title={connection.name}>{connection.name}</strong></div>
-            <p className="connection-row-description">{connection.gateway ? 'Magpie' : providers[connection.provider].label}<span aria-hidden="true"> · </span>{connection.defaultModel}</p>
+            <p className="connection-row-description">{preset.label}<span aria-hidden="true"> · </span>{connection.defaultModel}</p>
             {connection.baseUrl && <p className="connection-endpoint" title={connection.baseUrl}>{connection.baseUrl}</p>}
           </div>
           <DropdownMenu>
@@ -83,7 +85,7 @@ export function ConnectionSettings({ connections, api, refresh }: { connections:
 
 function ConnectionEditor({ connections, connection, initialApiKey, api, onSaved, onCancel, finalFocus }: { connections: Connection[]; connection?: Connection; initialApiKey: string; api: DesktopApi; onSaved: () => Promise<void>; onCancel: () => void; finalFocus: RefObject<HTMLButtonElement | null> }) {
   const [draft, setDraft] = useState(() => {
-    const initial: ConnectionInput = { id: connection?.id, ...(connection ? { expectedRevision: connection.revision ?? 1 } : {}), ...(connection?.gateway ? { gateway: connection.gateway } : {}), name: connection?.name ?? '', provider: connection?.provider ?? 'openai', baseUrl: connection?.baseUrl ?? '', defaultModel: connection?.defaultModel ?? '', apiKey: initialApiKey, api: connection?.api ?? 'chat' }
+    const initial: ConnectionInput = { id: connection?.id, ...(connection ? { expectedRevision: connection.revision ?? 1, providerPreset: connectionPresetId(connection) } : {}), ...(connection?.gateway ? { gateway: connection.gateway } : {}), name: connection?.name ?? '', provider: connection?.provider ?? 'openai', baseUrl: connection?.baseUrl ?? '', defaultModel: connection?.defaultModel ?? '', apiKey: initialApiKey, api: connection?.api ?? 'chat' }
     return { form: initial, baseline: initial }
   })
   const { form, baseline } = draft
@@ -131,29 +133,33 @@ function ConnectionEditor({ connections, connection, initialApiKey, api, onSaved
     setShowKey(false)
     setChoosing(true)
   }, { resetOnDiscard: false })
-  const selectProvider = (provider: Provider) => {
-    setImporting(false)
+  const presetId = form.providerPreset ?? connectionPresetId(form)
+  const preset = presets[presetId]
+  const selectPreset = (id: ConnectionPresetId, firstStep = false) => {
+    const next = presets[id]
     setDraft(current => {
-      if (!connection) {
-        const initial: ConnectionInput = { name: providers[provider].label, provider, baseUrl: '', defaultModel: '', apiKey: '', api: 'chat' }
-        return { form: initial, baseline: initial }
+      const previous = firstStep ? current.baseline : current.form
+      if (firstStep && connection && connectionPresetId(previous) === id) return { ...current, form: previous }
+      const keepName = (!firstStep || connection) && previous.name.trim() && previous.name !== connectionPreset(previous).label
+      const form: ConnectionInput = {
+        id: previous.id, expectedRevision: previous.expectedRevision,
+        name: keepName ? previous.name : next.label, providerPreset: id,
+        provider: next.provider, baseUrl: firstStep && (id === 'openai' || id === 'anthropic') ? '' : next.baseUrl,
+        api: next.api ?? 'chat', gateway: next.gateway, apiKey: '', defaultModel: '',
       }
-      const saved = current.baseline
-      return { ...current, form: { ...saved, gateway: undefined, provider, name: !saved.name || saved.name === providers[saved.provider].label ? providers[provider].label : saved.name } }
+      return { form, baseline: firstStep && !connection ? form : current.baseline }
     })
+    setShowKey(false)
+    setImporting(false)
     setChoosing(false)
   }
-  const selectMagpie = () => {
-    const initial: ConnectionInput = { name: 'Magpie', provider: 'openai-compatible', gateway: { kind: 'magpie', protocol: 'chat', auth: 'local' }, baseUrl: MAGPIE_DEFAULT_URL, defaultModel: '', apiKey: '', api: 'chat' }
-    setDraft({ form: initial, baseline: initial }); setImporting(false); setChoosing(false)
-  }
   return <Dialog open onOpenChange={open => { if (!open) close() }}>
-    <ConnectionDialogLayout choosing={choosing} label={connection ? '编辑连接' : '添加模型连接'} title={choosing ? '选择模型服务' : importing ? '导入本机模型配置' : `连接 ${form.gateway ? 'Magpie' : providers[form.provider].label}`}
+    <ConnectionDialogLayout choosing={choosing} label={connection ? '编辑连接' : '添加模型连接'} title={choosing ? '选择模型服务' : importing ? '导入本机模型配置' : `连接 ${preset.label}`}
       illustration={<ConnectionIllustration configuring={!choosing} />} working={working} onClose={close} closeLabel="关闭模型连接配置" finalFocus={finalFocus} initialFocus={connection ? nameInput : undefined}
       steps={!connection ? { label: '添加连接进度', first: '选择服务', second: '配置连接' } : undefined}>
       {choosing ? <div className="connection-provider-options">
-        {(Object.entries(providers) as [Provider, typeof providers[Provider]][]).map(([provider, details]) => <Button key={provider} variant="surface" size="content" className="connection-provider-option" onClick={() => selectProvider(provider)}><ProviderIcon provider={provider} /><span><strong>{details.label}</strong><small>{details.description}</small></span><ChevronRight size={16} /></Button>)}
-        {!connection && <Button variant="surface" size="content" className="connection-provider-option" onClick={selectMagpie}><ProviderIcon provider="openai-compatible" gateway /><span><strong>Magpie</strong><small>使用已安装的 Magpie 及其中的模型、路由组</small></span><ChevronRight /></Button>}
+        {(Object.entries(providers) as [Provider, typeof providers[Provider]][]).map(([provider, details]) => <Button key={provider} variant="surface" size="content" className="connection-provider-option" onClick={() => selectPreset(provider, true)}><ProviderIcon preset={details} /><span><strong>{details.label}</strong><small>{details.description}</small></span><ChevronRight size={16} /></Button>)}
+        {!connection && <Button variant="surface" size="content" className="connection-provider-option" onClick={() => selectPreset('magpie', true)}><ProviderIcon preset={presets.magpie} /><span><strong>Magpie</strong><small>使用已安装的 Magpie 及其中的模型、路由组</small></span><ChevronRight /></Button>}
         {!connection && <Button variant="surface" size="content" className="connection-provider-option" onClick={() => { setImporting(true); setChoosing(false) }}><span className="connection-provider-icon"><FolderOpen /></span><span><strong>导入本机配置</strong><small>读取 Codex、Claude Code 中的模型 API 配置</small></span><ChevronRight /></Button>}
       </div> : importing ? <LocalModelImport api={api} connections={connections} onBack={() => { setImporting(false); setChoosing(true) }} onWorking={setImportBusy} onSaved={async () => { await onSaved(); guard.saved(onCancel) }} /> : <ConnectionForm ref={editor} noValidate disabled={working} onSubmit={event => {
         event.preventDefault()
@@ -177,13 +183,15 @@ function ConnectionEditor({ connections, connection, initialApiKey, api, onSaved
           <Input id={`${fieldId}-name`} ref={nameInput} autoFocus required value={form.name} onChange={event => set('name', event.target.value)} placeholder="为这个连接起个名字" />
         </ConnectionSettingRow>
         <div className="connection-provider-group">
-          <div className="connection-group-heading"><FieldTitle><Sparkles />服务商</FieldTitle></div>
+          <ConnectionSettingRow label="服务商" htmlFor={`${fieldId}-provider`} icon={<Sparkles />}>
+            <ConnectionProviderSelect id={`${fieldId}-provider`} value={presetId} disabled={working} onChange={id => { if (id !== presetId) selectPreset(id) }} />
+          </ConnectionSettingRow>
           <UiField orientation="horizontal" className="connection-setting-row connection-url-row grid">
             <div className="connection-setting-label">
               <FieldLabel htmlFor={`${fieldId}-url`}><span className="connection-nested-line" aria-hidden="true" />Base URL</FieldLabel>
               <Tooltip><TooltipTrigger render={<Button type="button" variant="ghost" size="icon-xs" aria-label="接口地址说明" />}><InfoIcon /></TooltipTrigger><TooltipContent>{form.gateway ? '填写 Magpie 根地址，例如 http://127.0.0.1:3425，无需添加 /v1。' : compatible ? '填写服务提供的完整 API 根地址，例如 https://api.openai.com/v1。' : '使用官方服务时留空；也可填写自定义 API 根地址。'}</TooltipContent></Tooltip>
             </div>
-            <Input id={`${fieldId}-url`} aria-label="接口地址 Base URL" type="url" required={compatible} value={form.baseUrl} onChange={event => set('baseUrl', event.target.value)} placeholder={compatible ? 'https://api.openai.com/v1' : '使用官方默认地址'} />
+            <Input id={`${fieldId}-url`} aria-label="接口地址 Base URL" type="url" required={compatible} value={form.baseUrl} onChange={event => set('baseUrl', event.target.value)} placeholder={preset.placeholder ?? (compatible ? 'https://api.openai.com/v1' : '使用官方默认地址')} />
           </UiField>
         </div>
         {form.gateway && <GatewayConnectionFields api={api} baseUrl={form.baseUrl} gateway={form.gateway} disabled={working} onDiscover={baseUrl => { setDraft(current => ({ ...current, form: { ...current.form, baseUrl, apiKey: '', gateway: { ...current.form.gateway!, auth: 'local' } } })) }} onChange={gateway => { setDraft(current => ({ ...current, form: { ...current.form, gateway, provider: gateway.protocol === 'messages' ? 'anthropic' : 'openai-compatible', api: gateway.protocol === 'responses' ? 'responses' : 'chat' } })) }} />}
