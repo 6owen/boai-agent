@@ -756,6 +756,9 @@
 .schedule-chat-plan p { margin:4px 0 0;font-size:var(--text-ui-secondary);color:var(--muted-foreground) }
 .schedule-assistant-chat .chat-empty { min-height:240px }
 
+.provider-manager .provider-manager-sidebar { display:flex;flex-direction:column;width:100%;height:100%;min-width:0;overflow:hidden;padding:0 }
+.provider-manager-sidebar .contact-manager-sidebar-heading { flex-shrink:0;gap:4px;margin:0;padding:16px 12px 12px }
+.provider-manager-sidebar .contact-manager-sidebar-heading>span { margin-left:4px }
 .provider-manager .contact-manager-menu :is(.connection-brand-icon,.connection-provider-icon) { width:16px;height:16px;flex-shrink:0 }
 .provider-manager .contact-manager-menu .connection-provider-icon { background:transparent }
 .provider-manager .contact-manager-menu[aria-pressed=true] { background:var(--selection) }

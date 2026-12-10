@@ -38,14 +38,20 @@ const request = vi.fn(async (method: string, input?: unknown) => {
   }
 })
 const api = { request } as unknown as DesktopApi, refresh = vi.fn(async () => {})
+const originalAnimations = Element.prototype.getAnimations
 let host: HTMLDivElement, root: Root
 beforeEach(() => {
   vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true)
   vi.stubGlobal('ResizeObserver', class { observe() {} unobserve() {} disconnect() {} })
+  Element.prototype.getAnimations = () => []
   vi.clearAllMocks()
   host = document.createElement('div'); document.body.append(host); root = createRoot(host)
 })
-afterEach(async () => { await act(async () => root.unmount()); host.remove(); vi.unstubAllGlobals() })
+afterEach(async () => {
+  await act(async () => root.unmount()); host.remove(); vi.unstubAllGlobals()
+  if (originalAnimations) Element.prototype.getAnimations = originalAnimations
+  else Reflect.deleteProperty(Element.prototype, 'getAnimations')
+})
 const findButton = (label: string) => Array.from(document.querySelectorAll('button')).find(button => (button.getAttribute('aria-label') || button.textContent) === label)
 async function click(label: string) {
   const button = findButton(label)

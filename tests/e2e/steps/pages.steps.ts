@@ -1,4 +1,5 @@
 /*
+ * [OUTPUT]: 服务商目录验证固定工具栏、独立滚动、分栏宽度和分组拖动后的布局。
  * [OUTPUT]: 设置入口沿本人菜单的其他配置二级菜单选择模型连接，原业务断言保持。
  * [OUTPUT]: 模型连接从本人菜单“其他配置”进入，原行为断言保持。
  * [OUTPUT]: 未保存确认使用取消/退出；需保存时取消确认并操作原表单，不通过确认提交。
@@ -228,6 +229,58 @@ async function prepareConnections(runtime: Desktop) {
 
 Given('模型连接场景使用独立桌面和本地模型服务', async ({ runtime, scenario }) => {
   scenario.connections = await prepareConnections(runtime)
+})
+
+When('调整服务商侧栏宽度并折叠和拖动分组', async ({ runtime }) => {
+  const page = runtime.page
+  await page.getByRole('button', { name: '添加连接', exact: true }).click()
+  const dialog = page.getByRole('dialog').filter({ has: page.getByRole('complementary', { name: '服务商列表' }) })
+  const sidebar = dialog.getByRole('complementary', { name: '服务商列表' })
+  const separator = dialog.getByRole('separator', { name: '调整服务商列表宽度' })
+  const header = sidebar.locator('header')
+  const add = header.getByRole('button', { name: '添加自定义服务商', exact: true })
+  await expect(add).toHaveText('')
+  await expect(header.getByRole('button', { name: '添加自定义 ACP 服务商' })).toHaveText('')
+  await add.hover()
+  await expect(page.locator('[data-slot=tooltip-content][data-open]')).toHaveText('添加自定义服务商')
+  const width = () => sidebar.evaluate(el => el.clientWidth)
+  const before = await width()
+  const handle = (await separator.boundingBox())!
+  await page.mouse.move(handle.x + handle.width / 2, handle.y + handle.height / 2)
+  await page.mouse.down()
+  await page.mouse.move(handle.x + 50, handle.y + handle.height / 2, { steps: 6 })
+  await page.mouse.up()
+  await expect.poll(width).toBeGreaterThan(before + 25)
+
+  const top = await header.evaluate(el => el.getBoundingClientRect().top)
+  const scroll = sidebar.getByLabel('服务商分组')
+  await scroll.evaluate(el => { el.scrollTop = el.scrollHeight })
+  await expect.poll(() => scroll.evaluate(el => el.scrollTop)).toBeGreaterThan(0)
+  expect(await header.evaluate(el => el.getBoundingClientRect().top)).toBe(top)
+  const api = sidebar.getByRole('button', { name: '模型 API', exact: true })
+  const local = sidebar.getByRole('button', { name: '本机 Agent', exact: true })
+  await api.click()
+  await expect(api).toHaveAttribute('aria-expanded', 'false')
+  await expect(sidebar.getByRole('button', { name: 'DeepSeek', exact: true })).toBeHidden()
+  await local.dragTo(api, { targetPosition: { x: 15, y: 3 } })
+  const groups = sidebar.locator('[data-slot=collapsible-trigger]')
+  await expect(groups.first()).toHaveAttribute('aria-label', '本机 Agent')
+  await expect(dialog.getByRole('heading', { name: 'DeepSeek' })).toBeVisible()
+  await runtime.reviewCheckpoint('服务商目录分组排序')
+  await dialog.getByRole('button', { name: '关闭模型连接配置' }).click()
+})
+
+Then('重新打开添加连接时保留分组布局', async ({ runtime }) => {
+  const page = runtime.page
+  await page.getByRole('button', { name: '添加连接', exact: true }).click()
+  const sidebar = page.getByRole('complementary', { name: '服务商列表' })
+  const groups = sidebar.locator('[data-slot=collapsible-trigger]')
+  await expect(groups.first()).toHaveAttribute('aria-label', '本机 Agent')
+  await expect(groups.last()).toHaveAttribute('aria-expanded', 'false')
+  await groups.last().press('Alt+ArrowUp')
+  await expect(groups.first()).toHaveAttribute('aria-label', '模型 API')
+  await groups.first().click()
+  await expect(sidebar.getByRole('button', { name: 'DeepSeek', exact: true })).toHaveAttribute('aria-pressed', 'true')
 })
 
 When('仅填写接口地址和密钥获取模型并测试连接', async ({ runtime, scenario }) => {

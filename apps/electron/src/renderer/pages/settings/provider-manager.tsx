@@ -1,4 +1,4 @@
-/* The add-connection dialog shares the settings page's local discovery results and existing editors. */
+/* The resizable catalog keeps add actions above its scrolling sidebar and shares the settings page's discovery results and editors. */
 import { useContext, useEffect, useRef, useState, type ReactNode, type RefObject } from 'react'
 import { connectionPresetIds, type Connection, type ConnectionPresetId, type LaunchProfile } from '@boai/shared/domain'
 import type { DetectedLocalAgent, LocalConfigScanResult } from '@boai/shared/domain/local-configs'
@@ -9,6 +9,10 @@ import { presets, ProviderMark } from '@/components/connection-provider-icon'
 import { FolderOpen, Plus, Sparkles, Terminal, X } from '@/components/icons'
 import { Button } from '@/components/ui/button'
 import { Dialog, DialogContent, DialogTitle } from '@/components/ui/dialog'
+import { ResizableHandle, ResizablePanel, ResizablePanelGroup } from '@/components/ui/resizable'
+import { ScrollArea } from '@/components/ui/scroll-area'
+import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
+import { ProviderGroups } from './provider-groups'
 import { ConnectionEditor } from './connections'
 import { LocalAgentEditor } from './local-agent-editor'
 import { AgentBrandIcon } from './local-agent-visuals'
@@ -73,29 +77,47 @@ export function ProviderManager({ api, connections, profiles, discovered, onSave
   return <Dialog open onOpenChange={open => { if (!open) close() }}>
     <DialogContent aria-label="添加连接" className="contact-manager provider-manager" showCloseButton={false} initialFocus={false} finalFocus={finalFocus}
       style={{ display: 'flex', gap: 0, width: 'var(--contact-manager-width)', maxWidth: 'none', height: 'var(--contact-manager-height)', padding: 0, overflow: 'hidden' }}>
-      <aside className="contact-manager-sidebar" aria-label="服务商列表">
-        <div className="contact-manager-sidebar-heading"><Sparkles />服务商</div>
-        {connectionPresetIds.filter(id => id !== 'openai-compatible').map(id => row({ kind: 'api', id }, presets[id].label, <ProviderMark preset={presets[id]} />))}
-        {row({ kind: 'import' }, '导入本机配置', <FolderOpen />)}
-        {(profiles.length > 0 || discovered.length > 0) && <div className="contact-manager-filter-label">本机 Agent</div>}
-        {profiles.map(profile => row({ kind: 'profile', profile }, profile.name, <AgentBrandIcon {...profile} />))}
-        {discovered.map(candidate => row({ kind: 'detected', candidate }, candidate.name, <AgentBrandIcon {...candidate} />, candidate.availability !== 'available'))}
-      </aside>
-      <section className="contact-manager-main">
-        <header className="contact-manager-header">
-          <DialogTitle>{title}</DialogTitle>
-          <Button ref={agentButton} variant="secondary" size="sm" disabled={working} onClick={() => setCustom('agent')}><Terminal />添加自定义 ACP 服务商</Button>
-          <Button ref={apiButton} size="sm" disabled={working} onClick={() => setCustom('api')}><Plus />添加自定义服务商</Button>
-          <Button variant="ghost" size="icon-sm" aria-label="关闭模型连接配置" disabled={working} onClick={close}><X /></Button>
-        </header>
-        <div key={key} className="provider-manager-fields">
-          {selected.kind === 'api' && <ConnectionEditor inline api={api} presetId={selected.id} onWorking={setWorking} onSaved={onSaved} onCancel={onClose} />}
-          {selected.kind === 'import' && <LocalModelImport api={api} connections={connections} onWorking={setWorking} onBack={() => select(firstProvider)}
-            onSaved={async () => { await onSaved(); guard.saved(onClose) }} />}
-          {selected.kind === 'profile' && <LocalAgentEditor api={api} initial={profileSelection(selected.profile).draft} onWorking={setWorking} onSaved={done} />}
-          {selected.kind === 'detected' && <DetectedAgentFields api={api} candidate={selected.candidate} onWorking={setWorking} onSaved={done} />}
-        </div>
-      </section>
+      <ResizablePanelGroup orientation="horizontal" className="min-h-0 min-w-0 flex-1">
+        <ResizablePanel defaultSize="220px" minSize="165px" maxSize="45%">
+          <aside className="contact-manager-sidebar provider-manager-sidebar" aria-label="服务商列表">
+            <header className="contact-manager-sidebar-heading">
+              <Sparkles /><span className="mr-auto">服务商</span>
+              <Tooltip><TooltipTrigger delay={500} render={<Button ref={agentButton} variant="ghost" size="icon-xs" aria-label="添加自定义 ACP 服务商" disabled={working} onClick={() => setCustom('agent')}><Terminal /></Button>} />
+                <TooltipContent>添加自定义 ACP 服务商</TooltipContent></Tooltip>
+              <Tooltip><TooltipTrigger delay={500} render={<Button ref={apiButton} variant="ghost" size="icon-xs" aria-label="添加自定义服务商" disabled={working} onClick={() => setCustom('api')}><Plus /></Button>} />
+                <TooltipContent>添加自定义服务商</TooltipContent></Tooltip>
+            </header>
+            <ScrollArea className="min-h-0 flex-1" viewportProps={{ className: 'overscroll-contain scroll-fade-y scroll-fade-6', 'aria-label': '服务商分组' }}>
+              <div className="px-3 pb-5">
+                <ProviderGroups
+                  providers={connectionPresetIds.filter(id => id !== 'openai-compatible').map(id => row({ kind: 'api', id }, presets[id].label, <ProviderMark preset={presets[id]} />))}
+                  importAction={row({ kind: 'import' }, '导入本机配置', <FolderOpen />)}
+                  agents={[
+                    ...profiles.map(profile => row({ kind: 'profile', profile }, profile.name, <AgentBrandIcon {...profile} />)),
+                    ...discovered.map(candidate => row({ kind: 'detected', candidate }, candidate.name, <AgentBrandIcon {...candidate} />, candidate.availability !== 'available')),
+                  ]}
+                />
+              </div>
+            </ScrollArea>
+          </aside>
+        </ResizablePanel>
+        <ResizableHandle className="resize-handle bg-transparent hover:bg-ring data-[separator=hover]:bg-ring data-[separator=active]:bg-ring" aria-label="调整服务商列表宽度" />
+        <ResizablePanel minSize="55%">
+          <section className="contact-manager-main h-full">
+            <header className="contact-manager-header">
+              <DialogTitle>{title}</DialogTitle>
+              <Button variant="ghost" size="icon-sm" aria-label="关闭模型连接配置" disabled={working} onClick={close}><X /></Button>
+            </header>
+            <div key={key} className="provider-manager-fields">
+              {selected.kind === 'api' && <ConnectionEditor inline api={api} presetId={selected.id} onWorking={setWorking} onSaved={onSaved} onCancel={onClose} />}
+              {selected.kind === 'import' && <LocalModelImport api={api} connections={connections} onWorking={setWorking} onBack={() => select(firstProvider)}
+                onSaved={async () => { await onSaved(); guard.saved(onClose) }} />}
+              {selected.kind === 'profile' && <LocalAgentEditor api={api} initial={profileSelection(selected.profile).draft} onWorking={setWorking} onSaved={done} />}
+              {selected.kind === 'detected' && <DetectedAgentFields api={api} candidate={selected.candidate} onWorking={setWorking} onSaved={done} />}
+            </div>
+          </section>
+        </ResizablePanel>
+      </ResizablePanelGroup>
       {custom && <CustomProviderDialog kind={custom} api={api} profiles={profiles} onSaved={onSaved} onProfileSaved={onProfileSaved}
         onClose={() => setCustom(null)} finalFocus={custom === 'api' ? apiButton : agentButton} />}
     </DialogContent>
