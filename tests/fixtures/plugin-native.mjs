@@ -74,11 +74,14 @@ async function handle(frame){
   }
   if(frame.type==='get_available_thinking_levels')return send({type:'response',id:frame.id,command:frame.type,success:true,data:{levels:['off','low','medium','high']}})
   if(frame.type==='get_commands'||frame.type==='get_available_models'){
-   const data=frame.type==='get_commands'?{commands:[]}:{models:[{id:'fixture',name:'Fixture',provider:'test',reasoning:false,input:['text']}]}
+   const data=frame.type==='get_commands'?{commands:[]}:{models:[{id:'fixture',name:'Fixture',provider:'test',reasoning:true,thinkingLevelMap:{minimal:null,medium:null,max:'max'},input:['text']}]}
    return send({type:'response',id:frame.id,command:frame.type,success:true,data})
   }
 
-  if(frame.type==='prompt')return prompt(frame,frame.message)
+  if(frame.type==='prompt'){
+   if(args.includes('--thinking')) await writeFile('pi-thinking.txt', arg('--thinking'))
+   return prompt(frame,frame.message)
+  }
   if(frame.type==='follow_up'||frame.type==='steer'||frame.type==='clear_queue'||frame.type==='abort')
    await appendFile(join(process.cwd(),'plugin-input-controls.jsonl'),JSON.stringify({command:frame.type,message:frame.message,sessionId:session.id})+'\n')
   if(frame.type==='abort'){running=false;send({type:'agent_settled'})}

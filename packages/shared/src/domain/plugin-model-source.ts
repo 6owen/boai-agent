@@ -14,3 +14,13 @@ export function pluginGatewayProvider(connection: Connection | undefined, select
   if (!validModelId(modelId)) throw new Error('请选择有效的网关模型')
   return { protocol: connection.gateway.protocol, baseUrl: gatewayEndpoint(connection.baseUrl, 'v1'), modelId }
 }
+
+export const piThinkingLevels = ['off', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max'] as const
+
+/** Pi accepts "off" on its CLI. Gateways may advertise that wire value as "none". */
+export function piGatewayThinkingMap(levels: readonly string[]) {
+  return Object.fromEntries(piThinkingLevels.map(level => {
+    const wire = level === 'off' && levels.includes('none') ? 'none' : level
+    return [level, levels.includes(wire) ? wire : null] as const
+  }))
+}

@@ -13,6 +13,8 @@ import { piNativeSourceIdentity } from './native-source'
 import { piGatewaySource } from './gateway-source'
 import { adapterEntry, createMastraAcpDriver } from './mastra-acp'
 
+export { readPiModelCatalog } from './transport'
+
 export const runtimeApiVersion = 2
 
 async function probePi(services: RuntimeServices): Promise<RuntimeProbe> {
@@ -46,6 +48,7 @@ export function createRuntime(services: RuntimeServices): RuntimeProvider {
     if (saved) args.push('--session', saved.path)
     if (gateway && modelSource) args.push('--provider', gateway.providerId, '--model', modelSource.modelId)
     else if (launch.modelId) args.push('--model', launch.modelId)
+    if (launch.effort) args.push('--thinking', launch.effort === 'none' ? 'off' : launch.effort)
     return { command: process.execPath, args: [adapterEntry('pi-acp')], reference: process.env.PI_CACHE_RETENTION === 'long' ? piSessionPrefix : undefined, expectedSession: saved?.id, prefixInstructions: true, session: { mcpServers: [] },
       env: { ...(gateway?.env ?? process.env), ELECTRON_RUN_AS_NODE: '1', PI_ACP_PI_COMMAND: await executable(args),
         BOAI_PI_EMPLOYEE_TOOLS: toolUrl, BOAI_PI_EMPLOYEE_SOURCE: gateway && JSON.stringify({ providerId: gateway.providerId, configuration: gateway.configuration }) } }

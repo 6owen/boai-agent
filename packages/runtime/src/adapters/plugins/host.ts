@@ -32,11 +32,11 @@ import { pluginFrameSchema } from './validation'
 const support = z.enum(['supported', 'unsupported', 'unknown'])
 const probeSchema = z.object({ name: z.string().min(1).max(100), version: z.string().min(1).max(100), protocolVersion: z.literal(1), capabilities: z.object({ chat: support, resume: support, images: support, tools: support, actions: support, steer: support, followUp: support }).strict(), modelSource: z.object({ protocols: z.array(z.enum(['chat', 'responses', 'messages'])).min(1).max(3) }).strict().optional() }).strict()
 
-type PiMaintenance = { reference: string; modelSource?: RuntimeModelSource; modelId?: string }
+type PiMaintenance = { reference: string; modelSource?: RuntimeModelSource; modelId?: string; effort?: string }
 
 function schedulePiCompaction(plugins: RuntimePlugins, profile: LaunchProfile, directory: { cwd: string; privateHome: string },
   context: EngineContext, reference: string, used: number, source?: RuntimeModelSource) {
-  const job: PiMaintenance = { reference, modelSource: source, modelId: context.agent.modelId }
+  const job: PiMaintenance = { reference, modelSource: source, modelId: context.agent.modelId, effort: context.agent.nativeOptions?.effort }
   context.idleCompaction?.schedule(context.agent.id, context.conversation.id, used, async signal => {
     await runPlugin(plugins, profile, directory, signal, undefined, undefined, job)
   })
@@ -91,7 +91,7 @@ export async function runPlugin(plugins: RuntimePlugins, profile: LaunchProfile,
         try { entry = (await listModelCatalog(resolved.baseUrl, apiKey, signal)).models.find(value => value.id === resolved.modelId) }
         catch { signal.throwIfAborted() /* Optional catalog failure cannot turn into an automatic model retry. */ }
       }
-      modelSource = { ...resolved, apiKey, ...(entry ? { model: { name: entry.name, reasoning: entry.reasoning, contextWindow: entry.contextWindow, maxOutputTokens: entry.maxOutputTokens, input: entry.modalities?.input } } : {}) }
+      modelSource = { ...resolved, apiKey, ...(entry ? { model: { name: entry.name, reasoning: entry.reasoning, reasoningLevels: entry.reasoningLevels, contextWindow: entry.contextWindow, maxOutputTokens: entry.maxOutputTokens, input: entry.modalities?.input } } : {}) }
     }
     if (context?.workingDirectory) await workingDirectoryTarget(directory.cwd); else await mkdir(directory.cwd, { recursive: true }); await mkdir(directory.privateHome, { recursive: true, mode: 0o700 })
     if (context && input) cli = await context.acquireCliEnvironment?.()
@@ -105,7 +105,7 @@ export async function runPlugin(plugins: RuntimePlugins, profile: LaunchProfile,
       onReady: (sendLine, end) => {
         write = sendLine
         operation = (async () => {
-          await request('initialize', { entry: lease.entry, launch: { executable: file.path, runtime: profile.runtime, args: lease.contribution.launch?.args ?? [], cwd: directory.cwd, privateHome: directory.privateHome, executionPermission: context?.agent.executionPermission, modelId: context?.agent.modelId ?? maintenance?.modelId, config: lease.config }, ...(lease.contribution.runtimeApiVersion === 2 ? { runtimeApiVersion: 2, ...(modelSource ? { modelSource } : {}) } : {}) })
+          await request('initialize', { entry: lease.entry, launch: { executable: file.path, runtime: profile.runtime, args: lease.contribution.launch?.args ?? [], cwd: directory.cwd, privateHome: directory.privateHome, executionPermission: context?.agent.executionPermission, modelId: context?.agent.modelId ?? maintenance?.modelId, ...(lease.contribution.runtimeApiVersion === 2 ? { effort: context?.agent.nativeOptions?.effort ?? maintenance?.effort } : {}), config: lease.config }, ...(lease.contribution.runtimeApiVersion === 2 ? { runtimeApiVersion: 2, ...(modelSource ? { modelSource } : {}) } : {}) })
           const saved = profile.verified
           const verified: RuntimeProbe = context && input && saved?.capabilities
             ? { ...saved, capabilities: saved.capabilities, protocolVersion: 1 }

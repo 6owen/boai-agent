@@ -45,6 +45,18 @@ test('retains the selected ACP approval policy and BOAI directory grants when a 
   expect(snapshot.agents.find(agent => agent.id === f.agent.id)).toMatchObject({ executionPermission: 'read-only', directoryGrants })
 })
 
+test('Pi reports model-specific levels and receives the saved chat effort on its next launch', async () => {
+  const f = await setup('pi')
+  const catalog = await f.service.handle('getLaunchProfileModelCatalog', { id: f.profile.id })
+  expect(catalog).toContainEqual({ value: 'test/fixture', displayName: 'Fixture', isDefault: true, supportedEffortLevels: ['off', 'low', 'high', 'max'] })
+  await f.service.handle('setAgentChatModel', { id: f.agent.id, expectedConfigVersion: f.agent.configVersion,
+    selection: { executionBackend: f.agent.executionBackend!, connectionId: '', modelId: '', effort: 'high' } })
+  const message = await f.send('你好')
+  const detail = await f.wait(message)
+  expect(detail.runs.find(run => run.triggerMessageId === message.id)?.status).toBe('completed')
+  expect(await readFile(join(f.work, 'pi-thinking.txt'), 'utf8')).toBe('high')
+})
+
 test('restarts an existing bundled Pi binding after a package update and applies model visibility to both pickers', async () => {
   const f = await setup('pi')
   await f.service.close()

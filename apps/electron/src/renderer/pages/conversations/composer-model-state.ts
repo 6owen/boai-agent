@@ -7,6 +7,7 @@
  */
 import type { ChatModelSelection, Connection, DigitalAgent, ExecutionBackend, LaunchProfile } from '@boai/shared/domain'
 import type { NativeAgentInfo } from '@boai/shared/domain/execution'
+import { piGatewayThinkingMap } from '@boai/shared/domain/plugin-model-source'
 import { gatewayEffortLevels, supportsThinkingControl, type ThinkingLevel } from '@boai/shared/domain/model-preferences'
 
 import { agentModelConnections, selectAgentProfile } from '@/components/employee/agent-model-selection'
@@ -36,7 +37,7 @@ export function composerSources(agent: DigitalAgent, connections: Connection[], 
 }
 
 export type ComposerModel = NonNullable<NativeAgentInfo['models']>[number]
-export const effortNames: Record<string, string> = { auto: '默认', none: '无思考', off: '无思考', minimal: '最低', low: '低', medium: '中等', high: '高', xhigh: '超高', max: '最大' }
+export const effortNames: Record<string, string> = { auto: '默认', none: '无', off: '无', minimal: '最低', low: '低', medium: '中等', high: '高', xhigh: '超高', max: '最高' }
 export type ComposerModelPatch = Partial<Pick<DigitalAgent, 'modelId' | 'thinkingLevel' | 'nativeOptions'>>
 export function composerEfforts(agent: DigitalAgent, connection: Connection | undefined, models: ComposerModel[]) {
   const native = agent.executionBackend && agent.executionBackend.kind !== 'mastra-model'
@@ -46,8 +47,13 @@ export function composerEfforts(agent: DigitalAgent, connection: Connection | un
     return levels.length || agent.thinkingLevel && agent.thinkingLevel !== 'auto' ? ['auto', ...levels] : []
   }
   if (!native) return connection && supportsThinkingControl(connection, agent.modelId) ? ['auto', 'off', 'low', 'high', 'max'] : []
-  const model = models.find(item => item.value === (agent.modelId || connection?.defaultModel))
-  return model?.supportedEffortLevels?.length ? ['', ...new Set(model.supportedEffortLevels)] : []
+  const modelId = agent.modelId || connection?.defaultModel
+  const model = modelId ? models.find(item => item.value === modelId) : models.find(item => item.isDefault)
+  let levels = model?.supportedEffortLevels ?? []
+  if (connection?.gateway && agent.executionBackend?.kind === 'runtime-plugin' && agent.executionBackend.pluginId === 'boai.runtime.pi') {
+    levels = Object.values(piGatewayThinkingMap(levels)).filter(value => value !== null)
+  }
+  return levels.length ? ['', ...new Set(levels)] : []
 }
 export function composerEffortPatch(agent: DigitalAgent, value: string): ComposerModelPatch {
   return agent.executionBackend && agent.executionBackend.kind !== 'mastra-model'

@@ -67,7 +67,7 @@ export type NativeActionResponse = { option?: string; answers?: Record<string, s
 export type NativeAgentInfo = {
   skills?: string[]
   plugins?: { name: string; source?: string; version?: string }[]
-  models?: { value: string; displayName?: string; description?: string; supportsEffort?: boolean; supportedEffortLevels?: string[] }[]
+  models?: { value: string; displayName?: string; description?: string; isDefault?: boolean; supportsEffort?: boolean; supportedEffortLevels?: string[] }[]
   commands?: { name: string; description?: string; argumentHint?: string }[]
   agents?: { name: string; description?: string; model?: string }[]
   tools?: string[]
