@@ -4,13 +4,14 @@
  * [POS]: 单员工会话与首发草稿共用，布局参考 OpenBot 的 ProviderModelPicker。
  */
 import { ErrorToast } from '@/components/common/error-feedback'
-import { useEffect, useId, useMemo, useRef, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import type { ChatModelSelection, Connection, DigitalAgent, ExecutionBackend, LaunchProfile, Snapshot } from '@boai/shared/domain'
 import type { DesktopApi } from '@boai/shared/ipc'
 import { chatModelForAgent, chatSelection } from '@boai/shared/domain'
 import { errorText } from '@/components/common'
-import { Check, ChevronDownIcon, ModelAlt, Plus, RefreshCw, Settings } from '@/components/icons'
+import { ChevronDownIcon, ModelAlt, Plus, RefreshCw, Settings } from '@/components/icons'
 import { Button } from '@/components/ui/button'
+import { Checkbox } from '@/components/ui/checkbox'
 import { Input } from '@/components/ui/input'
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover'
 import { SelectField } from '@/components/ui/select-field'
@@ -36,7 +37,6 @@ export function ChatModelPicker({ api, agent, snapshot, locked, onSave, onConfig
   const [query, setQuery] = useState('')
   const [browsedEffort, setBrowsedEffort] = useState<string>()
   const search = useRef<HTMLInputElement>(null)
-  const radioName = useId()
   const [error, setError] = useState(''), [revision, setRevision] = useState(0)
   const pending = snapshot.pendingAgentModels?.[agent.id]
   const committed = useMemo(() => pending ? chatModelForAgent(agent, pending) : agent, [agent, pending])
@@ -184,10 +184,10 @@ export function ChatModelPicker({ api, agent, snapshot, locked, onSave, onConfig
         </div>
         <div className="shrink-0 px-2 py-2"><Input ref={search} value={query} aria-label="搜索模型" placeholder="搜索模型"
           onChange={event => setQuery(event.target.value)} /></div>
-        <div role="radiogroup" aria-label="模型" aria-busy={loading} className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-2 pb-2">
+        <div role="group" aria-label="模型" aria-busy={loading} className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-2 pb-2">
           {filtered.map(model => <label key={model.value} className="chat-model-option">
-            <input type="radio" name={radioName} className="absolute inset-0 m-0 size-full cursor-inherit opacity-0" checked={model.value === currentValue} disabled={disabled} onChange={() => selectModel(model.value)} />
-            <span aria-hidden="true" className="chat-model-check">{model.value === currentValue && <Check />}</span>
+            <Checkbox checked={model.value === currentValue} disabled={disabled}
+              onCheckedChange={checked => { if (checked) selectModel(model.value) }} />
             <span className="truncate" title={model.value || model.displayName}>{model.displayName || model.value}</span>
           </label>)}
           {!filtered.length && !loading && <p className="px-2 py-3 text-xs text-muted-foreground">{term ? '没有匹配的模型' : sources.length ? '此服务商暂无可用模型' : '还没有可用的服务商'}</p>}
