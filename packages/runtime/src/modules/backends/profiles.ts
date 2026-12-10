@@ -13,6 +13,7 @@
  * [PROTOCOL]: 一旦本文件变化，必须同步更新 Header，并上浮检查所属目录 .folder.md。
  */
 
+import { disabledLocalAgentCollections } from './local-agent-preferences'
 import { createHash, randomUUID } from 'node:crypto'
 import { realpath, stat } from 'node:fs/promises'
 import { isAbsolute } from 'node:path'
@@ -63,6 +64,6 @@ export class LaunchProfiles {
   if (!current.observedProgram || current.observedProgram.checkedAt <= verified.checkedAt) await this.persist({ ...current, observedProgram: { ...verified } })
  }
  async failedVerification(id:string,revision:number){const p=this.get(id);if(p.revision!==revision)return;delete p.verified;delete p.observedProgram;await this.persist(p)}
- async remove(id:string){this.get(id);await this.store.write([],[{collection:'launchProfiles',id}]);this.items.delete(id)}
+ async remove(id:string){this.get(id);await this.store.write([],[{collection:'launchProfiles',id},{collection:disabledLocalAgentCollections.profile,id}]);this.items.delete(id)}
  private async persist(p:LaunchProfile){await this.store.write([{collection:'launchProfiles',id:p.id,value:p}]);this.items.set(p.id,p)}
 }

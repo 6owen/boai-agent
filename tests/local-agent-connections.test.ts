@@ -234,6 +234,36 @@ it('reports an unavailable configured login directory read-only without clearing
   expect(await f.service.handle('listLaunchProfiles', undefined)).toEqual([verified])
 })
 
+it('keeps the exact profile enabled while employees use it and persists explicit usage choices', async () => {
+  const f = await fixture(), input = f.discovery.launchProfile(f.scan().logins[0].configId)
+  const first = await f.service.handle('saveLaunchProfile', input) as LaunchProfile
+  const other = await f.service.handle('saveLaunchProfile', { ...input, localConfigId: undefined }) as LaunchProfile
+  const candidateId = 'a'.repeat(64)
+  const toggle = (profileId: string, enabled: boolean) => f.service.handle('setLocalAgentEnabled', { profileId, enabled })
+  const bind = (name: string, profileId: string, id?: string) => f.service.handle('saveAgent', {
+    id, name, role: '测试', instructions: '', color: '#00AABB', connectionId: '', modelId: '',
+    executionBackend: { kind: 'acp-local', profileId }, skillIds: [], knowledgeIds: [], allowCommands: false, active: true,
+  }) as Promise<DigitalAgent>
+  const writer = await bind('写手', first.id)
+  const editor = await bind('编辑', first.id)
+  expect(await toggle(first.id, false)).toEqual({ inUseBy: ['写手', '编辑'] })
+  expect(await toggle(other.id, false)).toEqual({ enabled: false })
+  await f.service.handle('setLocalAgentEnabled', { candidateId, enabled: false })
+  await f.restart()
+  const profiles = await f.service.handle('listLaunchProfiles', undefined) as LaunchProfile[]
+  expect(profiles.find(p => p.id === first.id)?.disabled).toBeUndefined()
+  expect(profiles.find(p => p.id === other.id)?.disabled).toBe(true)
+  expect(await f.service.handle('getDisabledLocalAgentCandidates', undefined)).toEqual([candidateId])
+  await expect(bind('新员工', other.id)).rejects.toThrow('请先在服务商中启用')
+  await toggle(other.id, true)
+  await bind('写手', other.id, writer.id)
+  expect(await toggle(first.id, false)).toEqual({ inUseBy: ['编辑'] })
+  await bind('编辑', other.id, editor.id)
+  expect(await toggle(first.id, false)).toEqual({ enabled: false })
+  await f.service.handle('setLocalAgentEnabled', { candidateId, enabled: true })
+  expect(await f.service.handle('getDisabledLocalAgentCandidates', undefined)).toEqual([])
+})
+
 it('starts a saved ACP employee from a legacy disabled profile after restart', async () => {
   const f = await fixture()
   const saved = await f.service.handle('saveLaunchProfile', f.discovery.launchProfile(f.scan().logins[0].configId)) as LaunchProfile

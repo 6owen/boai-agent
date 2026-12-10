@@ -1109,12 +1109,12 @@ export class AppService {
       this.options.emit({ type: 'gateway-imports:changed' }); return draft
     })
   }
-  private agentUpdateEmployees(profileId: string) {
+  private employeesUsingProfile(profileId: string) {
     return [...this.employees.values()].filter(employee => employee.executionBackend && 'profileId' in employee.executionBackend && employee.executionBackend.profileId === profileId)
   }
 
   private assertAgentUpdateIdle(profileId: string) {
-    const employeeIds = new Set(this.agentUpdateEmployees(profileId).map(employee => employee.id))
+    const employeeIds = new Set(this.employeesUsingProfile(profileId).map(employee => employee.id))
     const active = this.activeRunIds()
     if ([...this.runs.values()].some(run => (employeeIds.has(run.agentId) || run.backend?.profileId === profileId) && (!terminal.has(run.status) || active.has(run.id)))) fail('员工仍在使用此 Agent，请等任务结束后重试')
   }
@@ -1206,7 +1206,7 @@ export class AppService {
         if ([...this.externalProfileTests].some(([other, id]) => other !== controller && id === value.id)) fail('此 Agent 正在核对，请稍后重试')
         const blocked = this.agentUpdateBlock()
         if (blocked) fail(blocked)
-        for (const employee of this.agentUpdateEmployees(value.id)) {
+        for (const employee of this.employeesUsingProfile(value.id)) {
           const connection = this.connections.get(employee.connectionId)
           if (profile.provider === 'codex') await resolveCodexRuntime(employee, next, connection)
           else if (profile.provider === 'claude') resolveClaudeRuntime(employee, next, connection)
@@ -1740,7 +1740,7 @@ export class AppService {
         const selected = this.profiles.get(profileId)
         if (selected.revision !== expectedRevision) fail('配置已变化，请返回后重新打开')
         this.assertAgentUpdateIdle(profileId)
-        for (const agent of this.agentUpdateEmployees(profileId)) await Promise.all([
+        for (const agent of this.employeesUsingProfile(profileId)) await Promise.all([
           this.idleCompaction.cancel(agent.id), this.claudeEngine.closeEmployee(agent.id), this.codexEngine.closeEmployee(agent.id),
         ])
         return selected
@@ -1874,7 +1874,30 @@ export class AppService {
         case 'getRuntimeVersions': z.undefined().parse(input); return runtimeVersions(this.profiles, this.runtimePlugins, this.employees.values())
         case 'setRuntimePluginEnabled': { const value=z.object({id,enabled:z.boolean(),expectedRevision:z.number().int().nonnegative()}).strict().parse(input);return this.runtimePlugins.setEnabled(value.id,value.enabled,value.expectedRevision) }
         case 'uninstallRuntimePlugin': { const value=z.object({id,expectedRevision:z.number().int().nonnegative()}).strict().parse(input);return this.runtimePlugins.uninstall(value.id,value.expectedRevision) }
-        case 'listLaunchProfiles': z.undefined().parse(input); return this.profiles.list()
+        case 'getDisabledLocalAgentCandidates': z.undefined().parse(input); return this.localSettings.disabledIds('candidate')
+        case 'listLaunchProfiles': {
+          z.undefined().parse(input)
+          const disabled = new Set(await this.localSettings.disabledIds('profile'))
+          return this.profiles.list().map(profile => disabled.has(profile.id) ? { ...profile, disabled: true } : profile)
+        }
+        case 'setLocalAgentEnabled': {
+          const value = z.union([
+            z.object({ profileId: id, enabled: z.boolean() }).strict(),
+            z.object({ candidateId: z.string().regex(/^[a-f0-9]{64}$/), enabled: z.boolean() }).strict(),
+          ]).parse(input)
+          if ('profileId' in value) {
+            this.profiles.get(value.profileId)
+            if (!value.enabled) {
+              const members = this.employeesUsingProfile(value.profileId)
+              if (members.length) return { inUseBy: members.map(employee => employee.name) }
+            }
+            await this.localSettings.setEnabled('profile', value.profileId, value.enabled)
+          } else {
+            await this.localSettings.setEnabled('candidate', value.candidateId, value.enabled)
+          }
+          this.changed()
+          return { enabled: value.enabled }
+        }
         case 'getLaunchProfileStatus': return this.profiles.status(lookupSchema.parse(input).id)
         case 'deleteLaunchProfile': return this.deleteLaunchProfile(lookupSchema.parse(input).id)
         case 'saveLaunchProfile': { const value=profileSchema.parse(input);const existing=!value.id&&value.localConfigId?this.profiles.list().find(p=>p.localConfigId===value.localConfigId&&(p.protocol??'acp')===(value.protocol??'acp')):undefined;if(existing)return existing;const p=await this.profiles.save(value);for(const a of this.employees.values())if(a.executionBackend&&a.executionBackend.kind!=='mastra-model'&&a.executionBackend.profileId===p.id)await this.cancelEmployee(a.id,'外部启动配置已更新');this.changed();return p }
@@ -2192,6 +2215,8 @@ export class AppService {
     this.dataSources.validateBindings(value.sourceIds ?? previous?.sourceIds ?? [], backend.kind)
     if (backend.kind !== 'mastra-model') {
       const profile = this.profiles.get(backend.profileId)
+      const prior = previous?.executionBackend
+      if (!(prior && 'profileId' in prior && prior.profileId === profile.id) && (await this.localSettings.disabledIds('profile')).includes(profile.id)) fail(`请先在服务商中启用 ${profile.name}。`)
       if (backendProtocol(backend.kind) !== (profile.protocol ?? 'acp')) fail('员工运行方式与本机连接协议不一致')
       if (backend.kind === 'codex-local') await resolveCodexRuntime({ ...value, executionBackend: backend }, profile, this.connections.get(value.connectionId))
       if (backend.kind === 'runtime-plugin') { resolvePluginRuntime({ ...value, executionBackend: backend }, profile, this.connections.get(value.connectionId)); this.runtimePlugins.resolve(profile.runtimePlugin!) }

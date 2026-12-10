@@ -241,6 +241,8 @@ const methods = {
   listExternalFiles: true,
   listInbox: true,
   listLaunchProfileModels: true,
+  setLocalAgentEnabled: true,
+  getDisabledLocalAgentCandidates: true,
   listLaunchProfiles: true,
   listLocalSkills: true,
   listNativeActions: true,

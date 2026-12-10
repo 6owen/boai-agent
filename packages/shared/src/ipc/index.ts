@@ -366,6 +366,8 @@ export interface Methods extends EmployeeTaskMethods, MessageQueueMethods, Conte
   stopAutomation: { input: {id:string}; output: void }
   replyAutomation: { input: {occurrenceId:string;content:string;requestId:string;question?:{expectedVersion:number;questionMessageId:string}}; output: Message }
   previewAutomation: { input: Pick<AutomationInput, 'frequency' | 'time' | 'weekday' | 'daysOfWeek' | 'timezone' | 'startsOn' | 'dayOfMonth'>; output: {nextTimes:string[]} }
+  setLocalAgentEnabled: { input: ({ profileId: string } | { candidateId: string }) & { enabled: boolean }; output: { enabled: boolean } | { inUseBy: string[] } }
+  getDisabledLocalAgentCandidates: { input: undefined; output: string[] }
   listLaunchProfiles: { input: undefined; output: LaunchProfile[] }
   getLaunchProfileStatus: { input: { id: string }; output: LaunchProfileStatus }
   saveLaunchProfile: { input: LaunchProfileInput; output: LaunchProfile }
