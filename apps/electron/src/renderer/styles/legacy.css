@@ -1,4 +1,5 @@
 /*
+ * [OUTPUT]: 主窗口标题栏留白可拖动，仅顶栏控件与实际弹出的交互表面排除原生拖拽。
  * [OUTPUT]: 2026-10-20文字尺寸与行高接入共享字体角色，随外观设置即时缩放。
  * [OUTPUT]: 右侧任务/文件列表填满详情可用高度，文件筛选常驻、列表内部滚动，不影响主聊天布局。
  * [OUTPUT]: composer顶部留白收紧为2px，让消息底部scroll fade更贴近输入框。
@@ -26,7 +27,6 @@ button,input,textarea,select {
 button {
   cursor:pointer;
   color:inherit;
-  -webkit-app-region:no-drag;
   transition:background-color .15s,color .15s,border-color .15s,box-shadow .15s
 }
 button:disabled {
@@ -115,15 +115,23 @@ fieldset {
   gap:12px;
   padding:0 12px 0 86px;
   background:var(--app);
-  -webkit-app-region:drag
+  user-select:none;
+  app-region:drag
 }
 .toolbar-left,.toolbar-right {
   display:flex;
   align-items:center;
   gap:6px
 }
-.toolbar-right { margin-left:auto;-webkit-app-region:drag }
-.toolbar-left { flex-shrink:0;-webkit-app-region:no-drag }
+/* Electron tracks window-relative rectangles even for clipped descendants.
+   Exclude the tab viewport once so horizontally scrolled tabs cannot mask the title bar. */
+.global-toolbar [role=tablist],
+.global-toolbar button:not([role=tablist] button) { app-region:no-drag }
+/* A popup or notification can sit in front of the title bar. */
+[data-base-ui-portal] :is([role=menu], [role=listbox], [role=dialog], [role=alertdialog])[data-slot$=content],
+[data-sonner-toast][data-visible=true] { app-region:no-drag }
+.toolbar-right { margin-left:auto }
+.toolbar-left { flex-shrink:0 }
 .global-toolbar:has(.toolbar-detail) { padding-right:4px;border-right:1px solid transparent }
 .toolbar-detail { width:calc(var(--detail-size) + var(--detail-divider-width));flex:0 1 calc(var(--detail-size) + var(--detail-divider-width));min-width:0;height:100%;padding:0 8px }
 .global-toolbar [data-slot=button] { width:28px;height:28px;color:var(--rail-foreground) }
