@@ -181,6 +181,7 @@ import { ARTIFACT_PENDING_KEY, restoreArtifactPending, updateArtifactPending, ty
 import { useChatMaterials } from './use-chat-materials'
 import { withFirstMessageUploads } from './first-message-uploads'
 import { getDesktopClient } from '@/services/request/desktop-client'
+import { UsagePage } from '@/pages/usage/usage-page'
 import { MachineMeter, UsageRail } from './usage-monitors'
 import { DesktopToolbar } from './desktop-toolbar'
 // import { ConversationIdentityTab } from './conversation-identity-tab'
@@ -250,7 +251,7 @@ import { initializeSettingsQueries } from '@/stores/settings-query'
 
 const CanvasWorkspace = lazy(() => import('../canvas/workspace').then(module => ({ default: module.CanvasWorkspace })))
 
-type Page = 'conversations' | 'contacts' | 'schedules' | 'skills' | 'settings' | 'help'
+type Page = 'conversations' | 'contacts' | 'schedules' | 'skills' | 'settings' | 'help' | 'usage'
 type Creation = { type: 'agent'; template?: number } | { type: 'group' | 'team' }
 type EmployeeChatDraft = { employeeId: string; role: 'main' | 'topic' }
 type CoreChatDraftRequest = Pick<Methods['sendEmployeeMessage']['input'], 'requestId' | 'content' | 'composerReferences'> & { files: readonly File[] }
@@ -268,7 +269,7 @@ interface Route { employeeChatDraft?: EmployeeChatDraft; page: Page; conversatio
 const EMPTY: Snapshot = { agents: [], conversations: [], connections: [], resources: [], approvals: [], dataPath: '' }
 const DEFAULT_LIST_WIDTH = 312
 const EMPTY_DRAFT: ChatDraft = { text: '', mentionIds: [] }
-const labels: Record<Page, string> = { conversations: '会话', contacts: '通讯录', schedules: '定时任务', skills: '资源库', settings: '设置', help: '帮助' }
+const labels: Record<Page, string> = { conversations: '会话', contacts: '通讯录', schedules: '定时任务', skills: '资源库', settings: '设置', help: '帮助', usage: '用量' }
 function pref(key: string, fallback: number) { try { return Number(localStorage.getItem(`boai.v2.${key}`)) || fallback } catch { return fallback } }
 function initialRoute(): Route { try { const p = localStorage.getItem('boai.v2.page'); return { page: p === 'marketplace' ? 'skills' : p && p in labels ? p as Page : 'conversations', conversationId: null } } catch { return { page: 'conversations', conversationId: null } } }
 
@@ -401,12 +402,7 @@ export function AppShell() {
   const settingsMounted = useRef(route.page === 'settings')
   if (route.page === 'settings') settingsMounted.current = true
   const [settingsSection,setSettingsSection]=useState<SettingsTab>('connections')
-  const [focusUsage, setFocusUsage] = useState(false)
-  useEffect(() => {
-    if (!focusUsage || route.page !== 'settings' || settingsSection !== 'profile') return
-    document.querySelector('.profile-activity')?.scrollIntoView({ block: 'start' })
-    setFocusUsage(false)
-  }, [focusUsage, route.page, settingsSection])
+  const [usageToolbar, setUsageToolbar] = useState<HTMLDivElement | null>(null)
   const [localAgentTarget, setLocalAgentTarget] = useState<LocalAgentTarget>()
   const userMenuOpen = useRef(false)
   const userMenuActions = useRef<{ close(): void; unmount(): void } | null>(null)
@@ -648,7 +644,7 @@ export function AppShell() {
     setRoute(next); setCreation(null); userMenuActions.current?.close(); navigated?.()
   }
   const goPage = (page: Page) => navigate(() => applyRoute({ ...route, page }))
-  const openSettings = (tab: SettingsTab, focusActivity = false) => navigate(() => { setFocusUsage(focusActivity); setLocalAgentTarget(undefined); setSettingsSection(tab); applyRoute({ ...routeRef.current, page: 'settings' }) })
+  const openSettings = (tab: SettingsTab) => navigate(() => { setLocalAgentTarget(undefined); setSettingsSection(tab); applyRoute({ ...routeRef.current, page: 'settings' }) })
   const openUserProfile = () => openSettings('profile')
   const selectConversation = (id: string, _clearSearch = false, messageId?: string, current?: () => boolean, navigated?: () => void) => {
     let pending: Promise<void> | undefined
@@ -1305,12 +1301,12 @@ export function AppShell() {
     })).catch(error => toast.error(errorText(error)))
     else void openAutomationResult(target).catch(error => toast.error(errorText(error)))
   }
-  const headerActions = <><MachineMeter api={api} openStorage={() => openSettings('data')} />{canvasEnabled && route.page === 'conversations' && conversation?.agentIds.length === 1 && <CanvasMenu key={`${conversation.agentIds[0]}:${conversation.id}`} api={api} scope={{ employeeId: conversation.agentIds[0]!, conversationId: conversation.id }} onOpen={target => openPanel(target, 'conversations')} />}{route.page === 'conversations' && <HeaderBrowser api={api} />}<Dialog open={conversationSearchOpen} onOpenChange={setConversationSearchOpen}>
-    <Tooltip><TooltipTrigger delay={500} render={<DialogTrigger render={<Button className="titlebar-no-drag" variant="ghost" size="icon-sm" aria-label="搜索会话内容" />} onClick={openSearch} />}><Search /></TooltipTrigger><TooltipContent side="bottom">搜索会话内容</TooltipContent></Tooltip>
+  const headerActions = <><MachineMeter api={api} openStorage={() => openSettings('data')} />{route.page === 'usage' && <div className="usage-toolbar" ref={setUsageToolbar} />}{canvasEnabled && route.page === 'conversations' && conversation?.agentIds.length === 1 && <CanvasMenu key={`${conversation.agentIds[0]}:${conversation.id}`} api={api} scope={{ employeeId: conversation.agentIds[0]!, conversationId: conversation.id }} onOpen={target => openPanel(target, 'conversations')} />}{route.page === 'conversations' && <HeaderBrowser api={api} />}<Dialog open={conversationSearchOpen} onOpenChange={setConversationSearchOpen}>
+    {route.page !== 'usage' && <Tooltip><TooltipTrigger delay={500} render={<DialogTrigger render={<Button className="titlebar-no-drag" variant="ghost" size="icon-sm" aria-label="搜索会话内容" />} onClick={openSearch} />}><Search /></TooltipTrigger><TooltipContent side="bottom">搜索会话内容</TooltipContent></Tooltip>}
     <ConversationSearch api={api} active={conversationSearchOpen} snapshot={snapshot} selectedId={selectedId} request={searchRequest} onOpen={(result, current) => openSearchResult(result, current, () => setConversationSearchOpen(false))} onUnavailable={searchSourceUnavailable} />
   </Dialog></>
   return <DesktopNotificationProvider api={api} onOpen={openNotification}><GuardContext.Provider value={guard}><ScheduleNavigationContext.Provider value={id => { setScheduleLocation({ kind: 'definition', id }); applyRoute({ ...routeRef.current, page: 'schedules' }) }}><EmployeeResourceNavigation.Provider value={target => target.kind === 'web-search-settings' ? (() => { setSettingsSection('web-search'); applyRoute({ ...routeRef.current, page: 'settings' }) })() : target.kind === 'knowledge-files' ? openPanel({ type: 'knowledge', id: target.id }) : openCatalogResult(target.kind, target.id, target.name)}><EmployeeTasksNavigation.Provider value={id => openPanel({ type: 'employee-tasks', id, requestId: crypto.randomUUID() })}><EmployeeExecutionNavigation.Provider value={target => openPanel({ type: 'trace', id: target.conversationId, agentId: target.agentId, runId: target.runId, title: target.title })}><Tabs value={detailTabs.activeKey} onValueChange={value => { if (typeof value === 'string') { const task = detailTabs.tabs.find(tab => tab.key === value)?.target; if (task?.type === 'employee-tasks') void openEmployeeTask(task); else dispatchDetails({ type: 'select', key: value }) } }} className={`app-shell gap-0${effectiveList ? ' list-open' : ''}${skillsNavigation ? ' skills-navigation' : ''}`} data-page={route.page} data-detail-motion={animateDetail ? undefined : 'none'} data-panel-resizing={listResizing || detailLayout.resizing} style={{'--list-width':`${listWidth}px`,'--detail-width':`${detailLayout.width}px`} as CSSProperties}>
-    <DesktopToolbar title={title}
+    <DesktopToolbar title={title} showTitle={route.page === 'usage'}
       /* 暂停顶栏的头像与名称玻璃标签。
       conversationIdentity={route.page === 'conversations' &&
         <ConversationIdentityTab
@@ -1325,7 +1321,7 @@ export function AppShell() {
       {page:'conversations',icon:Home,label:'会话'},
       {page:'contacts',icon:Contact,label:'通讯录'},
       {page:'schedules',icon:Clock,label:'定时任务'},
-    ] as const).map(item=><Button variant="ghost" size="content" className={`rail-item${route.page===item.page?' selected':''}`} key={item.page} aria-label={item.label} title={item.label} aria-current={route.page===item.page?'page':undefined} onClick={()=>goPage(item.page)}><item.icon size={16}/>{item.page==='conversations'&&snapshot.approvals.length>0&&<i className="attention-dot"/>}</Button>)}<SkillsNavigation page={route.page} onSkills={()=>goPage('skills')} /></div><div className="rail-bottom"><UsageRail api={api} openUsage={() => openSettings('profile', true)} /><DropdownMenu actionsRef={userMenuActions} onOpenChange={open => { userMenuOpen.current = open }}>
+    ] as const).map(item=><Button variant="ghost" size="content" className={`rail-item${route.page===item.page?' selected':''}`} key={item.page} aria-label={item.label} title={item.label} aria-current={route.page===item.page?'page':undefined} onClick={()=>goPage(item.page)}><item.icon size={16}/>{item.page==='conversations'&&snapshot.approvals.length>0&&<i className="attention-dot"/>}</Button>)}<SkillsNavigation page={route.page} onSkills={()=>goPage('skills')} /></div><div className="rail-bottom"><UsageRail api={api} active={route.page === 'usage'} openUsage={() => goPage('usage')} /><DropdownMenu actionsRef={userMenuActions} onOpenChange={open => { userMenuOpen.current = open }}>
       <DropdownMenuTrigger render={<Button variant={route.page === 'settings' ? 'secondary' : 'ghost'} size="icon-lg" className="rail-item" aria-label="我的菜单" title="我" />}><UserAvatar profile={snapshot.userProfile} /></DropdownMenuTrigger>
       <DropdownMenuContent side="right" align="end" sideOffset={10} className="w-[224px] data-open:duration-250 data-closed:duration-150 motion-reduce:animate-none">
         <DropdownMenuItem className="user-menu-profile" aria-label="个人资料" onClick={openUserProfile}><UserAvatar profile={snapshot.userProfile} /><span><strong>{snapshot.userProfile?.displayName ?? '我'}</strong>{snapshot.userProfile?.username && <small>@{snapshot.userProfile.username}</small>}</span></DropdownMenuItem>
@@ -1356,6 +1352,7 @@ export function AppShell() {
         void selectConversation(id, true, messageId, () => mounted.current && routeRef.current === origin, navigated)
       }}/>
       {settingsMounted.current && <div style={{ display: route.page === 'settings' ? 'contents' : 'none' }}><SettingsPage key={panelGeneration} divider={listResizer} tab={settingsSection} setTab={tab => { setLocalAgentTarget(undefined); setSettingsSection(tab) }} localAgentTarget={localAgentTarget} active={route.page === 'settings'} onOpenSkills={() => navigate(() => { setFocusedSource(undefined); setFocusedSkill(undefined); setSkillsSection('all'); applyRoute({ ...routeRef.current, page: 'skills' }) })} api={api} snapshot={snapshot} refresh={refreshSnapshot}/></div>}
+      {route.page === 'usage' && <UsagePage api={api} agents={snapshot.agents} toolbar={usageToolbar} />}
       {route.page==='help'&&<HelpPage/>}
       </div>
       <DetailPanel title={panelTitle} hidden={!panel} layout={detailLayout}>

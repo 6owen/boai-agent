@@ -327,7 +327,7 @@ export interface AgentEngine {
   planTeam?: TeamPlanner
   reviewPresentation?(input: import('./modules/presentations/presentation-service').PresentationModelInput): Promise<string>
   modelTraces?(conversationId: string, runIds: string[]): Promise<import('@boai/shared/domain/traces').StoredTraceSpan[]>
-  modelMetrics?(runIds?: string[]): Promise<import('@boai/shared/domain/profile').ModelMetricCall[]>
+  modelMetrics?(runIds?: string[], since?: Date): Promise<import('@boai/shared/domain/profile').ModelMetricCall[]>
   readonly memoryOwner?: 'mastra'
   /** Host-owned display metadata, separate from the message and Work lifecycle. */
   generateConversationTitle?(input: {

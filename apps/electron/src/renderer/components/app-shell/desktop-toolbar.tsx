@@ -14,6 +14,7 @@ import type { ReactNode } from 'react'
 import { ArrowLeft, ArrowRight, PanelLeft, PanelRight } from '@/components/icons'
 
 interface Props {
+  showTitle?: boolean
   title: string; showListToggle: boolean; listShown: boolean; detailOpen: boolean; listLabel: string
   canBack: boolean; canForward: boolean; detailDisabled: boolean
   detailHeader?: ReactNode
@@ -29,7 +30,7 @@ export function DesktopToolbar(props: Props) {
       {props.showListToggle && <Button variant="ghost" size="icon-sm" aria-label={props.listLabel} title={props.listLabel} aria-pressed={props.listShown} onClick={props.onToggleList}>{props.listShown ? <PanelRight /> : <PanelLeft />}</Button>}
     </div>
     {props.conversationIdentity}
-    <span className="sr-only">{props.title}</span>
+    <span className={props.showTitle ? 'font-medium' : 'sr-only'}>{props.title}</span>
     {props.browserAction && <div className="ml-auto flex shrink-0 items-center">{props.browserAction}</div>}
     <div className="toolbar-right toolbar-detail" data-open={props.detailOpen} data-disabled={props.detailDisabled} style={props.browserAction ? { marginLeft: 0 } : undefined}>
       <div className="toolbar-detail-tabs t-resize">{props.detailHeader}</div>

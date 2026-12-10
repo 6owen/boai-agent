@@ -7,6 +7,8 @@
 .monitor-ring { width:16px; height:16px; flex:none; stroke-width:2.4 }
 .monitor-track { stroke:currentColor; opacity:.15 }
 .global-toolbar button.machine-trigger { width:auto; display:flex; gap:10px; padding:0 8px; font-variant-numeric:tabular-nums }
+.global-toolbar .machine-trigger.soft-button-ghost:is(:hover,:focus-visible,[data-popup-open],[aria-expanded=true]) { background:var(--accent); color:var(--accent-foreground) }
+.machine-trigger [data-tone=warning], .machine-row[data-tone=warning] .tabular-nums { color:var(--warning) }
 .machine-trigger > span { display:inline-flex; gap:4px; align-items:center }
 .machine-trigger .monitor-ring { width:14px; height:14px; stroke-width:4 }
 .machine-row { display:grid; gap:5px; width:100%; text-align:start }

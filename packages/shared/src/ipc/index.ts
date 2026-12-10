@@ -293,6 +293,7 @@ export interface Methods extends EmployeeTaskMethods, MessageQueueMethods, Conte
   startTaskDiagnosisExplanation: { input: import('../domain/task-diagnosis').StartTaskDiagnosisExplanationInput; output: import('../domain/task-diagnosis').StartTaskDiagnosisExplanationResult }
   getCoreConversationStart: { input: { requestId: string }; output: Conversation | null }
   updateUserProfile: { input: import('../domain/profile').UserProfileInput; output: import('../domain/profile').LocalUserProfile }
+  getUsageReport: { input: import('../domain/profile').UsageReportQuery; output: import('../domain/profile').UsageReport }
   getProfileActivity: { input: import('../domain/profile').ProfileActivityQuery; output: import('../domain/profile').ProfileActivity }
   acceptTeamCreation: { input: { draftId: string; expectedVersion: number; planHash: string; requestId: string }; output: TeamCreationOperation }
   getTeamCreation: { input: { operationId: string }; output: TeamCreationOperation }

@@ -6,8 +6,10 @@
  */
 import { expect } from '@playwright/test'
 import { createBdd } from 'playwright-bdd'
-import { writeFile, realpath } from 'node:fs/promises'
+import { mkdir, writeFile, realpath } from 'node:fs/promises'
 import { join } from 'node:path'
+import { MastraMetrics } from '../../../packages/runtime/src/adapters/mastra/metrics'
+import type { AgentRun, Conversation, Message } from '../../../packages/shared/src/domain'
 import { ProductStore } from '../../../packages/runtime/src/adapters/storage/product-store'
 import { inspectProgram } from '../../../packages/runtime/src/modules/backends/program'
 import { prepareV2DataRoot } from '../../../apps/electron/src/main/migration'
@@ -34,13 +36,41 @@ for await (const line of createInterface({input:process.stdin})) {
 }
 `, { mode: 0o700 })
   const file = inspectProgram(path)
-  const store = new ProductStore(join(await prepareV2DataRoot(runtime.root), 'boai.sqlite'))
+  const data = await prepareV2DataRoot(runtime.root)
+  const store = new ProductStore(join(data, 'boai.sqlite'))
   await store.init()
   try {
     for (const [name, protocol] of [['ChatGPT', 'codex-app-server'], ['Claude', 'claude-cli']]) {
       await store.write([{ collection: 'launchProfiles', id: name, value: { id: name, name, protocol, executable: file.path,
         executableHash: file.hash, runtime: 'node', args: [], hostAccessAcknowledged: true, useExistingLogin: true, revision: 1 } }])
     }
+    const workspacePath = join(data, 'workspaces', 'usage')
+    await mkdir(workspacePath, { recursive: true })
+    await mkdir(join(data, 'memory'), { recursive: true })
+    const metrics = new MastraMetrics(join(data, 'memory', 'bobo-mastra.db.metrics.duckdb'))
+    try {
+      const observations = (await (await metrics.storage()).getStore('observability'))!
+      const room: Conversation = { id: 'usage-room', kind: 'direct', title: '历史用量', mode: 'mention', agentIds: ['bobo'],
+        workspacePath, sharedKnowledgeIds: [], createdAt: new Date().toISOString(), updatedAt: new Date().toISOString() }
+      await store.write([{ collection: 'conversations', id: room.id, value: room }])
+      for (const [i, age] of [1, 3, 12, 19].entries()) {
+        const time = new Date()
+        time.setDate(time.getDate() - age)
+        const createdAt = time.toISOString()
+        const run: AgentRun = { id: 'usage-run-' + i, agentId: 'bobo', agentName: 'bobo', phase: 'execution', status: 'completed', toolEvents: [],
+          conversationId: room.id, createdAt, finishedAt: createdAt, triggerMessageId: 'u-' + i, messageId: 'reply-' + i }
+        const message: Message = { id: run.triggerMessageId, conversationId: room.id, senderType: 'user', senderId: 'user', senderName: '我', status: 'completed', createdAt, content: '你好', sequence: i * 2 + 1 }
+        const reply: Message = { ...message, id: run.messageId, senderId: 'bobo', senderType: 'agent', senderName: 'bobo', content: '你好。', sequence: message.sequence + 1 }
+        await store.write([{ collection: 'runs', id: run.id, value: run }, ...[message, reply].map(value => ({ collection: 'messages', id: value.id, value }))])
+        const provider = i % 2 ? 'openai' : 'deepseek'
+        const record = { runId: run.id, threadId: room.id, traceId: run.id, spanId: run.id, timestamp: time, labels: {}, provider, model: i % 2 ? 'gpt' : 'deepseek-chat' }
+        await observations.batchCreateMetrics({ metrics: [
+          { ...record, metricId: run.id+'-in', name: 'mastra_model_total_input_tokens', value: 250, estimatedCost: 0.02, costUnit: 'USD' },
+          { ...record, metricId: run.id+'-out', name: 'mastra_model_total_output_tokens', value: 50, estimatedCost: 0.01, costUnit: 'USD' },
+          { ...record, metricId: run.id+'-cache', name: 'mastra_model_input_cache_read_tokens', value: 100 },
+        ] })
+      }
+    } finally { await metrics.close() }
   } finally { await store.close() }
   await runtime.start()
 })
@@ -58,12 +88,38 @@ Then('悬停额度圆环显示两个周期的剩余额度且点击进入用量�
   await page.getByRole('button', { name: 'Claude 订阅额度，查看用量统计' }).hover()
   await expect(page.getByRole('tooltip', { name: /^Claude/ })).toContainText('剩余 65%')
   await quota.click()
-  await expect(page.getByRole('region', { name: 'Token 活动' })).toBeInViewport()
+  const report = page.getByRole('region', { name: '用量统计' })
+  await expect(quota).toHaveAttribute('aria-current', 'page')
+  await expect(report.getByRole('heading', { name: 'US$0.12', exact: true })).toBeVisible()
+  await expect(report.getByText('缓存命中率 40%')).toBeVisible()
+  await report.getByRole('heading', { name: '每日费用' }).hover()
+  await expect(page.getByRole('tooltip')).toHaveCount(0)
+  await runtime.reviewCheckpoint('用量统计')
+  await page.getByRole('button', { name: '筛选数字员工' }).click()
+  await page.getByRole('menuitemradio', { name: 'bobo', exact: true }).click()
+  await expect(report.getByRole('heading', { name: 'US$0.12', exact: true })).toBeVisible()
+  await page.getByRole('button', { name: '用量指标' }).click()
+  await page.getByRole('menuitemradio', { name: 'Token' }).click()
+  await expect(report.getByRole('heading', { name: '800', exact: true })).toBeVisible()
+  await page.getByRole('button', { name: '统计周期' }).click()
+  await page.getByRole('menuitemradio', { name: '7 天', exact: true }).click()
+  await expect(report.getByRole('heading', { name: '400', exact: true })).toBeVisible()
+  await report.getByRole('button', { name: '查看每日数据' }).click()
+  await expect(report.getByRole('table', { name: '每日用量数据' }).getByRole('row')).toHaveCount(8)
+  await report.getByRole('button', { name: '数字员工' }).click()
+  await expect(report.getByRole('table', { name: '数字员工用量数据' }).getByRole('row')).toHaveCount(2)
+  await page.getByRole('button', { name: '刷新用量' }).click()
+  await expect(report.getByRole('heading', { name: '400', exact: true })).toBeVisible()
 })
 
 Then('机器性能显示实时采样与数据盘明细', async ({ runtime }) => {
   const { page } = runtime, button = page.getByRole('button', { name: '机器性能' })
   await expect(button).toHaveText(/\d+%\d+%/)
+  const background = () => button.evaluate(node => getComputedStyle(node).backgroundColor)
+  await page.getByRole('button', { name: '刷新用量' }).hover()
+  const idle = await background()
+  await button.hover()
+  await expect.poll(background).not.toBe(idle)
   await button.click()
   const panel = page.getByRole('dialog', { name: '机器', exact: true })
   await expect(panel.getByRole('progressbar', { name: 'CPU', exact: true })).toHaveAttribute('aria-valuenow', /\d+/)
@@ -71,6 +127,9 @@ Then('机器性能显示实时采样与数据盘明细', async ({ runtime }) => 
   await expect(panel.locator('.i-lucide-hard-drive')).toHaveCSS('mask-image', /url\(/)
   await expect(panel).toContainText(/\d+ 核/)
   await expect(panel).toContainText(/剩余 [\d.]+ GB/)
+  await panel.hover()
+  await expect(button).toHaveAttribute('aria-expanded', 'true')
+  await expect.poll(background).not.toBe(idle)
   await runtime.reviewCheckpoint('机器性能与数据盘')
   await page.keyboard.press('Escape')
   await expect(panel).toBeHidden()

@@ -1,4 +1,5 @@
 /*
+ * [OUTPUT]: 用量报表在同一只读快照投影运行和消息计数。
  * [OUTPUT]: 聊天步骤投影按修订分页，动作摘要读取简单命令的程序名和 工具参数 filePath，工具详情按需读取。
  * [OUTPUT]: 独立任务队列按任务和会话读取原派发；历史通知按文本记录身份与既有顺序关联。
  * [OUTPUT]: 日志清理可按主键读完整或指定 ID 集，不反序列化员工和回执正文。
@@ -37,6 +38,7 @@
  * [PROTOCOL]: 一旦本文件变化，必须同步更新 Header，并上浮检查所属目录 .folder.md。
  */
 import { createClient, type Client, type ResultSet } from '@libsql/client'
+import { usageReportRecords } from './usage-report-records'
 import { RawHistoryIndex } from './raw-history-index'
 import { queryTaskDiagnosisRecords, type TaskDiagnosisRecordScope } from './task-diagnosis-records'
 import type { HistorySearchQuery } from '@boai/shared/domain/history-search'
@@ -152,6 +154,9 @@ export interface RecordTransaction {
 export class ProductStore {
   private client!: Client
   private rawHistoryIndex?: RawHistoryIndex
+  usageReport(start: string, end: string, agentId?: string) {
+    return this.enqueue(() => usageReportRecords(this.client, start, end, agentId))
+  }
   searchRawHistory(query: HistorySearchQuery, messageIds: string[]) { return this.enqueue(() => (this.rawHistoryIndex ??= new RawHistoryIndex(this.client)).search(query, messageIds)) }
   private tail: Promise<unknown> = Promise.resolve()
   private closeTask?: Promise<void>

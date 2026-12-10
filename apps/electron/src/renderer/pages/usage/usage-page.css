@@ -1,0 +1,35 @@
+/* The titlebar controls use the shell's ghost buttons and native window drag zones. */
+.usage-toolbar { display:flex; align-items:center; gap:2px }
+.global-toolbar button.usage-filter { width:auto; max-width:140px; gap:4px }
+.global-toolbar button:is(.usage-filter,.machine-trigger) { font-size:var(--text-ui-control); font-weight:500; color:var(--foreground) }
+.usage-filter span { overflow:hidden; text-overflow:ellipsis; white-space:nowrap }
+.usage-page { container-type:inline-size; min-height:0; color:var(--foreground) }
+.usage-state { display:grid; place-content:center; padding:64px 20px; color:var(--muted-foreground) }
+.usage-report { max-width:1280px; margin:auto; padding:clamp(26px,4cqw,56px); font-size:var(--text-ui-body); font-variant-numeric:tabular-nums }
+.usage-overview { display:grid; grid-template-columns:minmax(0, .8fr) minmax(0,1.5fr); gap:clamp(26px,4cqw,64px); margin-bottom:44px }
+.usage-report h1 { margin:0 0 9px; font-size:clamp(28px,3.3cqw,48px); line-height:1.1; font-weight:600; letter-spacing:-.035em }
+.usage-report h2 { margin:0; font-size:var(--text-ui-heading); font-weight:600 }
+.usage-report p,.usage-report dt { margin:0; font-size:var(--text-ui-secondary); line-height:1.55; color:var(--muted-foreground) }
+.usage-providers { display:grid; gap:22px; margin:30px 0 0; padding:0; list-style:none }
+.usage-providers li > div { display:flex; align-items:center; gap:7px }
+.usage-providers li > div > span:not(.connection-brand-icon) { min-width:0; overflow-wrap:anywhere }
+.usage-providers li i { width:8px; height:8px; flex:none; border-radius:50% }
+.usage-providers .connection-brand-icon { width:16px; height:16px; flex:none }
+.usage-providers strong { margin-inline-start:auto; font-weight:550 }
+.usage-providers p { margin-top:6px }
+.usage-trend { min-width:0 }
+.usage-breakdown { margin-top:40px; scroll-margin-top:16px }
+.usage-breakdown header,.usage-trend header { display:flex; align-items:baseline; justify-content:space-between; gap:8px; margin-bottom:14px }
+.usage-trend header button { color:var(--muted-foreground) }
+.usage-chart,.usage-chart-empty { height:clamp(225px,27cqw,330px); width:100%; aspect-ratio:auto }
+.usage-chart-empty { display:grid; place-items:center }
+.usage-breakdown table { width:100%; border-collapse:collapse; font-size:var(--text-ui-secondary) }
+.usage-breakdown th,.usage-breakdown td { padding:6px 8px; text-align:right; border-bottom:1px solid var(--border) }
+.usage-breakdown th { position:sticky; top:0; background:var(--surface-content) }
+.usage-breakdown th:first-child,.usage-breakdown td:first-child { text-align:start }
+.usage-totals { display:grid; grid-template-columns:repeat(4,minmax(0,1fr)); gap:20px 16px; margin:18px 0 0 }
+.usage-totals dd { margin:4px 0 0; font-size:var(--text-ui-emphasis); font-weight:550 }
+@container (max-width:700px) {
+  .usage-overview { grid-template-columns:minmax(0,1fr) }
+  .usage-totals { grid-template-columns:repeat(2,minmax(0,1fr)) }
+}
