@@ -1,4 +1,5 @@
 /*
+ * [OUTPUT]: 主窗口提供机器性能与本机订阅额度两项只读查询。
  * [OUTPUT]: 主窗专用通知读取、已读与显式安装 Agent 更新。
  * [OUTPUT]: 2026-10-29 主窗专用updates桥接与事件，不扩大员工通用RPC。
  * [OUTPUT]: 2026-10-28 模型下载/取消/移除传递显式modelId及action。
@@ -44,6 +45,8 @@ const api: DesktopApi = {
     refine: input => ipcRenderer.invoke('boai:voice', 'refine', input),
     subscribe: listener => { const handler = (_event: Electron.IpcRendererEvent, value: import('@boai/voice-input-plugin/protocol').VoiceEvent) => listener(value); ipcRenderer.on('boai:voice-event', handler); return () => ipcRenderer.removeListener('boai:voice-event', handler) },
   },
+  getMachineUsage: () => ipcRenderer.invoke('boai:machine-usage'),
+  getPlanUsage: () => ipcRenderer.invoke('boai:plan-usage'),
   getDesktopLifecycle: () => ipcRenderer.invoke('boai:desktop-lifecycle'),
   exportDiagnostics: () => ipcRenderer.invoke('boai:export-diagnostics'),
   initialPlugins: ipcRenderer.sendSync('boai:plugins-initial'),

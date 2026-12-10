@@ -1,0 +1,26 @@
+/*
+ * [INPUT]: 主题色和用量控件。
+ * [OUTPUT]: 额度圆环与整机性能弹层布局。
+ * [POS]: 桌面应用外壳的用量样式。
+ * [PROTOCOL]: 变化同步 Header 并检查所属目录 .folder.md。
+ */
+.monitor-ring { width:16px; height:16px; flex:none; stroke-width:2.4 }
+.monitor-track { stroke:currentColor; opacity:.15 }
+.global-toolbar button.machine-trigger { width:auto; display:flex; gap:10px; padding:0 8px; font-variant-numeric:tabular-nums }
+.machine-trigger > span { display:inline-flex; gap:4px; align-items:center }
+.machine-trigger .monitor-ring { width:14px; height:14px; stroke-width:4 }
+.machine-row { display:grid; gap:5px; width:100%; text-align:start }
+.machine-panel { gap:14px }
+.machine-storage { border-top:1px solid var(--border); border-radius:0; width:100%; height:auto; padding:12px 0 0; font-weight:inherit }
+.machine-row [data-slot=progress-indicator] { background:var(--foreground) }
+.quota-trigger { position:relative }
+.quota-trigger .monitor-ring { width:34px; height:34px }
+.quota-trigger .connection-brand-icon { position:absolute; width:14px; height:14px }
+.quota-panel { max-height:min(70vh, 450px); overflow:auto }
+.quota-panel > [data-side] { display:none }
+.monitor-ring [data-tone=available] { color:var(--success) }
+.monitor-ring [data-tone=warning] { color:var(--warning) }
+.monitor-ring [data-tone=critical] { color:var(--destructive) }
+.quota-panel [data-tone=available] [data-slot=progress-indicator] { background:var(--success) }
+:is(.machine-row,.quota-panel div)[data-tone=warning] [data-slot=progress-indicator] { background:var(--warning) }
+.quota-panel [data-tone=critical] [data-slot=progress-indicator] { background:var(--destructive) }

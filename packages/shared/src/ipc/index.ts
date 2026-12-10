@@ -1,4 +1,5 @@
 /*
+ * [OUTPUT]: 主窗只读接口返回机器资源与订阅周期的剩余额度。
  * [OUTPUT]: 发送消息与外部任务可随回复目标携带选文。
  * [OUTPUT]: 阅读、搜索和锚点 IPC 共用 domain/reading 的输入校验与推导类型。
  * [OUTPUT]: 主窗通知收件箱及私有 Agent 更新进度。
@@ -481,7 +482,11 @@ export interface Methods extends EmployeeTaskMethods, MessageQueueMethods, Conte
   setUnsavedChanges: { input: { dirty: boolean; source?: 'business' | 'appearance' | 'shortcuts' | 'voice' }; output: void }
 }
 export type Method = keyof Methods
+export type { MachineUsage, PlanUsage, PlanWindow } from './usage-monitors'
+
 export interface DesktopApi {
+  getMachineUsage?(): Promise<import('./usage-monitors').MachineUsage>
+  getPlanUsage?(): Promise<import('./usage-monitors').PlanUsage[]>
   updates?: import('./app-updates').AppUpdatesApi
   notifications?: import('./notifications').NotificationsApi
   /** Trusted main-window-only voice bridge; absent from employee and external RPC. */

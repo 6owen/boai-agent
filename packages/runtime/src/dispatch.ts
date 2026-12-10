@@ -1,4 +1,5 @@
 /*
+ * [OUTPUT]: 桌面私有查询读取本机 Agent 的订阅额度。
  * [OUTPUT]: 仅可信桌面内部检查和安装 Agent 更新。
  * [OUTPUT]: 独立AgentBrowser/BrowserViewer插件接入；上游工具、启停与运行回收保持独立。
  * [OUTPUT]: Private workspace-root and lightweight scope queries reach original validation without exposing them to renderers.
@@ -26,6 +27,7 @@ export async function dispatchRuntime(service: AppService, method: string, input
     case '__receiveGatewayImport': return service.receiveGatewayImport(input)
     case '__installRuntimePlugin': { const value = z.object({ directory: z.string().min(1), expectedRevision: z.number().int().nonnegative() }).strict().parse(input); return service.installRuntimePlugin(value.directory, value.expectedRevision) }
     case '__startBrowserAction': return service.startBrowserAction(z.object({ actionId: z.string().min(1), generation: z.string().min(1), runId: z.string().min(1), workId: z.string().min(1).optional() }).strict().parse(input))
+    case '__readPlanUsage': return service.readPlanUsage()
     case '__detectedAgentModels': return service.detectedAgentModels(input)
     case '__checkAgentUpdates': return service.checkAgentUpdates(z.string().min(1).max(200).optional().parse(input))
     case '__installAgentUpdate': return service.installAgentUpdate(z.object({ profileId: z.string().min(1).max(200), profileRevision: z.number().int().positive(), version: z.string().regex(stableAgentVersion) }).strict().parse(input))

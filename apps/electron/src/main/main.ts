@@ -1,4 +1,5 @@
 /*
+ * [OUTPUT]: 受信主窗读取本机 CPU、内存、数据盘，并向运行服务查询订阅额度。
  * [OUTPUT]: skills CLI 的包内路径由实际构建回传给 Main，测试核对两端使用同一归档。
  * [OUTPUT]: 主窗聚合任务、应用和 Agent 更新；Agent 版本只在应用启动时检查一次，安装由用户确认。
  * [OUTPUT]: 为本地技能检查和更新提供开发版及安装版可读的 CLI 归档。
@@ -105,6 +106,7 @@ import { openLocalAgentLogin } from './local-configs/login-terminal'
 import { LocalConfigDiscovery } from './local-configs/discovery'
 import { discoverLocalMagpie } from './local-configs/magpie-discovery'
 import { decodeImage } from './decode-image'
+import { readMachineUsage } from './machine-usage'
 import { app, BrowserWindow, dialog, ipcMain, shell, utilityProcess, nativeTheme, protocol, Notification, Menu, clipboard, powerMonitor } from 'electron'
 import type { UtilityProcess } from 'electron'
 import { randomUUID } from 'node:crypto'
@@ -604,6 +606,8 @@ function registerIpc() {
     }).strict().parse(input))
     throw new Error('未知通知操作')
   })
+  ipcMain.handle('boai:machine-usage', event => { requireMainFrame(event); return readMachineUsage(dataPath) })
+  ipcMain.handle('boai:plan-usage', event => { requireMainFrame(event); return requestRuntime('__readPlanUsage') })
   ipcMain.handle('boai:desktop-lifecycle', event => { requireMainFrame(event); return desktopLifecycle.snapshot() })
   ipcMain.handle('boai:export-diagnostics', async event => {
     requireMainFrame(event)
