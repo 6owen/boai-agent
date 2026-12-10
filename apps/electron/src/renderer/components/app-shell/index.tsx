@@ -1,4 +1,5 @@
 /*
+ * [OUTPUT]: 本人菜单通过系统浏览器打开本机设计系统站点。
  * [OUTPUT]: 选文作为回复字段随草稿或快捷指令发送。
  * [OUTPUT]: 聊天选文独立冻结发送正文，沿原消息请求与回执处理，保留输入器草稿。
  * [OUTPUT]: 资源库左栏沿全局顶栏按钮和侧栏快捷键收起或展开。
@@ -191,7 +192,7 @@ import { SourceDetailPanel } from '@/pages/sources/source-detail'
 import { SkillsNavigation } from './skills-navigation'
 import { DetailPanel, DetailPanelHeader, useDetailPanelLayout } from '../detail-panel/index'
 import { lazy, Suspense, useCallback, useEffect, useLayoutEffect, useReducer, useRef, useState, type ReactNode, type CSSProperties, type PointerEvent, type KeyboardEvent } from 'react'
-import { ArrowLeft, Clock, Home, Contact, MessageCircle, Users, FileText, Workflow, Search, Sliders, Plus } from '@/components/icons/index'
+import { ArrowLeft, Clock, Home, Contact, MessageCircle, Users, FileText, Workflow, Search, Sliders, Plus, BookOpen } from '@/components/icons/index'
 import { channelConversations, conversationSection, isEmployeeMainChat, isChannelConversation, type ConversationListChange } from '@boai/shared/domain/conversation-list'
 import type { AppEvent, Methods } from '@boai/shared/ipc'
 import type { Artifact, DigitalAgent, Conversation, Message, Snapshot } from '@boai/shared/domain'
@@ -1326,6 +1327,8 @@ export function AppShell() {
           <DropdownMenuSeparator />
           <DropdownMenuSub><DropdownMenuSubTrigger><Sliders />其他配置</DropdownMenuSubTrigger><DropdownMenuSubContent>{configurationSettingsShortcuts.map(item => <DropdownMenuItem key={item.id} onClick={() => openSettings(item.id)}><item.icon />{item.label}</DropdownMenuItem>)}</DropdownMenuSubContent></DropdownMenuSub>
         </DropdownMenuGroup>
+        <DropdownMenuSeparator />
+        <DropdownMenuItem render={<a href="http://127.0.0.1:5193/" target="_blank" rel="noreferrer" />} title="在浏览器中打开"><BookOpen />设计系统</DropdownMenuItem>
       </DropdownMenuContent>
     </DropdownMenu></div></nav>
     <div className={`content-frame${panel?' detail-open':''}${effectiveList?' list-open':''}`}>
