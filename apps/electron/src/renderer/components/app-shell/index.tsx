@@ -1,5 +1,5 @@
 /*
- * [OUTPUT]: 本人菜单通过系统浏览器打开本机设计系统站点。
+ * [OUTPUT]: 仅开发模式在本人菜单提供设计系统外链，正式构建不显示入口及分隔线。
  * [OUTPUT]: 选文作为回复字段随草稿或快捷指令发送。
  * [OUTPUT]: 聊天选文独立冻结发送正文，沿原消息请求与回执处理，保留输入器草稿。
  * [OUTPUT]: 资源库左栏沿全局顶栏按钮和侧栏快捷键收起或展开。
@@ -1327,8 +1327,9 @@ export function AppShell() {
           <DropdownMenuSeparator />
           <DropdownMenuSub><DropdownMenuSubTrigger><Sliders />其他配置</DropdownMenuSubTrigger><DropdownMenuSubContent>{configurationSettingsShortcuts.map(item => <DropdownMenuItem key={item.id} onClick={() => openSettings(item.id)}><item.icon />{item.label}</DropdownMenuItem>)}</DropdownMenuSubContent></DropdownMenuSub>
         </DropdownMenuGroup>
-        <DropdownMenuSeparator />
+        {import.meta.env.DEV && <><DropdownMenuSeparator />
         <DropdownMenuItem render={<a href="http://127.0.0.1:5193/" target="_blank" rel="noreferrer" />} title="在浏览器中打开"><BookOpen />设计系统</DropdownMenuItem>
+        </>}
       </DropdownMenuContent>
     </DropdownMenu></div></nav>
     <div className={`content-frame${panel?' detail-open':''}${effectiveList?' list-open':''}`}>
