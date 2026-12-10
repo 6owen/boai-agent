@@ -135,6 +135,7 @@
 .connection-row { display:flex;align-items:center;gap:14px;padding:18px 20px;min-width:0 }
 .connection-provider-icon,.connection-empty-icon { display:flex;align-items:center;justify-content:center;flex-shrink:0;width:42px;height:42px;border-radius:12px;background:var(--muted);color:var(--foreground) }
 .connection-brand-icon { display:block;width:24px;height:24px;flex-shrink:0;background:currentColor;mask-size:contain;mask-repeat:no-repeat;mask-position:center }
+.connection-provider-choice .connection-brand-icon { width:16px;height:16px }
 :is(img,svg).connection-brand-icon { background:none;object-fit:contain }
 .connection-row-body { min-width:0;flex:1 }
 .connection-row-title { display:flex;align-items:center;gap:10px;min-width:0 }

@@ -89,8 +89,11 @@ export * from './work'
 export * from './work-views'
 import type { WorkIntent, WorkItem, WorkBudget, WorkDisposition, WorkDraft, WorkWake } from './work'
 export type Provider = 'openai' | 'anthropic' | 'openai-compatible'
+export const connectionPresetIds = ['openai-compatible', 'deepseek', 'magpie', 'openai', 'anthropic', 'gemini', 'aihubmix', 'moonshot', 'zai-coding', 'kimi-coding', 'opencode-go', 'openrouter', 'azure-openai'] as const
+export type ConnectionPresetId = typeof connectionPresetIds[number]
 export * from './model-gateway'
 export interface Connection {
+  providerPreset?: ConnectionPresetId
   gateway?: import('./model-gateway').ModelGateway
   revision?: number
   api?: 'chat' | 'responses'
@@ -103,6 +106,7 @@ export interface Connection {
   hasApiKey: boolean
 }
 export interface ConnectionInput {
+  providerPreset?: ConnectionPresetId
   gateway?: import('./model-gateway').ModelGateway
   expectedRevision?: number
   api?: 'chat' | 'responses'

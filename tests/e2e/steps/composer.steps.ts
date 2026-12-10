@@ -64,10 +64,13 @@ When('连续切换和刷新模型时保持菜单稳定', async ({ runtime, scena
   const search = menu.getByRole('textbox', { name: '搜索模型' })
   expect(await search.evaluate(input => {
     const probe = document.createElement('div')
-    probe.className = 'absolute h-6'
+    probe.className = 'absolute h-8'
     input.after(probe)
     try { return getComputedStyle(input).height === getComputedStyle(probe).height } finally { probe.remove() }
   })).toBe(true)
+  await expect(options).toHaveText(['research-v1', 'research-v2'])
+  await expect(menu).toHaveCSS('opacity', '1')
+  await runtime.reviewCheckpoint('会话模型选择器和搜索框')
   await search.fill('V2')
   await expect(options).toHaveText(['research-v2'])
   await search.fill('unknown-model')

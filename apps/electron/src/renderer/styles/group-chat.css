@@ -347,7 +347,7 @@
 .chat-model-trigger .connection-provider-icon,.chat-model-source .connection-provider-icon { width:1em;height:1em;background:transparent }
 .chat-model-trigger .connection-brand-icon,.chat-model-source .connection-brand-icon { width:1em;height:1em }
 .chat-model-source .connection-brand-icon { width:18px;height:18px }
-.chat-model-picker { height:min(17rem,var(--available-height));max-height:calc(100dvh - 16px) }
+.chat-model-picker { height:min(20rem,var(--available-height));max-height:calc(100dvh - 16px) }
 .chat-model-option { position:relative;display:flex;align-items:center;gap:8px;min-width:0;padding:6px 8px;border-radius:var(--radius-control);cursor:pointer }
 .chat-model-option:hover,.chat-model-option:focus-within { background:var(--accent) }
 .chat-model-option:has(:disabled) { opacity:.5;cursor:default }

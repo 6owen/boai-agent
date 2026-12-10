@@ -15,13 +15,13 @@ import { Input } from '@/components/ui/input'
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover'
 import { SelectField } from '@/components/ui/select-field'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
-import { ProviderIcon, providers } from '@/components/connection-provider-icon'
+import { connectionPreset, ProviderIcon } from '@/components/connection-provider-icon'
 import { AgentBrandIcon } from '@/pages/settings/local-agent-visuals'
 import { composerEffortPatch, composerEfforts, composerModelPatch, composerSourceKey, composerSources, effortNames, type ComposerModel } from '../composer-model-state'
 import type { ComposerAgentSaveResult } from './composer-toolbar'
 
 function SourceIcon({ backend, profile, connection }: { backend: ExecutionBackend; profile?: LaunchProfile; connection?: Connection }) {
-  if (backend.kind === 'mastra-model') return connection ? <ProviderIcon provider={connection.provider} gateway={!!connection.gateway} /> : <ModelAlt />
+  if (backend.kind === 'mastra-model') return connection ? <ProviderIcon preset={connectionPreset(connection)} /> : <ModelAlt />
   const name = profile?.name ?? (backend.kind === 'runtime-plugin' ? backend.providerId : backend.kind.split('-')[0])
   return <AgentBrandIcon name={name} executable={profile?.executable} />
 }
@@ -135,7 +135,7 @@ export function ChatModelPicker({ api, agent, snapshot, locked, onSave, onConfig
   const currentValue = switching ? undefined : native ? selected.modelId : effective
   const version = profile?.observedProgram ?? profile?.verified
   const subtitle = native ? version ? [version.version, version.name].filter(Boolean).join(' · ') : '本机 Agent'
-    : connection ? (connection.gateway ? 'Magpie' : providers[connection.provider].label) : undefined
+    : connection ? connectionPreset(connection).label : undefined
   const navigateAfterClose = (action: () => void) => { afterClose.current = action; setOpen(false) }
 
   return <Popover open={open} onOpenChange={value => {
@@ -160,7 +160,7 @@ export function ChatModelPicker({ api, agent, snapshot, locked, onSave, onConfig
       <ChevronDownIcon className="size-3 shrink-0 text-muted-foreground transition-transform group-data-popup-open:rotate-180" />
     </PopoverTrigger>
     <PopoverContent align="end" sideOffset={6} initialFocus={search} aria-label="选择模型"
-      className="chat-model-picker w-[min(23rem,calc(100vw-24px))] flex-row gap-0 overflow-hidden p-0">
+      className="chat-model-picker w-[min(26rem,calc(100vw-24px))] flex-row gap-0 overflow-hidden p-0">
       <div role="group" aria-label="服务商" className="flex w-12 shrink-0 flex-col gap-1 overflow-y-auto border-r border-border bg-muted/40 p-1.5">
         {sources.map(item => <Tooltip key={item.key}><TooltipTrigger delay={500} render={<Button variant="ghost" size="icon-sm"
           className="chat-model-source w-full shrink-0 aria-pressed:bg-accent" aria-label={item.label} aria-pressed={item.key === browsed?.key}
@@ -182,7 +182,7 @@ export function ChatModelPicker({ api, agent, snapshot, locked, onSave, onConfig
           <Button variant="ghost" size="icon-xs" aria-label="管理模型" title="管理员工模型" disabled={saving}
             onClick={() => navigateAfterClose(() => onConfigure(agent))}><Settings /></Button>
         </div>
-        <div className="shrink-0 px-2 py-2"><Input className="h-6 py-0" ref={search} value={query} aria-label="搜索模型" placeholder="搜索模型"
+        <div className="shrink-0 px-2 py-2"><Input className="h-8" ref={search} value={query} aria-label="搜索模型" placeholder="搜索模型"
           onChange={event => setQuery(event.target.value)} /></div>
         <div role="radiogroup" aria-label="模型" aria-busy={loading} className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-2 pb-2">
           {filtered.map(model => <label key={model.value} className="chat-model-option">

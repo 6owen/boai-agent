@@ -321,7 +321,7 @@ import { resolvePluginRuntime } from './modules/backends/runtime-config'
 import { validateGroupInterpretation } from './modules/collaboration/group-coordination'
 import { automationDraftRequestSchema, validateAutomationDraft, type AutomationDraftTarget } from './modules/automations/automation-draft'
 import { teamSetupSchema } from '@boai/shared/domain/team-creation'
-import { EXECUTION_PROGRESS_LIMITS } from '@boai/shared/domain'
+import { connectionPresetIds, EXECUTION_PROGRESS_LIMITS } from '@boai/shared/domain'
 import { CORE_AGENT_ID, CORE_TEAM_NAME_MAX_LENGTH, CORE_TEAM_REQUIREMENTS_MAX_LENGTH, isCoreAgent, type StartCoreConversationInput } from '@boai/shared/domain/core-agent'
 import { TeamCreationService } from './modules/teams/team-creation'
 import { MaterialUploads } from './modules/materials/material-upload'
@@ -501,7 +501,7 @@ const id = z.string().trim().min(1).max(200)
 const ids = z.array(id).max(100).refine(value => new Set(value).size === value.length, '不能包含重复 ID')
 const text = (max: number) => z.string().trim().min(1).max(max)
 const gatewaySchema = z.object({ kind: z.literal('magpie'), protocol: z.enum(['chat', 'responses', 'messages']), auth: z.enum(['local', 'key']) }).strict()
-export const connectionSchema = z.object({ id: id.optional(), expectedRevision: z.number().int().positive().optional(), gateway: gatewaySchema.optional(), name: text(100), provider: z.enum(['openai', 'anthropic', 'openai-compatible']), api: z.enum(['chat', 'responses']).optional(), localConfigId: z.string().regex(/^[a-f0-9]{64}$/).optional(), baseUrl: z.string().max(2000), defaultModel: text(MODEL_ID_MAX_LENGTH).refine(value => validModelId(value), '无效的模型 ID'), apiKey: z.string().max(12000).optional() }).strict()
+export const connectionSchema = z.object({ id: id.optional(), expectedRevision: z.number().int().positive().optional(), gateway: gatewaySchema.optional(), providerPreset: z.enum(connectionPresetIds).optional(), name: text(100), provider: z.enum(['openai', 'anthropic', 'openai-compatible']), api: z.enum(['chat', 'responses']).optional(), localConfigId: z.string().regex(/^[a-f0-9]{64}$/).optional(), baseUrl: z.string().max(2000), defaultModel: text(MODEL_ID_MAX_LENGTH).refine(value => validModelId(value), '无效的模型 ID'), apiKey: z.string().max(12000).optional() }).strict()
 const modelCatalogSchema = connectionSchema.pick({ id: true, baseUrl: true, apiKey: true, gateway: true, expectedRevision: true }).extend({ baseUrl: text(2000) })
 const memoryContextSchema = z.object({ kind: z.enum(['conversation', 'work']), id }).strict()
 export const conversationSchema = z.object({ memoryScope: z.enum(['employee', 'conversation']).optional(), memoryContextRef: memoryContextSchema.nullable().optional(), teamSetup: teamSetupSchema.nullable().optional(), id: id.optional(), expectedConfigVersion: z.number().int().positive().optional(), kind: z.enum(['direct', 'group']), title: text(200), agentIds: ids.min(1).max(12), mode: z.enum(['natural', 'mention', 'coordinator']).optional(), sharedKnowledgeIds: ids.optional() }).strict()
@@ -2915,7 +2915,8 @@ export class AppService {
       await this.draftApiKey(input)
     }
     assertModelEndpoint(input.provider, input.baseUrl)
-    const connection: Connection = { id: previous?.id ?? randomUUID(), revision: previous ? (previous.revision ?? 1) + 1 : 1, name: input.name, provider: input.provider, baseUrl: input.baseUrl, defaultModel: input.defaultModel, hasApiKey: false, ...(input.gateway ? { gateway: input.gateway } : {}), ...((input.gateway ? input.api : input.api ?? previous?.api) ? { api: input.gateway ? input.api : input.api ?? previous?.api } : {}), ...((input.localConfigId ?? previous?.localConfigId) ? { localConfigId: input.localConfigId ?? previous?.localConfigId } : {}) }
+    const providerPreset = input.providerPreset ?? (previous?.provider === input.provider && previous.baseUrl === input.baseUrl && !!previous.gateway === !!input.gateway ? previous.providerPreset : undefined)
+    const connection: Connection = { id: previous?.id ?? randomUUID(), revision: previous ? (previous.revision ?? 1) + 1 : 1, name: input.name, provider: input.provider, ...(providerPreset ? { providerPreset } : {}), baseUrl: input.baseUrl, defaultModel: input.defaultModel, hasApiKey: false, ...(input.gateway ? { gateway: input.gateway } : {}), ...((input.gateway ? input.api : input.api ?? previous?.api) ? { api: input.gateway ? input.api : input.api ?? previous?.api } : {}), ...((input.localConfigId ?? previous?.localConfigId) ? { localConfigId: input.localConfigId ?? previous?.localConfigId } : {}) }
     // Planner retries read the key on demand. Drain them before publishing a replacement.
     if (previous) await this.teamGeneration.cancelConnection(previous.id)
     const change = await this.connectionCredentials.save(connection, !!previous, input.gateway?.auth === 'local' ? '' : input.apiKey?.trim(), stage)
