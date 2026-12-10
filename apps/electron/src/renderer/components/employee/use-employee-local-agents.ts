@@ -42,7 +42,7 @@ export function useEmployeeLocalAgents({ api, active, local, run, onVerified }: 
     return () => { current = false }
   }, [active, api, local])
 
-  const candidates = profiles ? availableAgentCandidates(profiles, detected).filter(item => item.availability === 'available') : []
+  const candidates = profiles ? availableAgentCandidates(profiles, detected).filter(item => !item.disabled && item.availability === 'available') : []
   function select(item: DetectedLocalAgent | LaunchProfile) {
     void run(async () => {
       setPendingId('candidateId' in item ? 'candidate:' + item.candidateId : item.id)
@@ -62,5 +62,5 @@ export function useEmployeeLocalAgents({ api, active, local, run, onVerified }: 
       } finally { setPendingId(undefined) }
     })
   }
-  return { profiles: profiles ?? [], profileError: profileError || scanError, discovery: { candidates, pendingId, select } }
+  return { profiles: (profiles ?? []).filter(profile => !profile.disabled), profileError: profileError || scanError, discovery: { candidates, pendingId, select } }
 }

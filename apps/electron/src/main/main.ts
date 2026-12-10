@@ -754,10 +754,14 @@ function registerIpc() {
     }
     if (method === 'scanLocalAgents') {
       z.undefined().parse(input)
-      const catalog = await requestRuntime('listRuntimePlugins') as Methods['listRuntimePlugins']['output']
+      const [catalog, disabledIds] = await Promise.all([
+        requestRuntime('listRuntimePlugins') as Promise<Methods['listRuntimePlugins']['output']>,
+        requestRuntime('getDisabledLocalAgentCandidates') as Promise<string[]>,
+      ])
+      const disabled = new Set(disabledIds)
       globalAgentDiscovery.setRuntimePlugins(catalog.plugins)
       const { agents, skippedFiles, truncated } = globalAgentDiscovery.scan({ agentsOnly: true })
-      return { agents: agents ?? [], skippedFiles, truncated, logins: [] }
+      return { agents: (agents ?? []).map(agent => disabled.has(agent.candidateId) ? { ...agent, disabled: true } : agent), skippedFiles, truncated, logins: [] }
     }
     if (method === 'scanLocalConnections') {
       const options = z.object({ chooseDirectory: z.boolean().optional() }).strict().parse(input)

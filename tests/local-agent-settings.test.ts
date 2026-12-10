@@ -126,6 +126,27 @@ it('opens the exact runtime and lists only employees bound to it', async () => {
   expect(document.querySelector('[role=dialog]')?.textContent).toContain('手动添加 Agent')
 })
 
+it('keeps the usage switch on and names the employees in Sonner from either disable action', async () => {
+  vi.stubGlobal('PointerEvent', MouseEvent)
+  const info = vi.spyOn(notify, 'info')
+  const req = vi.fn(async (method: string, input?: unknown) => method === 'setLocalAgentEnabled' ? { inUseBy: ['写手'] } : request(method, input))
+  try {
+    await act(async () => root.render(createElement(LocalAgents, { active: true, api: { request: req } as unknown as DesktopApi, employees, refresh })))
+    await editFromMenu('管理 我的 Claude')
+    const usage = host.querySelector<HTMLElement>('[role="switch"][aria-label="使用 我的 Claude"]')!
+    expect(usage.hasAttribute('data-disabled')).toBe(false)
+    await act(async () => usage.click())
+    expect(usage.getAttribute('aria-checked')).toBe('true')
+    expect(info).toHaveBeenCalledWith('写手 正在使用 我的 Claude。请先更改该员工的模型，再关闭 我的 Claude。')
+    await click('返回服务商')
+    await click('管理 我的 Claude')
+    const disable = [...document.querySelectorAll<HTMLElement>('[role=menuitem]')].find(el => el.textContent === '停用')!
+    await act(async () => disable.click())
+    expect(info).toHaveBeenCalledTimes(2)
+    expect(req).toHaveBeenCalledWith('setLocalAgentEnabled', { profileId: 'a', enabled: false })
+  } finally { info.mockRestore() }
+})
+
 it('checks releases and tests the selected program directly from its list menu', async () => {
   const req = vi.fn(async (method: string, input?: unknown) => {
     if (method === 'getLocalAgentRelease') return '2.5'
@@ -271,12 +292,13 @@ it('shows the configured default Pi once after an upgrade and keeps distinct plu
   const managed: LaunchProfile = { ...profile, name: 'Pi', executable: '/managed/pi', protocol: 'runtime-plugin', runtimePlugin: plugin }
   expect(availableAgentCandidates([managed], [pi])).toEqual([])
   expect(availableAgentCandidates([{ ...managed, disabled: true }], [pi])).toEqual([])
+  const upgraded = { ...managed, disabled: true as const, runtimePlugin: { ...plugin, packageHash: 'new-build' } }
+  expect(availableAgentCandidates([upgraded], [pi])).toEqual([])
   for (const distinct of [
     { ...managed, useExistingLogin: false },
     { ...managed, args: ['--profile', 'work'] },
     { ...managed, runtimePlugin: { ...plugin, config: { account: 'work' } } },
     { ...managed, runtimePlugin: { ...plugin, pluginId: 'another.plugin' } },
-    { ...managed, runtimePlugin: { ...plugin, packageHash: 'other-package' } },
   ]) expect(availableAgentCandidates([distinct], [pi])).toEqual([pi])
 })
 
