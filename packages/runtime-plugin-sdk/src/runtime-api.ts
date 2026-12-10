@@ -13,7 +13,7 @@ export interface RuntimeModelSourceSupport { protocols: RuntimeModelProtocol[] }
 /** Private v2 initialize payload. Never persist in a profile/config or project it to UI/events. */
 export interface RuntimeModelSource {
   protocol: RuntimeModelProtocol; baseUrl: string; modelId: string; apiKey: string
-  model?: { name?: string; reasoning?: boolean; contextWindow?: number; maxOutputTokens?: number; input?: string[] }
+  model?: { name?: string; reasoning?: boolean; reasoningLevels?: string[]; contextWindow?: number; maxOutputTokens?: number; input?: string[] }
 }
 export type RuntimeSupport = 'supported' | 'unsupported' | 'unknown'
 export type RuntimeCapabilities = Record<'chat' | 'resume' | 'images' | 'tools' | 'actions' | 'steer' | 'followUp', RuntimeSupport>
@@ -22,7 +22,7 @@ export interface RuntimePluginRef extends RuntimeBinding { packageHash: string; 
 export interface RuntimeTool { name: string; description: string; inputSchema: Record<string, unknown> }
 export type RuntimeContent = { type: 'text'; text: string } | { type: 'image'; data: string; mimeType: string }
 export interface RuntimeProbe { name: string; version: string; protocolVersion: number; capabilities: RuntimeCapabilities; modelSource?: RuntimeModelSourceSupport }
-export interface RuntimeLaunch { executable: string; runtime?: 'node'; args: string[]; cwd: string; privateHome: string; modelId?: string; executionPermission?: 'read-only' | 'ask' | 'full-access'; config: Record<string, string | number | boolean> }
+export interface RuntimeLaunch { executable: string; runtime?: 'node'; args: string[]; cwd: string; privateHome: string; modelId?: string; effort?: string; executionPermission?: 'read-only' | 'ask' | 'full-access'; config: Record<string, string | number | boolean> }
 export interface RuntimeSessionInput { resumeRef?: string; instructions: string; tools: RuntimeTool[] }
 export interface RuntimeSubmission { requestId: string; text: string; images: string[] }
 export type RuntimeEvent =

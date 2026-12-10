@@ -4,12 +4,14 @@
  * [POS]: First-party model-source projection, never a persisted plugin config or business tool.
  * [PROTOCOL]: Update Header and plugins/.folder.md when changing native source rules.
  */
+import { piGatewayThinkingMap } from '@boai/shared/domain/plugin-model-source'
 import { randomUUID } from 'node:crypto'
 import type { RuntimeModelSource } from '@boai/runtime-plugin-sdk'
 export function piGatewaySource(source: RuntimeModelSource) {
   const providerId = `boai_gateway_${randomUUID().replaceAll('-', '')}`, keyName = 'BOAI_PI_GATEWAY_API_KEY'
   const api = source.protocol === 'chat' ? 'openai-completions' : source.protocol === 'responses' ? 'openai-responses' : 'anthropic-messages'
-  const model = { id: source.modelId, name: source.model?.name ?? source.modelId, input: source.model?.input?.includes('image') ? ['text', 'image'] : ['text'], reasoning: source.model?.reasoning ?? false,
+  const model = { id: source.modelId, name: source.model?.name ?? source.modelId, input: source.model?.input?.includes('image') ? ['text', 'image'] : ['text'], reasoning: source.model?.reasoning ?? !!source.model?.reasoningLevels?.length,
+    ...(source.model?.reasoningLevels ? { thinkingLevelMap: piGatewayThinkingMap(source.model.reasoningLevels) } : {}),
     // Pi 1.3.0 treats contextWindow=0 as unknown (no guessed context clamp/compaction).
     // Required output fallback follows Pi custom-model default; neither value is a BOAI budget or capacity claim.
     contextWindow: source.model?.contextWindow ?? 0, maxTokens: source.model?.maxOutputTokens ?? 16384, cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 } }

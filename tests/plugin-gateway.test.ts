@@ -142,6 +142,9 @@ test.each(['chat', 'responses', 'messages'] as const)('native %s source config s
   const source = { protocol, baseUrl: 'http://127.0.0.1:3425/relay/v1', modelId: 'vendor/org/model', apiKey: 'synthetic-private-key' }, first = piGatewaySource(source), second = piGatewaySource(source), acp = opencodeGatewaySource(source)
   expect(first.providerId).not.toBe(second.providerId)
   expect(first.configuration.models[0].contextWindow).toBe(0)
+  const reasoner = piGatewaySource({ ...source, model: { reasoningLevels: ['none', 'low', 'high', 'max'] } })
+  expect(reasoner.configuration.models[0]).toMatchObject({ reasoning: true,
+    thinkingLevelMap: { off: 'none', minimal: null, low: 'low', medium: null, high: 'high', xhigh: null, max: 'max' } })
   const known = piGatewaySource({ ...source, model: { contextWindow: 1000000, maxOutputTokens: 393216, reasoning: true } })
   expect(known.configuration.models[0]).toMatchObject({ contextWindow: 1000000, maxTokens: 393216 })
   expect(JSON.stringify(first.configuration)).not.toContain(source.apiKey); expect(first.env.BOAI_PI_GATEWAY_API_KEY).toBe(source.apiKey)

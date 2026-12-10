@@ -62,6 +62,12 @@ When('连续切换和刷新模型时保持菜单稳定', async ({ runtime, scena
   const options = menu.locator('.chat-model-option')
   await expect(menu.getByRole('button', { name: '研究连接' })).toHaveAttribute('aria-pressed', 'true')
   const search = menu.getByRole('textbox', { name: '搜索模型' })
+  expect(await search.evaluate(input => {
+    const probe = document.createElement('div')
+    probe.className = 'absolute h-6'
+    input.after(probe)
+    try { return getComputedStyle(input).height === getComputedStyle(probe).height } finally { probe.remove() }
+  })).toBe(true)
   await search.fill('V2')
   await expect(options).toHaveText(['research-v2'])
   await search.fill('unknown-model')
@@ -247,7 +253,8 @@ When('打开支持模型的推理子菜单并保存低强度', async ({ runtime,
         observedProgram: { name: 'Pi CLI', version: '1.9.0' },
       }]
       if (payload.method === 'getLaunchProfileModelCatalog' && payload.input.id === 'preview-pi') return [
-        { value: 'example/flash', displayName: 'Flash Preview', supportedEffortLevels: ['low', 'high'] },
+        { value: 'example/flash', displayName: 'Flash Preview', isDefault: true, supportedEffortLevels: ['off', 'low', 'high', 'max'] },
+        { value: 'example/basic', displayName: 'Basic', supportedEffortLevels: [] },
       ]
       return original(event, payload)
     })
@@ -266,6 +273,16 @@ When('打开支持模型的推理子菜单并保存低强度', async ({ runtime,
   await expect(page.getByText('1.9.0 · Pi CLI', { exact: true })).toBeVisible()
   await page.getByRole('textbox', { name: '搜索模型' }).fill('example/')
   await expect(page.getByRole('radio', { name: 'Flash Preview' })).toBeVisible()
+  await page.getByRole('combobox', { name: '推理强度' }).click()
+  await page.getByRole('option', { name: '高', exact: true }).click()
+  await expect(page.getByRole('combobox', { name: '推理强度' }).getByText('高', { exact: true })).toBeVisible()
+  await page.getByRole('textbox', { name: '搜索模型' }).clear()
+  await page.getByRole('combobox', { name: '推理强度' }).click()
+  await expect(page.getByRole('option', { name: '无', exact: true })).toBeVisible()
+  await expect(page.getByRole('option', { name: '最高', exact: true })).toBeVisible()
+  await page.screenshot({ path: test.info().outputPath('pi-thinking-picker.png'), animations: 'disabled' })
+  await page.keyboard.press('Escape')
+  await expect(page.getByRole('listbox')).toBeHidden()
   await expect(page.locator('.chat-header .chat-model-trigger')).toHaveText('DeepSeek V4 Pro')
   await sources.getByRole('button', { name: '推理能力协议' }).click()
   await expect(page.getByRole('textbox', { name: '搜索模型' })).toHaveValue('')

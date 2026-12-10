@@ -34,6 +34,7 @@ export function ChatModelPicker({ api, agent, snapshot, locked, onSave, onConfig
   const [catalogs, setCatalogs] = useState<Record<string, { source: string; revision: number; models: ComposerModel[] }>>({})
   const [loading, setLoading] = useState(false), [saving, setSaving] = useState(false)
   const [query, setQuery] = useState('')
+  const [browsedEffort, setBrowsedEffort] = useState<string>()
   const search = useRef<HTMLInputElement>(null)
   const radioName = useId()
   const [error, setError] = useState(''), [revision, setRevision] = useState(0)
@@ -98,10 +99,15 @@ export function ChatModelPicker({ api, agent, snapshot, locked, onSave, onConfig
   for (const model of (catalog?.source === source ? catalog.models : [])) modelMap.set(model.value, { ...modelMap.get(model.value), ...model })
   if (effective && connection && !modelMap.has(effective)) modelMap.set(effective, { value: effective })
   const models = [...modelMap.values()]
-  const options = native ? [{ value: '', displayName: connection?.gateway ? '使用网关连接默认模型' : '使用本机 Agent 默认模型' }, ...models] : models
+  const defaultModel = connection?.defaultModel ? models.find(model => model.value === connection.defaultModel) : models.find(model => model.isDefault)
+  const options = native ? [{ value: '', displayName: connection?.gateway ? '使用网关连接默认模型' : '使用本机 Agent 默认模型',
+    supportedEffortLevels: defaultModel?.supportedEffortLevels }, ...models] : models
   const canRefresh = localCatalog || !!connection
-  const efforts = composerEfforts(preview, connection, models)
-  const effort = choice.effort || (native ? '' : 'auto')
+  const previewModel = defaultModel ?? models[0]
+  const efforts = composerEfforts(switching && previewModel ? { ...preview, modelId: previewModel.value } : preview, connection, models)
+  const defaultEffort = native ? '' : 'auto'
+  const requestedEffort = switching ? browsedEffort ?? selected.effort : choice.effort
+  const effort = efforts.includes(requestedEffort) ? requestedEffort : defaultEffort
   const unavailable = native ? !profile || !!choice.connectionId && !connection : !connection
   const disabled = locked || saving || unavailable
   const save = async (next: DigitalAgent) => {
@@ -120,7 +126,7 @@ export function ChatModelPicker({ api, agent, snapshot, locked, onSave, onConfig
     if (!model || (!switching && value === (native ? selected.modelId : effective))) return
     const next = { ...preview, ...composerModelPatch(preview, model) }
     const levels = composerEfforts(next, connection, models)
-    if (switching && selected.effort && levels.includes(selected.effort)) Object.assign(next, composerEffortPatch(next, selected.effort))
+    if (switching && levels.includes(requestedEffort)) Object.assign(next, composerEffortPatch(next, requestedEffort))
     else if (!native && next.thinkingLevel && !levels.includes(next.thinkingLevel)) next.thinkingLevel = 'auto'
     void save(next)
   }
@@ -135,7 +141,7 @@ export function ChatModelPicker({ api, agent, snapshot, locked, onSave, onConfig
   return <Popover open={open} onOpenChange={value => {
     if (saving) return
     if (value) {
-      afterClose.current = undefined; setBrowsedKey(undefined); setQuery(''); setError('')
+      afterClose.current = undefined; setBrowsedKey(undefined); setBrowsedEffort(undefined); setQuery(''); setError('')
       if (selected.executionBackend.kind !== 'mastra-model') setRevision(n => n + 1)
     }
     setOpen(value)
@@ -158,7 +164,7 @@ export function ChatModelPicker({ api, agent, snapshot, locked, onSave, onConfig
       <div role="group" aria-label="服务商" className="flex w-12 shrink-0 flex-col gap-1 overflow-y-auto border-r border-border bg-muted/40 p-1.5">
         {sources.map(item => <Tooltip key={item.key}><TooltipTrigger delay={500} render={<Button variant="ghost" size="icon-sm"
           className="chat-model-source w-full shrink-0 aria-pressed:bg-accent" aria-label={item.label} aria-pressed={item.key === browsed?.key}
-          disabled={saving} onClick={() => { setBrowsedKey(item.key); setQuery(''); search.current?.focus() }} />}>
+          disabled={saving} onClick={() => { setBrowsedKey(item.key); setBrowsedEffort(undefined); setQuery(''); search.current?.focus() }} />}>
           <SourceIcon backend={item.executionBackend} profile={profiles.find(p => item.executionBackend.kind !== 'mastra-model' && p.id === item.executionBackend.profileId)}
             connection={snapshot.connections.find(c => c.id === item.connectionId)} />
         </TooltipTrigger><TooltipContent side="right">{item.label}</TooltipContent></Tooltip>)}
@@ -176,7 +182,7 @@ export function ChatModelPicker({ api, agent, snapshot, locked, onSave, onConfig
           <Button variant="ghost" size="icon-xs" aria-label="管理模型" title="管理员工模型" disabled={saving}
             onClick={() => navigateAfterClose(() => onConfigure(agent))}><Settings /></Button>
         </div>
-        <div className="shrink-0 px-2 py-2"><Input ref={search} value={query} aria-label="搜索模型" placeholder="搜索模型"
+        <div className="shrink-0 px-2 py-2"><Input className="h-6 py-0" ref={search} value={query} aria-label="搜索模型" placeholder="搜索模型"
           onChange={event => setQuery(event.target.value)} /></div>
         <div role="radiogroup" aria-label="模型" aria-busy={loading} className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-2 pb-2">
           {filtered.map(model => <label key={model.value} className="chat-model-option">
@@ -186,10 +192,14 @@ export function ChatModelPicker({ api, agent, snapshot, locked, onSave, onConfig
           </label>)}
           {!filtered.length && !loading && <p className="px-2 py-3 text-xs text-muted-foreground">{term ? '没有匹配的模型' : sources.length ? '此服务商暂无可用模型' : '还没有可用的服务商'}</p>}
         </div>
-        {!switching && efforts.length > 0 && <div className="flex shrink-0 items-center justify-between gap-2 border-t border-border px-3 py-2">
+        {efforts.length > 0 && <div className="flex shrink-0 items-center justify-between gap-2 border-t border-border px-3 py-2">
           <span className="text-muted-foreground">强度</span><SelectField aria-label="推理强度" size="sm" className="max-w-32" value={effort} disabled={disabled}
             options={efforts.map(value => ({ value, label: effortNames[value] ?? (value || '默认') }))}
-            onValueChange={value => { if (efforts.includes(value) && value !== effort) void save({ ...committed, ...composerEffortPatch(committed, value) }) }} />
+            onValueChange={value => {
+              if (!efforts.includes(value) || value === effort) return
+              if (switching) setBrowsedEffort(value)
+              else void save({ ...committed, ...composerEffortPatch(committed, value) })
+            }} />
         </div>}
         {locked && !saving && <p className="px-3 py-2 text-xs text-muted-foreground">请先完成当前配置操作。</p>}
         {error && <ErrorToast>{error}</ErrorToast>}

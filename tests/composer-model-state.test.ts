@@ -14,6 +14,14 @@ it('uses only actual native effort metadata and preserves permission options', (
   expect(composerEffortPatch(native, 'medium')).toEqual({ nativeOptions: { ...native.nativeOptions, effort: 'medium' } })
   expect(composerEffortPatch(native, '')).toEqual({ nativeOptions: { ...native.nativeOptions, effort: undefined } })
 })
+it('uses the advertised native default when the employee follows the local model', () => {
+  const agent = { ...native, modelId: '' }
+  const models = [{ value: 'other', supportedEffortLevels: ['medium'] },
+    { value: 'pi/flash', isDefault: true, supportedEffortLevels: ['off', 'low', 'high', 'max'] }]
+  expect(composerEfforts(agent, undefined, models)).toEqual(['', 'off', 'low', 'high', 'max'])
+  expect(composerEfforts({ ...agent, modelId: 'other' }, undefined, models)).toEqual(['', 'medium'])
+  expect(composerEfforts(agent, undefined, models.slice(0, 1))).toEqual([])
+})
 it('clears an unsupported effort only when the new model reports its capabilities', () => {
   expect(composerModelPatch(native, { value: 'next' })).toEqual({ modelId: 'next' })
   expect(composerModelPatch(native, { value: 'next', supportedEffortLevels: ['low'] })).toEqual({ modelId: 'next', nativeOptions: { ...native.nativeOptions, effort: undefined } })
