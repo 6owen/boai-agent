@@ -11,7 +11,6 @@ import { Dialog, DialogContent, DialogTitle } from '@/components/ui/dialog'
 import { InputGroup, InputGroupAddon, InputGroupInput } from '@/components/ui/input-group'
 import { ResizableHandle, ResizablePanel, ResizablePanelGroup } from '@/components/ui/resizable'
 import { ScrollArea } from '@/components/ui/scroll-area'
-import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
 import { ProviderList, type ProviderSelection } from './provider-list'
 import { ConnectionEditor } from './connections'
 import { LocalModelImport } from './local-model-import'
@@ -37,14 +36,15 @@ export function ProviderManager({ api, connections, onSaved, onClose, finalFocus
         <ResizablePanel defaultSize="220px" minSize="165px" maxSize="45%">
           <aside className="contact-manager-sidebar provider-manager-sidebar" aria-label="服务商列表">
             <header className="contact-manager-sidebar-heading">
-              <Sparkles /><span className="mr-auto">服务商</span>
-              <Tooltip><TooltipTrigger delay={500} render={<Button ref={apiButton} variant="ghost" size="icon-xs" aria-label="添加自定义服务商" disabled={working} onClick={() => setCustom(true)}><Plus /></Button>} />
-                <TooltipContent>添加自定义服务商</TooltipContent></Tooltip>
+              <Sparkles /><span>服务商</span>
             </header>
-            <div className="shrink-0 px-3 pb-1">
-              <InputGroup className="h-7"><InputGroupAddon><Search /></InputGroupAddon>
+            <div className="flex shrink-0 flex-col gap-2 px-3 pb-3">
+              <InputGroup><InputGroupAddon><Search /></InputGroupAddon>
                 <InputGroupInput aria-label="搜索服务商" placeholder="搜索服务商" value={query} onChange={event => setQuery(event.target.value)} />
               </InputGroup>
+              <Button ref={apiButton} variant="secondary" className="w-full" disabled={working} onClick={() => setCustom(true)}>
+                <Plus />添加自定义服务商
+              </Button>
             </div>
             <ScrollArea className="min-h-0 flex-1" viewportProps={{ className: 'overscroll-contain scroll-fade-y scroll-fade-6', 'aria-label': '服务商目录' }}>
               <ProviderList query={query} selected={selected} disabled={working} onSelect={select} />

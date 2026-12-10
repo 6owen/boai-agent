@@ -62,12 +62,7 @@ When('连续切换和刷新模型时保持菜单稳定', async ({ runtime, scena
   const options = menu.locator('.chat-model-option')
   await expect(menu.getByRole('button', { name: '研究连接' })).toHaveAttribute('aria-pressed', 'true')
   const search = menu.getByRole('textbox', { name: '搜索模型' })
-  expect(await search.evaluate(input => {
-    const probe = document.createElement('div')
-    probe.className = 'absolute h-8'
-    input.after(probe)
-    try { return getComputedStyle(input).height === getComputedStyle(probe).height } finally { probe.remove() }
-  })).toBe(true)
+  await expect(search).toHaveCSS('height', '32px')
   await expect(options).toHaveText(['research-v1', 'research-v2'])
   await expect(menu).toHaveCSS('opacity', '1')
   await runtime.reviewCheckpoint('会话模型选择器和搜索框')

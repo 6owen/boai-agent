@@ -182,7 +182,7 @@ export function ChatModelPicker({ api, agent, snapshot, locked, onSave, onConfig
           <Button variant="ghost" size="icon-xs" aria-label="管理模型" title="管理员工模型" disabled={saving}
             onClick={() => navigateAfterClose(() => onConfigure(agent))}><Settings /></Button>
         </div>
-        <div className="shrink-0 px-2 py-2"><Input className="h-8" ref={search} value={query} aria-label="搜索模型" placeholder="搜索模型"
+        <div className="shrink-0 px-2 py-2"><Input ref={search} value={query} aria-label="搜索模型" placeholder="搜索模型"
           onChange={event => setQuery(event.target.value)} /></div>
         <div role="radiogroup" aria-label="模型" aria-busy={loading} className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-2 pb-2">
           {filtered.map(model => <label key={model.value} className="chat-model-option">
