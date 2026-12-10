@@ -1,4 +1,5 @@
 /*
+ * [OUTPUT]: 会话用量报告按本地自然日、服务商和员工汇总已记录的费用与 token。
  * [OUTPUT]: 2026-11-24 公开官方指标的用量、缓存/推理和估算费用投影，未知价格不填零。
  * [INPUT]: 本机资料、稳定发送者身份与逐请求活动证据。
  * [OUTPUT]: 个人资料/活动 DTO、固定小牛默认头像（复用历史 fox ID）、旧文字头像兼容及按稳定本人身份显示当前配置名称，不改写历史记录。
@@ -31,6 +32,23 @@ export function profileInitials(name: string) {
   const graphemes = (value: string) => [...new Intl.Segmenter(undefined, { granularity: 'grapheme' }).segment(value)].map(item => item.segment)
   return words.length > 1 ? words.slice(0, 2).map(word => graphemes(word)[0]).join('').toLocaleUpperCase() : graphemes(words[0] ?? '我').slice(0, 2).join('')
 }
+export type UsagePeriod = 7 | 30 | 90 | 365
+export interface UsageReportQuery { days: UsagePeriod; agentId?: string }
+export interface UsageAmounts { cost: number | null; tokens: number | null }
+export interface UsageProvider extends UsageAmounts { provider: string; missingTokens: number; missingCost: number }
+export interface UsageDay extends UsageAmounts { date: string; providers: { provider: string; cost: number | null; tokens: number | null }[] }
+export interface UsageReport {
+  totals: UsageAmounts & {
+    sessions: number; userMessages: number; assistantMessages: number
+    input: number | null; output: number | null; cached: number | null; cacheWrite: number | null
+    uncachedInput: number | null; processedTokens: number | null; cacheHitRate: number | null
+  }
+  models: (UsageAmounts & { model: string; provider: string })[]
+  employees: (UsageAmounts & { id: string; name: string })[]
+  providers: UsageProvider[]
+  days: UsageDay[]
+}
+
 export interface ProfileActivityQuery { from: string; to: string; timezone: string }
 export interface ActivityDay { date: string; tokens: number | null; unknownCalls: number; calls: number }
 export interface ProfileActivity {

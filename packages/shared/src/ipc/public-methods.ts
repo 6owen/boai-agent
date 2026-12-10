@@ -187,6 +187,7 @@ const methods = {
   cancelMessageExecution: true,
   getPendingAutomationNavigation: true,
   getPluginSettings: true,
+  getUsageReport: true,
   getProfileActivity: true,
   getSkillBindingReceipt: true,
   getSkillCollections: true,

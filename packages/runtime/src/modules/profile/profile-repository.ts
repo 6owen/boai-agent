@@ -7,13 +7,14 @@
  * [POS]: 本机资料用例；预算权威仍在 WorkRepository。
  * [PROTOCOL]: 一旦本文件变化，必须同步更新 Header，并上浮检查所属目录 .folder.md。
  */
-import { isValidTimeZone } from '@boai/shared/domain/calendar'
+import { isValidTimeZone, localCalendarDate } from '@boai/shared/domain/calendar'
 import { z } from 'zod'
 import type { AgentRun, BudgetModelCall, Message, ModelUsage, Resource, WorkItem } from '@boai/shared/domain'
 import { avatarPresets, AVATAR_IMAGE_MAX_LENGTH } from '@boai/shared/domain/avatars'
 import { defaultUserProfile, type LocalUserProfile, type UserProfileInput, type ModelMetricCall } from '@boai/shared/domain/profile'
 import { ProductStore } from '../../adapters/storage/product-store'
 import { validateAvatarImage } from './avatar-image'
+import { buildUsageReport } from './usage-report'
 import { aggregateActivity, type ExecutionIntervals, type ProfileModelCall, type SkillActivation } from './profile-activity'
 
 const avatarSchema = z.discriminatedUnion('kind', [z.object({ kind: z.literal('text') }).strict(), z.object({ kind: z.literal('preset'), id: z.enum(avatarPresets.map(item => item.id)) }).strict(), z.object({ kind: z.literal('image'), dataUrl: z.string().max(AVATAR_IMAGE_MAX_LENGTH) }).strict()])
@@ -21,7 +22,7 @@ export const userProfileSchema = z.object({ expectedRevision: z.number().int().n
 const date = z.string().regex(/^\d{4}-\d{2}-\d{2}$/).refine(value => Number.isFinite(Date.parse(value)) && new Date(value).toISOString().slice(0, 10) === value, '无效日期')
 export const activityQuerySchema = z.object({ from: date, to: date, timezone: z.string().max(100).refine(isValidTimeZone, '无效时区') }).strict().refine(value => value.to >= value.from && Date.parse(value.to) - Date.parse(value.from) <= 366 * 86_400_000, '日期范围最多 367 天')
 export class ProfileRepository {
-  constructor(private readonly store: ProductStore, private readonly modelMetrics?: (runIds: string[]) => Promise<ModelMetricCall[]>) {}
+  constructor(private readonly store: ProductStore, private readonly modelMetrics?: (runIds: string[], since?: Date) => Promise<ModelMetricCall[]>) {}
   async get(): Promise<LocalUserProfile> {
     const profile = (await this.store.load<LocalUserProfile>('userProfiles'))[0]
     if (profile && profile.schemaVersion !== 1) throw new Error('资料来自较新版本，请升级应用后查看。')
@@ -77,6 +78,15 @@ export class ProfileRepository {
       else { if (value.openAt) value.intervals.push({ from: value.openAt, to: now }); delete value.openAt; value.complete = state === 'finish' }
       await tx.put({ collection: 'profileExecutions', id: run.id, value })
     })
+  }
+  async usageReport(input: unknown) {
+    const { days, agentId } = z.object({ days: z.union([z.literal(7), z.literal(30), z.literal(90), z.literal(365)]), agentId: z.string().optional() }).parse(input)
+    const today = new Date()
+    const start = new Date(today.getFullYear(), today.getMonth(), today.getDate() - days + 1)
+    const end = new Date(today.getFullYear(), today.getMonth(), today.getDate() + 1)
+    const records = await this.store.usageReport(start.toISOString(), end.toISOString(), agentId)
+    const metrics = records.runs.length ? await this.modelMetrics?.(records.runs.map(run => run.id), start) : []
+    return buildUsageReport(localCalendarDate(start), localCalendarDate(today), records, metrics ?? [])
   }
   async activity(input: unknown) {
     const query = activityQuerySchema.parse(input)

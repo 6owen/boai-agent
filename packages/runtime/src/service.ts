@@ -1922,6 +1922,7 @@ export class AppService {
         case 'sendExternalTask': return this.sendExternalTask(externalTaskSchema.parse(input))
         case 'snapshot': z.undefined().parse(input); this.automations.observe(); return this.snapshot()
         case 'updateUserProfile': { const profile = await this.userProfile.update(input as import('@boai/shared/domain/profile').UserProfileInput); this.changed(); return profile }
+        case 'getUsageReport': return this.userProfile.usageReport(input)
         case 'getProfileActivity': return this.userProfile.activity(input)
         case 'setAgentChatModel': return this.setAgentChatModel(chatModelChangeSchema.parse(input))
         case 'saveAgent': {

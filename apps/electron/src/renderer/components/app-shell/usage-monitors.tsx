@@ -1,5 +1,5 @@
 /*
- * [INPUT]: 主窗额度和机器读数及设置页导航。
+ * [INPUT]: 主窗额度和机器读数、用量页导航及选中状态。
  * [OUTPUT]: 侧栏额度圆环、悬停明细和标题栏性能弹层。
  * [POS]: 桌面应用外壳。
  * [PROTOCOL]: 变化同步 Header 并检查所属目录 .folder.md。
@@ -71,9 +71,9 @@ export function MachineMeter({ api, openStorage }: { api: DesktopApi; openStorag
   const cpu = reading?.cpu.percent ?? null, memory = percent(reading?.memory ?? null)
   if (!api.getMachineUsage) return null
   return <Popover open={open} onOpenChange={setOpen}>
-    <PopoverTrigger render={<Button size="content" variant="ghost" className="machine-trigger" aria-label="机器性能" />}>
-      <span><Cpu size={13} /><Ring values={[cpu]} />{percentText(cpu)}</span>
-      <span><MemoryStick size={13} /><Ring values={[memory]} />{percentText(memory)}</span>
+    <PopoverTrigger render={<Button size="sm" variant="ghost" className="machine-trigger" aria-label="机器性能" />}>
+      <span data-tone={cpu !== null && cpu >= 90 ? 'warning' : undefined}><Cpu size={13} /><Ring values={[cpu]} />{percentText(cpu)}</span>
+      <span data-tone={memory !== null && memory >= 90 ? 'warning' : undefined}><MemoryStick size={13} /><Ring values={[memory]} />{percentText(memory)}</span>
     </PopoverTrigger>
     <PopoverContent sideOffset={8} className="machine-panel w-72 p-4">
       <PopoverTitle>机器</PopoverTitle>
@@ -107,16 +107,19 @@ function drawnWindows(rows: PlanUsage[]): PlanWindow[] {
   return row.windows.slice(0, 2).reverse()
 }
 
-export function UsageRail({ api, openUsage }: { api: DesktopApi; openUsage(): void }) {
+export function UsageRail({ api, openUsage, active }: { api: DesktopApi; openUsage(): void; active: boolean }) {
   const usage = useVisibleReading(api.getPlanUsage, 120_000)
+  const [lastProvider, setLastProvider] = useState<PlanUsage['provider']>()
   const rows = usage?.filter(row => row.windows.length || row.unavailable) ?? []
-  if (!rows.length) return <Tooltip><TooltipTrigger delay={250} render={<Button size="content" variant="ghost" className="rail-item" aria-label="查看用量统计" onClick={openUsage} />}><ChartBar size={17} /></TooltipTrigger><TooltipContent side="right">用量统计</TooltipContent></Tooltip>
+  if (!rows.length) return <Tooltip><TooltipTrigger delay={250} render={<Button size="content" variant="ghost" data-usage-navigation="" className={active ? 'rail-item selected' : 'rail-item'} aria-current={active ? 'page' : undefined} aria-label="查看用量统计" onClick={openUsage} />}><ChartBar size={17} /></TooltipTrigger><TooltipContent side="right">用量统计</TooltipContent></Tooltip>
+  const activeProvider = rows.find(row => row.provider === lastProvider)?.provider ?? rows[0]?.provider
   return <>{(['codex', 'claude'] as const).map(provider => {
+    const selected = active && activeProvider === provider
     const accounts = rows.filter(row => row.provider === provider)
     if (!accounts.length) return null
     const windows = drawnWindows(accounts)
     const name = provider === 'codex' ? 'ChatGPT' : 'Claude'
-    return <Tooltip key={provider}><TooltipTrigger delay={250} render={<Button size="content" variant="ghost" className="rail-item quota-trigger" aria-label={`${name} 订阅额度，查看用量统计`} onClick={openUsage} />}>
+    return <Tooltip key={provider}><TooltipTrigger delay={250} render={<Button size="content" variant="ghost" data-usage-navigation="" className={`rail-item quota-trigger${selected ? ' selected' : ''}`} aria-current={selected ? 'page' : undefined} aria-label={`${name} 订阅额度，查看用量统计`} onClick={() => { setLastProvider(provider); openUsage() }} />}>
       <Ring values={windows.length ? windows.map(w => w.remaining) : [null]} tones={windows.map(w => tone(w.remaining))} />
       {provider === 'codex' ? <ProviderMark preset={presets.openai} /> : <img className="connection-brand-icon" src={claudeIcon} alt="" />}
     </TooltipTrigger><TooltipContent role="tooltip" side="right" align="end" sideOffset={8} className="quota-panel soft-surface soft-elevated grid w-64 gap-3 bg-popover p-4 text-popover-foreground">

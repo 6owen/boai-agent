@@ -215,7 +215,7 @@ export class MastraEngine implements AgentEngine {
   planTeam(call: TeamPlannerCall) { return planTeam(call, this.metrics) }
   reviewPresentation(input: PresentationModelInput) { return generatePresentationReview(input, this.metrics) }
   async modelTraces(conversationId: string, runIds: string[]) { return this.metrics.traces(conversationId, runIds) }
-  async modelMetrics(runIds?: string[]) { return this.metrics.calls(runIds) }
+  async modelMetrics(runIds?: string[], since?: Date) { return this.metrics.calls(runIds, since) }
 
   async runBehavior(context: EngineContext, input: { instruction: string; maxModelCalls: number }) {
     context = bindMetrics(context, this.metrics)
