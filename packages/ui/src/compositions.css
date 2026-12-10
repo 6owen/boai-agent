@@ -1,4 +1,5 @@
 /*
+ * [OUTPUT]: 窗口标签复用共享皮肤，原生窗口拖拽范围由桌面标题栏定义。
  * [INPUT]: BOAI Tabs、Composer、共享ListRow与拖拽列表。
  * [OUTPUT]: Composer 主容器无额外子项间距，自适应紧凑态令操作组与编辑器同行，尺寸过渡由 Motion layout 负责。
  * [OUTPUT]: 共享组合皮肤；折叠根容器隔离标题边距，避免面板卸载末帧跳动，宿主布局工具类可覆盖。
@@ -110,9 +111,9 @@
 .group-avatar-tile { display:block;height:100%;aspect-ratio:1;min-width:0 }
 .group-avatar .avatar { display:flex;width:100%;height:100%;border-radius:2px;overflow:hidden }
 
-.soft-tabs-list[data-variant=window] { max-width:100%;border-radius:0;background:transparent;scrollbar-width:none;-webkit-app-region:no-drag }
+.soft-tabs-list[data-variant=window] { max-width:100%;border-radius:0;background:transparent;scrollbar-width:none }
 .soft-tabs-list[data-variant=window]::-webkit-scrollbar { display:none }
-.detail-tab { position:relative;display:flex;align-items:center;flex:0 0 auto;min-width:90px;max-width:180px;height:32px;padding-right:3px;border:1px solid transparent;border-radius:10px;background:transparent;color:var(--muted-foreground);-webkit-app-region:no-drag }
+.detail-tab { position:relative;display:flex;align-items:center;flex:0 0 auto;min-width:90px;max-width:180px;height:32px;padding-right:3px;border:1px solid transparent;border-radius:10px;background:transparent;color:var(--muted-foreground) }
 .detail-tab[data-selected=true] { color:var(--foreground) }
 .detail-tab:hover,.detail-tab:has(:focus-visible) { background:var(--selection);color:var(--foreground) }
 .detail-tab[data-selected=true]:is(:hover,:has(:focus-visible)) { background:transparent }
