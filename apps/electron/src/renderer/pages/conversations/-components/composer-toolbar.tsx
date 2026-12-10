@@ -11,7 +11,7 @@
  * [PROTOCOL]: 变化同步Header与所属.folder.md。
  */
 import { useLayoutEffect, useRef, useState, type ReactNode } from 'react'
-import type { ChatModelSelection, DigitalAgent, Snapshot } from '@boai/shared/domain'
+import type { ChatModelSelection, DigitalAgent } from '@boai/shared/domain'
 import type { DesktopApi } from '@boai/shared/ipc'
 import type { ComposerReference } from '@boai/shared/domain/composer-references'
 import { supportsDataSources } from '@boai/shared/domain/sources'
@@ -20,7 +20,6 @@ import { Button } from '@/components/ui/button'
 import { ChatComposerActions, ChatComposerFooter } from '@/components/ui/chat-composer'
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuSub, DropdownMenuSubTrigger, DropdownMenuTrigger } from '@/components/ui/dropdown-menu'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
-import { ComposerModelMenu } from './composer-model-menu'
 import { ComposerSourceMenu } from './composer-source-picker'
 import { ComposerSubmenuContent } from './composer-submenu'
 
@@ -52,19 +51,19 @@ function ComposerChoiceMenu({ label, icon: Icon, items, empty, onOpenChange, onC
 }
 
 interface Props {
+  modelPicker?: ReactNode
   primaryAction?: ReactNode
   onSteer?(): void
   voice?: ReactNode
-  api: DesktopApi; members: DigitalAgent[]; snapshot: Snapshot; group: boolean; external: boolean
-  busy: boolean; canSend: boolean; configurationLocked: boolean
+  api: DesktopApi; members: DigitalAgent[]; group: boolean; external: boolean
+  busy: boolean; canSend: boolean
   choices: ComposerMenuChoices
-  onSettings(agent?: DigitalAgent): void; onConfigureAgent(agent: DigitalAgent): void
   onAddMaterial?(): void; materialsDisabled?: boolean
   pageActive?: boolean; sourcesDisabled?: boolean
-  onChangeAgent(agent: DigitalAgent, patch: ComposerAgentPatch): Promise<ComposerAgentSaveResult>; onSend(): void
+  onSend(): void
 }
 export function ComposerToolbar(props: Props) {
-  const { members, snapshot, group, external, busy, configurationLocked, choices } = props
+  const { members, group, external, busy, choices } = props
   const primary = members[0]
   const [menuOpen, setMenuOpen] = useState(false)
   const trigger = useRef<HTMLButtonElement>(null)
@@ -114,7 +113,7 @@ export function ComposerToolbar(props: Props) {
         <TooltipContent side="top">补充到当前执行</TooltipContent>
       </Tooltip>}
       {props.voice}
-      {!group && primary && <ComposerModelMenu key={primary.id} api={props.api} agent={primary} snapshot={snapshot} locked={Boolean(busy || configurationLocked || !primary.active)} onSave={props.onChangeAgent} onConfigure={props.onConfigureAgent} />}
+      {props.modelPicker}
       {props.primaryAction || <Button size="icon-sm" round aria-label="发送消息" disabled={busy || !props.canSend} onClick={() => props.onSend()}>{busy ? <LoaderCircle className="spinner" /> : <ArrowUp />}</Button>}
     </ChatComposerActions>
   </ChatComposerFooter>
