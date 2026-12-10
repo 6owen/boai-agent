@@ -165,7 +165,7 @@ Then('员工绑定同一个已验证的 Claude 服务商', async ({ runtime }) =
 When('从添加连接中扫描本机模型配置', async ({ runtime }) => {
   await openModelImport(runtime)
   const dialog = runtime.page.getByRole('dialog', { name: '导入本机模型配置' })
-  await expect(dialog.getByText('Codex', { exact: true })).toBeVisible()
+  await expect(dialog.locator('.provider-manager-fields').getByText('Codex', { exact: true })).toBeVisible()
   await expect(dialog.getByText('Claude Code', { exact: true })).toBeVisible()
 })
 
@@ -243,7 +243,8 @@ When('选择其他配置目录并遇到 Codex 网页登录', async ({ runtime })
   await runtime.app.evaluate(({ dialog }, directory) => {
     dialog.showOpenDialog = async () => ({ canceled: false, filePaths: [directory] })
   }, join(runtime.root, 'oauth'))
-  await runtime.page.getByRole('button', { name: /手动添加/ }).click()
+  await runtime.page.getByRole('button', { name: '添加连接', exact: true }).click()
+  await runtime.page.getByRole('button', { name: '添加自定义 ACP 服务商', exact: true }).click()
   await runtime.page.getByRole('button', { name: '选择目录加载', exact: true }).click()
   await expect(runtime.page.getByRole('dialog', { name: '手动添加 Agent' }).getByRole('button', { name: 'Codex ACP 配置' })).toBeVisible()
 })
@@ -263,6 +264,7 @@ Then('网页登录可接入 ACP 且取消目录选择保留当前结果', async 
   await expect(editor.getByRole('button', { name: '保存', exact: true })).toBeDisabled()
   await editor.getByRole('checkbox', { name: /允许此 Agent 在本机运行/ }).check()
   await editor.getByRole('button', { name: '返回', exact: true }).click()
+  await runtime.page.getByRole('button', { name: '关闭模型连接配置' }).click()
   const dialog = runtime.page.getByRole('region', { name: '本机 Agent', exact: true })
   await expect(dialog.getByRole('button', { name: '导入连接', exact: true })).toHaveCount(0)
   await expect(dialog).not.toContainText('bdd-oauth-secret')
@@ -271,15 +273,19 @@ Then('网页登录可接入 ACP 且取消目录选择保留当前结果', async 
 })
 
 When('接入 Codex 并测试现有登录', async ({ runtime, localConfigState }) => {
-  const page = runtime.page, dialog = page.getByRole('region', { name: '本机 Agent', exact: true })
+  const page = runtime.page
   const source = await readFile(join(runtime.root, 'oauth/auth.json'), 'utf8')
-  await dialog.getByRole('button', { name: '手动添加', exact: true }).click()
+  await page.getByRole('button', { name: '添加连接', exact: true }).click()
+  await page.getByRole('button', { name: '添加自定义 ACP 服务商', exact: true }).click()
+  await runtime.app.evaluate(({ dialog }, directory) => { dialog.showOpenDialog = async () => ({ canceled: false, filePaths: [directory] }) }, join(runtime.root, 'oauth'))
+  await page.getByRole('button', { name: '选择目录加载', exact: true }).click()
   await page.getByRole('dialog', { name: '手动添加 Agent' }).getByRole('button', { name: 'Codex ACP 配置', exact: true }).click()
   const editor = page.getByRole('dialog', { name: '配置本机 Agent' })
   await editor.getByRole('button', { name: '高级设置', exact: true }).click()
   await editor.getByRole('checkbox', { name: /允许此 Agent 在本机运行/ }).check()
   await editor.getByRole('button', { name: '保存', exact: true }).click()
   await expect(editor).toBeHidden()
+  await page.getByRole('button', { name: '关闭模型连接配置' }).click()
   expect(await readFile(join(runtime.root, 'oauth/auth.json'), 'utf8')).toBe(source)
   const [profile] = await page.evaluate(() => window.boai.request('listLaunchProfiles', undefined))
   localConfigState.profileId = profile.id; localConfigState.loginId = profile.localConfigId
@@ -322,7 +328,8 @@ Then('本地 Agent 可以执行任务且重启后不会重复导入', async ({ r
   await expect(agents).toContainText('boai-protocol-fixture')
   await expect(runtime.page.getByRole('button', { name: '扫描本机 Agent', exact: true })).toBeEnabled()
   await runtime.app.evaluate(({ dialog }, directory) => { dialog.showOpenDialog = async () => ({ canceled: false, filePaths: [directory] }) }, join(runtime.root, 'oauth'))
-  await runtime.page.getByRole('button', { name: /手动添加/ }).click()
+  await runtime.page.getByRole('button', { name: '添加连接', exact: true }).click()
+  await runtime.page.getByRole('button', { name: '添加自定义 ACP 服务商', exact: true }).click()
   await runtime.page.getByRole('button', { name: '选择目录加载', exact: true }).click()
   const dialog = runtime.page.getByRole('dialog', { name: '手动添加 Agent' })
   await expect(dialog.getByRole('button', { name: 'Codex ACP 配置' })).toBeVisible()
@@ -357,7 +364,8 @@ Given('本机目录协议使用独立的网页登录和双协议程序', async (
 
 When('明确选择本机 Codex 后从目录载入同账号登录', async ({ runtime, localConfigState }) => {
   const page = runtime.page
-  await page.getByRole('button', { name: '手动添加', exact: true }).click()
+  await page.getByRole('button', { name: '添加连接', exact: true }).click()
+  await page.getByRole('button', { name: '添加自定义 ACP 服务商', exact: true }).click()
   const manual = page.getByRole('dialog', { name: '手动添加 Agent', exact: true })
   const command = manual.getByRole('textbox', { name: '启动命令', exact: true })
   await command.fill('claude')
@@ -422,7 +430,8 @@ Then('重启后目录中的原生配置复用自身且旧导入仍为 ACP', asyn
   await runtime.restart(); await configureScan(runtime); await settings(runtime)
   expect(await readFile(localConfigState.nativeStarts!, 'utf8')).toBe(starts)
   await runtime.app.evaluate(({ dialog }, directory) => { dialog.showOpenDialog = async () => ({ canceled: false, filePaths: [directory] }) }, join(runtime.root, 'oauth'))
-  await runtime.page.getByRole('button', { name: '手动添加', exact: true }).click()
+  await runtime.page.getByRole('button', { name: '添加连接', exact: true }).click()
+  await runtime.page.getByRole('button', { name: '添加自定义 ACP 服务商', exact: true }).click()
   const manual = runtime.page.getByRole('dialog', { name: '手动添加 Agent', exact: true })
   await manual.getByRole('button', { name: '选择目录加载', exact: true }).click()
   await expect(manual.getByRole('button', { name: 'Codex 配置', exact: true })).toContainText('已导入')

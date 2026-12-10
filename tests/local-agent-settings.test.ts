@@ -14,7 +14,6 @@ import type { DetectedLocalAgent } from '@boai/shared/domain/local-configs'
 import { LocalAgents } from '../apps/electron/src/renderer/pages/settings/local-agents'
 import { DesktopNotificationProvider } from '../apps/electron/src/renderer/components/app-shell/notification-center'
 import { notify } from '@boai/ui/sonner'
-import { ConnectionSettings } from '../apps/electron/src/renderer/pages/settings/connections'
 import { configurationSettingsShortcuts } from '../apps/electron/src/renderer/pages/settings/settings-navigation'
 
 const profile: LaunchProfile = { id: 'a', name: '我的 Claude', protocol: 'claude-cli', executable: '/bin/claude', args: [], hostAccessAcknowledged: true, useExistingLogin: true, revision: 1, executableHash: 'hash', verified: { name: 'Claude', version: '2.0', checkedAt: 'now', protocolVersion: 1 } }
@@ -83,15 +82,13 @@ it.each(['管理 我的 Claude', '我的 ACP 配置'])('removes the row menu as 
 it('lists API connections above local agents under one provider destination', async () => {
   expect(configurationSettingsShortcuts.filter(item => item.id === 'connections').map(item => item.label)).toEqual(['服务商'])
   expect(configurationSettingsShortcuts.map(item => item.label)).not.toContain('本机 Agent')
-  await act(async () => root.render(createElement(LocalAgents, { active: true, api, employees, refresh },
-    createElement(ConnectionSettings, { api, connections: [], refresh }))))
+  await renderAgents()
   expect([...host.querySelectorAll('h3.settings-section-title')].map(el => el.textContent)).toEqual(['模型连接', '本机 Agent'])
   expect(host.textContent).toContain('添加连接')
   expect(host.textContent).toContain('我的 Claude')
   const toolbar = host.querySelector('[aria-label="扫描本机 Agent"]')!.parentElement!
   expect(toolbar.querySelector('input')).toBeNull()
-  expect(toolbar.lastElementChild?.textContent).toBe('手动添加')
-  expect(findButton('手动添加')?.getAttribute('data-size')).toBe(findButton('添加连接')?.getAttribute('data-size'))
+  expect(findButton('手动添加')).toBeUndefined()
   expect(request.mock.calls.map(([method]) => method)).toEqual(['listLaunchProfiles', 'scanLocalAgents'])
   expect(findButton('我的 ACP 配置')).toBeDefined()
   await click('扫描本机 Agent')
@@ -121,9 +118,45 @@ it('opens the exact runtime and lists only employees bound to it', async () => {
   await click('测试连接')
   expect(request).toHaveBeenCalledWith('testLaunchProfile', { id: 'a' })
   await click('返回服务商')
-  expect(findButton('手动添加')).toBeDefined()
-  await click('手动添加')
-  expect(document.querySelector('[role=dialog]')?.textContent).toContain('手动添加 Agent')
+  await click('添加连接')
+  await click('我的 ACP')
+  expect(document.querySelector<HTMLInputElement>('input[value="我的 ACP"]')?.value).toBe('我的 ACP')
+  await click('添加自定义 ACP 服务商')
+  expect(document.querySelectorAll('[role=dialog]')).toHaveLength(2)
+  expect(findButton('选择目录加载')).toBeDefined()
+  await click('关闭 Agent 配置')
+  expect(findButton('添加自定义服务商')).toBeDefined()
+})
+
+it('saves custom API and ACP providers through their own forms and returns to the catalog', async () => {
+  const desktop = { request: vi.fn(async (method: string, input?: unknown) => {
+    if (method === 'saveConnection') return { id: 'custom-api', revision: 1 }
+    if (method === 'saveLaunchProfile') return { ...profile, id: 'custom-agent' }
+    return request(method, input)
+  }) } as unknown as DesktopApi
+  await act(async () => root.render(createElement(LocalAgents, { api: desktop, active: true, employees, refresh })))
+  await click('添加连接')
+  const nested = () => document.querySelector<HTMLElement>('.connection-dialog')!
+  const fill = async (field: HTMLInputElement, value: string) => act(async () => {
+    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(field, value)
+    field.dispatchEvent(new Event('input', { bubbles: true }))
+  })
+  await click('添加自定义服务商')
+  await fill(nested().querySelector('input[placeholder="为这个连接起个名字"]')!, '私有模型')
+  await fill(nested().querySelector('input[type=url]')!, 'https://example.test/v1')
+  await act(async () => nested().querySelector<HTMLButtonElement>('[aria-label="手动编辑模型"]')!.click())
+  await fill(nested().querySelector('input[aria-label="默认模型 ID"]')!, 'example-model')
+  await act(async () => nested().querySelector<HTMLButtonElement>('button[type=submit]')!.click())
+  expect(desktop.request).toHaveBeenCalledWith('saveConnection', expect.objectContaining({ name: '私有模型', providerPreset: 'openai-compatible', defaultModel: 'example-model' }))
+  expect(nested()).toBeNull()
+  await click('添加自定义 ACP 服务商')
+  await fill(nested().querySelector('input[placeholder="为这个 Agent 起个名字"]')!, '私有 Agent')
+  await fill(nested().querySelector('input[placeholder^="例如 codex"]')!, '/example/my-agent')
+  await act(async () => nested().querySelector<HTMLButtonElement>('button[type=submit]')!.click())
+  expect(desktop.request).toHaveBeenCalledWith('saveLaunchProfile', expect.objectContaining({ name: '私有 Agent', executable: '/example/my-agent', protocol: 'acp' }))
+  expect(nested()).toBeNull()
+  expect(document.querySelector('.provider-manager')).not.toBeNull()
+  expect(refresh).toHaveBeenCalledTimes(2)
 })
 
 it('keeps the usage switch on and names the employees in Sonner from either disable action', async () => {
@@ -267,8 +300,8 @@ it('keeps manual addition available after a failed scan and retries on rescan', 
     return request(method, input)
   })
   await act(async () => root.render(createElement(LocalAgents, { api: { request: req } as unknown as DesktopApi, active: true, employees, refresh })))
-  expect(findButton('手动添加')?.disabled).toBe(false)
-  expect(host.textContent).toContain('可重新扫描或手动添加')
+  expect(findButton('添加连接')?.disabled).toBe(false)
+  expect(host.textContent).toContain('可重新扫描或通过「添加连接」添加')
   fail = false
   await click('扫描本机 Agent')
   expect(findButton('我的 ACP 配置')).toBeDefined()

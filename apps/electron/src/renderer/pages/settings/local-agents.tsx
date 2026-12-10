@@ -3,18 +3,20 @@
  * [OUTPUT]: 服务商列表与本机程序详情沿用设置页上移动效，进入详情时同步收起列表浮层，列表与详情共用连接测试、版本检查和启停操作。
  * [POS]: 设置 > 服务商，管理本机 Agent。
  */
-import { useEffect, useRef, useState, type ReactNode } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { notify as toast } from '@boai/ui/sonner'
-import type { DigitalAgent, LaunchProfile } from '@boai/shared/domain'
+import type { Connection, DigitalAgent, LaunchProfile } from '@boai/shared/domain'
 import { localAgentProvider, type DetectedLocalAgent, type LocalConfigScanResult } from '@boai/shared/domain/local-configs'
 import type { DesktopApi } from '@boai/shared/ipc'
 import { errorText, Loading, showErrorToast, useMutation } from '@/components/common'
 import { useDesktopNotifications } from '@/components/app-shell/notification-center'
-import { MoreHorizontal, Pencil, Plug, Plus, Power, RefreshCw } from '@/components/icons'
+import { MoreHorizontal, Pencil, Plug, Power, RefreshCw } from '@/components/icons'
 import { Button } from '@/components/ui/button'
 import { Card } from '@/components/ui/card'
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from '@/components/ui/dropdown-menu'
 import { FloatingLayerScope } from '@/components/ui/floating-layer-scope'
+import { ProviderManager } from './provider-manager'
+import { ConnectionSettings } from './connections'
 import { LocalAgentDetails } from './local-agent-details'
 import { AgentBrandIcon } from './local-agent-visuals'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
@@ -24,9 +26,10 @@ import { SettingsLayout, SettingsPageTransition, SettingsSection } from './setti
 
 export interface LocalAgentTarget { profileId: string; requestId: string; profiles: LaunchProfile[] }
 
-export function LocalAgents({ api, employees, refresh, active, target, children }: {
-  api: DesktopApi; employees: DigitalAgent[]; refresh: () => Promise<void>; active: boolean; target?: LocalAgentTarget; children?: ReactNode
+export function LocalAgents({ api, employees, refresh, active, target, connections = [] }: {
+  api: DesktopApi; employees: DigitalAgent[]; refresh: () => Promise<void>; active: boolean; target?: LocalAgentTarget; connections?: Connection[]
 }) {
+  const [adding, setAdding] = useState(false)
   const inbox = useDesktopNotifications()
   const [profiles, setProfiles] = useState<LaunchProfile[]>([])
   const [loaded, setLoaded] = useState(false)
@@ -50,7 +53,7 @@ export function LocalAgents({ api, employees, refresh, active, target, children 
   const updates = inbox?.state?.agentUpdates
   const profileChanged = profiles.some(profile => updates?.some(item => item.profileId === profile.id && item.profileRevision > profile.revision))
   useEffect(() => {
-    if (!active) { setEditing(null); setFound(null); setDirectory(null); setScan(null); pendingScan.current = undefined; setSelectedId(undefined); return }
+    if (!active) { setAdding(false); setEditing(null); setFound(null); setDirectory(null); setScan(null); pendingScan.current = undefined; setSelectedId(undefined); return }
     if (target && openedTarget.current !== target.requestId) return
     let current = true
     setReadError(false)
@@ -144,20 +147,24 @@ export function LocalAgents({ api, employees, refresh, active, target, children 
   const selected = profile ?? found?.source
   const provider = selected && localAgentProvider(selected)
   const back = () => { setFound(null); setSelectedId(undefined) }
+  const savedProfile = async (saved: LaunchProfile) => {
+    setProfiles(items => [...items.filter(item => item.id !== saved.id), saved])
+    if (found) { setSelectedId(saved.id); setFound(null) }
+    reloadProfiles()
+    await refresh().catch(error => showErrorToast(errorText(error)))
+  }
   if (!active) return null
   return <>
     <SettingsPageTransition page={selected ? 'detail' : 'list'} active={active} className="flex min-h-0 flex-1 flex-col overflow-hidden">
       <FloatingLayerScope active={!selected}>
         <div className="settings-content page-scroll settings-document-content" hidden={!!selected}>
           <SettingsLayout title="服务商" aria-label="服务商">
-            {children}
+            <ConnectionSettings connections={connections} api={api} refresh={refresh} onAdd={() => setAdding(true)} addButton={addButton} />
             <SettingsSection title="本机 Agent" actions={<div className="flex min-w-0 items-center gap-2">
               <Tooltip><TooltipTrigger delay={500} render={<Button variant="ghost" size="icon-sm" disabled={scanning}
                 aria-label="扫描本机 Agent" onClick={() => setScanRevision(value => value + 1)} />}>
                 <RefreshCw className={scanning ? 'spinner' : undefined} />
               </TooltipTrigger><TooltipContent>重新扫描</TooltipContent></Tooltip>
-              <Button variant="secondary" ref={addButton} disabled={busy}
-                onClick={() => choose({ manual: true, draft: { name: '', executable: '', args: [], useExistingLogin: true } })}><Plus />手动添加</Button>
             </div>}>
               {(profiles.length > 0 || discovered.length > 0) && <Card className="soft-divide-y gap-0 p-0">
                 {profiles.map(item => <AgentRow key={item.id} label={`管理 ${item.name}`} name={item.name} executable={item.executable}
@@ -175,7 +182,7 @@ export function LocalAgents({ api, employees, refresh, active, target, children 
               </Card>}
               {readError && <Button size="sm" variant="secondary" onClick={reloadProfiles}>重新读取配置</Button>}
               {!profiles.length && !discovered.length && (!loaded && !readError || scanning ? <Loading>正在查找本机 Agent…</Loading> :
-                <p className="text-ui-secondary text-muted-foreground">{scanFailed ? '扫描失败，可重新扫描或手动添加。' : '没有发现本机 Agent，可手动添加。'}</p>)}
+                <p className="text-ui-secondary text-muted-foreground">{scanFailed ? '扫描失败，可重新扫描或通过「添加连接」添加。' : '没有发现本机 Agent，可通过「添加连接」添加。'}</p>)}
               {!!scan?.skippedFiles && <p className="text-ui-caption text-muted-foreground">部分登录配置未能读取。</p>}
             </SettingsSection>
           </SettingsLayout>
@@ -188,12 +195,10 @@ export function LocalAgents({ api, employees, refresh, active, target, children 
         release={provider && releases[provider]} onCheckUpdate={provider ? () => checkUpdate(selected) : undefined}
         onTest={() => testConnection(selected)} onEnabledChange={enabled => toggleEnabled(selected, enabled)} />}
     </SettingsPageTransition>
+    {adding && <ProviderManager api={api} connections={connections} profiles={profiles} discovered={discovered}
+      onSaved={refresh} onProfileSaved={savedProfile} onClose={() => setAdding(false)} finalFocus={addButton} />}
     {editing && <LocalAgentDialog directory={directory} onDirectory={setDirectory} api={api} profiles={profiles} selection={editing} onChoose={setEditing}
-      onSaved={async saved => {
-        setProfiles(items => [...items.filter(item => item.id !== saved.id), saved])
-        if (found) { setSelectedId(saved.id); setFound(null) }
-        reloadProfiles(); await refresh().catch(error => showErrorToast(errorText(error)))
-      }} onClose={() => setEditing(null)} finalFocus={trigger} />}
+      onSaved={savedProfile} onClose={() => setEditing(null)} finalFocus={trigger} />}
   </>
 }
 

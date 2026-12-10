@@ -112,7 +112,8 @@ Then('旧式ACP记录经原界面切到本机Codex后保留原文件并只为新
   await page.getByRole('button', { name: '我的菜单', exact: true }).click()
   await page.getByRole('menuitem', { name: '其他配置', exact: true }).click()
   await page.getByRole('menuitem', { name: '服务商', exact: true }).click()
-  await page.getByRole('button', { name: '手动添加', exact: true }).click()
+  await page.getByRole('button', { name: '添加连接', exact: true }).click()
+  await page.getByRole('button', { name: '添加自定义 ACP 服务商', exact: true }).click()
   const dialog = page.getByRole('dialog', { name: '手动添加 Agent', exact: true })
   await dialog.getByRole('textbox', { name: 'Agent 名称', exact: true }).fill('旧式 ACP 验收连接')
   await dialog.getByRole('textbox', { name: '启动命令', exact: true }).fill(process.execPath)
@@ -127,6 +128,7 @@ Then('旧式ACP记录经原界面切到本机Codex后保留原文件并只为新
   await expect(page.locator('[data-sonner-toaster]')).toContainText('测试成功', { timeout: 30000 })
   await dialog.getByRole('button', { name: '保存', exact: true }).click()
   await expect(dialog).toBeHidden()
+  await page.getByRole('button', { name: '关闭模型连接配置' }).click()
   const profile = (await page.evaluate(() => window.boai.request('listLaunchProfiles', undefined))).find(value => value.name === '旧式 ACP 验收连接')!
   expect(profile.protocol ?? 'acp').toBe('acp')
   await openBindingEmployee(runtime, '本机 Codex 同事')

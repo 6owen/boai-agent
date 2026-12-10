@@ -48,7 +48,7 @@ export function AgentModelFields({ api, value, connections, profiles, onChange, 
   const option = <K extends keyof NativeRuntimeOptions>(key: K, selected: string) => onChange({ ...value, nativeOptions: { ...value.nativeOptions, [key]: selected || undefined } })
   return <>
     <ConnectionSettingRow label="运行方式" full={full} hint={localUnavailable ? '已保存的本机配置保留，可选择模型 API。' : undefined}><SelectField disabled={disabled} value={mode} onValueChange={selected => { if (selected === 'local' && !localAgentSetupEnabled) return; onChange(changeAgentRunMode(value, selected === 'local' ? 'local' : 'api')) }} options={modeOptions} /></ConnectionSettingRow>
-    {localAgentSetupEnabled && mode === 'local' && <ConnectionSettingRow label="本机 Agent" full={full} hint={profileError || (!profiles.length && !discovery?.candidates.length ? '可在设置 → 服务商中手动添加本机 Agent。' : taskOnly ? '使用此 Agent 的 ACP 启动程序收发消息。' : discovery ? '首次选择会在本机测试并保存此 Agent。' : '选择已添加并测试的本机连接。')}>
+    {localAgentSetupEnabled && mode === 'local' && <ConnectionSettingRow label="本机 Agent" full={full} hint={profileError || (!profiles.length && !discovery?.candidates.length ? '可在设置 → 服务商 → 添加连接中添加本机 Agent。' : taskOnly ? '使用此 Agent 的 ACP 启动程序收发消息。' : discovery ? '首次选择会在本机测试并保存此 Agent。' : '选择已添加并测试的本机连接。')}>
       <SelectField required disabled={disabled} value={discovery?.pendingId ?? profileId} placeholder="请选择本机 Agent" onValueChange={(id, details) => {
         // A verified candidate acquires a profile ID. Base UI may propose the first item when the list changes.
         if (details.reason === 'none') { details.cancel(); return }
