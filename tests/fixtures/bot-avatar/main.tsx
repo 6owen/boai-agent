@@ -1,6 +1,6 @@
 /*
  * [INPUT]: Production Avatar/AvatarPicker and Jaciezyt example packs.
- * [OUTPUT]: Original Open Bot Avatar six-state motion on Rin/Nadeshiko and the production picker.
+ * [OUTPUT]: Native 270px character preview, original gaze and independently looping actions/VFX.
  * [POS]: Browser fixture; does not initialize the BOAI runtime or personal data.
  * [PROTOCOL]: Update this header and the owning .folder.md when changed.
  */
@@ -32,7 +32,7 @@ function Preview() {
       <Button variant="secondary" onClick={() => { document.documentElement.classList.toggle('dark', !dark); setDark(!dark) }}>切换主题</Button>
     </header>
     <section style={{ display: 'flex', gap: 32, alignItems: 'center', border: '1px solid var(--border)', borderRadius: 'var(--radius-lg)', padding: 32 }}>
-      <div className="trial-portrait" style={{ width: 192, height: 192 }}><Avatar name="示例员工" avatar={avatar} motion={state} /></div>
+      <div className="trial-portrait" style={{ width: 'min(270px, 58vw)', height: 'min(270px, 58vw)', flexShrink: 0 }}><Avatar name="示例员工" avatar={avatar} motion={state} /></div>
       <div style={{ display: 'grid', gap: 20 }}>
         <h2 style={{ fontSize: 18 }}>{state.toUpperCase()} · {descriptions[state]}</h2>
         <div style={{ display: 'flex', gap: 4, flexWrap: 'wrap' }}>{avatarMotionStates.map(value => <Button key={value} aria-pressed={value === state} variant={value === state ? 'secondary' : 'ghost'} onClick={() => { setCycling(false); setState(value) }}>{labels[value]}</Button>)}</div>
@@ -50,7 +50,7 @@ function Preview() {
     <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 24, marginTop: 32 }}>{(['rin', 'nadeshiko'] as const).map(id =>
       <section key={id} style={{ border: '1px solid var(--border)', borderRadius: 'var(--radius-lg)', padding: 24 }}>
         <div style={{ display: 'flex', alignItems: 'center', gap: 12, marginBottom: 16 }}><div className="trial-portrait" style={{ width: 32, height: 32 }}><Avatar name={id} avatar={{ kind: 'bot', id }} motion={state} /></div><h2>{id === 'rin' ? 'Rin' : 'Nadeshiko'}</h2></div>
-        <div className="trial-portrait" style={{ width: 192, height: 192, margin: 'auto' }}><Avatar name={id} avatar={{ kind: 'bot', id }} motion={state} /></div>
+        <div className="trial-portrait" style={{ width: 'min(270px, 58vw)', height: 'min(270px, 58vw)', flexShrink: 0, margin: 'auto' }}><Avatar name={id} avatar={{ kind: 'bot', id }} motion={state} /></div>
       </section>)}</div>
     <footer style={{ marginTop: 24, color: 'var(--muted-foreground)' }}>角色：Jaciezyt/bot-avatar · 动画：open-bot-avatar · 非商业试用</footer>
   </main></TooltipProvider>

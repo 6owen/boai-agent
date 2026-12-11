@@ -1,11 +1,11 @@
 /*
  * [INPUT]: Open Bot Avatar animation bridge and a controllable frame scheduler.
- * [OUTPUT]: Native transitions, hair-family gradients and cancellable nod/shake playback.
+ * [OUTPUT]: Native transitions, hair-family gradients and overlapping native actions and cancellable continuous playback.
  * [POS]: Focused regression for the native six-state adapter, without WebGL or a model.
  * [PROTOCOL]: Update this header and tests/.folder.md when changed.
  */
 import { afterEach, expect, test, vi } from 'vitest'
-import { createAvatarMotion, playWorkingActions, startAvatarMotion } from '@boai/bot-avatar/motion'
+import { createAvatarMotion, playCharacterActions, startAvatarMotion } from '@boai/bot-avatar/motion'
 import { themeRibbons } from '../packages/bot-avatar/src/theme'
 
 afterEach(() => { vi.unstubAllGlobals(); vi.useRealTimers() })
@@ -89,25 +89,45 @@ test('ribbon recoloring preserves geometry and a multi-shade hair family for bot
   }
 })
 
-test('working alternates native nod and shake, then cancels the pending repeat', async () => {
-  vi.useFakeTimers()
-  const play = vi.fn().mockResolvedValue(undefined)
-  const stop = playWorkingActions({ play, isConnected: true })
-  expect(play).toHaveBeenNthCalledWith(1, 'nod')
-  await vi.advanceTimersByTimeAsync(350)
-  expect(play).toHaveBeenNthCalledWith(2, 'shake')
+const clips = {
+  nod: { tracks: { pitch: [[0, 0], [0.78, 0]] as [number, number][] } },
+  shake: { tracks: { yaw: [[0, 0], [0.84, 0]] as [number, number][] } },
+}
+
+test('working overlays the original nod/shake channels and repeats without a serialized pause', async () => {
+  const finished: (() => void)[] = []
+  const play = vi.fn((_action: Parameters<typeof playCharacterActions>[2][string] | string) => new Promise<void>(resolve => finished.push(resolve)))
+  const stop = playCharacterActions({ play, isConnected: true }, 'working', clips)
+  const action = play.mock.calls[0][0] as Parameters<typeof playCharacterActions>[2][string]
+  expect(action).toEqual({ tracks: { ...clips.nod.tracks, ...clips.shake.tracks } })
+  expect(action.tracks.pitch).toBe(clips.nod.tracks.pitch)
+  expect(action.tracks.yaw).toBe(clips.shake.tracks.yaw)
+  finished.shift()!(); await Promise.resolve()
+  expect(play).toHaveBeenCalledTimes(2)
+  expect(play.mock.calls[1][0]).toBe(action)
   stop()
-  expect(play.mock.calls[2][0]).toMatchObject({ tracks: { yaw: [[0, 0], [0.2, 0]], pitch: [[0, 0], [0.2, 0]] } })
-  await vi.advanceTimersByTimeAsync(10000)
+  expect(play).toHaveBeenLastCalledWith({ tracks: {} })
+  finished.shift()!(); await Promise.resolve()
   expect(play).toHaveBeenCalledTimes(3)
 })
 
+test('done repeats the complete upstream happy action independently of the ribbon clock', async () => {
+  const finished: (() => void)[] = []
+  const play = vi.fn((_action: Parameters<typeof playCharacterActions>[2][string] | string) => new Promise<void>(resolve => finished.push(resolve)))
+  const stop = playCharacterActions({ play, isConnected: true }, 'done', clips)
+  expect(play).toHaveBeenLastCalledWith('happy')
+  for (let i = 0; i < 3; i++) { finished.shift()!(); await Promise.resolve() }
+  expect(play).toHaveBeenCalledTimes(4)
+  expect(play).toHaveBeenLastCalledWith('happy')
+  stop()
+  finished.shift()!(); await Promise.resolve()
+  expect(play).toHaveBeenCalledTimes(5)
+})
+
 test('a removed player cannot restart gestures when its action finishes late', async () => {
-  vi.useFakeTimers()
   let finish!: () => void
-  const play = vi.fn(() => new Promise<void>(resolve => { finish = resolve }))
-  const stop = playWorkingActions({ play, isConnected: false })
-  stop(); finish()
-  await vi.advanceTimersByTimeAsync(10000)
+  const play = vi.fn((_action: Parameters<typeof playCharacterActions>[2][string] | string) => new Promise<void>(resolve => { finish = resolve }))
+  const stop = playCharacterActions({ play, isConnected: false }, 'working', clips)
+  stop(); finish(); await Promise.resolve()
   expect(play).toHaveBeenCalledTimes(1)
 })

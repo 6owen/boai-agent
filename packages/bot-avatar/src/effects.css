@@ -1,11 +1,11 @@
 /*
  * [INPUT]: Original Open Bot Avatar scene transforms and unmodified character packs.
- * [OUTPUT]: Shared 100-unit coordinates for native ribbons, marks and character motion.
+ * [OUTPUT]: Full-size native character and separately layered protocol effects.
  * [POS]: Layout only; animation curves come from open-bot-avatar, with no CSS keyframes.
  * [PROTOCOL]: Update this header and the owning .folder.md when changed.
  */
-.boai-bot-stage { position:absolute;inset:0;overflow:hidden;isolation:isolate;pointer-events:none }
-.boai-bot-native-effects { position:absolute;inset:0;width:100%;height:100%;pointer-events:none }
-.boai-bot-space { position:absolute;inset:12.1212%;container-type:size }
+.boai-bot-stage { position:absolute;inset:0;isolation:isolate;pointer-events:none }
+.boai-bot-native-effects { position:absolute;inset:-16%;width:132%;height:132%;pointer-events:none }
+.boai-bot-space { position:absolute;inset:0;container-type:size }
 .boai-bot-motion { position:absolute;inset:0;transform-origin:50% 88% }
-.boai-bot-portrait { position:absolute;inset:7%;transform-origin:50% 50% }
+.boai-bot-portrait { position:absolute;inset:0;transform-origin:50% 50% }

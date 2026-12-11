@@ -1,13 +1,12 @@
 /*
  * [INPUT]: Original Open Bot Avatar sceneFrame and the Jaciezyt public player.
- * [OUTPUT]: Hair-themed native ribbons, working nod/shake, waiting eyes and happy completion.
+ * [OUTPUT]: Independent native ribbons/actions; preserves the character's own gaze and blinking.
  * [POS]: Rendering adapter only; no custom artwork or keyframe choreography.
  * [PROTOCOL]: Update this header and the owning .folder.md when changed.
  */
 import { useEffect, useRef, type ReactNode, type RefObject } from 'react'
 import type { BotAvatarElement } from '@bot-avatar/react'
-import { pointerGaze } from 'open-bot-avatar'
-import { createAvatarMotion, playWorkingActions, startAvatarMotion } from './motion'
+import { createAvatarMotion, playCharacterActions, startAvatarMotion } from './motion'
 import { avatarColors } from './theme'
 import type { AvatarMotionState, BotAvatarId } from './index'
 
@@ -26,45 +25,24 @@ export function AvatarScene({ id, state, player, children }: {
     if (!element) return
     // Public expression registry; the waiting pose holds narrow eyes between blinks.
     if (window.BotAvatar) window.BotAvatar.expressions['boai-waiting'] ??= { lid: 0.1, bend: 0, cut: 0 }
-    element.expression = state === 'done' ? 'happy' : state === 'waiting' ? 'boai-waiting' : 'neutral'
-    if (state === 'working') return playWorkingActions(element)
+    element.expression = state === 'waiting' ? 'boai-waiting' : 'neutral'
+    if ((state === 'working' || state === 'done') && window.BotAvatar) return playCharacterActions(element, state, window.BotAvatar.clips)
   }, [state, player])
   useEffect(() => {
     const frame = createAvatarMotion(id)
-    let target: { x: number; y: number } | null = null
-    let blinking = false
-    let failed = false
-    const follow = (event: PointerEvent) => {
-      if (stage.current) target = pointerGaze({ x: event.clientX, y: event.clientY }, stage.current.getBoundingClientRect())
-    }
-    const leave = () => { target = null }
-    window.addEventListener('pointermove', follow, { passive: true })
-    document.documentElement.addEventListener('pointerleave', leave)
     const stop = startAvatarMotion(() => {
       const now = performance.now()
-      const { pose, scene, head } = frame(now, current.current, target)
+      const { scene } = frame(now, current.current)
       if (!motion.current || !body.current || !back.current || !front.current) return
-      motion.current.style.transform = scene.motion
+      // Working/Done body motion belongs to the native character actions.
+      motion.current.style.transform = current.current === 'waiting' ? scene.motion : ''
       body.current.style.transform = `scale(${scene.body})`
       body.current.style.visibility = scene.body < 0.001 ? 'hidden' : 'visible'
       // Markup is produced by the pinned upstream renderer, not user input.
       back.current.innerHTML = scene.back
       front.current.innerHTML = scene.front
-      const element = player.current
-      if (!element || failed) return
-      if (element.pose !== head) element.pose = head
-      const closing = pose.blink > 0.1
-      if (closing && !blinking && current.current !== 'done' && current.current !== 'waiting') {
-        // Native blink has its own layer, so it never interrupts nod/shake.
-        void element.play('blink').catch(() => { failed = true })
-      }
-      blinking = closing
     })
-    return () => {
-      stop()
-      window.removeEventListener('pointermove', follow)
-      document.documentElement.removeEventListener('pointerleave', leave)
-    }
+    return stop
   }, [id, player])
   return <span ref={stage} className="boai-bot-stage" data-motion={state}>
     <svg ref={back} className="boai-bot-native-effects" data-native-layer="back" viewBox="-16 -16 132 132" fill={avatarColors[id]} aria-hidden="true" />

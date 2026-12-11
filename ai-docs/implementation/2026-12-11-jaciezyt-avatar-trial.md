@@ -1,6 +1,6 @@
 <!--
 [INPUT]: 用户要求停用员工毛绒头像，先使用 Jaciezyt 示例素材试用。
-[OUTPUT]: 按用户否定反馈撤掉生成特效，改用 Open Bot Avatar 原版六态逻辑；用户确认的六态动作、发色渐变和实际验证。
+[OUTPUT]: 恢复Jaciezyt原生鼠标跟随/眨眼和270px预览，动作与光带独立循环；官网实测对照与本轮验证。
 [POS]: 本次头像试用的交付记录，未合并或安装。
 [PROTOCOL]: 修改时同步 Header 和所属 .folder.md。
 -->
@@ -8,7 +8,7 @@
 
 本次在独立 worktree `boai-jaciezyt-avatar` 实现试用。没有推送、合并、替换个人应用或修改个人员工数据。
 
-**现行版本见文末「Open Bot Avatar 原版动作适配」；下面的首次适配与生成特效为历史记录，生成特效已被用户否定并撤掉。**
+**现行版本见文末「恢复原生人物行为」；前面记录各次试用。生成特效、锁定pose、缩小人物、串行点头/摇头和固定Done表情均已撤掉。**
 
 ## 实现
 
@@ -90,7 +90,7 @@ worktree 和本地预览服务暂保留，供用户试用。正式采用、更�
 
 仍在独立试用 worktree，预览地址保持 <http://127.0.0.1:5196/>。
 
-## Open Bot Avatar 原版动作适配（现行）
+## Open Bot Avatar 原版动作适配
 
 用户明确否定生成特效，要求保留 Rin / Nadeshiko，按 [Open Bot Avatar](https://dominikscholz.github.io/open-bot-avatar/) 的动作方式展示六态，不再自行设计。
 
@@ -121,7 +121,7 @@ worktree 和本地预览服务暂保留，供用户试用。正式采用、更�
 预览仍为 <http://127.0.0.1:5196/>，worktree 保留供本轮试用。
 
 
-### 用户最终确认的动作与发色（现行）
+### 六态动作与发色（本轮纠正前）
 
 | 状态 | 表现 |
 | --- | --- |
@@ -152,3 +152,36 @@ worktree 和本地预览服务暂保留，供用户试用。正式采用、更�
 - `avatar-themed-trial.webm`、`browser-checks.json`、`capture-avatar-themed.mjs`、`verification-notes.md`。
 
 预览地址保持 <http://127.0.0.1:5196/>。
+
+
+## 恢复原生人物行为（现行）
+
+用户指出 Working 串行动作僵硬、Done 只有固定表情且收尾突兀，以及预览尺寸/眼睛跟随不如官网。本轮直接对照 [Jaciezyt 首页](https://bot-avatar.jaciezyt.com/#/) 和固定上游源码的 HeroSection.vue、核心 lookAt/applyPose/原生 clips。
+
+确认前版适配问题：
+
+- `pose` 是上游明确的静态锁定属性；每帧写它会短路原生 `lookAt`，直接清零头部/眼部弹簧速度。此前还关闭原生 blink，改用另一套时钟触发。
+- 192px 预览再经过两层 inset，实际人物元素约 125px；官网 hero 的人物元素为 `min(270px, 58vw)`。
+- Working 把 nod/shake 串行播放并加了两档等待；Done 只设 `expression=happy`，没有播放原生动作。
+
+本轮改动：
+
+- 删除 pose/blink 覆盖、自建指针订阅和每帧头眼赋值。只保留官网同款 `track=page`，头部、眼球、弹簧和自动眨眼均由 Jaciezyt 原包控制；原始素材和 rig 仍未改。
+- Working 合用公开 `BotAvatar.clips.nod.tracks.pitch` 与 `shake.tracks.yaw`，原曲线/幅度/缓动不变，同一动作中同时播放，结束即循环。光带按 Open Bot Avatar 原版时序在独立帧循环中反复运行，两层不互相等待；保留原版光带出入和间歇，没有另造光带轨迹。
+- Done 循环调用原生 `play('happy')`，包含眨眼转换、开心眼、两次轻跳、摆动及原生回收；交叉光带单独运行。人物不再只保持一个表情，也不被光带收尾强行重置。
+- 离开 Working/Done 用空 action 触发上游自带的 0.2s handoff；停止标记防止迟到 Promise 重启。暂停、隐藏、减少动态继续卸载整个场景。
+- 移除人物内部缩小，主预览与两个人物卡使用官网首页的 270px 响应尺寸；光带外沿有自己的空间，普通 bot 头像宿主允许外沿绘制，上传图片保持裁切。Waiting 保留协议侧倾/眯眼，Thinking/Blocked 继续替换成原版符号，发色渐变保持。
+
+实际验证：
+
+- `pnpm test:changed HEAD --list` 选择 53 文件，执行 `pnpm test:changed HEAD`：53 文件、527 项通过。新回归覆盖原始 pitch/yaw 通道同时复用、无串行间隔、完整 happy 重复、原生停止及迟到回调，以及人物不带 pose/blink 锁定属性。
+- TypeScript、包内及宿主改动 lint、Renderer Vite 构建通过；构建保留既有大 chunk 提示，jsdom 的 WebGL 回退日志不作为渲染证据。初次新增测试从根直接引用传递依赖类型导致 TS2307，改为从公开函数签名提取类型后复验通过。
+- 无头 Chrome 同时打开官网和本地页，在 270px、相同相对鼠标偏移下比对原生头眼状态；近距离两组与远距离两组均一致。远距离 ±500px 的水平视线为约 -30.06°/+30.71°，头部约 ±18°，眼球继续移动约 -0.00724/+0.00762；本地与官网误差均低于 0.05°/0.0002。已查看两组原生渲染截图。
+- 连续浏览器检查记录 16 次组合工作动作、2 次光带周期，实际帧同时存在 pitch/yaw 与光带；Done 记录 6 次完整 happy，交叉光带出现和休息期间人物都继续播放。离态后动作通道归零，无迟到重启；其余三态、选择器、Nadeshiko、暗色与减少动态通过。页面错误 0、外部请求 0。
+- 本轮未启动 Electron、真实模型、安装、推送或合并。试用预览保持 <http://127.0.0.1:5196/>。
+
+本轮证据：
+
+`/Users/wangwenbo/Desktop/demo/boai/boai-agent/.local/review-screenshots/jaciezyt-avatar-native-follow/`
+
+包含官网原图、近/远距离原生跟随对照、270px 预览、Working/Done 截图、`native-follow-actions.webm`、`browser-checks.json`、`far-gaze-comparison.json`、复现脚本及本轮检查日志。之前版本的截图不是本轮结果。

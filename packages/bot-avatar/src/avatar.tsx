@@ -1,6 +1,6 @@
 /*
  * [INPUT]: Character identity, six-state activity and host playback preference.
- * [OUTPUT]: Jaciezyt characters driven by Open Bot Avatar; static poster when playback is disabled.
+ * [OUTPUT]: Native Jaciezyt gaze/blinking/actions with protocol VFX; static poster when paused.
  * [POS]: Public React adapter; independent of employee storage, application UI and IPC.
  * [PROTOCOL]: Update this header and the owning .folder.md when changed.
  */
@@ -37,7 +37,7 @@ function LiveAvatar({ id, state }: { id: BotAvatarId; state: AvatarMotionState }
   const [ready, setReady] = useState(false)
   return <AvatarScene id={id} state={state} player={element}>
     {!ready && <img src={avatarPoster(id)} alt="" draggable={false} style={{ position: 'absolute', inset: 0, width: '100%', height: '100%', objectFit: 'contain' }} />}
-    <UpstreamAvatar ref={element} pack={avatarPacks[id]} track="page" pose="0 0" blink="off" onLoad={() => setReady(true)}
+    <UpstreamAvatar ref={element} pack={avatarPacks[id]} track="page" onLoad={() => setReady(true)}
       aria-hidden="true" style={{ width: '100%', height: '100%', opacity: ready ? 1 : 0 }} />
   </AvatarScene>
 }

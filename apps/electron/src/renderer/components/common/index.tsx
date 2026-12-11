@@ -1,5 +1,5 @@
 /*
- * [OUTPUT]: 员工头像试用 Jaciezyt 双角色和六态实时动画；旧配置仅显示适配，个人原画保持。
+ * [OUTPUT]: 员工头像保留 Jaciezyt 原生大小与外沿光带，只有上传图片保留裁切；旧配置仅显示适配。
  * [OUTPUT]: ResourcePicker可提供独立详情入口，查看不切换勾选；网关就绪沿公开标识/真实凭据核对。
  * [OUTPUT]: Magpie本机公开标识和远程密钥分别判断已配置状态。
  * [OUTPUT]: 操作/加载/校验错误统一Sonner，页面不插入报错DOM；重试/核对等操作保持独立可用。
@@ -47,7 +47,7 @@ export function Avatar({ name, color = colors[0], small = false, avatar, seed = 
   const source = avatar?.kind === 'image' ? avatar.dataUrl : undefined
   const [failedSource, setFailedSource] = useState<string | null>(null)
   const failed = failedSource === source
-  return <span className={`avatar${small ? ' small' : ''}`} style={{ background: source && !failed ? `${color}18` : 'transparent', '--avatar-color': color } as CSSProperties} aria-hidden="true">
+  return <span className={`avatar${small ? ' small' : ''}`} style={{ background: source && !failed ? `${color}18` : 'transparent', overflow: source ? undefined : 'visible', '--avatar-color': color } as CSSProperties} aria-hidden="true">
     {source ? <img src={failed ? avatarPoster(id) : source} alt="" draggable={false} onError={() => setFailedSource(source)} />
       : <BotAvatar id={id} state={motion} playing={motion !== undefined} explicitPlay={explicitPlay} />}
   </span>

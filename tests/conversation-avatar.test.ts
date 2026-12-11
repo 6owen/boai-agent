@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 /*
- * [OUTPUT]: Jaciezyt双角色、六态特效替换，以及停止/隐藏/减少动态时的完整卸载。
+ * [OUTPUT]: Jaciezyt原生跟随/眨眼不被锁定、六态特效替换，以及停止/隐藏/减少动态时的完整卸载。
  * [INPUT]: 真实头像组件、全部预设素材、会话事件及窗口动态偏好。
  * [OUTPUT]: 验证可查看成员的标题头像状态与会话隔离、原始空闲动画、两档素材和减少动态回退。
  * [POS]: 数字员工头像资产与聊天宿主回归。
@@ -98,6 +98,8 @@ it('delegates activity to the live renderer for an active state and a poster whe
       expect(host.querySelector('[data-avatar-effect]')?.getAttribute('data-avatar-effect')).toBe(state)
       // A state switch replaces the effect, not the expensive live renderer.
       expect(host.querySelector('bot-avatar')).toBe(renderer)
+      expect(renderer?.hasAttribute('pose')).toBe(false)
+      expect(renderer?.hasAttribute('blink')).toBe(false)
     }
     await act(async () => root.render(h(Avatar, { name: 'Rin', avatar: employee.avatar })))
     expect(host.querySelector('bot-avatar')).toBeNull()
