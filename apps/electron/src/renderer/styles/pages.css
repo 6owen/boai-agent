@@ -157,9 +157,6 @@
 .connections-empty h3 { margin:0 0 8px;font-size:var(--text-ui-subheading);font-weight:550 }
 .connections-empty p { max-width:320px;margin:0;color:var(--muted-foreground);font-size:var(--text-ui-body);line-height:var(--leading-ui-body) }
 [data-slot=dialog-content].connection-dialog { --connection-dialog-padding-inline:32px;--connection-dialog-padding-block:24px;--connection-dialog-padding:var(--connection-dialog-padding-block) var(--connection-dialog-padding-inline);max-height:calc(100dvh - 48px);overflow-y:auto;overscroll-behavior:contain }
-@media (prefers-reduced-motion: no-preference) {
-  .connection-dialog[data-step-transition].is-open { interpolate-size:allow-keywords;transition-property:transform,opacity,width,height }
-}
 .connection-dialog[data-step-transition] > .connection-dialog-page { display:flex;flex:1 1 auto;min-height:0;flex-direction:column }
 .connection-dialog-page > * { flex-shrink:0 }
 [data-slot=dialog-content].connection-dialog[data-fixed-height] { flex-direction:column;overflow:hidden }
@@ -207,6 +204,9 @@
 .connection-setting-control { display:grid;gap:8px;min-width:0 }
 /* All connection and local Agent forms reuse the compatible endpoint row layout. */
 .connection-editor[data-compact=true] { gap:0;padding:4px 18px 14px }
+.connection-editor[data-scroll-fields] { --field-inset:18px;flex:1;min-height:0;grid-template-rows:minmax(0,1fr) auto auto;padding-inline:var(--field-inset) }
+.connection-fields-scroll { min-height:0;margin-inline:calc(-1 * var(--field-inset)) }
+.connection-fields-scroll .connection-fields { padding-inline:var(--field-inset) }
 .connection-editor[data-compact=true] .connection-fields { gap:0 }
 .connection-editor[data-compact=true] .connection-fields>.banner { margin:14px 0 }
 .connection-fields .connection-setting-row { grid-template-columns:148px minmax(0,1fr);gap:16px;align-items:start;padding:14px 0 }
@@ -242,6 +242,7 @@
 }
 @media(max-width:540px) {
   .connection-editor[data-compact=true] { padding-inline:12px }
+  .connection-editor[data-scroll-fields] { --field-inset:12px }
   .connection-fields .connection-setting-row { grid-template-columns:112px minmax(0,1fr);gap:10px }
   .connection-setting-row [data-slot=field-label] { gap:7px }
 }

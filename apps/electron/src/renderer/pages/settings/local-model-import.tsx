@@ -1,10 +1,10 @@
 /*
  * [INPUT]: 本机 API 配置扫描结果、已有模型连接与服务商弹窗的导入按钮。
- * [OUTPUT]: 打开即扫描；同一弹窗内切换扫描列表与详情，尺寸受视口限制，内容可滚动。
+ * [OUTPUT]: 打开即扫描；同一弹窗内切换扫描列表与详情，两页共用 520 × 560px 的视口受限尺寸。
  * [POS]: 设置 → 服务商 → 添加连接 → 导入。
  * [PROTOCOL]: 变化时同步检查所属目录 .folder.md。
  */
-import { useEffect, useRef, useState, type RefObject } from 'react'
+import { useEffect, useState, type RefObject } from 'react'
 import type { Connection } from '@boai/shared/domain'
 import type { DetectedApiKeyConfig, LocalConfigScanResult } from '@boai/shared/domain/local-configs'
 import type { DesktopApi } from '@boai/shared/ipc'
@@ -26,18 +26,6 @@ export function LocalModelImport({ api, connections, onClose, onSaved, finalFocu
 }) {
   const [result, setResult] = useState<LocalConfigScanResult | null>(null)
   const [selected, setSelected] = useState<DetectedApiKeyConfig | null>(null)
-  const popup = useRef<HTMLDivElement>(null)
-  const changePage = (config: DetectedApiKeyConfig | null) => {
-    const element = popup.current
-    if (element) {
-      // Freeze the outgoing height before React replaces the contents of the auto-sized page.
-      element.style.transitionProperty = 'transform, opacity, width'
-      element.style.height = element.offsetHeight + 'px'
-      void element.offsetHeight
-      element.style.transitionProperty = ''
-    }
-    setSelected(config)
-  }
   const [operation, setOperation] = useState<'scan' | 'directory'>('scan')
   const [editingBusy, setEditingBusy] = useState(false)
   const { guard, confirmation } = useEditorGuard({ reset() {} })
@@ -55,11 +43,11 @@ export function LocalModelImport({ api, connections, onClose, onSaved, finalFocu
 
   return <GuardContext.Provider value={guard}>
     <Dialog open onOpenChange={open => { if (!open) close() }}>
-      <ConnectionDialogLayout popupRef={popup} transitionPage={selected ? 'detail' : 'scan'} choosing={!selected} fixedHeight={selected ? undefined : 560} scrollBody={!!selected} label="导入" title={selected ? `${sourceName(selected)} 配置` : '导入本机模型配置'}
+      <ConnectionDialogLayout transitionPage={selected ? 'detail' : 'scan'} choosing={!selected} width={520} fixedHeight={560} label="导入" title={selected ? `${sourceName(selected)} 配置` : '导入本机模型配置'}
         illustration={<ConnectionIllustration configuring={!!selected} />} working={working} onClose={close} closeLabel="关闭导入"
         finalFocus={finalFocus} initialFocus={false}>
         {selected ? <LocalApiConfigEditor key={selected.configId} api={api} config={selected} imported={imported(selected)}
-          onBack={() => changePage(null)} onWorking={setEditingBusy} onSaved={async () => { await onSaved(); guard.saved(onClose) }} /> : <>
+          onBack={() => setSelected(null)} onWorking={setEditingBusy} onSaved={async () => { await onSaved(); guard.saved(onClose) }} /> : <>
           <ScrollArea className="local-agent-scan-results" viewportProps={{ 'aria-label': '扫描结果', className: 'overscroll-contain' }} contentProps={{ className: 'local-agent-scan-content' }}>
             {error && <Banner>{error}</Banner>}
             {busy && !result && <p className="connection-model-message flex items-center gap-2 py-3" role="status"><LoaderCircle className="spinner" />正在扫描本机配置…</p>}
@@ -69,7 +57,7 @@ export function LocalModelImport({ api, connections, onClose, onSaved, finalFocu
               {configs.map(config => {
                 const name = sourceName(config)
                 return <Button key={config.configId} type="button" variant="surface" size="content" className="connection-provider-option min-w-0"
-                  aria-label={`${name} 配置`} title={config.sourcePath} disabled={busy} onClick={() => changePage(config)}>
+                  aria-label={`${name} 配置`} title={config.sourcePath} disabled={busy} onClick={() => setSelected(config)}>
                   <AgentBrandIcon name={name} /><span><strong>{name}</strong><small className="truncate">{[config.model, config.sourcePath].filter(Boolean).join(' · ')}</small></span>
                   {imported(config) && <span className="local-agent-imported"><Check size={13} />已导入</span>}<ChevronRight />
                 </Button>

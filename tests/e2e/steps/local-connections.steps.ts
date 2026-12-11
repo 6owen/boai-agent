@@ -9,7 +9,7 @@
  * [POS]: tests/e2e/steps/local-connections.steps.ts；不扫描真实用户目录。
  * [PROTOCOL]: 一旦本文件变化，必须同步更新 Header，并上浮检查所属目录 .folder.md。
  */
-import { expect } from '@playwright/test'
+import { expect, type Locator } from '@playwright/test'
 import { createBdd } from 'playwright-bdd'
 import { chmod, mkdir, readFile, realpath, rm, writeFile } from 'node:fs/promises'
 import { join, resolve } from 'node:path'
@@ -31,6 +31,12 @@ async function configureScan(runtime: Desktop) {
 }
 async function openModelImport(runtime: Desktop) {
   await runtime.page.getByRole('button', { name: '添加连接', exact: true }).click()
+  const manager = runtime.page.getByRole('complementary', { name: '服务商列表' })
+  for (const name of ['导入', '自定义']) {
+    const icon = manager.getByRole('button', { name, exact: true }).locator('.app-icon')
+    await expect(icon).toHaveCSS('width', '14px')
+    await expect(icon).toHaveCSS('height', '14px')
+  }
   await runtime.page.getByRole('button', { name: '导入', exact: true }).click()
 }
 async function settings(runtime: Desktop) {
@@ -171,7 +177,7 @@ When('从添加连接中扫描本机模型配置', async ({ runtime }) => {
   await runtime.reviewCheckpoint('导入弹窗直接显示扫描结果卡片')
 })
 
-async function sampleImportTransition(button: import('@playwright/test').Locator) {
+async function sampleImportTransition(button: Locator) {
   return button.evaluate(async element => {
     const dialog = element.closest<HTMLElement>('[role=dialog]')!
     const content = dialog.querySelector<HTMLElement>('.settings-page-transition')!
@@ -189,6 +195,19 @@ async function sampleImportTransition(button: import('@playwright/test').Locator
   })
 }
 
+async function expectImportFooterFixed(details: Locator) {
+  const fields = details.locator('form [data-slot="scroll-area-viewport"]')
+  const footer = details.locator('form footer')
+  for (const name of ['返回', '测试', '保存连接']) {
+    await expect(footer.getByRole('button', { name, exact: true })).toBeInViewport({ ratio: 1 })
+  }
+  const initial = await footer.boundingBox()
+  await fields.evaluate(el => { el.scrollTop = el.scrollHeight })
+  await expect.poll(() => fields.evaluate(el => el.scrollTop)).toBeGreaterThan(0)
+  await expect(fields.getByRole('textbox', { name: '配置文件' })).toBeInViewport({ ratio: 1 })
+  expect(await footer.boundingBox()).toEqual(initial)
+}
+
 Then('扫描卡片和配置详情在同一弹窗内切换并限制尺寸', async ({ runtime }) => {
   const page = runtime.page
   const scan = page.getByRole('dialog', { name: '导入本机模型配置', exact: true })
@@ -200,24 +219,22 @@ Then('扫描卡片和配置详情在同一弹窗内切换并限制尺寸', async
     await page.emulateMedia({ reducedMotion: 'no-preference' })
     for (const button of [scan.getByRole('button', { name: 'Codex 配置' }), details.getByRole('button', { name: '返回' })]) {
       const frames = await sampleImportTransition(button)
-      expect(frames.some(frame => frame.width > 520 && frame.width < 620)).toBe(true)
+      expect(frames.every(frame => frame.width === 520 && frame.height === 560)).toBe(true)
       expect(frames.some(frame => frame.opacity > 0 && frame.opacity < 1)).toBe(true)
-      const [from, to] = [frames[0].height, frames[frames.length - 1].height]
-      expect(frames.some(frame => frame.height > Math.min(from, to) && frame.height < Math.max(from, to))).toBe(true)
     }
     expect(await scan.evaluate((el, original) => el === original, popup)).toBe(true)
     await page.emulateMedia({ reducedMotion: 'reduce' })
     const frames = await sampleImportTransition(scan.getByRole('button', { name: 'Codex 配置' }))
-    expect(frames.slice(1).every(frame => frame.width === 620 && frame.opacity === 1)).toBe(true)
-    await expect(details).toHaveCSS('width', '620px')
+    expect(frames.slice(1).every(frame => frame.width === 520 && frame.height === 560 && frame.opacity === 1)).toBe(true)
+    await expect(details).toHaveCSS('width', '520px')
     expect(await details.evaluate((el, original) => el === original, popup)).toBe(true)
     await runtime.reviewCheckpoint('同一导入弹窗内的配置详情')
+    await expectImportFooterFixed(details)
     await page.setViewportSize({ width: 500, height: 480 })
     await expect(details).toHaveCSS('width', '468px')
-    expect(await details.evaluate(el => el.getBoundingClientRect().height)).toBeLessThanOrEqual(432)
-    const body = details.locator('[data-slot="scroll-area-viewport"]')
-    await body.evaluate(el => { el.scrollTop = el.scrollHeight })
-    await expect.poll(() => body.evaluate(el => el.scrollTop)).toBeGreaterThan(0)
+    await expect(details).toHaveCSS('height', '432px')
+    await details.locator('form [data-slot="scroll-area-viewport"]').evaluate(el => { el.scrollTop = 0 })
+    await expectImportFooterFixed(details)
     await expect(details.getByRole('heading', { name: 'Codex 配置' })).toBeInViewport()
     await expect(details.getByRole('button', { name: '返回' })).toBeInViewport()
     await details.getByRole('button', { name: '返回' }).click()
