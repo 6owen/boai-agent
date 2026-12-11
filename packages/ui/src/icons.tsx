@@ -1,5 +1,5 @@
 /*
- * [OUTPUT]: 提供侧栏、内存条和物理磁盘的离线图标。
+ * [OUTPUT]: 提供 Carbon 面板开关与 Solar 内存、磁盘离线图标。
  * [OUTPUT]: 2026-11-27 新增全局 Carbon 播放图标。
  * [OUTPUT]: 共享离线 Carbon Model Alt 图标。
  * [OUTPUT]: 共享通知中心图标。
@@ -55,8 +55,8 @@ const classes = {
   ChevronRight: 'i-carbon-chevron-right',
   CircleHelp: 'i-carbon-help',
   Cpu: 'i-carbon-chip',
-  DiskDrive: 'i-lucide-hard-drive',
-  MemoryStick: 'i-lucide-memory-stick',
+  DiskDrive: 'i-solar-ssd-round-linear',
+  MemoryStick: 'i-solar-cpu-linear',
   ModelAlt: 'i-carbon-model-alt',
   Eye: 'i-carbon-view',
   EyeOff: 'i-carbon-view-off',
@@ -69,7 +69,6 @@ const classes = {
   LoaderCircle: 'i-carbon-renew',
   MessageCircle: 'i-carbon-chat',
   MoreHorizontal: 'i-carbon-overflow-menu-horizontal',
-  PanelLeftDashed: 'i-lucide-panel-left-dashed',
   PanelLeft: 'i-carbon-side-panel-open',
   PanelRight: 'i-carbon-side-panel-close',
   Plus: 'i-carbon-add',
@@ -145,7 +144,6 @@ export const List = component('List')
 export const LoaderCircle = component('LoaderCircle')
 export const MessageCircle = component('MessageCircle')
 export const MoreHorizontal = component('MoreHorizontal')
-export const PanelLeftDashed = component('PanelLeftDashed')
 export const PanelLeft = component('PanelLeft')
 export const PanelRight = component('PanelRight')
 export const Pin = component('Pin')

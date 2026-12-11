@@ -1,6 +1,6 @@
 /*
  * [OUTPUT]: 侧栏往返直接恢复同一聊天与右侧标签，保持草稿及原内容节点。
- * [OUTPUT]: 任务入口暂时隐藏；工具开始页与知识资料往返保留原聊天草稿，并核对面板开关图标的旋转、减弱动态效果及详情标签的状态底色。
+ * [OUTPUT]: 任务入口暂时隐藏；工具开始页与知识资料往返保留原聊天草稿，并核对 Carbon 面板图标的转向与缓动、减弱动态效果及详情标签的状态底色。
  * [OUTPUT]: 设置入口沿本人菜单的其他配置二级菜单选择模型连接，原业务断言保持。
  * [INPUT]: 固定中文行为场景、原 Desktop 生命周期和离线员工会话夹具。
  * [OUTPUT]: 真实点击/持久化/草稿断言和可直接查看的结束PNG；零外部模型，不比较 PNG。
@@ -91,11 +91,12 @@ Then('工具开始页隐藏任务并可切换知识资料且聊天草稿保留',
   const left = page.getByRole('button', { name: '显示或隐藏会话列表' })
   const right = page.getByRole('button', { name: '显示或隐藏详情', exact: true })
   await page.emulateMedia({ reducedMotion: 'no-preference' })
-  for (const [toggle, fromAngle, toAngle] of [[left, '0deg', '-180deg'], [right, '0deg', '180deg']] as const) {
-    const icon = toggle.locator('.t-panel-icon')
+  for (const [toggle, glyph, fromAngle, toAngle] of [[left, 'open', '-180deg', '0deg'], [right, 'close', '0deg', '180deg']] as const) {
+    const icon = toggle.locator(`.t-panel-icon.i-carbon-side-panel-${glyph}`)
     await expect(icon).toHaveCSS('mask-image', /url\(/)
     await expect(icon).toHaveCSS('rotate', fromAngle)
     await expect(icon).toHaveCSS('transition-property', 'rotate')
+    await expect(icon).toHaveCSS('transition-timing-function', 'cubic-bezier(0.22, 1, 0.36, 1)')
     const originalIcon = await icon.elementHandle()
     await toggle.hover()
     await expect(toggle).toHaveCSS('background-color', transparent)
@@ -107,7 +108,7 @@ Then('工具开始页隐藏任务并可切换知识资料且聊天草稿保留',
   await page.emulateMedia({ reducedMotion: 'reduce' })
   await left.click()
   await expect(left.locator('.t-panel-icon')).toHaveCSS('transition-duration', '0s')
-  await expect(left.locator('.t-panel-icon')).toHaveCSS('rotate', '0deg')
+  await expect(left.locator('.t-panel-icon')).toHaveCSS('rotate', '-180deg')
   await page.emulateMedia({ reducedMotion: null })
   const tabs = page.getByRole('tablist', { name: '详情标签' })
   const selection = await tabs.locator('[data-slot=tabs-indicator]').evaluate(node => getComputedStyle(node).backgroundColor)
@@ -130,6 +131,7 @@ Then('工具开始页隐藏任务并可切换知识资料且聊天草稿保留',
   await screenshot(page, '隐藏任务入口的工具开始页与原会话草稿')
   await page.getByRole('button', { name: '会话操作', exact: true }).click()
   await page.getByRole('menuitem', { name: '会话文件', exact: true }).click()
+  await expect(tabs.getByRole('tab', { name: '研究员 · 会话文件', selected: true })).toBeVisible()
   const inactive = tabs.locator('.detail-tab[data-selected=false]').first()
   await inactive.hover()
   await expect(inactive).toHaveCSS('background-color', selection)
