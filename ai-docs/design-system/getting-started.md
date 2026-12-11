@@ -1,4 +1,5 @@
 <!--
+[OUTPUT]: 桌面开发自动启动设计站，默认 45193，占用顺延；静态预览使用 45194。
 [INPUT]: BOAI共享组件与现行设计约定。
 [OUTPUT]: Fumadocs设计站与公共包的开发入口、样式和独立构建指南。
 [POS]: ai-docs/design-system公开内容白名单。
@@ -8,7 +9,7 @@
 
 当前版本在 BOAI 仓库中开发。`@boai/tokens` 与 `@boai/ui` 是工作区包，尚未在 npm 发布；先在仓库根目录安装锁定依赖，再运行下方命令。
 
-`pnpm dev:design` 启动设计站，默认地址为 `http://127.0.0.1:5190`。`pnpm dev` 继续启动桌面应用。设计站使用示例数据，不需要模型或桌面配置。
+`pnpm dev` 同时启动桌面应用和设计站，退出时一起关闭；头像菜单中的“设计系统”打开实际地址。默认地址为 `http://127.0.0.1:45193/`，占用时自动顺延。`pnpm dev:design` 可以单独启动设计站。设计站使用示例数据，不需要模型或桌面配置。
 
 文档站使用 Fumadocs UI 与 MDX 渲染，提供响应式侧栏、搜索弹窗、页面目录、标题锚点和代码高亮。交互预览直接使用 BOAI 共享组件；文档框架仅属于网站应用，安装组件包不需要引入 Fumadocs。
 
@@ -91,7 +92,7 @@ patchedDependencies:
 
 顶部的 [DESIGN.md](/DESIGN.md) 和 [Agent 文档](/llms.txt) 在新标签页打开 UTF-8 原文。设计规范不再作为文档页渲染，旧 `/design` 地址转向 `/DESIGN.md`。
 
-构建后执行 `pnpm preview:design`，默认在 `http://127.0.0.1:5193` 预览静态产物。该服务为 Markdown、文本、JSON 和网页明确声明 UTF-8；缺失文件返回 404。部署到其他静态服务器时也需为 `.md` 与 `.txt` 配置 `Content-Type: text/plain; charset=utf-8`。
+构建后执行 `pnpm preview:design`，默认在 `http://127.0.0.1:45194` 预览静态产物。该服务为 Markdown、文本、JSON 和网页明确声明 UTF-8；缺失文件返回 404。部署到其他静态服务器时也需为 `.md` 与 `.txt` 配置 `Content-Type: text/plain; charset=utf-8`。
 
 文档外壳使用 Fumadocs 的默认 Cards、Tabs、Accordions、代码块和 MDX 表格。组件示例保留 BOAI 的真实外观；预览设置中可展开字号、明暗对照和窄屏选项。
 

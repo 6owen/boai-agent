@@ -1,4 +1,5 @@
 <!--
+[OUTPUT]: pnpm dev 自动启动本机设计站并随桌面退出；默认 45193，占用顺延。
 [OUTPUT]: 2026-11-25定时执行直达员工话题，与旧看板后台解耦；看板入口隐藏、前端保留，定时页面布局保持。
 [OUTPUT]: 全局通知通过右上角 Sonner 显示，本机 Agent 版本与安装入口位于模型连接。
 [OUTPUT]: 2026-11-24官方Session审批与Metrics费用估算接入，验证和个人预览生效见迁移记录。
@@ -152,7 +153,7 @@ ai-docs/             设计、规格与实施记录
 
 - `pnpm build` / `pnpm start`：构建并运行桌面应用。编译产物在`dist/`；现有打包命令的安装包统一到`dist/releases/`，均被Git忽略。候选控制/恢复记录继续留在`.local`；具体位置见[命令说明](.agents/skills/boai-agent-dev-skills/references/commands.md)。
 - `pnpm dev:cli --help`：查看 CLI 开发入口。
-- `pnpm dev:design`：启动独立设计文档站。
+- `pnpm dev:design`：单独启动设计文档站（默认 `http://127.0.0.1:45193/`，占用顺延）；`pnpm dev` 会自动一并启动，头像菜单跟随实际地址。
 - `pnpm plugin:create /绝对路径/新插件目录`：创建运行时插件示例。
 
 界面支持开发热更新；主进程或运行服务修改后需要重启。贡献前请阅读 [AGENTS.md](AGENTS.md) 与[按影响验证和PR交付流程](UI_TEST_CI.md)；文件 Header 和目录 `.folder.md` 随改动同步维护。
