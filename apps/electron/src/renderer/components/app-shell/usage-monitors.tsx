@@ -1,5 +1,5 @@
 /*
- * [OUTPUT]: 磁盘按钮关闭性能浮层后进入存储概览。
+ * [OUTPUT]: 机器性能分区使用通栏分隔线，磁盘行点击进入存储概览。
  * [INPUT]: 主窗额度和机器读数、用量页导航及选中状态。
  * [OUTPUT]: 侧栏额度按钮沿用头像背景，展示额度圆环、悬停明细和标题栏性能弹层。
  * [POS]: 桌面应用外壳。
@@ -13,6 +13,7 @@ import { presets, ProviderMark } from '@/components/connection-provider-icon'
 import { Button } from '@/components/ui/button'
 import { Popover, PopoverContent, PopoverTitle, PopoverTrigger } from '@/components/ui/popover'
 import { Progress } from '@/components/ui/progress'
+import { Separator } from '@/components/ui/separator'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
 import './usage-monitors.css'
 
@@ -76,13 +77,18 @@ export function MachineMeter({ api, openStorage }: { api: DesktopApi; openStorag
       <span data-tone={cpu !== null && cpu >= 90 ? 'warning' : undefined}><Cpu size={13} /><Ring values={[cpu]} />{percentText(cpu)}</span>
       <span data-tone={memory !== null && memory >= 90 ? 'warning' : undefined}><MemoryStick size={13} /><Ring values={[memory]} />{percentText(memory)}</span>
     </PopoverTrigger>
-    <PopoverContent sideOffset={8} className="machine-panel w-72 p-4">
-      <PopoverTitle>机器</PopoverTitle>
-      <MachineRow icon={Cpu} label="CPU" value={cpu} detail={reading?.cpu.cores ? `${reading.cpu.cores} 核` : undefined} />
-      <MachineRow icon={MemoryStick} label="内存" value={memory} detail={reading?.memory ? `${gb(reading.memory.used, 1024 ** 3)} / ${gb(reading.memory.total, 1024 ** 3)}` : undefined} />
-      <Button size="content" variant="ghost" className="machine-storage" aria-label="磁盘，打开存储" onClick={() => { setOpen(false); openStorage() }}>
-        <MachineRow icon={DiskDrive} label="磁盘" value={percent(reading?.disk ?? null)} detail={reading?.disk ? `${gb(reading.disk.used)} / ${gb(reading.disk.total)} · 剩余 ${gb(reading.disk.free)}` : undefined} />
-      </Button>
+    <PopoverContent sideOffset={8} className="gap-0 p-0">
+      <div className="grid gap-3.5 p-4">
+        <PopoverTitle>机器</PopoverTitle>
+        <MachineRow icon={Cpu} label="CPU" value={cpu} detail={reading?.cpu.cores ? `${reading.cpu.cores} 核` : undefined} />
+        <MachineRow icon={MemoryStick} label="内存" value={memory} detail={reading?.memory ? `${gb(reading.memory.used, 1024 ** 3)} / ${gb(reading.memory.total, 1024 ** 3)}` : undefined} />
+      </div>
+      <Separator />
+      <div className="p-2">
+        <Button size="content" variant="ghost" className="block w-full rounded-md p-2" aria-label="磁盘，打开存储" onClick={() => { setOpen(false); openStorage() }}>
+          <MachineRow icon={DiskDrive} label="磁盘" value={percent(reading?.disk ?? null)} detail={reading?.disk ? `${gb(reading.disk.used)} / ${gb(reading.disk.total)} · 剩余 ${gb(reading.disk.free)}` : undefined} />
+        </Button>
+      </div>
     </PopoverContent>
   </Popover>
 }
