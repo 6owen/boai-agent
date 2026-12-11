@@ -14,6 +14,8 @@ import { avatarPresets, AVATAR_IMAGE_MAX_LENGTH } from '@boai/shared/domain/avat
 import { defaultUserProfile, type LocalUserProfile, type UserProfileInput, type ModelMetricCall } from '@boai/shared/domain/profile'
 import { ProductStore } from '../../adapters/storage/product-store'
 import { validateAvatarImage } from './avatar-image'
+import { dirname } from 'node:path'
+import { nativeReportMetrics } from './native-report-metrics'
 import { buildUsageReport } from './usage-report'
 import { aggregateActivity, type ExecutionIntervals, type ProfileModelCall, type SkillActivation } from './profile-activity'
 
@@ -86,7 +88,12 @@ export class ProfileRepository {
     const end = new Date(today.getFullYear(), today.getMonth(), today.getDate() + 1)
     const records = await this.store.usageReport(start.toISOString(), end.toISOString(), agentId)
     const metrics = records.runs.length ? await this.modelMetrics?.(records.runs.map(run => run.id), start) : []
-    return buildUsageReport(localCalendarDate(start), localCalendarDate(today), records, metrics ?? [])
+    const metered = new Set(metrics?.filter(call => call.scope !== 'utility' &&
+      (call.usage.totalTokens !== undefined || call.usage.inputTokens !== undefined && call.usage.outputTokens !== undefined)).map(call => call.runId))
+    const native = await nativeReportMetrics(dirname(this.store.filename), records.runs.filter(run => !metered.has(run.id)))
+    const recovered = new Set(native.map(call => call.runId))
+    const official = (metrics ?? []).filter(call => call.scope === 'utility' || !recovered.has(call.runId))
+    return buildUsageReport(localCalendarDate(start), localCalendarDate(today), records, [...official, ...native])
   }
   async activity(input: unknown) {
     const query = activityQuerySchema.parse(input)

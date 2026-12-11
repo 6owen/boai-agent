@@ -7,7 +7,6 @@
 .monitor-ring { width:16px; height:16px; flex:none; stroke-width:2.4 }
 .monitor-track { stroke:currentColor; opacity:.15 }
 .global-toolbar button.machine-trigger { width:auto; display:flex; gap:10px; padding:0 8px; font-variant-numeric:tabular-nums }
-.global-toolbar .machine-trigger.soft-button-ghost:is(:hover,:focus-visible,[data-popup-open],[aria-expanded=true]) { background:var(--accent); color:var(--accent-foreground) }
 .machine-trigger [data-tone=warning], .machine-row[data-tone=warning] .tabular-nums { color:var(--warning) }
 .machine-trigger > span { display:inline-flex; gap:4px; align-items:center }
 .machine-trigger .monitor-ring { width:14px; height:14px; stroke-width:4 }
@@ -15,8 +14,9 @@
 .machine-panel { gap:14px }
 .machine-storage { border-top:1px solid var(--border); border-radius:0; width:100%; height:auto; padding:12px 0 0; font-weight:inherit }
 .machine-row [data-slot=progress-indicator] { background:var(--foreground) }
-.quota-trigger { position:relative }
-.quota-trigger .monitor-ring { width:34px; height:34px }
+.rail-item[data-usage-navigation] { border-radius:50%; corner-shape:round }
+.rail-item[data-usage-navigation]:is(:hover,:focus-visible,[aria-current=page]):not(:disabled) { background:color-mix(in srgb, var(--foreground) 12%, transparent) }
+.quota-trigger .monitor-ring { width:26px; height:26px }
 .quota-trigger .connection-brand-icon { position:absolute; width:14px; height:14px }
 .quota-panel { max-height:min(70vh, 450px); overflow:auto }
 .quota-panel > [data-side] { display:none }

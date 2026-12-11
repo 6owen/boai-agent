@@ -9,6 +9,7 @@ import type { ModelMetricCall, UsageAmounts, UsageDay, UsageProvider, UsageRepor
 import { knownTotal } from './profile-activity'
 
 export interface ReportRun {
+  native?: { kind: 'pi' | 'claude' | 'codex'; sessionId: string; finishedAt: string | null; codexHome: string | null; existingLogin: boolean }
   id: string; agentId: string; agentName: string; model: string | null; date: string; conversationId: string; provider: string | null; usage: ModelUsage | null
 }
 export interface ReportRecords {
@@ -57,7 +58,9 @@ export function buildUsageReport(from: string, to: string, records: ReportRecord
       official.get(run.id)?.map(metric => ({ usage: metric.usage, metric }))
       ?? (run.usage && Object.values(run.usage).some(valid) ? [{ usage: run.usage }] : legacy.get(run.id) ?? [{ usage: null }])
     for (const { usage, metric } of readings) {
-      const key = run.provider || metric?.provider || '未知服务商'
+      // An attempt that failed before selecting a provider made no attributable model call.
+      if (!run.provider && !metric && !usage && !run.model) continue
+      const key = (metric?.phase === 'native' && metric.provider) || run.provider || metric?.provider || '未知服务商'
       const provider = providers.get(key) ?? { provider: key, ...amounts(), missingTokens: 0, missingCost: 0 }
       providers.set(key, provider)
       let segment = bucket.byProvider.get(key)
