@@ -1,4 +1,5 @@
 /*
+ * [OUTPUT]: 按会话聚合 SQLite 消息条数与 UTF-8 记录字节。
  * [OUTPUT]: 用量报表在同一只读快照投影运行和消息计数。
  * [OUTPUT]: 聊天步骤投影按修订分页，动作摘要读取简单命令的程序名和 工具参数 filePath，工具详情按需读取。
  * [OUTPUT]: 独立任务队列按任务和会话读取原派发；历史通知按文本记录身份与既有顺序关联。
@@ -176,6 +177,15 @@ export class ProductStore {
       return store
     } catch (error) { store.client.close(); throw error }
   }
+  storageMessageSizes() {
+    return this.enqueue(async () => {
+      const result = await this.client.execute(`SELECT json_extract(value,'$.conversationId') AS room,
+        COUNT(*) AS messages, SUM(length(CAST(value AS BLOB))) AS bytes
+        FROM records WHERE collection='messages' GROUP BY room`)
+      return result.rows.map(row => ({ id: String(row.room), messages: Number(row.messages), bytes: Number(row.bytes) }))
+    })
+  }
+
   async init() {
     await mkdir(dirname(this.filename), { recursive: true })
     this.client = createClient({ url: pathToFileURL(this.filename).href })

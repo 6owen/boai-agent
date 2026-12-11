@@ -1,4 +1,5 @@
 /*
+ * [OUTPUT]: 磁盘按钮关闭性能浮层后进入存储概览。
  * [INPUT]: 主窗额度和机器读数、用量页导航及选中状态。
  * [OUTPUT]: 侧栏额度圆环、悬停明细和标题栏性能弹层。
  * [POS]: 桌面应用外壳。
@@ -79,7 +80,7 @@ export function MachineMeter({ api, openStorage }: { api: DesktopApi; openStorag
       <PopoverTitle>机器</PopoverTitle>
       <MachineRow icon={Cpu} label="CPU" value={cpu} detail={reading?.cpu.cores ? `${reading.cpu.cores} 核` : undefined} />
       <MachineRow icon={MemoryStick} label="内存" value={memory} detail={reading?.memory ? `${gb(reading.memory.used, 1024 ** 3)} / ${gb(reading.memory.total, 1024 ** 3)}` : undefined} />
-      <Button size="content" variant="ghost" className="machine-storage" aria-label="磁盘，打开数据与备份" onClick={() => { setOpen(false); openStorage() }}>
+      <Button size="content" variant="ghost" className="machine-storage" aria-label="磁盘，打开存储" onClick={() => { setOpen(false); openStorage() }}>
         <MachineRow icon={DiskDrive} label="磁盘" value={percent(reading?.disk ?? null)} detail={reading?.disk ? `${gb(reading.disk.used)} / ${gb(reading.disk.total)} · 剩余 ${gb(reading.disk.free)}` : undefined} />
       </Button>
     </PopoverContent>

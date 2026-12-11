@@ -1,4 +1,5 @@
 /*
+ * [OUTPUT]: 允许桌面读取本机存储报告。
  * [OUTPUT]: 本机技能 CLI 入口只开放给主窗口，公共 CLI/Agent 不可调用。
  * [OUTPUT]: 独立话题首发进入受信本人请求分发。
  * [OUTPUT]: 技能安装终端明确为非公开方法，仅由主窗口单独准入。
@@ -187,6 +188,8 @@ const methods = {
   cancelMessageExecution: true,
   getPendingAutomationNavigation: true,
   getPluginSettings: true,
+  listStorageProcesses: true,
+  getStorageReport: true,
   getUsageReport: true,
   getProfileActivity: true,
   getSkillBindingReceipt: true,

@@ -1,4 +1,5 @@
 /*
+ * [OUTPUT]: 顶栏磁盘进入独立存储设置，员工与会话明细沿现有导航打开。
  * [OUTPUT]: 设置页的本人菜单与其他主导航入口共用选中色。
  * [OUTPUT]: 标题栏展示本机性能，侧栏额度圆环定位到个人资料中的 Token 活动。
  * [OUTPUT]: 仅开发模式使用启动脚本注入的实际设计站地址；正式构建不显示入口及分隔线。
@@ -1302,7 +1303,7 @@ export function AppShell() {
     })).catch(error => toast.error(errorText(error)))
     else void openAutomationResult(target).catch(error => toast.error(errorText(error)))
   }
-  const headerActions = <><MachineMeter api={api} openStorage={() => openSettings('data')} />{route.page === 'usage' && <div className="usage-toolbar" ref={setUsageToolbar} />}{canvasEnabled && route.page === 'conversations' && conversation?.agentIds.length === 1 && <CanvasMenu key={`${conversation.agentIds[0]}:${conversation.id}`} api={api} scope={{ employeeId: conversation.agentIds[0]!, conversationId: conversation.id }} onOpen={target => openPanel(target, 'conversations')} />}{route.page === 'conversations' && <HeaderBrowser api={api} />}<Dialog open={conversationSearchOpen} onOpenChange={setConversationSearchOpen}>
+  const headerActions = <><MachineMeter api={api} openStorage={() => openSettings('storage')} />{route.page === 'usage' && <div className="usage-toolbar" ref={setUsageToolbar} />}{canvasEnabled && route.page === 'conversations' && conversation?.agentIds.length === 1 && <CanvasMenu key={`${conversation.agentIds[0]}:${conversation.id}`} api={api} scope={{ employeeId: conversation.agentIds[0]!, conversationId: conversation.id }} onOpen={target => openPanel(target, 'conversations')} />}{route.page === 'conversations' && <HeaderBrowser api={api} />}<Dialog open={conversationSearchOpen} onOpenChange={setConversationSearchOpen}>
     {route.page !== 'usage' && <Tooltip><TooltipTrigger delay={500} render={<DialogTrigger render={<Button className="titlebar-no-drag" variant="ghost" size="icon-sm" aria-label="搜索会话内容" />} onClick={openSearch} />}><Search /></TooltipTrigger><TooltipContent side="bottom">搜索会话内容</TooltipContent></Tooltip>}
     <ConversationSearch api={api} active={conversationSearchOpen} snapshot={snapshot} selectedId={selectedId} request={searchRequest} onOpen={(result, current) => openSearchResult(result, current, () => setConversationSearchOpen(false))} onUnavailable={searchSourceUnavailable} />
   </Dialog></>
@@ -1352,7 +1353,7 @@ export function AppShell() {
         const origin = routeRef.current
         void selectConversation(id, true, messageId, () => mounted.current && routeRef.current === origin, navigated)
       }}/>
-      {settingsMounted.current && <div style={{ display: route.page === 'settings' ? 'contents' : 'none' }}><SettingsPage key={panelGeneration} divider={listResizer} tab={settingsSection} setTab={tab => { setLocalAgentTarget(undefined); setSettingsSection(tab) }} localAgentTarget={localAgentTarget} active={route.page === 'settings'} onOpenSkills={() => navigate(() => { setFocusedSource(undefined); setFocusedSkill(undefined); setSkillsSection('all'); applyRoute({ ...routeRef.current, page: 'skills' }) })} api={api} snapshot={snapshot} refresh={refreshSnapshot}/></div>}
+      {settingsMounted.current && <div style={{ display: route.page === 'settings' ? 'contents' : 'none' }}><SettingsPage onOpenEmployee={id => openContact({ kind: 'agent', id })} onOpenConversation={selectConversation} key={panelGeneration} divider={listResizer} tab={settingsSection} setTab={tab => { setLocalAgentTarget(undefined); setSettingsSection(tab) }} localAgentTarget={localAgentTarget} active={route.page === 'settings'} onOpenSkills={() => navigate(() => { setFocusedSource(undefined); setFocusedSkill(undefined); setSkillsSection('all'); applyRoute({ ...routeRef.current, page: 'skills' }) })} api={api} snapshot={snapshot} refresh={refreshSnapshot}/></div>}
       {route.page === 'usage' && <UsagePage api={api} agents={snapshot.agents} toolbar={usageToolbar} />}
       {route.page==='help'&&<HelpPage/>}
       </div>

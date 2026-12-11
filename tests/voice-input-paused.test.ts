@@ -56,7 +56,7 @@ it('falls back from a previously selected voice settings page without mounting i
   request.mockImplementation(async (method: string) => method === 'scanLocalAgents' ? { agents: [], logins: [], skippedFiles: 0 } : [])
   await act(async () => root.render(h(SettingsPage, {
     api, snapshot: { connections: [] } as unknown as Snapshot, refresh: async () => {}, divider: null,
-    tab: 'voice-input', setTab: vi.fn(), active: true, onOpenSkills: vi.fn(),
+    tab: 'voice-input', setTab: vi.fn(), active: true, onOpenSkills: vi.fn(), onOpenEmployee: vi.fn(), onOpenConversation: vi.fn(),
   })))
   expect(host.querySelector('[data-connection-settings]')).not.toBeNull()
   expect(host.querySelector('[aria-label="语音输入设置"]')).toBeNull()
