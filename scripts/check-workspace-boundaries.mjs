@@ -1,4 +1,5 @@
 /*
+ * [OUTPUT]: 独立 bot-avatar 包仅依赖上游和 React；shared 仅导入无浏览器合同。
  * [OUTPUT]: Reject retired provider dependencies in every workspace.
  * [OUTPUT]: Runtime business directories reject every static value cycle without a migration exception.
  * [OUTPUT]: 业务模块环按逐方向历史清单核对；新增或已退出的环内依赖均在 CI 报出。
@@ -29,8 +30,9 @@ const root = resolve(dirname(fileURLToPath(import.meta.url)), '..')
 const sourceExtensions = new Set(['.ts', '.tsx', '.js', '.jsx', '.mjs', '.cjs'])
 const builtins = new Set(builtinModules.flatMap(name => [name, `node:${name}`]))
 const allowed = {
+  '@boai/bot-avatar': [],
   '@boai/canvas-plugin': [],
-  '@boai/shared': ['@boai/canvas-plugin', '@boai/tokens', '@boai/runtime-plugin-sdk'],
+  '@boai/shared': ['@boai/bot-avatar', '@boai/canvas-plugin', '@boai/tokens', '@boai/runtime-plugin-sdk'],
   '@boai/file-explorer-plugin': ['@boai/shared', '@boai/ui'],
   '@boai/voice-input-plugin': ['@boai/shared'],
   '@boai/browser-plugins': [],
@@ -41,7 +43,7 @@ const allowed = {
   '@boai/runtime-plugins': ['@boai/shared', '@boai/runtime-plugin-sdk'],
   '@boai/ui': ['@boai/tokens'],
   '@boai/tokens': [],
-  '@boai/electron': ['@boai/canvas-plugin', '@boai/file-explorer-plugin', '@boai/voice-input-plugin', '@boai/runtime', '@boai/shared', '@boai/transport', '@boai/ui', '@boai/tokens', '@boai/runtime-plugin-sdk'],
+  '@boai/electron': ['@boai/bot-avatar', '@boai/canvas-plugin', '@boai/file-explorer-plugin', '@boai/voice-input-plugin', '@boai/runtime', '@boai/shared', '@boai/transport', '@boai/ui', '@boai/tokens', '@boai/runtime-plugin-sdk'],
   '@boai/cli': ['@boai/shared', '@boai/transport'],
   '@boai/design-docs': ['@boai/ui', '@boai/tokens'],
 }

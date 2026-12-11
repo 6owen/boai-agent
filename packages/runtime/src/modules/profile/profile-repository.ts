@@ -1,4 +1,5 @@
 /*
+ * [OUTPUT]: 头像接受 Rin/Nadeshiko 的 bot 标识，旧预设和上传图片继续兼容。
  * [OUTPUT]: 日期与时区计算沿 shared/domain/calendar。
  * [OUTPUT]: 2026-11-24 活动读取保留运行与官方指标，旧回执兼容且不双计。
  * [OUTPUT]: 实际外部阶段退出补齐普通调用结束时间；缺少终态计量保持未知，已知部分不清空，完整回执/预算归属/API观测不改。
@@ -10,7 +11,7 @@
 import { isValidTimeZone, localCalendarDate } from '@boai/shared/domain/calendar'
 import { z } from 'zod'
 import type { AgentRun, BudgetModelCall, Message, ModelUsage, Resource, WorkItem } from '@boai/shared/domain'
-import { avatarPresets, AVATAR_IMAGE_MAX_LENGTH } from '@boai/shared/domain/avatars'
+import { botAvatarPresets, avatarPresets, AVATAR_IMAGE_MAX_LENGTH } from '@boai/shared/domain/avatars'
 import { defaultUserProfile, type LocalUserProfile, type UserProfileInput, type ModelMetricCall } from '@boai/shared/domain/profile'
 import { ProductStore } from '../../adapters/storage/product-store'
 import { validateAvatarImage } from './avatar-image'
@@ -19,7 +20,7 @@ import { nativeReportMetrics } from './native-report-metrics'
 import { buildUsageReport } from './usage-report'
 import { aggregateActivity, type ExecutionIntervals, type ProfileModelCall, type SkillActivation } from './profile-activity'
 
-const avatarSchema = z.discriminatedUnion('kind', [z.object({ kind: z.literal('text') }).strict(), z.object({ kind: z.literal('preset'), id: z.enum(avatarPresets.map(item => item.id)) }).strict(), z.object({ kind: z.literal('image'), dataUrl: z.string().max(AVATAR_IMAGE_MAX_LENGTH) }).strict()])
+const avatarSchema = z.discriminatedUnion('kind', [z.object({ kind: z.literal('bot'), id: z.enum(botAvatarPresets.map(item => item.id)) }).strict(), z.object({ kind: z.literal('text') }).strict(), z.object({ kind: z.literal('preset'), id: z.enum(avatarPresets.map(item => item.id)) }).strict(), z.object({ kind: z.literal('image'), dataUrl: z.string().max(AVATAR_IMAGE_MAX_LENGTH) }).strict()])
 export const userProfileSchema = z.object({ expectedRevision: z.number().int().nonnegative(), displayName: z.string().trim().refine(value => [...value].length >= 1 && [...value].length <= 40, '显示名称需要 1–40 个字符'), username: z.string().trim().nullable().transform(value => value || null).refine(value => value === null || /^[a-zA-Z0-9_-]{3,32}$/.test(value), '用户名需要 3–32 位字母、数字、下划线或连字符'), avatar: avatarSchema }).strict()
 const date = z.string().regex(/^\d{4}-\d{2}-\d{2}$/).refine(value => Number.isFinite(Date.parse(value)) && new Date(value).toISOString().slice(0, 10) === value, '无效日期')
 export const activityQuerySchema = z.object({ from: date, to: date, timezone: z.string().max(100).refine(isValidTimeZone, '无效时区') }).strict().refine(value => value.to >= value.from && Date.parse(value.to) - Date.parse(value.from) <= 366 * 86_400_000, '日期范围最多 367 天')

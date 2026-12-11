@@ -1,5 +1,6 @@
 // @vitest-environment jsdom
 /*
+ * [OUTPUT]: Jaciezyt双角色试用及六态交互的对应范围检查。
  * [INPUT]: 真实头像组件、全部预设素材、会话事件及窗口动态偏好。
  * [OUTPUT]: 验证可查看成员的标题头像状态与会话隔离、原始空闲动画、两档素材和减少动态回退。
  * [POS]: 数字员工头像资产与聊天宿主回归。
@@ -15,6 +16,7 @@ import { Avatar } from '../apps/electron/src/renderer/components/common'
 import { ConversationIdentityTab } from '../apps/electron/src/renderer/components/app-shell/conversation-identity-tab'
 import { ChatHeaderAvatar } from '../apps/electron/src/renderer/pages/conversations/-components/chat-header-avatar'
 import { chatAvatarActivity, ConversationAvatar, employeeAvatarActivity, type AvatarActivity } from '../apps/electron/src/renderer/pages/conversations/-components/conversation-avatar'
+
 
 const employee: DigitalAgent = {
   id: 'reviewer', name: '小老虎', role: '设计师', color: '#EF871B', avatar: { kind: 'preset', id: 'cat' },
@@ -34,27 +36,13 @@ const detail = (runs: AgentRun[]): ConversationDetail => ({
   runs, artifacts: [], messages: [],
 })
 
-it('resolves all six offline loops and a PNG per preset, including legacy defaults and uploaded images', () => {
-  const sources = new Set<string>()
+it('keeps legacy identities readable with local Jaciezyt posters and preserves uploaded images', () => {
   for (const { id } of avatarPresets) {
-    const avatar = { kind: 'preset' as const, id }
-    const poster = avatarSource(avatar, '')
-    expect(poster).toContain(`${id}-poster.png`)
-    sources.add(poster)
-    const previewPoster = avatarSource(avatar, '', undefined, 'preview')
-    expect(previewPoster).toContain(`/preview/${id}-poster.png`)
-    sources.add(previewPoster)
     for (const state of avatarMotionStates) {
-      const url = avatarSource(avatar, '', state)
-      expect(url).toContain(`${id}-${state}.webp`)
-      sources.add(url)
-      const preview = avatarSource(avatar, '', state, 'preview')
-      expect(preview).toContain(`/preview/${id}-${state}.webp`)
-      sources.add(preview)
+      expect(avatarSource({ kind: 'preset', id }, '', state)).toMatch(/^data:image\/webp;base64,/)
     }
   }
-  expect(sources.size).toBe(21 * 7 * 2)
-  expect(avatarSource(undefined, 'reviewer', 'working')).toContain('cat-working.webp')
+  expect(avatarSource({ kind: 'bot', id: 'rin' }, '')).not.toBe(avatarSource({ kind: 'bot', id: 'nadeshiko' }, ''))
   expect(avatarSource({ kind: 'image', dataUrl: 'data:image/png;base64,original' }, 'reviewer', 'working')).toBe('data:image/png;base64,original')
 })
 
@@ -94,23 +82,18 @@ it('tracks live work, approvals and terminal results on their own employee and c
 
 afterEach(() => { vi.useRealTimers(); vi.unstubAllGlobals(); vi.restoreAllMocks() })
 
-it('plays the unmodified idle WebP without subscribing to pointer movement', async () => {
+it('delegates activity to the live renderer for an active state and a poster when paused', async () => {
   vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true)
-  const listen = vi.spyOn(window, 'addEventListener')
+  vi.spyOn(document, 'hidden', 'get').mockReturnValue(false)
   const host = document.createElement('div'), root = createRoot(host)
   try {
-    await act(async () => root.render(h(Avatar, { name: '小老虎', avatar: employee.avatar, motion: 'idle' })))
-    const image = host.querySelector('img')!
-    const src = image.getAttribute('src')
-    expect(src).toContain('/motion/cat-idle.webp')
-    window.dispatchEvent(new MouseEvent('pointermove', { clientX: 30, clientY: 80 }))
-    expect(image.getAttribute('src')).toBe(src)
-    expect(image.style.filter).toBe('')
-    expect(host.querySelector('filter')).toBeNull()
-    expect(listen.mock.calls.some(([type]) => type === 'pointermove')).toBe(false)
-  } finally {
-    await act(async () => root.unmount())
-  }
+    await act(async () => root.render(h(Avatar, { name: 'Rin', avatar: employee.avatar, motion: 'idle' })))
+    expect(host.querySelector('bot-avatar')?.getAttribute('track')).toBe('page')
+    expect(host.querySelector('[data-avatar-state]')?.getAttribute('data-avatar-state')).toBe('idle')
+    await act(async () => root.render(h(Avatar, { name: 'Rin', avatar: employee.avatar })))
+    expect(host.querySelector('bot-avatar')).toBeNull()
+    expect(host.querySelector('img')?.getAttribute('src')).toMatch(/^data:image\/webp;base64,/)
+  } finally { await act(async () => root.unmount()) }
 })
 
 it('combines current room activity across participants, ignoring memory, removed turns and other rooms', () => {
@@ -155,20 +138,20 @@ it('uses one completion interval for the group portrait and its label, even with
   const room = detail([run('completed')])
   const members = [employee, { ...employee, id: 'custom', avatar: { kind: 'image' as const, dataUrl: 'data:image/png;base64,original' } }]
   const show = () => act(async () => root.render(h(ChatHeaderAvatar, { group: true, resources: [], onConfigureAgent: vi.fn(), members, detail: room, title: '设计组', active: true })))
-  const src = () => [...host.querySelectorAll('.group-avatar img')].map(img => img.getAttribute('src'))
+  const src = () => [...host.querySelectorAll('.group-avatar .avatar')].map(item => item.querySelector('[data-avatar-state]')?.getAttribute('data-avatar-state') ?? item.querySelector('img')?.getAttribute('src'))
   const label = () => host.querySelector('button.chat-header-avatar')?.getAttribute('aria-description')
   try {
     await show()
     expect(label()).toBe('会话状态：已完成')
-    expect(src()).toEqual([expect.stringContaining('cat-done.webp'), 'data:image/png;base64,original'])
+    expect(src()).toEqual(['done', 'data:image/png;base64,original'])
     await act(async () => { media.matches = true; media.dispatchEvent(new Event('change')); vi.advanceTimersByTime(5400) })
-    expect(src()[0]).toContain('cat-poster.png')
+    expect(src()[0]).toBe('still')
     expect(label()).toBe('会话状态：空闲')
     await act(async () => { media.matches = false; media.dispatchEvent(new Event('change')) })
-    expect(src()[0]).toContain('cat-idle.webp')
+    expect(src()[0]).toBe('idle')
     await act(async () => root.render(null))
     await show()
-    expect(src()[0]).toContain('cat-idle.webp')
+    expect(src()[0]).toBe('idle')
   } finally { await act(async () => root.unmount()) }
 })
 
@@ -180,24 +163,24 @@ it('resolves employee and group activity when the standalone identity tab is mou
   const props = { agents: [employee, second], resources: [], detail: view, onConfigureAgent: vi.fn() }
   const topic = { ...view.conversation, title: '周报排版' }
   const host = document.createElement('div'), root = createRoot(host)
-  const sources = () => [...host.querySelectorAll('img')].map(img => img.getAttribute('src'))
+  const sources = () => [...host.querySelectorAll('[data-avatar-state]')].map(item => item.getAttribute('data-avatar-state'))
   try {
     await act(async () => root.render(h(ConversationIdentityTab, { ...props, conversation: topic })))
     expect(host.querySelector('button')?.textContent).toBe(employee.name)
-    expect(sources()).toEqual([expect.stringContaining('cat-working.webp')])
+    expect(sources()).toEqual(['working'])
     await act(async () => root.render(h(ConversationIdentityTab, { ...props, draftEmployeeId: second.id })))
     expect(host.querySelector('button')?.textContent).toBe(second.name)
-    expect(sources()).toEqual([expect.stringContaining('fox-idle.webp')])
+    expect(sources()).toEqual(['idle'])
     const group = { ...topic, kind: 'group' as const, title: '设计组', agentIds: [second.id, employee.id] }
     await act(async () => root.render(h(ConversationIdentityTab, { ...props, conversation: group, detail: { ...view, conversation: group } })))
     expect(host.querySelector('button')?.textContent).toBe(group.title)
-    expect(sources()).toEqual([expect.stringContaining('fox-idle.webp'), expect.stringContaining('cat-working.webp')])
+    expect(sources()).toEqual(['idle', 'working'])
     await act(async () => root.render(h(ConversationIdentityTab, props)))
     expect(host.childElementCount).toBe(0)
   } finally { await act(async () => root.unmount()) }
 })
 
-it('settles a completed loop and responds to visibility, reduced motion and decode errors with the same portrait', async () => {
+it('settles a completed loop and responds to visibility, reduced motion with the same portrait', async () => {
   vi.useFakeTimers()
   vi.setSystemTime(new Date(time))
   vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true)
@@ -208,25 +191,24 @@ it('settles a completed loop and responds to visibility, reduced motion and deco
   const remove = vi.spyOn(media, 'removeEventListener')
   const host = document.createElement('div'), root = createRoot(host)
   const render = (activity: AvatarActivity) => act(async () => root.render(h(ConversationAvatar, { employee, activity })))
-  const src = () => host.querySelector('img')!.getAttribute('src')
+  const src = () => host.querySelector('[data-avatar-state]')?.getAttribute('data-avatar-state')
   try {
     await render(employeeAvatarActivity(detail([run('completed')]), 'reviewer'))
-    expect(src()).toContain('cat-done.webp')
+    expect(src()).toBe('done')
     await act(async () => { vi.advanceTimersByTime(5400) })
-    expect(src()).toContain('cat-idle.webp')
+    expect(src()).toBe('idle')
     await render({ state: 'working' })
-    expect(src()).toContain('cat-working.webp')
+    expect(src()).toBe('working')
     await act(async () => { hidden = true; document.dispatchEvent(new Event('visibilitychange')) })
-    expect(src()).toContain('cat-poster.png')
+    expect(src()).toBe('still')
     await act(async () => { hidden = false; document.dispatchEvent(new Event('visibilitychange')) })
-    expect(src()).toContain('cat-working.webp')
+    expect(src()).toBe('working')
     await act(async () => { media.matches = true; media.dispatchEvent(new Event('change')) })
-    expect(src()).toContain('cat-poster.png')
+    expect(src()).toBe('still')
     await act(async () => { media.matches = false; media.dispatchEvent(new Event('change')) })
-    await act(async () => { host.querySelector('img')!.dispatchEvent(new Event('error')) })
-    expect(src()).toContain('cat-poster.png')
+    expect(src()).toBe('working')
     await render({ state: 'waiting' })
-    expect(src()).toContain('cat-waiting.webp')
+    expect(src()).toBe('waiting')
   } finally {
     await act(async () => root.unmount())
   }

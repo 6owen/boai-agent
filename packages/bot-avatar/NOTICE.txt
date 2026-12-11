@@ -1,0 +1,19 @@
+BOAI Jaciezyt bot-avatar trial
+
+Source: https://github.com/Jaciezyt/bot-avatar
+Asset source commit: f92570f78072b287c0157dd61ea15fdd5e745e50
+Runtime: @bot-avatar/core 0.1.1 and @bot-avatar/react 0.1.1 (unmodified npm packages).
+Copyright (c) 2026 Jaciezyt. Code licensed under MIT; see UPSTREAM-LICENSE.txt.
+
+Upstream demo asset notice:
+Demo character assets (Rin and Nadeshiko) are for non-commercial demonstration
+only and remain the property of their respective copyright holders.
+This trial uses them for non-commercial demonstration with attribution.
+The code's MIT license does not relicense these character assets.
+
+nadeshiko.json is copied unchanged from avatars/nadeshiko.json.
+rin.json packages the unchanged rigs.rin object from packages/core/src/bot-avatar.js
+and back/face/hair/eyes/flat data URLs from packages/core/src/rin-front-texture.js.
+Neither image layers nor rig parameters were redrawn or modified.
+BOAI adds only the six-state control adapter; thinking/working/waiting use custom
+clips and blocked/done invoke upstream shake/happy actions.

@@ -1,4 +1,5 @@
 /*
+ * [OUTPUT]: 员工头像试用 Jaciezyt 双角色和六态实时动画；旧配置仅显示适配，个人原画保持。
  * [INPUT]: 员工当前头像、预览与缩略图素材、Dialog 标题、共享按钮和滚动容器。
  * [OUTPUT]: 与快选共用候选列表，上传后预览，确认后应用；本机图片可重新选用和删除；预设使用全局 Tabs 预览六态动画。
  * [POS]: 员工头像 Dialog 的两栏内容，浏览状态在关闭后释放。
@@ -44,7 +45,7 @@ export function EmployeeAvatarPreview({ titleId, library, previewId, onPreview, 
   const playing = canPlay && playback !== 'stop'
   const applied = choices.find(item => item.id === currentId)
   const choice = choices.find(item => item.id === previewId) ?? applied ?? presetOptions[0]!
-  const animated = choice.avatar.kind === 'preset'
+  const animated = choice.avatar.kind !== 'image'
   const list = useRef<HTMLDivElement>(null)
 
   useLayoutEffect(() => {
@@ -63,7 +64,7 @@ export function EmployeeAvatarPreview({ titleId, library, previewId, onPreview, 
   }
 
   const preview = <div className="employee-avatar-stage" role="img" aria-label={animated ? `${choice.name} · ${stateLabels[motion]}` : choice.name}>
-    <Avatar name={choice.name} avatar={choice.avatar} resolution="preview" motion={animated && playing ? motion : undefined} />
+    <Avatar name={choice.name} avatar={choice.avatar} resolution="preview" explicitPlay={playback === 'play'} motion={animated && playing ? motion : undefined} />
   </div>
 
   return <ResizablePanelGroup orientation="horizontal" className="min-h-0 min-w-0 flex-1">
