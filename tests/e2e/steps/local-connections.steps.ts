@@ -171,6 +171,34 @@ When('从添加连接中扫描本机模型配置', async ({ runtime }) => {
   await runtime.reviewCheckpoint('导入弹窗直接显示扫描结果卡片')
 })
 
+Then('扫描卡片和配置详情在同一弹窗内切换并限制尺寸', async ({ runtime }) => {
+  const page = runtime.page
+  const scan = page.getByRole('dialog', { name: '导入本机模型配置', exact: true })
+  const popup = await scan.evaluateHandle(el => el)
+  const details = page.getByRole('dialog', { name: 'Codex 配置', exact: true })
+  try {
+    await expect(scan).toHaveCSS('width', '520px')
+    await expect(scan).toHaveCSS('height', '560px')
+    await scan.getByRole('button', { name: 'Codex 配置' }).click()
+    await expect(details).toHaveCSS('width', '620px')
+    expect(await details.evaluate((el, original) => el === original, popup)).toBe(true)
+    await runtime.reviewCheckpoint('同一导入弹窗内的配置详情')
+    await page.setViewportSize({ width: 500, height: 480 })
+    await expect(details).toHaveCSS('width', '468px')
+    expect(await details.evaluate(el => el.getBoundingClientRect().height)).toBeLessThanOrEqual(432)
+    const body = details.locator('[data-slot="scroll-area-viewport"]')
+    await body.evaluate(el => { el.scrollTop = el.scrollHeight })
+    await expect.poll(() => body.evaluate(el => el.scrollTop)).toBeGreaterThan(0)
+    await expect(details.getByRole('heading', { name: 'Codex 配置' })).toBeInViewport()
+    await expect(details.getByRole('button', { name: '返回' })).toBeInViewport()
+    await details.getByRole('button', { name: '返回' }).click()
+    expect(await scan.evaluate((el, original) => el === original, popup)).toBe(true)
+    await expect(scan).toHaveCSS('width', '468px')
+    await expect(scan).toHaveCSS('height', '432px')
+    await expect(scan.getByRole('button', { name: '重新扫描' })).toBeInViewport()
+  } finally { await popup.dispose() }
+})
+
 Then('扫描只展示来源且尚未保存连接或泄露密钥', async ({ runtime }) => {
   const page = runtime.page, dialog = page.getByRole('dialog', { name: '导入本机模型配置' })
   const snapshot = await page.evaluate(() => window.boai.request('snapshot', undefined))
