@@ -3,7 +3,7 @@
  * [OUTPUT]: 模型ID共用1000字符/无控制符边界，完整供应商前缀及原生模型名不截断。
  * [INPUT]: 扫描所得无密钥 API 元数据、已有导入状态、共用兼容接口表单布局与 DesktopApi。
  * [OUTPUT]: Codex/Claude 扫描 API 配置使用统一横向字段/服务分组/卡片操作栏；缺失模型补填、宿主读取凭据的未保存测试和显式导入；已导入项仍可查看/测试，不重复创建连接。
- * [POS]: 添加模型连接第二步内嵌的 API 详情，共用父级 Dialog；返回到同一步的扫描列表。
+ * [POS]: 导入本机模型配置弹窗的二级详情；卡片内滚动字段，固定底部操作，返回后显示扫描卡片列表。
  * [PROTOCOL]: 一旦本文件变化，必须同步更新 Header，并上浮检查所属目录 .folder.md。
  */
 import { notify as toast } from '@boai/ui/sonner'
@@ -47,7 +47,7 @@ export function LocalApiConfigEditor({ api, config, imported, onBack, onSaved, o
       } finally { setOperation(null) }
     })
   }
-  return <ConnectionForm ref={editor} disabled={busy} onSubmit={event => { event.preventDefault(); submit('save') }} footer={<>
+  return <ConnectionForm ref={editor} scrollFields disabled={busy} onSubmit={event => { event.preventDefault(); submit('save') }} footer={<>
       <Button type="button" variant="ghost" disabled={busy} onClick={() => guard.navigate(onBack, { resetOnDiscard: false })}><ArrowLeft />返回</Button>
       <div className="connection-editor-actions">
         <Button type="button" variant="outline" className="relative" disabled={busy || !usable} aria-label="测试" aria-busy={operation === 'test'} onClick={() => submit('test')}><span className={operation === 'test' ? 'invisible' : undefined}>测试</span>{operation === 'test' && <span className="absolute inset-0 flex items-center justify-center"><LoaderCircle className="spinner" /></span>}</Button>

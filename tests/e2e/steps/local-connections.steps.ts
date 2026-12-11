@@ -5,11 +5,11 @@
  * [OUTPUT]: 新原生目录场景以realpath固定程序和所选登录目录的规范路径，四处严格路径断言保持；旧ACP步骤不改。
  * [OUTPUT]: 明确原生Codex目录入口沿真实IPC保持协议，同账号ACP独立；无ACP程序仍可预填/测试/保存，换账号在新草稿测试/保存前拒绝，Claude无Codex目录入口。新增场景须实际运行后才计桌面通过。
  * [INPUT]: 本地配置导入中文场景、Electron fixture 与临时配置文件。
- * [OUTPUT]: 从本人头像菜单进入设置；协议选中值独立于装饰图标断言；模型 API 复用添加连接同一弹窗/第二步标题与关闭按钮、ACP 独立扫描与高级设置折叠；二级只读配置字段的值断言适配统一横向表单；品牌整行选择、第二级配置详情/手动目录加载及重扫链接；单一扫描入口及选择/配置两步向导，保留显式授权/保存前无配置与原业务断言；真实 IPC 扫描/导入及预览截图、源文件只读、无密钥预览、补填模型、协议保留、重启去重和原生目录选择、Codex ACP 登录接入/会话测试/执行/重启的验收。
+ * [OUTPUT]: 从本人头像菜单进入设置；协议选中值独立于装饰图标断言；模型 API 通过独立导入弹窗的来源卡片进入配置详情、ACP 独立扫描与高级设置折叠；二级只读配置字段的值断言适配统一横向表单；品牌整行选择、第二级配置详情/手动目录加载及重扫链接；单一扫描入口及选择/配置两步向导，保留显式授权/保存前无配置与原业务断言；真实 IPC 扫描/导入及预览截图、源文件只读、无密钥预览、补填模型、协议保留、重启去重和原生目录选择、Codex ACP 登录接入/会话测试/执行/重启的验收。
  * [POS]: tests/e2e/steps/local-connections.steps.ts；不扫描真实用户目录。
  * [PROTOCOL]: 一旦本文件变化，必须同步更新 Header，并上浮检查所属目录 .folder.md。
  */
-import { expect } from '@playwright/test'
+import { expect, type Locator } from '@playwright/test'
 import { createBdd } from 'playwright-bdd'
 import { chmod, mkdir, readFile, realpath, rm, writeFile } from 'node:fs/promises'
 import { join, resolve } from 'node:path'
@@ -31,7 +31,13 @@ async function configureScan(runtime: Desktop) {
 }
 async function openModelImport(runtime: Desktop) {
   await runtime.page.getByRole('button', { name: '添加连接', exact: true }).click()
-  await runtime.page.getByRole('button', { name: /导入本机配置/ }).click()
+  const manager = runtime.page.getByRole('complementary', { name: '服务商列表' })
+  for (const name of ['导入', '自定义']) {
+    const icon = manager.getByRole('button', { name, exact: true }).locator('.app-icon')
+    await expect(icon).toHaveCSS('width', '14px')
+    await expect(icon).toHaveCSS('height', '14px')
+  }
+  await runtime.page.getByRole('button', { name: '导入', exact: true }).click()
 }
 async function settings(runtime: Desktop) {
   await runtime.page.getByRole('button', { name: '我的菜单', exact: true }).click()
@@ -165,8 +171,78 @@ Then('员工绑定同一个已验证的 Claude 服务商', async ({ runtime }) =
 When('从添加连接中扫描本机模型配置', async ({ runtime }) => {
   await openModelImport(runtime)
   const dialog = runtime.page.getByRole('dialog', { name: '导入本机模型配置' })
-  await expect(dialog.locator('.provider-manager-fields').getByText('Codex', { exact: true })).toBeVisible()
-  await expect(dialog.getByText('Claude Code', { exact: true })).toBeVisible()
+  await expect(dialog.getByRole('button', { name: 'Codex 配置', exact: true })).toBeVisible()
+  await expect(dialog.getByRole('button', { name: 'Claude Code 配置', exact: true })).toBeVisible()
+  expect(await dialog.evaluate(el => el.scrollWidth)).toBeLessThanOrEqual(await dialog.evaluate(el => el.clientWidth))
+  await runtime.reviewCheckpoint('导入弹窗直接显示扫描结果卡片')
+})
+
+async function sampleImportTransition(button: Locator) {
+  return button.evaluate(async element => {
+    const dialog = element.closest<HTMLElement>('[role=dialog]')!
+    const content = dialog.querySelector<HTMLElement>('.settings-page-transition')!
+    const sample = () => ({
+      width: dialog.offsetWidth, height: dialog.offsetHeight, opacity: Number(getComputedStyle(content).opacity),
+    })
+    const frames = [sample()]
+    ;(element as HTMLButtonElement).click()
+    const start = performance.now()
+    do {
+      await new Promise<void>(resolve => requestAnimationFrame(() => resolve()))
+      frames.push(sample())
+    } while (performance.now() - start < 500)
+    return frames
+  })
+}
+
+async function expectImportFooterFixed(details: Locator) {
+  const fields = details.locator('form [data-slot="scroll-area-viewport"]')
+  const footer = details.locator('form footer')
+  for (const name of ['返回', '测试', '保存连接']) {
+    await expect(footer.getByRole('button', { name, exact: true })).toBeInViewport({ ratio: 1 })
+  }
+  const initial = await footer.boundingBox()
+  await fields.evaluate(el => { el.scrollTop = el.scrollHeight })
+  await expect.poll(() => fields.evaluate(el => el.scrollTop)).toBeGreaterThan(0)
+  await expect(fields.getByRole('textbox', { name: '配置文件' })).toBeInViewport({ ratio: 1 })
+  expect(await footer.boundingBox()).toEqual(initial)
+}
+
+Then('扫描卡片和配置详情在同一弹窗内切换并限制尺寸', async ({ runtime }) => {
+  const page = runtime.page
+  const scan = page.getByRole('dialog', { name: '导入本机模型配置', exact: true })
+  const popup = await scan.evaluateHandle(el => el)
+  const details = page.getByRole('dialog', { name: 'Codex 配置', exact: true })
+  try {
+    await expect(scan).toHaveCSS('width', '520px')
+    await expect(scan).toHaveCSS('height', '560px')
+    await page.emulateMedia({ reducedMotion: 'no-preference' })
+    for (const button of [scan.getByRole('button', { name: 'Codex 配置' }), details.getByRole('button', { name: '返回' })]) {
+      const frames = await sampleImportTransition(button)
+      expect(frames.every(frame => frame.width === 520 && frame.height === 560)).toBe(true)
+      expect(frames.some(frame => frame.opacity > 0 && frame.opacity < 1)).toBe(true)
+    }
+    expect(await scan.evaluate((el, original) => el === original, popup)).toBe(true)
+    await page.emulateMedia({ reducedMotion: 'reduce' })
+    const frames = await sampleImportTransition(scan.getByRole('button', { name: 'Codex 配置' }))
+    expect(frames.slice(1).every(frame => frame.width === 520 && frame.height === 560 && frame.opacity === 1)).toBe(true)
+    await expect(details).toHaveCSS('width', '520px')
+    expect(await details.evaluate((el, original) => el === original, popup)).toBe(true)
+    await runtime.reviewCheckpoint('同一导入弹窗内的配置详情')
+    await expectImportFooterFixed(details)
+    await page.setViewportSize({ width: 500, height: 480 })
+    await expect(details).toHaveCSS('width', '468px')
+    await expect(details).toHaveCSS('height', '432px')
+    await details.locator('form [data-slot="scroll-area-viewport"]').evaluate(el => { el.scrollTop = 0 })
+    await expectImportFooterFixed(details)
+    await expect(details.getByRole('heading', { name: 'Codex 配置' })).toBeInViewport()
+    await expect(details.getByRole('button', { name: '返回' })).toBeInViewport()
+    await details.getByRole('button', { name: '返回' }).click()
+    expect(await scan.evaluate((el, original) => el === original, popup)).toBe(true)
+    await expect(scan).toHaveCSS('width', '468px')
+    await expect(scan).toHaveCSS('height', '432px')
+    await expect(scan.getByRole('button', { name: '重新扫描' })).toBeInViewport()
+  } finally { await popup.dispose() }
 })
 
 Then('扫描只展示来源且尚未保存连接或泄露密钥', async ({ runtime }) => {
@@ -175,7 +251,7 @@ Then('扫描只展示来源且尚未保存连接或泄露密钥', async ({ runti
   expect(snapshot.connections).toEqual([])
   expect(JSON.stringify(snapshot)).not.toContain('bdd-codex-secret')
   await dialog.getByRole('button', { name: 'Codex 配置', exact: true }).click()
-  const details = page.getByRole('dialog', { name: '导入本机模型配置', exact: true })
+  const details = page.getByRole('dialog', { name: 'Codex 配置', exact: true })
   await expect(details.getByRole('textbox', { name: '配置文件', exact: true })).toHaveValue(/config\.toml$/)
   await expect(details.getByRole('textbox', { name: '接口协议', exact: true })).toHaveValue('Responses')
   await expect(details).not.toContainText('bdd-codex-secret')
@@ -187,17 +263,16 @@ Then('扫描只展示来源且尚未保存连接或泄露密钥', async ({ runti
 When('导入 Codex 并补填 Claude 的默认模型', async ({ runtime, localConfigState }) => {
   const page = runtime.page, dialog = page.getByRole('dialog', { name: '导入本机模型配置' })
   await dialog.getByRole('button', { name: 'Codex 配置', exact: true }).click()
-  await page.getByRole('dialog', { name: '导入本机模型配置', exact: true }).getByRole('button', { name: '保存连接', exact: true }).click()
-  await expect(page.getByRole('dialog')).toBeHidden()
-  await openModelImport(runtime)
+  await page.getByRole('dialog', { name: 'Codex 配置', exact: true }).getByRole('button', { name: '保存连接', exact: true }).click()
+  await page.getByRole('button', { name: '导入', exact: true }).click()
   await expect(dialog.getByRole('button', { name: 'Codex 配置', exact: true })).toContainText('已导入')
   await dialog.getByRole('button', { name: 'Claude Code 配置', exact: true }).click()
-  const claude = page.getByRole('dialog', { name: '导入本机模型配置', exact: true })
+  const claude = page.getByRole('dialog', { name: 'Claude Code 配置', exact: true })
   await expect(claude.getByRole('button', { name: '保存连接', exact: true })).toBeDisabled()
   await claude.getByRole('textbox', { name: '默认模型 ID' }).fill('claude-fixture')
   await claude.getByRole('button', { name: '保存连接', exact: true }).click()
   await expect(claude).toBeHidden()
-  await openModelImport(runtime)
+  await page.getByRole('button', { name: '导入', exact: true }).click()
   await expect(dialog.getByRole('button', { name: 'Claude Code 配置', exact: true })).toContainText('已导入')
   const snapshot = await page.evaluate(() => window.boai.request('snapshot', undefined))
   expect(snapshot.connections).toHaveLength(2)
@@ -207,7 +282,8 @@ When('导入 Codex 并补填 Claude 的默认模型', async ({ runtime, localCon
   expect(await page.evaluate(id => window.boai.request('getConnectionApiKey', { id }), saved.id)).toBe('bdd-codex-secret')
   expect(snapshot.connections.find(item => item.provider === 'anthropic')).toMatchObject({ defaultModel: 'claude-fixture', baseUrl: 'https://api.anthropic.com/v1' })
   expect(await readFile(join(runtime.root, 'codex/config.toml'), 'utf8')).toBe(localConfigState.source)
-  await dialog.getByRole('button', { name: '关闭模型连接配置', exact: true }).click()
+  await dialog.getByRole('button', { name: '关闭导入', exact: true }).click()
+  await page.getByRole('button', { name: '关闭模型连接配置', exact: true }).click()
 })
 
 Then('编辑和重启后仍保留导入连接且重复导入不新增', async ({ runtime, localConfigState }) => {
@@ -231,6 +307,7 @@ Then('编辑和重启后仍保留导入连接且重复导入不新增', async ({
 })
 
 When('选择其他配置目录并遇到 Codex 网页登录', async ({ runtime }) => {
+  await runtime.page.getByRole('button', { name: '关闭导入', exact: true }).click()
   await runtime.page.getByRole('button', { name: '关闭模型连接配置', exact: true }).click()
   const installed = runtime.page.getByRole('button', { name: 'Codex 配置', exact: true })
   await expect(installed).toBeVisible()

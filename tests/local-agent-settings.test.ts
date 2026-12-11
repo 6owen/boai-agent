@@ -149,7 +149,7 @@ it('saves a custom API in the catalog and a manual ACP program from the local ag
     Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(field, value)
     field.dispatchEvent(new Event('input', { bubbles: true }))
   })
-  await click('添加自定义服务商')
+  await click('自定义')
   await fill(nested().querySelector('input[placeholder="为这个连接起个名字"]')!, '私有模型')
   await fill(nested().querySelector('input[type=url]')!, 'https://example.test/v1')
   await act(async () => nested().querySelector<HTMLButtonElement>('[aria-label="手动编辑模型"]')!.click())

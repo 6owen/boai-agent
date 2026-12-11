@@ -3,7 +3,7 @@
  * [OUTPUT]: 服务商列表中的模型连接与本机 Agent 名称共用 550 字重。
  * [OUTPUT]: 本机 Agent 行的悬停与键盘焦点高亮由外层卡片沿自身轮廓裁切。
  * [OUTPUT]: 会话执行轨迹在独立弹窗中共用节点标签、等宽时间轴及单时刻标记。
- * [OUTPUT]: 置顶空态先稳定落点高度，再短渐显，拖过时不逐帧移动目标。
+ * [OUTPUT]: 空置顶区在指针进入列表顶部时展开，普通拖动期间保留各行位置。
  * [OUTPUT]: 通讯录置顶沿会话的拖放皮肤和空态展开，保留横向行高度。
  * [OUTPUT]: 空列表插画跟在搜索栏和实际列表项之后，剩余拖放空间不会把插画推到底部。
  * [OUTPUT]: 会话列表下方空白可直接取消置顶，拖拽落点共用 md 圆角。
@@ -157,13 +157,15 @@
 .connections-empty h3 { margin:0 0 8px;font-size:var(--text-ui-subheading);font-weight:550 }
 .connections-empty p { max-width:320px;margin:0;color:var(--muted-foreground);font-size:var(--text-ui-body);line-height:var(--leading-ui-body) }
 [data-slot=dialog-content].connection-dialog { --connection-dialog-padding-inline:32px;--connection-dialog-padding-block:24px;--connection-dialog-padding:var(--connection-dialog-padding-block) var(--connection-dialog-padding-inline);max-height:calc(100dvh - 48px);overflow-y:auto;overscroll-behavior:contain }
+.connection-dialog[data-step-transition] > .connection-dialog-page { display:flex;flex:1 1 auto;min-height:0;flex-direction:column }
+.connection-dialog-page > * { flex-shrink:0 }
 [data-slot=dialog-content].connection-dialog[data-fixed-height] { flex-direction:column;overflow:hidden }
 .connection-dialog[data-fixed-height] > * { flex-shrink:0 }
-.connection-dialog[data-fixed-height] > .local-agent-scan-results { flex:1;min-height:0;margin:-4px calc(-1 * var(--connection-dialog-padding-inline)) }
+.connection-dialog[data-fixed-height] .local-agent-scan-results { flex:1;min-height:0;margin:-4px calc(-1 * var(--connection-dialog-padding-inline)) }
 .local-agent-scan-content { padding:4px var(--connection-dialog-padding-inline) }
 [data-slot=dialog-content].connection-dialog[data-scroll-body] { flex-direction:column;overflow:hidden }
 .connection-dialog[data-scroll-body] > * { flex-shrink:0 }
-.connection-dialog[data-scroll-body] > .connection-dialog-body { display:flex;flex-direction:column;flex:1 1 auto;min-height:0;overflow:hidden;margin:-4px calc(-1 * var(--connection-dialog-padding-inline)) calc(-1 * var(--connection-dialog-padding-block)) }
+.connection-dialog[data-scroll-body] .connection-dialog-body { display:flex;flex-direction:column;flex:1 1 auto;min-height:0;overflow:hidden;margin:-4px calc(-1 * var(--connection-dialog-padding-inline)) calc(-1 * var(--connection-dialog-padding-block)) }
 .connection-dialog-body > [data-slot=scroll-area-viewport] { flex:1;min-height:0;height:auto }
 .connection-dialog-body-content { padding:4px var(--connection-dialog-padding-inline) var(--connection-dialog-padding-block) }
 .connection-dialog-top { display:flex;align-items:center;justify-content:space-between;gap:16px;margin:-8px -16px 12px;color:var(--muted-foreground);font-size:var(--text-ui-secondary) }
@@ -202,6 +204,9 @@
 .connection-setting-control { display:grid;gap:8px;min-width:0 }
 /* All connection and local Agent forms reuse the compatible endpoint row layout. */
 .connection-editor[data-compact=true] { gap:0;padding:4px 18px 14px }
+.connection-editor[data-scroll-fields] { --field-inset:18px;flex:1;min-height:0;grid-template-rows:minmax(0,1fr) auto auto;padding-inline:var(--field-inset) }
+.connection-fields-scroll { min-height:0;margin-inline:calc(-1 * var(--field-inset)) }
+.connection-fields-scroll .connection-fields { padding-inline:var(--field-inset) }
 .connection-editor[data-compact=true] .connection-fields { gap:0 }
 .connection-editor[data-compact=true] .connection-fields>.banner { margin:14px 0 }
 .connection-fields .connection-setting-row { grid-template-columns:148px minmax(0,1fr);gap:16px;align-items:start;padding:14px 0 }
@@ -237,6 +242,7 @@
 }
 @media(max-width:540px) {
   .connection-editor[data-compact=true] { padding-inline:12px }
+  .connection-editor[data-scroll-fields] { --field-inset:12px }
   .connection-fields .connection-setting-row { grid-template-columns:112px minmax(0,1fr);gap:10px }
   .connection-setting-row [data-slot=field-label] { gap:7px }
 }
@@ -386,16 +392,20 @@
 :is(.conversation-regular-drop,.contacts-regular-drop)[data-drop=inside]>:is(.conversation-regular-list,.contacts-regular-list):has(.conversation-section-heading)::after { content:"";position:absolute;inset:0;border:1px dashed var(--border);border-radius:inherit;pointer-events:none }
 .drag-list-group-target:is(.conversation-pin-shelf,.contacts-pin-drop)[data-drop=inside] { background:var(--muted);border-radius:var(--list-drop-radius) }
 .drag-list-group-target:is(.conversation-pin-shelf,.contacts-pin-drop)[data-drop=inside]::after { box-shadow:none;border:1px dashed var(--border) }
-:is(.conversation-pin-shelf,.contacts-pin-drop)[data-drop=inside]>.list-pin-placeholder { border-color:transparent }
-/* Leave the source in place for the native drag capture, then expose the full hit area. */
-:is(.conversation-pin-shelf,.contacts-pin-drop):has(>.list-pin-placeholder) { height:var(--list-pin-height);overflow:hidden;animation:list-pin-hitbox 16ms steps(1,end) both }
-@keyframes list-pin-hitbox { from { height:0;margin-bottom:0 } }
+/* The empty pin target overlaps the section heading without displacing any rows. */
+:is(.conversation-pin-shelf,.contacts-pin-drop):has(>.list-pin-placeholder):not([data-drop=inside]) {
+  --pin-entry-height:24px;
+  z-index:1;
+  height:var(--pin-entry-height);
+  margin-bottom:calc(-1 * var(--pin-entry-height));
+}
 .conversation-pin-grid { display:flex;flex-wrap:wrap;justify-content:center;gap:6px;padding:4px }
 .conversation-pin-item { flex:0 0 var(--conversation-pin-width);min-width:0;max-width:100% }
 .conversation-pin-tile.conversation-item { flex-direction:column;justify-content:center;gap:4px;min-height:82px;padding:6px 3px;margin:0;text-align:center }
 .conversation-pin-tile .avatar,.conversation-pin-tile .group-avatar { width:44px;height:44px;flex:none }
 .conversation-pin-name { width:100%;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:var(--text-ui-caption) }
-.list-pin-placeholder { display:grid;min-height:var(--list-pin-height);place-items:center;border:1px dashed var(--border);border-radius:var(--list-drop-radius);color:var(--muted-foreground);font-size:var(--text-ui-secondary) }
+.list-pin-placeholder { display:none;pointer-events:none;min-height:var(--list-pin-height);place-items:center;color:var(--muted-foreground);font-size:var(--text-ui-secondary) }
+[data-drop=inside]>.list-pin-placeholder { display:grid }
 @media (prefers-reduced-motion: no-preference) {
   .list-pin-placeholder { animation:list-pin-appear 95ms ease-out both }
   @keyframes list-pin-appear { from { opacity:.68 } }

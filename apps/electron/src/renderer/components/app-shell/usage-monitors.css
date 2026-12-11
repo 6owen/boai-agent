@@ -1,6 +1,6 @@
 /*
  * [INPUT]: 主题色和用量控件。
- * [OUTPUT]: 额度圆环和整机性能弹层布局，按钮圆角沿用侧栏头像。
+ * [OUTPUT]: 机器性能读数使用 12px 圆环，额度按钮沿用侧栏头像样式。
  * [POS]: 桌面应用外壳的用量样式。
  * [PROTOCOL]: 变化同步 Header 并检查所属目录 .folder.md。
  */
@@ -9,10 +9,8 @@
 .global-toolbar button.machine-trigger { width:auto; display:flex; gap:10px; padding:0 8px; font-variant-numeric:tabular-nums }
 .machine-trigger [data-tone=warning], .machine-row[data-tone=warning] .tabular-nums { color:var(--warning) }
 .machine-trigger > span { display:inline-flex; gap:4px; align-items:center }
-.machine-trigger .monitor-ring { width:14px; height:14px; stroke-width:4 }
+.machine-trigger .monitor-ring { width:12px; height:12px; stroke-width:4 }
 .machine-row { display:grid; gap:5px; width:100%; text-align:start }
-.machine-panel { gap:14px }
-.machine-storage { border-top:1px solid var(--border); border-radius:0; width:100%; height:auto; padding:12px 0 0; font-weight:inherit }
 .machine-row [data-slot=progress-indicator] { background:var(--foreground) }
 .quota-trigger .monitor-ring { width:26px; height:26px }
 .quota-trigger .connection-brand-icon { position:absolute; width:14px; height:14px }
