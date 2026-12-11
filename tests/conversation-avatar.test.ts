@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 /*
- * [OUTPUT]: 五个角色各自使用本地素材，扩充目录后旧员工头像映射保持稳定。
+ * [OUTPUT]: 四个角色各自使用本地素材，扩充目录后旧员工头像映射保持稳定。
  * [OUTPUT]: Jaciezyt原生跟随/眨眼不被锁定、六态特效替换，以及停止/隐藏/减少动态时的完整卸载。
  * [INPUT]: 真实头像组件、全部预设素材、会话事件及窗口动态偏好。
  * [OUTPUT]: 验证可查看成员的标题头像状态与会话隔离、原始空闲动画、两档素材和减少动态回退。
@@ -50,7 +50,7 @@ it('keeps legacy identities readable with local Jaciezyt posters and preserves u
     expect(poster).toMatch(/^data:image\/webp;base64,/)
     return poster
   })
-  expect(new Set(posters).size).toBe(5)
+  expect(new Set(posters).size).toBe(4)
   expect(resolveBotAvatarId('cat')).toBe('rin')
   expect(resolveBotAvatarId('fox')).toBe('nadeshiko')
   expect(resolveBotAvatarId('hamster')).toBe('rin')

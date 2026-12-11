@@ -1,5 +1,5 @@
 /*
- * [INPUT]: All five avatar identities, the native animation bridge and a controllable frame scheduler.
+ * [INPUT]: All four avatar identities, the native animation bridge and a controllable frame scheduler.
  * [OUTPUT]: Native transitions, hair-family gradients, native work happy eyes/hops/nods and three-second ribbons and continuous happy playback.
  * [POS]: Focused regression for the native six-state adapter, without WebGL or a model.
  * [PROTOCOL]: Update this header and tests/.folder.md when changed.
@@ -84,7 +84,7 @@ test('ribbon recoloring preserves geometry and a multi-shade hair family for eve
     expect(colors.length).toBeGreaterThanOrEqual(3)
     for (const hex of colors) {
       const [r, g, b] = [1, 3, 5].map(i => Number.parseInt(hex.slice(i, i + 2), 16))
-      if (id === 'rin' || id === 'rem' || id === 'mikasa') { expect(b).toBeGreaterThan(g); expect(g).toBeGreaterThan(r) }
+      if (id === 'rin' || id === 'rem') { expect(b).toBeGreaterThan(g); expect(g).toBeGreaterThan(r) }
       else { expect(r).toBeGreaterThan(b); expect(b).toBeGreaterThan(g) }
     }
   }

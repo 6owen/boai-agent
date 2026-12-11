@@ -1,5 +1,5 @@
 /*
- * [OUTPUT]: Jaciezyt原角色及新Ram/Rem/Mikasa头像ID的保存和恢复检查。
+ * [OUTPUT]: Jaciezyt原角色及新Ram/Rem头像ID的保存和恢复检查。
  * [INPUT]: 员工头像合同、EmployeeService、真实 SQLite 与临时工作区。
  * [OUTPUT]: 新旧头像持久化、旧字段兼容、独立配置保存保留头像、非法来源拒绝及菜单换序/追加后默认槽位稳定回归。
  * [POS]: 员工头像数据边界与重启恢复验证。
@@ -34,7 +34,7 @@ test('employee avatars survive storage/restart and an older client omitting the 
     await employees.save(agentSchema.parse({ ...input, id: original.id, avatar: { kind: 'preset', id: 'purple-scarf' } }))
     employees = service(); await store.write(await employees.initialize())
     expect(employees.get(original.id).avatar).toEqual({ kind: 'preset', id: 'purple-scarf' })
-    for (const id of ['nadeshiko', 'ram', 'rem', 'mikasa'] as const) {
+    for (const id of ['nadeshiko', 'ram', 'rem'] as const) {
       await employees.save(agentSchema.parse({ ...input, id: original.id, avatar: { kind: 'bot', id } }))
       employees = service(); await store.write(await employees.initialize())
       expect(employees.get(original.id).avatar).toEqual({ kind: 'bot', id })

@@ -34,7 +34,7 @@ Ram used automatic alignment at scale 1; Rem at scale 0.995 with no translation.
 Ram also uses source-art/ram-recolor.png with the Maker's original optional recolor
 input to repair front-lock segmentation. Its automatic alignment scale is 0.997.
 
-Additional BOAI character artwork (2026-12-11): Mikasa Ackerman from
+Archived BOAI source artwork (2026-12-11): Mikasa Ackerman from
 Attack on Titan / 進撃の巨人. Original work: Hajime Isayama.
 Character design reference: https://www.shingeki.tv/season1/character/
 Mikasa's design remains with its respective rights holders. This is AI-generated
@@ -46,6 +46,8 @@ five embedded WebP layers and its automatic rig. The classic black bob and compa
 red scarf are retained; the scarf stays in the native back layer. The optional
 recolor input fills the dark side-lock segmentation without changing the original
 front artwork or adding a custom accessory renderer.
+At the user's request Mikasa is no longer in the selectable catalog, preview or
+runtime packs. Source images and local review artifacts are retained for reference.
 
 Animation: open-bot-avatar 0.5.2 (unmodified npm package)
 Source: https://github.com/DominikScholz/open-bot-avatar
@@ -67,6 +69,6 @@ fade envelopes inside each cycle without truncation.
 Character actions and native VFX have independent loops. Waiting uses narrowed eyes
 via the public expression registry and the original protocol lean.
 Native SVG gradient stop colors are remapped to multi-shade hair palettes (Rin blue-gray,
-Nadeshiko pink, Ram rose-pink, Rem sky-blue, Mikasa charcoal-gray); paths, timing and ribbon geometry remain unchanged.
+Nadeshiko pink, Ram rose-pink, Rem sky-blue); paths, timing and ribbon geometry remain unchanged.
 Leaving an action loop replaces it with an empty clip, using the native fade handoff.
 No generated effect images, Sakuga graphics or CSS animation keyframes remain. The protocol is idle/thinking/working/waiting/blocked/done.

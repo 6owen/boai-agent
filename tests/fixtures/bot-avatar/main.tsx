@@ -1,5 +1,5 @@
 /*
- * [INPUT]: Production Avatar/AvatarPicker and the shared five-character catalog.
+ * [INPUT]: Production Avatar/AvatarPicker and the shared four-character catalog.
  * [OUTPUT]: Native 270px preview, native working happy eyes/hops/nods and approved happy/VFX loops.
  * [POS]: Browser fixture; does not initialize the BOAI runtime or personal data.
  * [PROTOCOL]: Update this header and the owning .folder.md when changed.
@@ -53,7 +53,7 @@ function Preview() {
         <div style={{ display: 'flex', alignItems: 'center', gap: 12, marginBottom: 16 }}><div className="trial-portrait" style={{ width: 32, height: 32 }}><Avatar name={name} avatar={{ kind: 'bot', id }} motion={state} /></div><h2>{name}</h2></div>
         <div className="trial-portrait" style={{ width: 'min(270px, 58vw)', height: 'min(270px, 58vw)', flexShrink: 0, margin: 'auto' }}><Avatar name={id} avatar={{ kind: 'bot', id }} motion={state} /></div>
       </section>)}</div>
-    <footer style={{ marginTop: 24, color: 'var(--muted-foreground)' }}>头像引擎：Jaciezyt/bot-avatar · 动画：open-bot-avatar · 拉姆 / 蕾姆：Re:ゼロから始める異世界生活 · 三笠：進撃の巨人 · 同人生成 / 非商业试用</footer>
+    <footer style={{ marginTop: 24, color: 'var(--muted-foreground)' }}>头像引擎：Jaciezyt/bot-avatar · 动画：open-bot-avatar · 拉姆 / 蕾姆：Re:ゼロから始める異世界生活 同人生成 · 非商业试用</footer>
   </main></TooltipProvider>
 }
 

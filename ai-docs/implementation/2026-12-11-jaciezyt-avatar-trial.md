@@ -1,4 +1,5 @@
 <!--
+[OUTPUT]: 用户暂不使用三笠，角色目录与预览恢复Rin/Nadeshiko/Ram/Rem四项；三笠源图与原画迭代留存备用。
 [OUTPUT]: 新增三笠经典黑短发/红围巾形象，原版Maker配对图及标色拆层，五角色六态目录与定向验证完成。
 [OUTPUT]: 图片转头像Skill、原版Maker封装与Ram/Rem配对源图已加入；用户选定原作遮眼刘海后接入四角色目录，原六态保持。
 [INPUT]: 用户要求停用员工毛绒头像，先使用 Jaciezyt 示例素材试用。
@@ -276,3 +277,12 @@ worktree 和本地预览服务暂保留，供用户试用。正式采用、更�
 - 已查看实际六态、Working、Done与明暗截图，含32px和270px目录图。新增运行时JSON约233KB，三个源PNG合计约3.13MB；运行时只读取内嵌WebP的JSON。
 
 完整生成提示词、官方参考、原图、两版Maker回执与诊断图、浏览器脚本/截图/回执和检查日志归 `/Users/wangwenbo/Desktop/demo/boai/boai-agent/.local/review-screenshots/mikasa-avatar/`。预览沿用 <http://127.0.0.1:5196/>。本轮仅本地候选，未推送、合并或安装。
+
+
+## 暂停三笠，恢复四角色（现行）
+
+用户决定暂不使用三笠，当前只保留 Rin、Nadeshiko、拉姆、蕾姆。角色目录、运行时素材导入、发色色板和预览恢复四项；现行六态、工作光带3秒周期及Done动作不变。三笠运行时JSON移出源码，删除前已与持久审阅目录中pack-v2/avatar.json逐字节核对；源PNG、两版更贴近原作的原画、提示词及历史转换/验证产物均保留备用。
+
+本轮头像源码与四个相关测试文件已恢复到四角色版本904f96f1，预览仍保留目录驱动的标题。查看变更选测列表后，限定四个直接相关文件，49项通过；TypeScript及diff检查通过。无头Chrome核对四个角色入口均存在、三笠入口和渲染实例均不存在、页面错误0，并已查看实际截图。未重复动作录屏、全量测试、完整构建或个人Electron，未推送、合并或安装。
+
+预览仍为 http://127.0.0.1:5196/ 。截图位于 `/Users/wangwenbo/Desktop/demo/boai/boai-agent/.local/review-screenshots/mikasa-avatar/four-characters-restored.png`；本次检查日志归同目录的 `four-characters-checks/`。
