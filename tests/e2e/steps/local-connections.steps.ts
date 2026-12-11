@@ -171,6 +171,24 @@ When('从添加连接中扫描本机模型配置', async ({ runtime }) => {
   await runtime.reviewCheckpoint('导入弹窗直接显示扫描结果卡片')
 })
 
+async function sampleImportTransition(button: import('@playwright/test').Locator) {
+  return button.evaluate(async element => {
+    const dialog = element.closest<HTMLElement>('[role=dialog]')!
+    const content = dialog.querySelector<HTMLElement>('.settings-page-transition')!
+    const sample = () => ({
+      width: dialog.offsetWidth, height: dialog.offsetHeight, opacity: Number(getComputedStyle(content).opacity),
+    })
+    const frames = [sample()]
+    ;(element as HTMLButtonElement).click()
+    const start = performance.now()
+    do {
+      await new Promise<void>(resolve => requestAnimationFrame(() => resolve()))
+      frames.push(sample())
+    } while (performance.now() - start < 500)
+    return frames
+  })
+}
+
 Then('扫描卡片和配置详情在同一弹窗内切换并限制尺寸', async ({ runtime }) => {
   const page = runtime.page
   const scan = page.getByRole('dialog', { name: '导入本机模型配置', exact: true })
@@ -179,7 +197,18 @@ Then('扫描卡片和配置详情在同一弹窗内切换并限制尺寸', async
   try {
     await expect(scan).toHaveCSS('width', '520px')
     await expect(scan).toHaveCSS('height', '560px')
-    await scan.getByRole('button', { name: 'Codex 配置' }).click()
+    await page.emulateMedia({ reducedMotion: 'no-preference' })
+    for (const button of [scan.getByRole('button', { name: 'Codex 配置' }), details.getByRole('button', { name: '返回' })]) {
+      const frames = await sampleImportTransition(button)
+      expect(frames.some(frame => frame.width > 520 && frame.width < 620)).toBe(true)
+      expect(frames.some(frame => frame.opacity > 0 && frame.opacity < 1)).toBe(true)
+      const [from, to] = [frames[0].height, frames[frames.length - 1].height]
+      expect(frames.some(frame => frame.height > Math.min(from, to) && frame.height < Math.max(from, to))).toBe(true)
+    }
+    expect(await scan.evaluate((el, original) => el === original, popup)).toBe(true)
+    await page.emulateMedia({ reducedMotion: 'reduce' })
+    const frames = await sampleImportTransition(scan.getByRole('button', { name: 'Codex 配置' }))
+    expect(frames.slice(1).every(frame => frame.width === 620 && frame.opacity === 1)).toBe(true)
     await expect(details).toHaveCSS('width', '620px')
     expect(await details.evaluate((el, original) => el === original, popup)).toBe(true)
     await runtime.reviewCheckpoint('同一导入弹窗内的配置详情')
