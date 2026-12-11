@@ -157,13 +157,18 @@
 .connections-empty h3 { margin:0 0 8px;font-size:var(--text-ui-subheading);font-weight:550 }
 .connections-empty p { max-width:320px;margin:0;color:var(--muted-foreground);font-size:var(--text-ui-body);line-height:var(--leading-ui-body) }
 [data-slot=dialog-content].connection-dialog { --connection-dialog-padding-inline:32px;--connection-dialog-padding-block:24px;--connection-dialog-padding:var(--connection-dialog-padding-block) var(--connection-dialog-padding-inline);max-height:calc(100dvh - 48px);overflow-y:auto;overscroll-behavior:contain }
+@media (prefers-reduced-motion: no-preference) {
+  .connection-dialog[data-step-transition].is-open { interpolate-size:allow-keywords;transition-property:transform,opacity,width,height }
+}
+.connection-dialog[data-step-transition] > .connection-dialog-page { display:flex;flex:1 1 auto;min-height:0;flex-direction:column }
+.connection-dialog-page > * { flex-shrink:0 }
 [data-slot=dialog-content].connection-dialog[data-fixed-height] { flex-direction:column;overflow:hidden }
 .connection-dialog[data-fixed-height] > * { flex-shrink:0 }
-.connection-dialog[data-fixed-height] > .local-agent-scan-results { flex:1;min-height:0;margin:-4px calc(-1 * var(--connection-dialog-padding-inline)) }
+.connection-dialog[data-fixed-height] .local-agent-scan-results { flex:1;min-height:0;margin:-4px calc(-1 * var(--connection-dialog-padding-inline)) }
 .local-agent-scan-content { padding:4px var(--connection-dialog-padding-inline) }
 [data-slot=dialog-content].connection-dialog[data-scroll-body] { flex-direction:column;overflow:hidden }
 .connection-dialog[data-scroll-body] > * { flex-shrink:0 }
-.connection-dialog[data-scroll-body] > .connection-dialog-body { display:flex;flex-direction:column;flex:1 1 auto;min-height:0;overflow:hidden;margin:-4px calc(-1 * var(--connection-dialog-padding-inline)) calc(-1 * var(--connection-dialog-padding-block)) }
+.connection-dialog[data-scroll-body] .connection-dialog-body { display:flex;flex-direction:column;flex:1 1 auto;min-height:0;overflow:hidden;margin:-4px calc(-1 * var(--connection-dialog-padding-inline)) calc(-1 * var(--connection-dialog-padding-block)) }
 .connection-dialog-body > [data-slot=scroll-area-viewport] { flex:1;min-height:0;height:auto }
 .connection-dialog-body-content { padding:4px var(--connection-dialog-padding-inline) var(--connection-dialog-padding-block) }
 .connection-dialog-top { display:flex;align-items:center;justify-content:space-between;gap:16px;margin:-8px -16px 12px;color:var(--muted-foreground);font-size:var(--text-ui-secondary) }
