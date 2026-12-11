@@ -34,6 +34,19 @@ Ram used automatic alignment at scale 1; Rem at scale 0.995 with no translation.
 Ram also uses source-art/ram-recolor.png with the Maker's original optional recolor
 input to repair front-lock segmentation. Its automatic alignment scale is 0.997.
 
+Additional BOAI character artwork (2026-12-11): Mikasa Ackerman from
+Attack on Titan / 進撃の巨人. Original work: Hajime Isayama.
+Character design reference: https://www.shingeki.tv/season1/character/
+Mikasa's design remains with its respective rights holders. This is AI-generated
+fan art for the same attributed non-commercial demonstration, not official artwork
+or a character asset supplied by Jaciezyt; the code licenses do not relicense it.
+The built-in image_gen tool generated mikasa-front.png, mikasa-nofront.png and the
+optional mikasa-recolor.png. The unchanged pinned Maker generated mikasa.json with
+five embedded WebP layers and its automatic rig. The classic black bob and compact
+red scarf are retained; the scarf stays in the native back layer. The optional
+recolor input fills the dark side-lock segmentation without changing the original
+front artwork or adding a custom accessory renderer.
+
 Animation: open-bot-avatar 0.5.2 (unmodified npm package)
 Source: https://github.com/DominikScholz/open-bot-avatar
 Source commit: e10afe49d46da8ffcc6545f5d6e8ba1de4ea8c5d
@@ -54,6 +67,6 @@ fade envelopes inside each cycle without truncation.
 Character actions and native VFX have independent loops. Waiting uses narrowed eyes
 via the public expression registry and the original protocol lean.
 Native SVG gradient stop colors are remapped to multi-shade hair palettes (Rin blue-gray,
-Nadeshiko pink, Ram rose-pink, Rem sky-blue); paths, timing and ribbon geometry remain unchanged.
+Nadeshiko pink, Ram rose-pink, Rem sky-blue, Mikasa charcoal-gray); paths, timing and ribbon geometry remain unchanged.
 Leaving an action loop replaces it with an empty clip, using the native fade handoff.
 No generated effect images, Sakuga graphics or CSS animation keyframes remain. The protocol is idle/thinking/working/waiting/blocked/done.

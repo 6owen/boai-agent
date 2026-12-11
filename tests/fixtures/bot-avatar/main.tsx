@@ -1,5 +1,5 @@
 /*
- * [INPUT]: Production Avatar/AvatarPicker and the shared four-character catalog.
+ * [INPUT]: Production Avatar/AvatarPicker and the shared five-character catalog.
  * [OUTPUT]: Native 270px preview, native working happy eyes/hops/nods and approved happy/VFX loops.
  * [POS]: Browser fixture; does not initialize the BOAI runtime or personal data.
  * [PROTOCOL]: Update this header and the owning .folder.md when changed.
@@ -28,7 +28,7 @@ function Preview() {
   }, [cycling])
   return <TooltipProvider><main style={{ padding: 40, maxWidth: 1060, margin: '0 auto', minHeight: '100vh' }}>
     <header style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 32 }}>
-      <div><h1 style={{ fontSize: 24 }}>BOAI 头像试用</h1><p style={{ color: 'var(--muted-foreground)', marginTop: 8 }}>Rin · Nadeshiko · 拉姆 · 蕾姆</p></div>
+      <div><h1 style={{ fontSize: 24 }}>BOAI 头像试用</h1><p style={{ color: 'var(--muted-foreground)', marginTop: 8 }}>{botAvatarPresets.map(preset => preset.name).join(' · ')}</p></div>
       <Button variant="secondary" onClick={() => { document.documentElement.classList.toggle('dark', !dark); setDark(!dark) }}>切换主题</Button>
     </header>
     <section style={{ display: 'flex', gap: 32, alignItems: 'center', border: '1px solid var(--border)', borderRadius: 'var(--radius-lg)', padding: 32 }}>
@@ -53,7 +53,7 @@ function Preview() {
         <div style={{ display: 'flex', alignItems: 'center', gap: 12, marginBottom: 16 }}><div className="trial-portrait" style={{ width: 32, height: 32 }}><Avatar name={name} avatar={{ kind: 'bot', id }} motion={state} /></div><h2>{name}</h2></div>
         <div className="trial-portrait" style={{ width: 'min(270px, 58vw)', height: 'min(270px, 58vw)', flexShrink: 0, margin: 'auto' }}><Avatar name={id} avatar={{ kind: 'bot', id }} motion={state} /></div>
       </section>)}</div>
-    <footer style={{ marginTop: 24, color: 'var(--muted-foreground)' }}>头像引擎：Jaciezyt/bot-avatar · 动画：open-bot-avatar · 拉姆 / 蕾姆：Re:ゼロから始める異世界生活 同人生成 · 非商业试用</footer>
+    <footer style={{ marginTop: 24, color: 'var(--muted-foreground)' }}>头像引擎：Jaciezyt/bot-avatar · 动画：open-bot-avatar · 拉姆 / 蕾姆：Re:ゼロから始める異世界生活 · 三笠：進撃の巨人 · 同人生成 / 非商业试用</footer>
   </main></TooltipProvider>
 }
 

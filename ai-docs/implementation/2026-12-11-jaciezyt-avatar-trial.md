@@ -1,4 +1,5 @@
 <!--
+[OUTPUT]: 新增三笠经典黑短发/红围巾形象，原版Maker配对图及标色拆层，五角色六态目录与定向验证完成。
 [OUTPUT]: 图片转头像Skill、原版Maker封装与Ram/Rem配对源图已加入；用户选定原作遮眼刘海后接入四角色目录，原六态保持。
 [INPUT]: 用户要求停用员工毛绒头像，先使用 Jaciezyt 示例素材试用。
 [OUTPUT]: 工作态光带按用户指定改为3秒一轮，保留完整单轮时长；原生开心眼/点头/轻跳、6秒休息及已确认完成态保持。
@@ -258,3 +259,20 @@ worktree 和本地预览服务暂保留，供用户试用。正式采用、更�
 - 已打开明暗实际截图以及 Maker 转头/图层图检查。没有运行完整Electron E2E、完整生产构建、真实模型或修改个人应用。
 
 持久证据目录：`/Users/wangwenbo/Desktop/demo/boai/boai-agent/.local/review-screenshots/rezero-avatar/`，包括最终原画、配对底图、Ram标色图、完整生成提示词、Maker回执、转头/六态/明暗实际截图和浏览器回执。预览保持 <http://127.0.0.1:5196/>；本地候选未推送、合并或安装，等待用户继续审阅。
+
+## 三笠角色
+
+按用户要求新增《进击的巨人》三笠。内置 image_gen 参考[动画官方角色页](https://www.shingeki.tv/season1/character/)与现有 Rin 的简洁头像风格，生成经典黑色短发、灰色胶囊眼、贴近下巴的红围巾原画，再生成去前发配对底图。三张最终源图保存于 `packages/bot-avatar/source-art/mikasa-*.png`，来源写入 NOTICE。
+
+复用现有 `.agent/skills/image-to-bot-avatar` 与固定版原生 Maker，未改拆层器、动画引擎或角色动作。第一版在侧发暗部有分层缺口，追加原版可选前发标色图后重建；最终标色覆盖0.995、对齐IoU 0.997，配对图自动对齐无位移、缩放约1，notes与浏览器错误为空。围巾保留在原版后层，原画与眼睛层保持；已查看两版九角度与五图层诊断图。仍是原版小角度2.5D头像。
+
+`mikasa` 已加入角色目录、离线pack和发色色板，预览标题直接从目录生成，现有头像选择器自动获得第五项。历史ID仍固定映射原两角色。六态、原生头眼跟随、工作态间歇开心眼/点头/轻跳与3秒光带、Done完整happy循环均保持。标记取黑灰色，光带使用五档冷灰渐变。
+
+实际检查：
+
+- 查看 `pnpm test:changed HEAD --list` 后，限定动作、组件、存储与头像选择器四个直接相关文件，共49项通过。三笠ID实际走员工保存/恢复检查，原保存、取消与旧ID断言保持。
+- TypeScript、头像源码ESLint及 `git diff --check` 通过；没有运行完整构建、全量测试或个人Electron。jsdom的WebGL不可用日志不作为真实渲染验证。
+- 后台Chrome检查270px原版尺寸、左右头眼跟随、工作开心眼/轻跳与自然眼型恢复；光带起点间隔约3.004/3.015秒。Done持续调用原生happy四次，返回Idle后动作取消，页面错误0。
+- 已查看实际六态、Working、Done与明暗截图，含32px和270px目录图。新增运行时JSON约233KB，三个源PNG合计约3.13MB；运行时只读取内嵌WebP的JSON。
+
+完整生成提示词、官方参考、原图、两版Maker回执与诊断图、浏览器脚本/截图/回执和检查日志归 `/Users/wangwenbo/Desktop/demo/boai/boai-agent/.local/review-screenshots/mikasa-avatar/`。预览沿用 <http://127.0.0.1:5196/>。本轮仅本地候选，未推送、合并或安装。

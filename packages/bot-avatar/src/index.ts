@@ -1,6 +1,6 @@
 /*
  * [INPUT]: Stable avatar state names and built-in demo character identities.
- * [OUTPUT]: Four-character catalog and six-state contract with a frozen two-character legacy mapping.
+ * [OUTPUT]: Five-character catalog and six-state contract with a frozen two-character legacy mapping.
  * [POS]: Public bot-avatar entry; no browser, React or image imports.
  * [PROTOCOL]: Update this header and the owning .folder.md when changed.
  */
@@ -9,6 +9,7 @@ export type AvatarMotionState = typeof avatarMotionStates[number]
 export const botAvatarPresets = [
   { id: 'rin', name: 'Rin' }, { id: 'nadeshiko', name: 'Nadeshiko' },
   { id: 'ram', name: '拉姆' }, { id: 'rem', name: '蕾姆' },
+  { id: 'mikasa', name: '三笠' },
 ] as const
 export type BotAvatarId = typeof botAvatarPresets[number]['id']
 const legacyAvatarIds = ['rin', 'nadeshiko'] as const
