@@ -1,6 +1,6 @@
 /*
  * [INPUT]: Six-state activity and the upstream public play() interface.
- * [OUTPUT]: Cancellable state clips; stale completions cannot restart a previous loop.
+ * [OUTPUT]: Expressive cancellable head clips; stale completions cannot restart a previous loop.
  * [POS]: Renderer-independent motion adapter, using only upstream public clip channels.
  * [PROTOCOL]: Update this header and the owning .folder.md when changed.
  */
@@ -8,16 +8,16 @@ import type { AvatarAction, AvatarClip } from '@bot-avatar/core'
 import type { AvatarMotionState } from './index'
 
 const thinking: AvatarClip = { tracks: {
-  roll: [[0, 0], [0.7, 8], [2.2, 8], [3, 0]],
-  pitch: [[0, 0], [0.7, -5], [2.2, -5], [3, 0]],
+  roll: [[0, 0], [0.7, 15], [2.2, 15], [3, 0]],
+  pitch: [[0, 0], [0.7, -9], [2.2, -9], [3, 0]],
   lid: [[0, 'base'], [0.7, 0.72], [2.2, 0.72], [3, 'base']],
 } }
 const working: AvatarClip = { tracks: {
-  pitch: [[0, 0], [0.5, 5], [1, 2], [1.5, 5], [2, 0]],
-  roll: [[0, 0], [0.5, -3], [1.5, 3], [2, 0]],
+  pitch: [[0, 0], [0.5, 11], [1, -3], [1.5, 11], [2, 0]],
+  roll: [[0, 0], [0.5, -7], [1.5, 7], [2, 0]],
 } }
 const waiting: AvatarClip = { tracks: {
-  roll: [[0, 0], [1, -4], [2.5, -4], [3.5, 0]],
+  roll: [[0, 0], [1, -9], [2.5, 6], [3.5, 0]],
 } }
 const reset: AvatarClip = { tracks: { roll: [[0, 0], [0.2, 0]] } }
 export const stateActions: Partial<Record<AvatarMotionState, AvatarAction | AvatarClip>> = {

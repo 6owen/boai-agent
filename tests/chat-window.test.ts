@@ -1,5 +1,6 @@
 // @vitest-environment jsdom
 /*
+ * [OUTPUT]: Jaciezyt标题按六态带特效播放，消息/执行头像保持同角色静态封面。
  * [OUTPUT]: 标题状态头像和消息头像打开相同的员工资料，流式回复与执行卡使用静态头像。
  * [OUTPUT]: 渠道读尾页期间只接受本会话实时正文；迟到旧页和手动取消仍有独立保护。
  * [OUTPUT]: 恢复已挂载的同一会话时跳过消息入场，新会话就绪仍有过渡。
@@ -32,6 +33,7 @@ import { ChatView, type ChatViewProps } from '../apps/electron/src/renderer/page
 import { MentionInput, type MentionInputHandle } from '../apps/electron/src/renderer/pages/conversations/-components/mention-input'
 import type { ChatDraft } from '../apps/electron/src/renderer/pages/conversations/presentation'
 import { ChannelsTab, type ChannelChatWindow } from '../apps/electron/src/renderer/components/detail-panel/channels-tab'
+import { avatarPoster } from '@boai/bot-avatar/assets'
 
 const mediaQuery = (matches = false) => ({ matches, addEventListener: vi.fn(), removeEventListener: vi.fn() })
 let host: HTMLDivElement, root: Root, props: ChatViewProps
@@ -71,6 +73,7 @@ afterEach(async () => { await act(async () => root.unmount()); host.remove(); vi
 const render = () => act(async () => root.render(h(ChatView, props)))
 
 it('plays the room state beside the title and keeps message and execution avatars static', async () => {
+  vi.spyOn(document, 'hidden', 'get').mockReturnValue(false)
   props.snapshot.agents[0].avatar = { kind: 'preset', id: 'fox' }
   const detail = props.detail!
   const message = { ...detail.messages[0], senderType: 'agent' as const, senderId: props.snapshot.agents[0].id }
@@ -80,32 +83,36 @@ it('plays the room state beside the title and keeps message and execution avatar
   expect(host.querySelector('.chat-header [aria-label="会话操作"]')).not.toBeNull()
   expect(host.querySelector('[aria-label="预览角色动画"]')).toBeNull()
   expect(host.querySelector('canvas[aria-label="角色动画"]')).toBeNull()
-  const header = () => host.querySelector('.chat-header-avatar img')?.getAttribute('src')
+  const header = () => host.querySelector('.chat-header-avatar [data-avatar-state]')?.getAttribute('data-avatar-state')
   const messageAvatars = () => [...host.querySelectorAll('.messages .message-avatar img')].map(img => img.getAttribute('src'))
-  const poster = expect.stringContaining('fox-poster.png')
+  const poster = avatarPoster('nadeshiko')
   expect(host.querySelector('.chat-header-avatar + .chat-heading .chat-title')?.textContent).toBe('同事')
   expect(host.querySelector('.chat-header-actions img')).toBeNull()
-  expect(header()).toContain('fox-idle.webp')
+  expect(header()).toBe('idle')
   expect(messageAvatars()).toEqual([poster])
   const run = { id: 'run', agentId: props.snapshot.agents[0].id, agentName: '同事', conversationId: 'A', triggerMessageId: message.id, messageId: 'reply', phase: 'execution' as const, createdAt: message.createdAt, toolEvents: [], status: 'running' as const }
   props.detail = { ...detail, runs: [run], thinkingRunIds: [run.id], messages: [message] }
   await render()
-  expect(header()).toContain('fox-thinking.webp')
+  expect(header()).toBe('thinking')
+  expect(host.querySelector('.chat-header-avatar [data-avatar-effect]')?.getAttribute('data-avatar-effect')).toBe('thinking')
   expect(host.querySelector('[data-chat-execution-run="run"]')).not.toBeNull()
   expect(messageAvatars()).toEqual([poster, poster])
   props.detail = { ...detail, messages: [{ ...message, status: 'streaming' }] }
   await render()
-  expect(header()).toContain('fox-working.webp')
+  expect(header()).toBe('working')
   expect(messageAvatars()).toEqual([poster])
+  expect(host.querySelector('.messages .boai-bot-stage')).toBeNull()
   props.pageActive = false
   await render()
-  expect(header()).toEqual(poster)
+  expect(header()).toBe('still')
+  expect(host.querySelector('.chat-header-avatar img')?.getAttribute('src')).toBe(poster)
+  expect(host.querySelector('.chat-header-avatar .boai-bot-stage')).toBeNull()
   expect(messageAvatars()).toEqual([poster])
   props.pageActive = true
   props.conversation = room('B')
   props.snapshot.conversations[1].activity = 'queued'
   await render()
-  expect(header()).toContain('fox-thinking.webp')
+  expect(header()).toBe('thinking')
   expect(host.querySelector('.chat-title')?.textContent).toBe('会话B')
 })
 

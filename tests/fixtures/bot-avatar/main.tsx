@@ -1,10 +1,10 @@
 /*
  * [INPUT]: Production Avatar/AvatarPicker and Jaciezyt example packs.
- * [OUTPUT]: Interactive six-state and picker preview for this isolated trial.
+ * [OUTPUT]: Interactive six-state VFX, side-by-side comparison and picker preview.
  * [POS]: Browser fixture; does not initialize the BOAI runtime or personal data.
  * [PROTOCOL]: Update this header and the owning .folder.md when changed.
  */
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { createRoot } from 'react-dom/client'
 import { avatarMotionStates, type AvatarMotionState } from '@boai/bot-avatar'
 import type { AgentAvatar } from '@boai/shared/domain/avatars'
@@ -15,10 +15,17 @@ import { TooltipProvider } from '@/components/ui/tooltip'
 import '@/styles/global.css'
 
 const labels = { idle: '空闲', thinking: '思考', working: '工作', waiting: '等待', blocked: '受阻', done: '完成' }
+const descriptions = { idle: '呼吸 · 眨眼', thinking: '歪头 · 浮石环绕', working: '点头 · 旋转气流', waiting: '轻摆 · 沙漏轨迹', blocked: '摇头 · 碎裂冲击', done: '弹跳 · 星芒庆祝' }
 function Preview() {
   const [avatar, setAvatar] = useState<AgentAvatar>({ kind: 'bot', id: 'rin' })
   const [state, setState] = useState<AvatarMotionState>('idle')
   const [dark, setDark] = useState(false)
+  const [cycling, setCycling] = useState(false)
+  useEffect(() => {
+    if (!cycling) return
+    const timer = setInterval(() => setState(current => avatarMotionStates[(avatarMotionStates.indexOf(current) + 1) % avatarMotionStates.length]), 3200)
+    return () => clearInterval(timer)
+  }, [cycling])
   return <TooltipProvider><main style={{ padding: 40, maxWidth: 1060, margin: '0 auto', minHeight: '100vh' }}>
     <header style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 32 }}>
       <div><h1 style={{ fontSize: 24 }}>BOAI 头像试用</h1><p style={{ color: 'var(--muted-foreground)', marginTop: 8 }}>Jaciezyt / bot-avatar · Rin & Nadeshiko</p></div>
@@ -27,17 +34,25 @@ function Preview() {
     <section style={{ display: 'flex', gap: 32, alignItems: 'center', border: '1px solid var(--border)', borderRadius: 'var(--radius-lg)', padding: 32 }}>
       <div className="trial-portrait" style={{ width: 192, height: 192 }}><Avatar name="示例员工" avatar={avatar} motion={state} /></div>
       <div style={{ display: 'grid', gap: 20 }}>
-        <h2 style={{ fontSize: 18 }}>移动鼠标，试试转头与视线跟随</h2>
-        <div style={{ display: 'flex', gap: 4 }}>{avatarMotionStates.map(value => <Button key={value} aria-pressed={value === state} variant={value === state ? 'secondary' : 'ghost'} onClick={() => setState(value)}>{labels[value]}</Button>)}</div>
+        <h2 style={{ fontSize: 18 }}>{state.toUpperCase()} · {descriptions[state]}</h2>
+        <div style={{ display: 'flex', gap: 4, flexWrap: 'wrap' }}>{avatarMotionStates.map(value => <Button key={value} aria-pressed={value === state} variant={value === state ? 'secondary' : 'ghost'} onClick={() => { setCycling(false); setState(value) }}>{labels[value]}</Button>)}</div>
+        <Button variant="secondary" onClick={() => { setState('idle'); setCycling(!cycling) }}>{cycling ? '停止轮播' : '按六态播放'}</Button>
         <div style={{ display: 'flex', gap: 12, alignItems: 'center' }}><AvatarPicker name="示例员工" value={avatar} onChange={setAvatar} onBusyChange={() => {}} /><span>打开现有头像选择器</span></div>
       </div>
     </section>
+    <section style={{ marginTop: 28 }}>
+      <h2 style={{ fontSize: 16, marginBottom: 16 }}>六态对照</h2>
+      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(6, minmax(0, 1fr))', gap: 10 }}>{avatarMotionStates.map(value => <div key={value} style={{ textAlign: 'center', padding: '12px 0', border: '1px solid var(--border)', borderRadius: 'var(--radius-lg)' }}>
+        <div className="trial-portrait" style={{ width: 112, height: 112, margin: 'auto' }}><Avatar name={labels[value]} avatar={avatar} motion={value} /></div>
+        <div style={{ marginTop: 10 }}>{value[0].toUpperCase() + value.slice(1)}</div><div style={{ fontSize: 12, marginTop: 4, color: 'var(--muted-foreground)' }}>{descriptions[value]}</div>
+      </div>)}</div>
+    </section>
     <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 24, marginTop: 32 }}>{(['rin', 'nadeshiko'] as const).map(id =>
       <section key={id} style={{ border: '1px solid var(--border)', borderRadius: 'var(--radius-lg)', padding: 24 }}>
-        <div style={{ display: 'flex', alignItems: 'center', gap: 12, marginBottom: 16 }}><div className="trial-portrait" style={{ width: 40, height: 40 }}><Avatar name={id} avatar={{ kind: 'bot', id }} motion={state} /></div><h2>{id === 'rin' ? 'Rin' : 'Nadeshiko'}</h2></div>
+        <div style={{ display: 'flex', alignItems: 'center', gap: 12, marginBottom: 16 }}><div className="trial-portrait" style={{ width: 32, height: 32 }}><Avatar name={id} avatar={{ kind: 'bot', id }} motion={state} /></div><h2>{id === 'rin' ? 'Rin' : 'Nadeshiko'}</h2></div>
         <div className="trial-portrait" style={{ width: 192, height: 192, margin: 'auto' }}><Avatar name={id} avatar={{ kind: 'bot', id }} motion={state} /></div>
       </section>)}</div>
-    <footer style={{ marginTop: 24, color: 'var(--muted-foreground)' }}>素材来源：github.com/Jaciezyt/bot-avatar · 示例角色仅用于非商业演示</footer>
+    <footer style={{ marginTop: 24, color: 'var(--muted-foreground)' }}>角色：Jaciezyt/bot-avatar · 环绕素材：AI 生成 · 动效参考：Sakuga VFX · 非商业试用</footer>
   </main></TooltipProvider>
 }
 

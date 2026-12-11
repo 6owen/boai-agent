@@ -15,5 +15,12 @@ nadeshiko.json is copied unchanged from avatars/nadeshiko.json.
 rin.json packages the unchanged rigs.rin object from packages/core/src/bot-avatar.js
 and back/face/hair/eyes/flat data URLs from packages/core/src/rin-front-texture.js.
 Neither image layers nor rig parameters were redrawn or modified.
-BOAI adds only the six-state control adapter; thinking/working/waiting use custom
+BOAI adds the six-state control adapter; thinking/working/waiting use custom
 clips and blocked/done invoke upstream shake/happy actions.
+
+The five transparent effects in src/assets/effects are generated for this trial
+with the built-in imagegen tool (2026-12-11), not taken from the character packs.
+Prompts and generation details are retained in src/assets/effects/PROMPTS.md.
+Visual inspiration: https://github.com/finktheartist/sakuga-vfx (AI Agent Status).
+No Sakuga code or graphic assets are bundled. All effects are local to each
+avatar, and the public protocol remains idle/thinking/working/waiting/blocked/done.

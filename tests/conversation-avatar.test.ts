@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 /*
- * [OUTPUT]: Jaciezyt双角色试用及六态交互的对应范围检查。
+ * [OUTPUT]: Jaciezyt双角色、六态特效替换，以及停止/隐藏/减少动态时的完整卸载。
  * [INPUT]: 真实头像组件、全部预设素材、会话事件及窗口动态偏好。
  * [OUTPUT]: 验证可查看成员的标题头像状态与会话隔离、原始空闲动画、两档素材和减少动态回退。
  * [POS]: 数字员工头像资产与聊天宿主回归。
@@ -90,8 +90,18 @@ it('delegates activity to the live renderer for an active state and a poster whe
     await act(async () => root.render(h(Avatar, { name: 'Rin', avatar: employee.avatar, motion: 'idle' })))
     expect(host.querySelector('bot-avatar')?.getAttribute('track')).toBe('page')
     expect(host.querySelector('[data-avatar-state]')?.getAttribute('data-avatar-state')).toBe('idle')
+    expect(host.querySelector('[data-avatar-effect]')).toBeNull()
+    const renderer = host.querySelector('bot-avatar')
+    for (const state of avatarMotionStates.filter(value => value !== 'idle')) {
+      await act(async () => root.render(h(Avatar, { name: 'Rin', avatar: employee.avatar, motion: state })))
+      expect(host.querySelectorAll('[data-avatar-effect]')).toHaveLength(1)
+      expect(host.querySelector('[data-avatar-effect]')?.getAttribute('data-avatar-effect')).toBe(state)
+      // A state switch replaces the effect, not the expensive live renderer.
+      expect(host.querySelector('bot-avatar')).toBe(renderer)
+    }
     await act(async () => root.render(h(Avatar, { name: 'Rin', avatar: employee.avatar })))
     expect(host.querySelector('bot-avatar')).toBeNull()
+    expect(host.querySelector('.boai-bot-stage')).toBeNull()
     expect(host.querySelector('img')?.getAttribute('src')).toMatch(/^data:image\/webp;base64,/)
   } finally { await act(async () => root.unmount()) }
 })
@@ -201,14 +211,17 @@ it('settles a completed loop and responds to visibility, reduced motion with the
     expect(src()).toBe('working')
     await act(async () => { hidden = true; document.dispatchEvent(new Event('visibilitychange')) })
     expect(src()).toBe('still')
+    expect(host.querySelector('.boai-bot-stage')).toBeNull()
     await act(async () => { hidden = false; document.dispatchEvent(new Event('visibilitychange')) })
     expect(src()).toBe('working')
     await act(async () => { media.matches = true; media.dispatchEvent(new Event('change')) })
     expect(src()).toBe('still')
+    expect(host.querySelector('[data-avatar-effect]')).toBeNull()
     await act(async () => { media.matches = false; media.dispatchEvent(new Event('change')) })
     expect(src()).toBe('working')
     await render({ state: 'waiting' })
     expect(src()).toBe('waiting')
+    expect(host.querySelector('[data-avatar-effect]')?.getAttribute('data-avatar-effect')).toBe('waiting')
   } finally {
     await act(async () => root.unmount())
   }
