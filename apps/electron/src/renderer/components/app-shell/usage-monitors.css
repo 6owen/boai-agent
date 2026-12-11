@@ -1,6 +1,6 @@
 /*
  * [INPUT]: 主题色和用量控件。
- * [OUTPUT]: 额度圆环的圆形点击区和整机性能弹层布局，状态背景共用主导航样式。
+ * [OUTPUT]: 额度圆环和整机性能弹层布局，按钮圆角沿用侧栏头像。
  * [POS]: 桌面应用外壳的用量样式。
  * [PROTOCOL]: 变化同步 Header 并检查所属目录 .folder.md。
  */
@@ -14,7 +14,6 @@
 .machine-panel { gap:14px }
 .machine-storage { border-top:1px solid var(--border); border-radius:0; width:100%; height:auto; padding:12px 0 0; font-weight:inherit }
 .machine-row [data-slot=progress-indicator] { background:var(--foreground) }
-.rail-item[data-usage-navigation] { border-radius:50%; corner-shape:round }
 .quota-trigger .monitor-ring { width:26px; height:26px }
 .quota-trigger .connection-brand-icon { position:absolute; width:14px; height:14px }
 .quota-panel { max-height:min(70vh, 450px); overflow:auto }
