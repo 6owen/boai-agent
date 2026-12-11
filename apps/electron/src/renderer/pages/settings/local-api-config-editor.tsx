@@ -3,7 +3,7 @@
  * [OUTPUT]: 模型ID共用1000字符/无控制符边界，完整供应商前缀及原生模型名不截断。
  * [INPUT]: 扫描所得无密钥 API 元数据、已有导入状态、共用兼容接口表单布局与 DesktopApi。
  * [OUTPUT]: Codex/Claude 扫描 API 配置使用统一横向字段/服务分组/卡片操作栏；缺失模型补填、宿主读取凭据的未保存测试和显式导入；已导入项仍可查看/测试，不重复创建连接。
- * [POS]: 添加模型连接第二步内嵌的 API 详情，共用父级 Dialog；返回到同一步的扫描列表。
+ * [POS]: 导入本机模型配置弹窗的二级详情；返回后显示扫描卡片列表。
  * [PROTOCOL]: 一旦本文件变化，必须同步更新 Header，并上浮检查所属目录 .folder.md。
  */
 import { notify as toast } from '@boai/ui/sonner'
