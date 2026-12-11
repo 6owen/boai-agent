@@ -1,4 +1,5 @@
 /*
+ * [OUTPUT]: Static preview uses five-digit port 45194, separate from live development.
  * [INPUT]: Built static design site and optional port/directory arguments.
  * [OUTPUT]: Loopback HTTP preview with explicit UTF-8 for all public text resources.
  * [POS]: Static preview only; no SPA fallback for missing documents.
@@ -10,7 +11,7 @@ import { resolve, extname, sep } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
 const types = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.json': 'application/json', '.md': 'text/plain', '.txt': 'text/plain', '.svg': 'image/svg+xml', '.woff2': 'font/woff2', '.png': 'image/png', '.webp': 'image/webp' }
-export async function serveDesignSite(directory, port = 5193) {
+export async function serveDesignSite(directory, port = 45194) {
   const root = await realpath(directory)
   const inside = file => file === root || file.startsWith(root + sep)
   const server = createServer(async (request, response) => {
@@ -39,6 +40,6 @@ export async function serveDesignSite(directory, port = 5193) {
 }
 if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
   const directory = process.argv[2] ?? fileURLToPath(new URL('../apps/design-docs/dist', import.meta.url))
-  const server = await serveDesignSite(directory, Number(process.argv[3] ?? 5193))
+  const server = await serveDesignSite(directory, Number(process.argv[3] ?? 45194))
   console.log(`Design preview: http://127.0.0.1:${server.address().port}`)
 }

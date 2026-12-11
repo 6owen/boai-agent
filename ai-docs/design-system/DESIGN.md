@@ -1,4 +1,5 @@
 <!--
+[OUTPUT]: 开发启动与设计站共用生命周期和实际端口。
 [OUTPUT]: 基础组件单项登记、实际尺度及原生文档面板规则。
 [OUTPUT]: 项目主题变量与可视组件/图标预览规则；源码清单保持原文外链。
 [INPUT]: BOAI共享tokens/ui、现有组件与用户要求的设计语言文档；事实基线c38c629d，2026-10-22。
@@ -159,7 +160,7 @@ Token 表只展示 `packages/tokens/src` 生成的 `foundation.css` 中实际项
 
 基础组件与页面组件总览使用 Fumadocs Cards 展示真实交互样例，详情提供源码和依赖。无法独立渲染的桌面模块仍仅索引，分组样例数不等于独立组件数。图标总览按实际标识去重，用简洁卡片显示图形和完整名称，点击复制调用。
 
-新增公开组件仍在 `catalog.json` 登记职责分类 `layer`（基础组件 / 页面组件）与演示分组，目标页面的 `section` 与职责一致；源码索引、图标名称及 Token 值由 `scripts/design-inventory.mjs` 重新发现。组件修改同步实际页面与预览，不以索引覆盖冒充独立交互验收。开发入口 `pnpm dev:design`，默认 http://127.0.0.1:5190；静态站点用 `pnpm build:design` 生成。完整机器清单为 `/inventory.json`，可读导出为 `/inventory-export.md`。
+新增公开组件仍在 `catalog.json` 登记职责分类 `layer`（基础组件 / 页面组件）与演示分组，目标页面的 `section` 与职责一致；源码索引、图标名称及 Token 值由 `scripts/design-inventory.mjs` 重新发现。组件修改同步实际页面与预览，不以索引覆盖冒充独立交互验收。`pnpm dev` 自动启动设计站；独立入口 `pnpm dev:design`，默认 http://127.0.0.1:45193（占用时顺延，头像菜单跟随实际地址）；静态站点用 `pnpm build:design` 生成。完整机器清单为 `/inventory.json`，可读导出为 `/inventory-export.md`。
 
 顶部 `/DESIGN.md` 与 `/llms.txt` 为独立 UTF-8 原文入口。DESIGN.md 不进入页面树或全文搜索，不再渲染 `/design` 阅读页；旧地址转向原文。总览展示实际视觉样张，颜色和排版来自当前主题及共享变量。静态预览使用 `pnpm preview:design`；部署服务为 Markdown 与纯文本声明 `text/plain; charset=utf-8`。
 

@@ -1,6 +1,6 @@
 /*
  * [OUTPUT]: 标题栏展示本机性能，侧栏额度圆环定位到个人资料中的 Token 活动。
- * [OUTPUT]: 仅开发模式在本人菜单提供设计系统外链，正式构建不显示入口及分隔线。
+ * [OUTPUT]: 仅开发模式使用启动脚本注入的实际设计站地址；正式构建不显示入口及分隔线。
  * [OUTPUT]: 选文作为回复字段随草稿或快捷指令发送。
  * [OUTPUT]: 聊天选文独立冻结发送正文，沿原消息请求与回执处理，保留输入器草稿。
  * [OUTPUT]: 资源库左栏沿全局顶栏按钮和侧栏快捷键收起或展开。
@@ -1331,8 +1331,8 @@ export function AppShell() {
           <DropdownMenuSeparator />
           <DropdownMenuSub><DropdownMenuSubTrigger><Sliders />其他配置</DropdownMenuSubTrigger><DropdownMenuSubContent>{configurationSettingsShortcuts.map(item => <DropdownMenuItem key={item.id} onClick={() => openSettings(item.id)}><item.icon />{item.label}</DropdownMenuItem>)}</DropdownMenuSubContent></DropdownMenuSub>
         </DropdownMenuGroup>
-        {import.meta.env.DEV && <><DropdownMenuSeparator />
-        <DropdownMenuItem render={<a href="http://127.0.0.1:5193/" target="_blank" rel="noreferrer" />} title="在浏览器中打开"><BookOpen />设计系统</DropdownMenuItem>
+        {import.meta.env.DEV && import.meta.env.VITE_BOAI_DESIGN_URL && <><DropdownMenuSeparator />
+        <DropdownMenuItem render={<a href={import.meta.env.VITE_BOAI_DESIGN_URL} target="_blank" rel="noreferrer" />} title="在浏览器中打开"><BookOpen />设计系统</DropdownMenuItem>
         </>}
       </DropdownMenuContent>
     </DropdownMenu></div></nav>

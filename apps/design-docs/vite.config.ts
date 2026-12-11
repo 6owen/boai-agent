@@ -3,7 +3,7 @@
  * [OUTPUT]: 公开工作区导出固定解析至当前worktree，设计站不读取其他工作区源码。
  * [INPUT]: React、Tailwind、Fumadocs MDX及公开内容/token插件。
  * [OUTPUT]: 白名单Markdown由Fumadocs编译；正文标题由DocsTitle统一呈现，原文出口保留。
- * [POS]: apps/design-docs，默认localhost:5190，不启动BOAI桌面。
+ * [POS]: apps/design-docs，默认127.0.0.1:45193，占用时顺延，不启动BOAI桌面。
  * [PROTOCOL]: 一旦本文件变化，必须同步更新Header，并上浮检查所属目录.folder.md。
  */
 import { defineConfig } from 'vite'
@@ -35,6 +35,6 @@ export default defineConfig({
       ...plugins,
     ] } },
   }), react(), tailwindcss(), designTokensPlugin(), designContentPlugin()],
-  server: { host: '127.0.0.1', port: 5190, strictPort: true },
+  server: { host: '127.0.0.1', port: 45193, strictPort: false },
   build: { outDir: 'dist', emptyOutDir: true },
 })
