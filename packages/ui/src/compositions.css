@@ -1,5 +1,5 @@
 /*
- * [OUTPUT]: 窗口标签的悬停背景与滑动选中层均沿用侧栏选中色。
+ * [OUTPUT]: 窗口标签选中层沿用 Soft 控件的渐变和阴影，未选中标签悬停使用侧栏选中色。
  * [INPUT]: BOAI Tabs、Composer、共享ListRow与拖拽列表。
  * [OUTPUT]: Composer 主容器无额外子项间距，自适应紧凑态令操作组与编辑器同行，尺寸过渡由 Motion layout 负责。
  * [OUTPUT]: 共享组合皮肤；折叠根容器隔离标题边距，避免面板卸载末帧跳动，宿主布局工具类可覆盖。
@@ -117,7 +117,7 @@
 .detail-tab[data-selected=true] { color:var(--foreground) }
 .detail-tab:hover,.detail-tab:has(:focus-visible) { background:var(--selection);color:var(--foreground) }
 .detail-tab[data-selected=true]:is(:hover,:has(:focus-visible)) { background:transparent }
-.soft-tabs-list[data-variant=window] > .t-tabs-pill { corner-shape:round;border:1px solid var(--frame-border);border-radius:10px;background:var(--selection);box-shadow:none }
+.soft-tabs-list[data-variant=window] > .t-tabs-pill { corner-shape:round;border-radius:10px }
 .soft-tabs-list[data-variant=window] > .detail-tab { z-index:1 }
 .soft-tabs-list[data-variant=window] .soft-tabs-trigger { flex:1;min-width:0;justify-content:flex-start;border-radius:9px;background:none;box-shadow:none;color:inherit }
 .soft-tabs-list[data-variant=window] .soft-tabs-trigger:focus-visible { color:var(--foreground) }
