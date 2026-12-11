@@ -1,4 +1,5 @@
 /*
+ * [OUTPUT]: 设置页的本人菜单与其他主导航入口共用选中色。
  * [OUTPUT]: 标题栏展示本机性能，侧栏额度圆环定位到个人资料中的 Token 活动。
  * [OUTPUT]: 仅开发模式使用启动脚本注入的实际设计站地址；正式构建不显示入口及分隔线。
  * [OUTPUT]: 选文作为回复字段随草稿或快捷指令发送。
@@ -1322,7 +1323,7 @@ export function AppShell() {
       {page:'contacts',icon:Contact,label:'通讯录'},
       {page:'schedules',icon:Clock,label:'定时任务'},
     ] as const).map(item=><Button variant="ghost" size="content" className={`rail-item${route.page===item.page?' selected':''}`} key={item.page} aria-label={item.label} title={item.label} aria-current={route.page===item.page?'page':undefined} onClick={()=>goPage(item.page)}><item.icon size={16}/>{item.page==='conversations'&&snapshot.approvals.length>0&&<i className="attention-dot"/>}</Button>)}<SkillsNavigation page={route.page} onSkills={()=>goPage('skills')} /></div><div className="rail-bottom"><UsageRail api={api} active={route.page === 'usage'} openUsage={() => goPage('usage')} /><DropdownMenu actionsRef={userMenuActions} onOpenChange={open => { userMenuOpen.current = open }}>
-      <DropdownMenuTrigger render={<Button variant={route.page === 'settings' ? 'secondary' : 'ghost'} size="icon-lg" className="rail-item" aria-label="我的菜单" title="我" />}><UserAvatar profile={snapshot.userProfile} /></DropdownMenuTrigger>
+      <DropdownMenuTrigger render={<Button variant="ghost" size="icon-lg" className="rail-item" aria-current={route.page === 'settings' ? 'page' : undefined} aria-label="我的菜单" title="我" />}><UserAvatar profile={snapshot.userProfile} /></DropdownMenuTrigger>
       <DropdownMenuContent side="right" align="end" sideOffset={10} className="w-[224px] data-open:duration-250 data-closed:duration-150 motion-reduce:animate-none">
         <DropdownMenuItem className="user-menu-profile" aria-label="个人资料" onClick={openUserProfile}><UserAvatar profile={snapshot.userProfile} /><span><strong>{snapshot.userProfile?.displayName ?? '我'}</strong>{snapshot.userProfile?.username && <small>@{snapshot.userProfile.username}</small>}</span></DropdownMenuItem>
         <DropdownMenuSeparator />
