@@ -1,5 +1,6 @@
 // @vitest-environment jsdom
 /*
+ * [OUTPUT]: 四个角色各自使用本地素材，扩充目录后旧员工头像映射保持稳定。
  * [OUTPUT]: Jaciezyt原生跟随/眨眼不被锁定、六态特效替换，以及停止/隐藏/减少动态时的完整卸载。
  * [INPUT]: 真实头像组件、全部预设素材、会话事件及窗口动态偏好。
  * [OUTPUT]: 验证可查看成员的标题头像状态与会话隔离、原始空闲动画、两档素材和减少动态回退。
@@ -9,6 +10,7 @@
 import { act, createElement as h } from 'react'
 import { createRoot } from 'react-dom/client'
 import { afterEach, expect, it, vi } from 'vitest'
+import { botAvatarPresets, resolveBotAvatarId } from '@boai/bot-avatar'
 import type { AgentRun, ConversationDetail, DigitalAgent, DiscussionTurn } from '@boai/shared/domain'
 import { avatarPresets } from '@boai/shared/domain/avatars'
 import { avatarMotionStates, avatarSource } from '../apps/electron/src/renderer/assets/avatars'
@@ -42,7 +44,16 @@ it('keeps legacy identities readable with local Jaciezyt posters and preserves u
       expect(avatarSource({ kind: 'preset', id }, '', state)).toMatch(/^data:image\/webp;base64,/)
     }
   }
-  expect(avatarSource({ kind: 'bot', id: 'rin' }, '')).not.toBe(avatarSource({ kind: 'bot', id: 'nadeshiko' }, ''))
+  const posters = botAvatarPresets.map(({ id }) => {
+    expect(resolveBotAvatarId(id)).toBe(id)
+    const poster = avatarSource({ kind: 'bot', id }, '')
+    expect(poster).toMatch(/^data:image\/webp;base64,/)
+    return poster
+  })
+  expect(new Set(posters).size).toBe(4)
+  expect(resolveBotAvatarId('cat')).toBe('rin')
+  expect(resolveBotAvatarId('fox')).toBe('nadeshiko')
+  expect(resolveBotAvatarId('hamster')).toBe('rin')
   expect(avatarSource({ kind: 'image', dataUrl: 'data:image/png;base64,original' }, 'reviewer', 'working')).toBe('data:image/png;base64,original')
 })
 

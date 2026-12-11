@@ -16,6 +16,24 @@ rin.json packages the unchanged rigs.rin object from packages/core/src/bot-avata
 and back/face/hair/eyes/flat data URLs from packages/core/src/rin-front-texture.js.
 Neither image layers nor rig parameters were redrawn or modified.
 
+Additional BOAI character artwork (2026-12-11): Ram and Rem from
+Re:Zero - Starting Life in Another World / Re:ゼロから始める異世界生活.
+Character design reference: https://re-zero-anime.jp/tv/character/
+Original work: Tappei Nagatsuki; original character illustration: Shinichirou Otsuka.
+Ram/Rem designs remain with their respective rights holders; these are AI-generated
+fan-art adaptations for this project's attributed non-commercial demonstration,
+not official artwork or assets supplied by Jaciezyt. The MIT code licenses do not
+relicense these characters.
+The built-in image_gen tool generated the source-art/*-front.png and *-nofront.png
+pairs using the existing Rin/Nadeshiko flat style and the user's canonical
+one-eye-covered fringe choice. The unchanged AvatarMaker.build at the pinned
+Jaciezyt revision generated ram.json and rem.json, including all five embedded
+WebP layers and automatically fitted rigs. No custom layer splitter was added.
+Both eyes exist behind the front-hair layer; the final portrait retains occlusion.
+Ram used automatic alignment at scale 1; Rem at scale 0.995 with no translation.
+Ram also uses source-art/ram-recolor.png with the Maker's original optional recolor
+input to repair front-lock segmentation. Its automatic alignment scale is 0.997.
+
 Animation: open-bot-avatar 0.5.2 (unmodified npm package)
 Source: https://github.com/DominikScholz/open-bot-avatar
 Source commit: e10afe49d46da8ffcc6545f5d6e8ba1de4ea8c5d
@@ -36,6 +54,6 @@ fade envelopes inside each cycle without truncation.
 Character actions and native VFX have independent loops. Waiting uses narrowed eyes
 via the public expression registry and the original protocol lean.
 Native SVG gradient stop colors are remapped to multi-shade hair palettes (Rin blue-gray,
-Nadeshiko pink); paths, timing and ribbon geometry remain unchanged.
+Nadeshiko pink, Ram rose-pink, Rem sky-blue); paths, timing and ribbon geometry remain unchanged.
 Leaving an action loop replaces it with an empty clip, using the native fade handoff.
 No generated effect images, Sakuga graphics or CSS animation keyframes remain. The protocol is idle/thinking/working/waiting/blocked/done.

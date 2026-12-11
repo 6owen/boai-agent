@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 /*
- * [OUTPUT]: Jaciezyt双角色试用及六态交互的对应范围检查。
+ * [OUTPUT]: 头像快选包含Rin/Nadeshiko与新Ram/Rem四角色，沿原保存路径。
+ * [OUTPUT]: Jaciezyt角色选择与六态交互的对应范围检查。
  * [OUTPUT]: 核对本机 Agent 未选时的提示、菜单选项和选中结果。
  * [OUTPUT]: 员工头像在 Popover 直接应用，预览图标进入分栏 Dialog，确认后再保存。
  * [OUTPUT]: 联系人排序在保存回执前更新，保存失败恢复原顺序。
@@ -384,7 +385,9 @@ test('quick picker applies the clicked employee preset and closes', async () => 
   await fixture()
   await click('更换员工头像')
   const grid = document.querySelector('[aria-label="快捷选择员工头像"]')!
-  expect(grid.querySelectorAll('button')).toHaveLength(2)
+  expect(grid.querySelectorAll('button')).toHaveLength(4)
+  expect(grid.querySelector('[aria-label="拉姆"]')).not.toBeNull()
+  expect(grid.querySelector('[aria-label="蕾姆"]')).not.toBeNull()
   expect(grid.querySelector('[aria-label="Nadeshiko"]')?.getAttribute('aria-pressed')).toBe('true')
   expect(document.querySelector('[data-slot="dialog-overlay"]')).toBeNull()
   await click('Rin')
@@ -434,7 +437,9 @@ test('previews preset motion without saving until the employee applies the avata
   }
   await click('停止动画')
   expect(src()).toBe('still')
-  expect(document.querySelectorAll('[aria-label="员工头像列表"] [data-bot-avatar]')).toHaveLength(2)
+  expect(document.querySelectorAll('[aria-label="员工头像列表"] [data-bot-avatar]')).toHaveLength(4)
+  expect(document.querySelector('[aria-label="员工头像列表"] [aria-label="拉姆"]')).not.toBeNull()
+  expect(document.querySelector('[aria-label="员工头像列表"] [aria-label="蕾姆"]')).not.toBeNull()
   expect(request.mock.calls.some(([method]) => method === 'saveAgent')).toBe(false)
   await act(async () => button('使用此头像').click())
   expect(request.mock.calls.filter(([method]) => method === 'saveAgent')).toHaveLength(1)

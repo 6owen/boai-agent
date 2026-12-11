@@ -1,12 +1,12 @@
 /*
- * [INPUT]: Production Avatar/AvatarPicker and Jaciezyt example packs.
+ * [INPUT]: Production Avatar/AvatarPicker and the shared four-character catalog.
  * [OUTPUT]: Native 270px preview, native working happy eyes/hops/nods and approved happy/VFX loops.
  * [POS]: Browser fixture; does not initialize the BOAI runtime or personal data.
  * [PROTOCOL]: Update this header and the owning .folder.md when changed.
  */
 import { useEffect, useState } from 'react'
 import { createRoot } from 'react-dom/client'
-import { avatarMotionStates, type AvatarMotionState } from '@boai/bot-avatar'
+import { avatarMotionStates, botAvatarPresets, type AvatarMotionState } from '@boai/bot-avatar'
 import type { AgentAvatar } from '@boai/shared/domain/avatars'
 import { Avatar } from '@/components/common'
 import { AvatarPicker } from '@/components/employee/avatar-picker'
@@ -28,13 +28,14 @@ function Preview() {
   }, [cycling])
   return <TooltipProvider><main style={{ padding: 40, maxWidth: 1060, margin: '0 auto', minHeight: '100vh' }}>
     <header style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 32 }}>
-      <div><h1 style={{ fontSize: 24 }}>BOAI 头像试用</h1><p style={{ color: 'var(--muted-foreground)', marginTop: 8 }}>Rin & Nadeshiko · Open Bot Avatar 六态动作</p></div>
+      <div><h1 style={{ fontSize: 24 }}>BOAI 头像试用</h1><p style={{ color: 'var(--muted-foreground)', marginTop: 8 }}>Rin · Nadeshiko · 拉姆 · 蕾姆</p></div>
       <Button variant="secondary" onClick={() => { document.documentElement.classList.toggle('dark', !dark); setDark(!dark) }}>切换主题</Button>
     </header>
     <section style={{ display: 'flex', gap: 32, alignItems: 'center', border: '1px solid var(--border)', borderRadius: 'var(--radius-lg)', padding: 32 }}>
       <div className="trial-portrait" style={{ width: 'min(270px, 58vw)', height: 'min(270px, 58vw)', flexShrink: 0 }}><Avatar name="示例员工" avatar={avatar} motion={state} /></div>
       <div style={{ display: 'grid', gap: 20 }}>
         <h2 style={{ fontSize: 18 }}>{state.toUpperCase()} · {descriptions[state]}</h2>
+        <div style={{ display: 'flex', gap: 4, flexWrap: 'wrap' }}>{botAvatarPresets.map(({ id, name }) => <Button key={id} aria-pressed={avatar.kind === 'bot' && avatar.id === id} variant={avatar.kind === 'bot' && avatar.id === id ? 'secondary' : 'ghost'} onClick={() => setAvatar({ kind: 'bot', id })}>{name}</Button>)}</div>
         <div style={{ display: 'flex', gap: 4, flexWrap: 'wrap' }}>{avatarMotionStates.map(value => <Button key={value} aria-pressed={value === state} variant={value === state ? 'secondary' : 'ghost'} onClick={() => { setCycling(false); setState(value) }}>{labels[value]}</Button>)}</div>
         <Button variant="secondary" onClick={() => { setState('idle'); setCycling(!cycling) }}>{cycling ? '停止轮播' : '按六态播放'}</Button>
         <div style={{ display: 'flex', gap: 12, alignItems: 'center' }}><AvatarPicker name="示例员工" value={avatar} onChange={setAvatar} onBusyChange={() => {}} /><span>打开现有头像选择器</span></div>
@@ -47,12 +48,12 @@ function Preview() {
         <div style={{ marginTop: 10 }}>{value[0].toUpperCase() + value.slice(1)}</div><div style={{ fontSize: 12, marginTop: 4, color: 'var(--muted-foreground)' }}>{descriptions[value]}</div>
       </div>)}</div>
     </section>
-    <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 24, marginTop: 32 }}>{(['rin', 'nadeshiko'] as const).map(id =>
+    <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 24, marginTop: 32 }}>{botAvatarPresets.map(({ id, name }) =>
       <section key={id} style={{ border: '1px solid var(--border)', borderRadius: 'var(--radius-lg)', padding: 24 }}>
-        <div style={{ display: 'flex', alignItems: 'center', gap: 12, marginBottom: 16 }}><div className="trial-portrait" style={{ width: 32, height: 32 }}><Avatar name={id} avatar={{ kind: 'bot', id }} motion={state} /></div><h2>{id === 'rin' ? 'Rin' : 'Nadeshiko'}</h2></div>
+        <div style={{ display: 'flex', alignItems: 'center', gap: 12, marginBottom: 16 }}><div className="trial-portrait" style={{ width: 32, height: 32 }}><Avatar name={name} avatar={{ kind: 'bot', id }} motion={state} /></div><h2>{name}</h2></div>
         <div className="trial-portrait" style={{ width: 'min(270px, 58vw)', height: 'min(270px, 58vw)', flexShrink: 0, margin: 'auto' }}><Avatar name={id} avatar={{ kind: 'bot', id }} motion={state} /></div>
       </section>)}</div>
-    <footer style={{ marginTop: 24, color: 'var(--muted-foreground)' }}>角色：Jaciezyt/bot-avatar · 动画：open-bot-avatar · 非商业试用</footer>
+    <footer style={{ marginTop: 24, color: 'var(--muted-foreground)' }}>头像引擎：Jaciezyt/bot-avatar · 动画：open-bot-avatar · 拉姆 / 蕾姆：Re:ゼロから始める異世界生活 同人生成 · 非商业试用</footer>
   </main></TooltipProvider>
 }
 

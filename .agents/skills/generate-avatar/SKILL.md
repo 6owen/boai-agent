@@ -3,6 +3,7 @@ name: generate-avatar
 description: 为 BOAI 数字员工设计或重新导出 Fluffy 头像。复用 Open Bot Avatar 的 generate-avatar 生成轮廓和眼位，输出透明 PNG 封面和六种会话状态的动画 WebP。
 ---
 <!--
+[OUTPUT]: 当前 Jaciezyt 图片转头像使用 .agent/skills/image-to-bot-avatar；本技能仅保留旧 Fluffy 导出。
 [INPUT]: 角色描述或 BOAI 预设 ID、上游生成提示和固定版本的离线渲染器。
 [OUTPUT]: 独立导出聊天缩略图与员工选择器双倍密度的预览图。
 [OUTPUT]: 与个人原画主体占比对齐的员工头像封面及 idle、thinking、working、waiting、blocked、done 循环动画。
@@ -10,6 +11,8 @@ description: 为 BOAI 数字员工设计或重新导出 Fluffy 头像。复用 O
 [PROTOCOL]: 一旦本文件变化，必须同步更新 Header，并上浮检查所属目录 .folder.md。
 -->
 # 生成数字员工头像
+
+本技能是旧 Fluffy 离线导出流程。当前 Jaciezyt 角色的图片转头像与六态接线使用 [image-to-bot-avatar](../../../.agent/skills/image-to-bot-avatar/SKILL.md)，不要用本技能替换现有实时头像。
 
 从 BOAI 仓库根目录执行。默认使用 Fluffy 毛绒材质。桌面应用只读取导出的图片，开发或安装 BOAI 时直接使用仓库中已有的素材。
 

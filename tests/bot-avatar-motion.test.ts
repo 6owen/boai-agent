@@ -1,10 +1,11 @@
 /*
- * [INPUT]: Open Bot Avatar animation bridge and a controllable frame scheduler.
+ * [INPUT]: All four avatar identities, the native animation bridge and a controllable frame scheduler.
  * [OUTPUT]: Native transitions, hair-family gradients, native work happy eyes/hops/nods and three-second ribbons and continuous happy playback.
  * [POS]: Focused regression for the native six-state adapter, without WebGL or a model.
  * [PROTOCOL]: Update this header and tests/.folder.md when changed.
  */
 import { afterEach, expect, test, vi } from 'vitest'
+import { botAvatarPresets } from '@boai/bot-avatar'
 import { createAvatarMotion, playCharacterActions, startAvatarMotion } from '@boai/bot-avatar/motion'
 import { themeRibbons } from '../packages/bot-avatar/src/theme'
 
@@ -47,7 +48,7 @@ test('the original marks replace the character and transition back to the waitin
 })
 
 test('work uses periodic native sweeps and done uses the original cage then rests', () => {
-  for (const id of ['rin', 'nadeshiko'] as const) {
+  for (const { id } of botAvatarPresets) {
     const frame = createAvatarMotion(id)
     frame(0, 'idle')
     frame(1000, 'working')
@@ -70,10 +71,10 @@ test('mounting an already completed avatar follows the upstream resting start', 
   expect(frame.scene.body).toBe(1)
 })
 
-test('ribbon recoloring preserves geometry and a multi-shade hair family for both characters', () => {
+test('ribbon recoloring preserves geometry and a multi-shade hair family for every character', () => {
   const source = '<path d="M0 0L5 5" opacity="0.5"/><linearGradient><stop offset="0" stop-color="#000000"/><stop offset="0.5" stop-color="#808080"/><stop offset="1" stop-color="#ffffff"/></linearGradient>'
   const stripColors = (value: string) => value.replace(/stop-color="#[0-9a-f]{6}"/g, '')
-  for (const id of ['rin', 'nadeshiko'] as const) {
+  for (const { id } of botAvatarPresets) {
     const colored = themeRibbons(source, id)
     expect(stripColors(colored)).toBe(stripColors(source))
     const frame = createAvatarMotion(id)
@@ -83,7 +84,7 @@ test('ribbon recoloring preserves geometry and a multi-shade hair family for bot
     expect(colors.length).toBeGreaterThanOrEqual(3)
     for (const hex of colors) {
       const [r, g, b] = [1, 3, 5].map(i => Number.parseInt(hex.slice(i, i + 2), 16))
-      if (id === 'rin') { expect(b).toBeGreaterThan(g); expect(g).toBeGreaterThan(r) }
+      if (id === 'rin' || id === 'rem') { expect(b).toBeGreaterThan(g); expect(g).toBeGreaterThan(r) }
       else { expect(r).toBeGreaterThan(b); expect(b).toBeGreaterThan(g) }
     }
   }
@@ -99,7 +100,7 @@ const clips = {
 }
 
 test('working ribbons repeat every three seconds while each native sweep keeps its full duration', () => {
-  for (const id of ['rin', 'nadeshiko'] as const) {
+  for (const { id } of botAvatarPresets) {
     const frame = createAvatarMotion(id)
     const starts: number[] = [], durations: number[] = []
     let visible = false

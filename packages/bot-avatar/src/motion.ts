@@ -1,17 +1,17 @@
 /*
- * [INPUT]: Six-state activity, character identity and a monotonic animation clock.
+ * [INPUT]: Six-state activity, the shared character catalog and a monotonic animation clock.
  * [OUTPUT]: Native work happy eyes/hops/nods, three-second original ribbon sweeps and unchanged Done.
  * [POS]: Public animation bridge; reuses both upstream engines without generated effects.
  * [PROTOCOL]: Update this header and the owning .folder.md when changed.
  */
 import { computePose, createAnimator, sceneFrame, stateDefinition, type AvatarDefinition, type AvatarStateDefinition } from 'open-bot-avatar'
 import type { AvatarClip, BotAvatarElement } from '@bot-avatar/core'
-import type { AvatarMotionState, BotAvatarId } from './index'
+import { botAvatarPresets, type AvatarMotionState, type BotAvatarId } from './index'
 import { avatarColors, themeRibbons } from './theme'
 
 // A head envelope for native ribbon clearance only; this silhouette is never painted.
 export const motionDefinitions: Record<BotAvatarId, AvatarDefinition> = Object.fromEntries(
-  (['rin', 'nadeshiko'] as const).map(id => [id, {
+  botAvatarPresets.map(({ id }) => [id, {
     version: 1, id, name: id,
     body: { path: 'M50 12A34 38 0 1 1 50 88A34 38 0 1 1 50 12Z' },
     eyes: { x: 50, y: 50, spacing: 14, scale: 1 },
@@ -27,7 +27,7 @@ function seedFor(id: string) {
 }
 
 // Repeat the first native sweep every three seconds. Sample native age
-// 1.2–4.2 s: both characters' 1.2–2.4 s start and full 1.5 s sweep fit
+// 1.2–4.2 s: the characters' 1.2–2.4 s start and full 1.5 s sweep fit
 // inside that window, so wrapping never truncates or accelerates a sweep.
 const nativeWorking = stateDefinition('working')
 const frequentWorking: AvatarStateDefinition = {
