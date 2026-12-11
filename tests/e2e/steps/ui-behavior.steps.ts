@@ -1,6 +1,6 @@
 /*
  * [OUTPUT]: 侧栏往返直接恢复同一聊天与右侧标签，保持草稿及原内容节点。
- * [OUTPUT]: 任务入口暂时隐藏；工具开始页与知识资料往返保留原聊天草稿，并核对 Carbon 面板图标的转向与缓动、减弱动态效果及详情标签的状态底色。
+ * [OUTPUT]: 任务入口暂时隐藏；工具开始页与知识资料往返保留原聊天草稿，并核对 Carbon 面板图标的转向与缓动、减弱动态效果及详情标签与本人头像的选中样式。
  * [OUTPUT]: 设置入口沿本人菜单的其他配置二级菜单选择模型连接，原业务断言保持。
  * [INPUT]: 固定中文行为场景、原 Desktop 生命周期和离线员工会话夹具。
  * [OUTPUT]: 真实点击/持久化/草稿断言和可直接查看的结束PNG；零外部模型，不比较 PNG。
@@ -111,9 +111,17 @@ Then('工具开始页隐藏任务并可切换知识资料且聊天草稿保留',
   await expect(left.locator('.t-panel-icon')).toHaveCSS('rotate', '-180deg')
   await page.emulateMedia({ reducedMotion: null })
   const tabs = page.getByRole('tablist', { name: '详情标签' })
-  const selection = await tabs.locator('[data-slot=tabs-indicator]').evaluate(node => getComputedStyle(node).backgroundColor)
+  const selection = await navigation(page).getByRole('button', { name: '会话', exact: true }).evaluate(node => getComputedStyle(node).backgroundColor)
   expect(selection).not.toBe(transparent)
   await expect.poll(() => employee.evaluate(node => getComputedStyle(node.closest('.conversation-employee-row') ?? node).backgroundColor)).toBe(selection)
+  const indicator = tabs.locator('[data-slot=tabs-indicator]')
+  const avatar = page.getByRole('button', { name: '我的菜单', exact: true })
+  await avatar.hover()
+  for (const property of ['background-color', 'background-image', 'box-shadow']) {
+    const expected = await indicator.evaluate((node, key) => getComputedStyle(node).getPropertyValue(key), property)
+    await expect(avatar).toHaveCSS(property, expected)
+  }
+  await expect(indicator).not.toHaveCSS('background-color', selection)
   const home = page.getByRole('region', { name: '工作区开始', exact: true })
   await expect(home).toBeVisible()
   await expect(home.getByRole('button', { name: '任务', exact: true })).toHaveCount(0)
