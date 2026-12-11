@@ -1,5 +1,5 @@
 /*
- * [OUTPUT]: 详情标签栏加号悬停/键盘聚焦沿窗口标签相同的surface-detail和frame-border，默认透明边框保持尺寸。
+ * [OUTPUT]: 顶栏与导航悬停、选中共用会话列表选中色；左右面板开关始终透明。
  * [OUTPUT]: 基础Soft皮肤迁入@boai/ui，保留其后应用覆盖的原级联顺序。
  * [OUTPUT]: 2026-10-20文字尺寸与行高接入共享字体角色，随外观设置即时缩放。
  * [OUTPUT]: NumberField 步进按钮间的竖线复用全局细分割线 token。
@@ -34,7 +34,7 @@
 .toolbar-detail::before { content:"";position:absolute;left:0;top:50%;width:1px;height:16px;background:var(--border);transform:translateY(-50%);pointer-events:none }
 .global-toolbar .detail-tab [data-slot=button] { width:24px;height:24px;flex-shrink:0 }
 .global-toolbar .detail-add-button { border:1px solid transparent;border-radius:10px;corner-shape:round }
-.global-toolbar .detail-add-button.soft-button-ghost:is(:hover,:focus-visible):not(:disabled):not([aria-disabled=true]) { background:var(--surface-detail);border-color:var(--frame-border);box-shadow:none }
+.global-toolbar .detail-add-button.soft-button-ghost:is(:hover,:focus-visible):not(:disabled):not([aria-disabled=true]) { border-color:var(--frame-border);box-shadow:none }
 .detail-panel[hidden],.detail-content[hidden] { display:none }
 
 /* Group selection shares the conversation list's row metrics and surface. */
@@ -42,6 +42,7 @@
 .creation-member .avatar { width:30px;height:30px;border-radius:9px }
 label.creation-member { cursor:pointer }
 label.creation-member:has([data-disabled]) { cursor:not-allowed;opacity:.5 }
+:is(.conversation-list-panel,.contacts-list) .conversation-item { --accent:var(--selection) }
 .conversation-item:hover,label.creation-member:hover { background:var(--accent) }
 .creation-avatar { display:flex;justify-content:center;padding:4px 0 8px }
 .avatar-picker-trigger { position:relative;padding:0;border-radius:var(--radius-md) }
@@ -97,8 +98,11 @@ details>summary::marker { font-size:var(--text-ui-secondary) }
 .group-add-list { max-height:300px;overflow:auto }
 .contact-editor .group-members { padding-left:0;padding-right:0 }
 
-/* Derived from the foreground so hover remains visible against the window chrome in every theme. */
-.global-toolbar .detail-tab:is(:hover,:focus-within),
+/* Use the same surface as the selected conversation or contact. */
+.global-toolbar .toolbar-panel-toggle { --toolbar-action-background:transparent }
 .global-toolbar button.soft-button-ghost:is(:hover,:focus-visible,[data-popup-open],[aria-expanded=true],[aria-pressed=true]):not(:disabled):not([aria-disabled=true]) {
-  background:color-mix(in srgb, var(--foreground) 12%, transparent);
+  background:var(--toolbar-action-background, var(--selection));
+}
+.navigation-rail .rail-item:is(:hover,:focus-visible,.selected,[aria-current=page],[aria-expanded=true]):not(:disabled):not([aria-disabled=true]) {
+  background:var(--selection);
 }
