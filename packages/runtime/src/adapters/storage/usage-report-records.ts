@@ -13,12 +13,20 @@ export async function usageReportRecords(client: Client, start: string, end: str
   const args = agentId ? [start, end, agentId] : [start, end]
   const [runs, messages, receipts] = await client.batch([
     { sql: `WITH scope AS (${scope}) SELECT r.id, json_extract(r.value,'$.createdAt') AS date,
+      json_extract(r.value,'$.finishedAt') AS finishedAt, json_extract(r.value,'$.backend.sessionId') AS sessionId,
+      CASE WHEN json_extract(r.value,'$.backend.pluginId')='boai.runtime.pi' AND json_extract(r.value,'$.backend.providerId')='pi' THEN 'pi'
+           WHEN json_extract(r.value,'$.backend.kind')='claude-local' THEN 'claude'
+           WHEN json_extract(r.value,'$.backend.kind')='codex-local' THEN 'codex' END AS nativeKind,
+      json_extract(s.value,'$.runtimeProfile.codexHome') AS codexHome, json_extract(s.value,'$.runtimeProfile.useExistingLogin') AS existingLogin,
       json_extract(r.value,'$.agentId') AS agentId, json_extract(r.value,'$.agentName') AS agentName,
       coalesce(json_extract(r.value,'$.backend.reportedModelId'), json_extract(r.value,'$.backend.selectedModelId'), nullif(json_extract(s.value,'$.agent.modelId'),''), json_extract(s.value,'$.connection.defaultModel')) AS model,
       json_extract(r.value,'$.conversationId') AS conversationId, json_extract(r.value,'$.usage') AS usage,
       CASE json_extract(r.value,'$.backend.kind')
         WHEN 'codex-local' THEN 'ChatGPT' WHEN 'claude-local' THEN 'Claude'
-        WHEN 'runtime-plugin' THEN coalesce(json_extract(s.value,'$.runtimeProfile.name'),json_extract(r.value,'$.backend.providerId'))
+        WHEN 'runtime-plugin' THEN coalesce(
+          CASE WHEN json_extract(r.value,'$.backend.modelSource.mode')='boai-connection'
+            THEN coalesce(json_extract(s.value,'$.connection.providerPreset'), json_extract(s.value,'$.connection.name')) END,
+          json_extract(s.value,'$.runtimeProfile.name'),json_extract(r.value,'$.backend.providerId'))
         WHEN 'acp-local' THEN coalesce(json_extract(s.value,'$.runtimeProfile.name'),'ACP')
         ELSE coalesce(json_extract(s.value,'$.connection.providerPreset'),
           CASE rtrim(json_extract(s.value,'$.connection.baseUrl'),'/') WHEN 'https://api.deepseek.com' THEN 'deepseek' WHEN 'https://api.deepseek.com/v1' THEN 'deepseek' END,
@@ -49,6 +57,9 @@ export async function usageReportRecords(client: Client, start: string, end: str
   return {
     runs: runs!.rows.map(row => ({ id: String(row.id), date: String(row.date), conversationId: String(row.conversationId),
       agentId: String(row.agentId), agentName: typeof row.agentName === 'string' ? row.agentName : String(row.agentId),
+      ...(typeof row.sessionId === 'string' && (row.nativeKind === 'pi' || row.nativeKind === 'claude' || row.nativeKind === 'codex')
+        ? { native: { kind: row.nativeKind, sessionId: row.sessionId, finishedAt: typeof row.finishedAt === 'string' ? row.finishedAt : null,
+          codexHome: typeof row.codexHome === 'string' ? row.codexHome : null, existingLogin: row.existingLogin !== 0 } } : {}),
       model: typeof row.model === 'string' ? row.model : null, provider: typeof row.provider === 'string' ? row.provider : null, usage: usage(row.usage) })),
     messages: messages!.rows.map(row => ({ conversationId: String(row.conversationId), sender: row.sender === 'user' ? 'user' : 'agent', count: Number(row.count) })),
     receipts: receipts!.rows.map(row => ({ runId: String(row.runId), usage: usage(row.usage) })),

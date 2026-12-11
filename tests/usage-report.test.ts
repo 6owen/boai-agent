@@ -1,6 +1,6 @@
 /* The dashboard reads persisted history without counting a subscription allowance as token usage. */
 import { afterEach, expect, it } from 'vitest'
-import { mkdtemp, rm } from 'node:fs/promises'
+import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import type { ModelMetricCall } from '../packages/shared/src/domain/profile'
@@ -68,4 +68,22 @@ it('keeps zero, partial USD estimates and unknown or foreign prices distinct', a
   expect(report.totals).toMatchObject({ tokens: 0, cost: 0.01, cacheHitRate: null })
   expect(report.providers.find(row => row.provider === '未知服务商')).toMatchObject({ tokens: 0, cost: 0, missingCost: 1 })
   expect(report.providers.find(row => row.provider === 'partial')).toMatchObject({ tokens: null, cost: 0.01, missingCost: 1 })
+})
+
+it('projects a saved Pi session from SQLite and prefers a complete official reading over the same generation', async () => {
+  const db = await setup()
+  const createdAt = ago(1), sessionId = '12345678-90ab-4def-9234-567890123456'
+  const folder = join(root!, 'agents/a/workspace/sessions/c/.plugin-15.boai.runtime.pi-2.pi-private/sessions')
+  await mkdir(folder, { recursive: true })
+  await writeFile(join(folder, 'time_' + sessionId + '.jsonl'), [
+    { type: 'session', id: sessionId }, { type: 'message', id: 'generation', timestamp: createdAt, message: {
+      role: 'assistant', model: 'chosen', provider: 'deepseek', usage: { input: 11, output: 4, cacheRead: 7, cacheWrite: 0, cost: { total: 0.02 } } } },
+  ].map(row => JSON.stringify(row)).join('\n'))
+  await db.write([{ collection: 'runs', id: 'pi', value: { id: 'pi', agentId: 'a', conversationId: 'c', createdAt,
+    finishedAt: createdAt, usage: { totalTokens: 22 }, backend: { kind: 'runtime-plugin', pluginId: 'boai.runtime.pi', providerId: 'pi', sessionId } } }])
+  const metric: ModelMetricCall = { id: 'span', runId: 'pi', conversationId: 'c', startedAt: createdAt, phase: 'model', usage: { inputTokens: 18 }, costs: [] }
+  const report = () => new ProfileRepository(db, async () => [metric]).usageReport({ days: 7 })
+  expect((await report()).providers).toEqual([{ provider: 'deepseek', tokens: 15, cost: 0.02, missingCost: 0, missingTokens: 0 }])
+  metric.usage.outputTokens = 6
+  expect((await report()).totals).toMatchObject({ processedTokens: 24, input: 18, output: 6 })
 })

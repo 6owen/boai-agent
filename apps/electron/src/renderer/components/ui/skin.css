@@ -97,6 +97,8 @@ details>summary::marker { font-size:var(--text-ui-secondary) }
 .group-add-list { max-height:300px;overflow:auto }
 .contact-editor .group-members { padding-left:0;padding-right:0 }
 
-/* Titlebar state is communicated by its icon, never by a pressed background. */
-.global-toolbar .soft-button-ghost[aria-pressed] { background:transparent }
-.global-toolbar .soft-button-ghost[aria-pressed]:hover { background:var(--accent) }
+/* Derived from the foreground so hover remains visible against the window chrome in every theme. */
+.global-toolbar .detail-tab:is(:hover,:focus-within),
+.global-toolbar button.soft-button-ghost:is(:hover,:focus-visible,[data-popup-open],[aria-expanded=true],[aria-pressed=true]):not(:disabled):not([aria-disabled=true]) {
+  background:color-mix(in srgb, var(--foreground) 12%, transparent);
+}
