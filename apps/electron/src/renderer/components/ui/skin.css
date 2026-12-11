@@ -1,6 +1,6 @@
 /*
  * [OUTPUT]: 左下角头像与额度的悬停、选中共用原有按钮底色、渐变和阴影。
- * [OUTPUT]: 顶栏与上方主导航共用会话列表选中色；左右面板开关始终透明。
+ * [OUTPUT]: 顶栏与上方主导航共用会话列表选中色；左右面板开关始终透明，展开顺时针、收起逆时针旋转。
  * [OUTPUT]: 基础Soft皮肤迁入@boai/ui，保留其后应用覆盖的原级联顺序。
  * [OUTPUT]: 2026-10-20文字尺寸与行高接入共享字体角色，随外观设置即时缩放。
  * [OUTPUT]: NumberField 步进按钮间的竖线复用全局细分割线 token。
@@ -100,7 +100,16 @@ details>summary::marker { font-size:var(--text-ui-secondary) }
 .contact-editor .group-members { padding-left:0;padding-right:0 }
 
 /* Use the same surface as the selected conversation or contact. */
-.global-toolbar .toolbar-panel-toggle { --toolbar-action-background:transparent }
+.global-toolbar .toolbar-panel-toggle {
+  --toolbar-action-background:transparent;
+  --panel-closed-angle:-180deg;
+}
+.global-toolbar .toolbar-detail-toggle { --panel-closed-angle:0deg }
+.toolbar-panel-toggle .t-panel-icon { rotate:var(--panel-closed-angle) }
+.toolbar-panel-toggle[aria-pressed=true] .t-panel-icon { rotate:calc(var(--panel-closed-angle) + 180deg) }
+@media (prefers-reduced-motion:no-preference) {
+  .toolbar-panel-toggle .t-panel-icon { transition:rotate var(--icon-swap-dur, 250ms) var(--icon-swap-ease, ease-in-out) }
+}
 .global-toolbar button.soft-button-ghost:is(:hover,:focus-visible,[data-popup-open],[aria-expanded=true],[aria-pressed=true]):not(:disabled):not([aria-disabled=true]) {
   background:var(--toolbar-action-background, var(--selection));
 }

@@ -1,7 +1,7 @@
 /*
  * [OUTPUT]: 顶栏磁盘进入独立存储设置，员工与会话明细沿现有导航打开。
  * [OUTPUT]: 设置页的本人菜单沿用 secondary 背景。
- * [OUTPUT]: 标题栏展示本机性能，侧栏额度圆环定位到个人资料中的 Token 活动。
+ * [OUTPUT]: 用量和设置页的标题栏展示本机性能，侧栏额度圆环进入用量页。
  * [OUTPUT]: 仅开发模式使用启动脚本注入的实际设计站地址；正式构建不显示入口及分隔线。
  * [OUTPUT]: 选文作为回复字段随草稿或快捷指令发送。
  * [OUTPUT]: 聊天选文独立冻结发送正文，沿原消息请求与回执处理，保留输入器草稿。
@@ -1303,7 +1303,9 @@ export function AppShell() {
     })).catch(error => toast.error(errorText(error)))
     else void openAutomationResult(target).catch(error => toast.error(errorText(error)))
   }
-  const headerActions = <><MachineMeter api={api} openStorage={() => openSettings('storage')} />{route.page === 'usage' && <div className="usage-toolbar" ref={setUsageToolbar} />}{canvasEnabled && route.page === 'conversations' && conversation?.agentIds.length === 1 && <CanvasMenu key={`${conversation.agentIds[0]}:${conversation.id}`} api={api} scope={{ employeeId: conversation.agentIds[0]!, conversationId: conversation.id }} onOpen={target => openPanel(target, 'conversations')} />}{route.page === 'conversations' && <HeaderBrowser api={api} />}<Dialog open={conversationSearchOpen} onOpenChange={setConversationSearchOpen}>
+  const headerActions = <>
+    {(route.page === 'usage' || route.page === 'settings') && <MachineMeter api={api} openStorage={() => openSettings('storage')} />}
+    {route.page === 'usage' && <div className="usage-toolbar" ref={setUsageToolbar} />}{canvasEnabled && route.page === 'conversations' && conversation?.agentIds.length === 1 && <CanvasMenu key={`${conversation.agentIds[0]}:${conversation.id}`} api={api} scope={{ employeeId: conversation.agentIds[0]!, conversationId: conversation.id }} onOpen={target => openPanel(target, 'conversations')} />}{route.page === 'conversations' && <HeaderBrowser api={api} />}<Dialog open={conversationSearchOpen} onOpenChange={setConversationSearchOpen}>
     {route.page !== 'usage' && <Tooltip><TooltipTrigger delay={500} render={<DialogTrigger render={<Button className="titlebar-no-drag" variant="ghost" size="icon-sm" aria-label="搜索会话内容" />} onClick={openSearch} />}><Search /></TooltipTrigger><TooltipContent side="bottom">搜索会话内容</TooltipContent></Tooltip>}
     <ConversationSearch api={api} active={conversationSearchOpen} snapshot={snapshot} selectedId={selectedId} request={searchRequest} onOpen={(result, current) => openSearchResult(result, current, () => setConversationSearchOpen(false))} onUnavailable={searchSourceUnavailable} />
   </Dialog></>

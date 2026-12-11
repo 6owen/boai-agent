@@ -1,5 +1,5 @@
 /*
- * [OUTPUT]: 磁盘跳转存储设置，重新统计更新扫描时间。
+ * [OUTPUT]: 仅用量和设置展示机器性能，磁盘跳转存储设置，重新统计更新扫描时间。
  * [INPUT]: 隔离桌面、订阅协议测试程序和本机资源采样。
  * [OUTPUT]: 验证头像和额度悬停与选中的相同背景，以及性能弹层的悬停与展开。
  * [POS]: 桌面用量 BDD 步骤。
@@ -100,6 +100,18 @@ for await (const line of createInterface({input:process.stdin})) {
 Then('悬停额度圆环显示两个周期的剩余额度且点击进入用量统计', async ({ runtime }) => {
   const { page } = runtime
   const quota = page.getByRole('button', { name: 'ChatGPT 订阅额度，查看用量统计' })
+  const browser = page.getByRole('button', { name: '打开内置浏览器' })
+  const machine = page.getByRole('button', { name: '机器性能' })
+  await expect(browser).toBeVisible()
+  await expect(machine).toHaveCount(0)
+  const nav = page.getByRole('navigation', { name: '主导航' })
+  for (const name of ['定时任务', '资源库']) {
+    const tab = nav.getByRole('button', { name, exact: true })
+    await tab.click()
+    await expect(tab).toHaveAttribute('aria-current', 'page')
+    await expect(browser).toHaveCount(0)
+    await expect(machine).toHaveCount(0)
+  }
   const avatar = page.getByRole('button', { name: '我的菜单' })
   await avatar.hover()
   await expectBackground(avatar, '--card')
@@ -123,6 +135,8 @@ Then('悬停额度圆环显示两个周期的剩余额度且点击进入用量�
   await quota.click()
   const report = page.getByRole('region', { name: '用量统计' })
   await expect(quota).toHaveAttribute('aria-current', 'page')
+  await expect(machine).toBeVisible()
+  await expect(browser).toHaveCount(0)
   await expect(report.getByRole('heading', { name: 'US$0.12', exact: true })).toBeVisible()
   await expect(report.getByText('缓存命中率 40%')).toBeVisible()
   await report.getByRole('heading', { name: '每日费用' }).hover()
@@ -172,6 +186,9 @@ Then('机器性能显示实时采样与数据盘明细', async ({ runtime }) => 
   await button.click()
   await panel.getByRole('button', { name: '磁盘，打开存储' }).click()
   await expect(page.getByRole('heading', { name: '存储', exact: true })).toBeVisible()
+  await expect(button).toBeVisible()
+  const browser = page.getByRole('button', { name: '打开内置浏览器' })
+  await expect(browser).toHaveCount(0)
   const storage = page.getByRole('region', { name: '本机存储' })
   const scanTime = storage.locator('time')
   await expect(scanTime).toHaveAttribute('datetime', /T/)
@@ -199,9 +216,14 @@ Then('机器性能显示实时采样与数据盘明细', async ({ runtime }) => 
   await expect.poll(() => readSurface(account)).toEqual(selectedAvatar)
   await storage.getByRole('button', { name: /^研究员/ }).click()
   await expect(page.getByRole('region', { name: '通讯录详情' })).toContainText('研究员')
+  await expect(browser).toHaveCount(0)
+  await expect(button).toHaveCount(0)
+  await quota.click()
   await button.click()
   await panel.getByRole('button', { name: '磁盘，打开存储' }).click()
   await storage.getByRole('region', { name: '最大的会话' }).getByRole('button').first().click()
   await expect(page.getByRole('button', { name: '会话操作' })).toBeVisible()
+  await expect(browser).toBeVisible()
+  await expect(button).toHaveCount(0)
   await expect(page.getByText('你好。', { exact: true }).first()).toBeVisible()
 })
