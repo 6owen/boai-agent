@@ -1,4 +1,5 @@
 /*
+ * [OUTPUT]: 存储分类展示本机占用，可跳转员工和会话。
  * [OUTPUT]: 2026-11-16暂时注释语音输入页面；旧导航定位回退模型连接，不挂载语音配置。
  * [OUTPUT]: 配置分组复用与本人二级菜单相同的分类元数据。
  * [OUTPUT]: 个人分类与本人菜单共用语义图标映射，插件使用插头图标。
@@ -24,6 +25,7 @@ import { InputGroup, InputGroupAddon, InputGroupInput } from '@/components/ui/in
 import { Button } from '@/components/ui/button'
 import { AppearanceSettings } from './appearance'
 import { ShortcutSettings } from './shortcuts'
+import { StorageSettings } from './storage'
 import { DataSettings } from './data'
 import { DesktopSettingsPage } from './desktop'
 import { DesktopActivityPage } from './desktop-activity'
@@ -38,8 +40,8 @@ import type { DesktopApi } from '@boai/shared/ipc'
 import { Banner, GuardContext, useMutation } from '@/components/common/index'
 import { SettingsPageTransition } from './settings-layout'
 import { LocalAgents, type LocalAgentTarget } from './local-agents'
-export type SettingsTab = 'profile' | 'connections' | 'data' | 'appearance' | 'shortcuts' | 'desktop' | 'desktop-activity' | 'plugins' | 'web-search' | 'voice-input'
-export function SettingsPage({ api, snapshot, refresh, divider, tab: requestedTab, setTab, active, onOpenSkills, localAgentTarget }: { api: DesktopApi; snapshot: Snapshot; refresh: () => Promise<void>; divider: ReactNode; tab: SettingsTab; setTab: (tab: SettingsTab) => void; active: boolean; onOpenSkills: () => void; localAgentTarget?: LocalAgentTarget }) {
+export type SettingsTab = 'profile' | 'connections' | 'storage' | 'data' | 'appearance' | 'shortcuts' | 'desktop' | 'desktop-activity' | 'plugins' | 'web-search' | 'voice-input'
+export function SettingsPage({ api, snapshot, refresh, divider, tab: requestedTab, setTab, active, onOpenEmployee, onOpenConversation, onOpenSkills, localAgentTarget }: { api: DesktopApi; snapshot: Snapshot; refresh: () => Promise<void>; divider: ReactNode; tab: SettingsTab; setTab: (tab: SettingsTab) => void; active: boolean; onOpenSkills: () => void; onOpenEmployee: (id: string) => void; onOpenConversation: (id: string) => void; localAgentTarget?: LocalAgentTarget }) {
   const tab = requestedTab === 'voice-input' ? 'connections' : requestedTab
   const providers = tab === 'connections'
   const [search, setSearch] = useState('')
@@ -70,6 +72,7 @@ export function SettingsPage({ api, snapshot, refresh, divider, tab: requestedTa
     {tab === 'web-search' && <WebSearchSettingsPage api={api} active={active} />}
     {/* 暂缓开发：{tab === 'voice-input' && <VoiceInputSettingsPage active={active} connections={snapshot.connections} onOpenShortcuts={() => guard.navigate(() => setTab('shortcuts'))} />} */}
     {tab === 'plugins' && <PluginSettingsPage api={api} active={active} />}
+    {tab === 'storage' && <StorageSettings api={api} active={active} snapshot={snapshot} onOpenEmployee={onOpenEmployee} onOpenConversation={onOpenConversation} />}
     {tab === 'data' && <DataSettings api={api} snapshot={snapshot} busy={busy} run={run} />}
     {busy && <p className="inline-loading"><LoaderCircle className="spinner" size={16} />正在处理…</p>}
   </SettingsPageTransition></div></div>

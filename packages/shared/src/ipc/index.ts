@@ -1,4 +1,5 @@
 /*
+ * [OUTPUT]: 定义本机存储报告请求和分类明细。
  * [OUTPUT]: 主窗只读接口返回机器资源与订阅周期的剩余额度。
  * [OUTPUT]: 发送消息与外部任务可随回复目标携带选文。
  * [OUTPUT]: 阅读、搜索和锚点 IPC 共用 domain/reading 的输入校验与推导类型。
@@ -293,6 +294,8 @@ export interface Methods extends EmployeeTaskMethods, MessageQueueMethods, Conte
   startTaskDiagnosisExplanation: { input: import('../domain/task-diagnosis').StartTaskDiagnosisExplanationInput; output: import('../domain/task-diagnosis').StartTaskDiagnosisExplanationResult }
   getCoreConversationStart: { input: { requestId: string }; output: Conversation | null }
   updateUserProfile: { input: import('../domain/profile').UserProfileInput; output: import('../domain/profile').LocalUserProfile }
+  listStorageProcesses: { input: undefined; output: import('./storage-report').StorageProcess[] }
+  getStorageReport: { input: undefined; output: import('./storage-report').StorageReport }
   getUsageReport: { input: import('../domain/profile').UsageReportQuery; output: import('../domain/profile').UsageReport }
   getProfileActivity: { input: import('../domain/profile').ProfileActivityQuery; output: import('../domain/profile').ProfileActivity }
   acceptTeamCreation: { input: { draftId: string; expectedVersion: number; planHash: string; requestId: string }; output: TeamCreationOperation }
@@ -483,6 +486,7 @@ export interface Methods extends EmployeeTaskMethods, MessageQueueMethods, Conte
   setUnsavedChanges: { input: { dirty: boolean; source?: 'business' | 'appearance' | 'shortcuts' | 'voice' }; output: void }
 }
 export type Method = keyof Methods
+export type { StorageReport, StorageProcess } from './storage-report'
 export type { MachineUsage, PlanUsage, PlanWindow } from './usage-monitors'
 
 export interface DesktopApi {

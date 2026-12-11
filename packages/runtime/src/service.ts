@@ -1,4 +1,5 @@
 /*
+ * [OUTPUT]: 存储扫描在业务写入锁外按需执行，并发读取共用一次扫描。
  * [OUTPUT]: 按启用的本机登录目录查询订阅额度，退出时收回在途查询。
  * [OUTPUT]: 普通消息与外部任务保存回复选文，在员工输入中附上原文。
  * [OUTPUT]: 本机连接测试和执行按 ACP 错误码识别登录状态，兼容 Mastra 内部的 SDK 实例。
@@ -300,6 +301,8 @@ import { CanvasService } from './modules/canvas/service'
 import { BrowserPluginService } from './modules/browser/plugins'
 import { browserPluginProviderSchema } from '@boai/shared/plugins/browser-tools'
 import { ImageService } from './modules/media/image-service'
+import { scanStorage } from './modules/profile/storage-report'
+import type { StorageReport } from '@boai/shared/ipc'
 import { TerminalService } from './modules/workspace-tools/terminal-service'
 import { PreviewService } from './modules/workspace-tools/preview-service'
 import { workspaceOperations } from './modules/workspace-tools/operations'
@@ -583,6 +586,7 @@ export class AppService {
   private readonly agentStates: AgentStateService
   private readonly applicationAuthority = new AsyncLocalStorage<{ employeeId?: string; validate(): Promise<void>; signal: AbortSignal; directories?: EngineContext['directoryAccess'] }>()
   private readonly application: ApplicationService
+  private storageScan?: Promise<StorageReport>
   private readonly terminals: TerminalService
   private readonly previews: PreviewService
   private readonly desktopActivity: DesktopActivityService
@@ -1433,6 +1437,17 @@ export class AppService {
         return this.sendMessage(value)
       })
       return this.steering.deliver(message)
+    }
+    if (method === 'listStorageProcesses') {
+      z.undefined().parse(input)
+      return this.previews.backgroundProcesses()
+    }
+    if (method === 'getStorageReport') {
+      z.undefined().parse(input)
+      this.storageScan ??= this.store.storageMessageSizes()
+        .then(sizes => scanStorage(this.dataPath, this.employees.values().map(agent => agent.id), [...this.conversations.values()], sizes))
+        .finally(() => { this.storageScan = undefined })
+      return this.storageScan
     }
     if (isApplicationHostMethod(method)) {
       if (!this.options.applicationHost?.available) throw new Error('当前服务没有连接桌面设置宿主')

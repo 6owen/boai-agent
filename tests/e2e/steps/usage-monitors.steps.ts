@@ -1,4 +1,5 @@
 /*
+ * [OUTPUT]: 磁盘跳转存储设置，重新统计更新扫描时间。
  * [INPUT]: 隔离桌面、订阅协议测试程序和本机资源采样。
  * [OUTPUT]: 侧栏与性能弹层沿用侧栏选中色，覆盖悬停与菜单展开。
  * [POS]: 桌面用量 BDD 步骤。
@@ -154,8 +155,16 @@ Then('机器性能显示实时采样与数据盘明细', async ({ runtime }) => 
   await page.keyboard.press('Escape')
   await expect(panel).toBeHidden()
   await button.click()
-  await panel.getByRole('button', { name: '磁盘，打开数据与备份' }).click()
-  await expect(page.getByRole('heading', { name: /数据与备份/ })).toBeVisible()
+  await panel.getByRole('button', { name: '磁盘，打开存储' }).click()
+  await expect(page.getByRole('heading', { name: '存储', exact: true })).toBeVisible()
+  const storage = page.getByRole('region', { name: '本机存储' })
+  const scanTime = storage.locator('time')
+  await expect(scanTime).toHaveAttribute('datetime', /T/)
+  const firstScan = await scanTime.getAttribute('datetime')
+  await storage.getByRole('button', { name: '重新统计' }).click()
+  await expect(scanTime).not.toHaveAttribute('datetime', firstScan!)
+  await expect(storage.getByRole('region', { name: '最大的会话' }).getByRole('button').first()).toBeVisible()
+  await runtime.reviewCheckpoint('本机存储')
   const account = page.getByRole('button', { name: '我的菜单' })
   await expect(account).toHaveAttribute('aria-current', 'page')
   await expectSelectionBackground(account)
@@ -170,4 +179,11 @@ Then('机器性能显示实时采样与数据盘明细', async ({ runtime }) => 
   const quota = page.getByRole('button', { name: 'ChatGPT 订阅额度，查看用量统计' })
   await quota.hover()
   await expectSelectionBackground(quota)
+  await storage.getByRole('button', { name: /^研究员/ }).click()
+  await expect(page.getByRole('region', { name: '通讯录详情' })).toContainText('研究员')
+  await button.click()
+  await panel.getByRole('button', { name: '磁盘，打开存储' }).click()
+  await storage.getByRole('region', { name: '最大的会话' }).getByRole('button').first().click()
+  await expect(page.getByRole('button', { name: '会话操作' })).toBeVisible()
+  await expect(page.getByText('你好。', { exact: true }).first()).toBeVisible()
 })
