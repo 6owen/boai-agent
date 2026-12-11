@@ -1,6 +1,6 @@
 /*
  * [INPUT]: Open Bot Avatar animation bridge and a controllable frame scheduler.
- * [OUTPUT]: Native transitions, hair-family gradients, native work hops/nods and more frequent ribbons and continuous happy playback.
+ * [OUTPUT]: Native transitions, hair-family gradients, native work happy eyes/hops/nods and more frequent ribbons and continuous happy playback.
  * [POS]: Focused regression for the native six-state adapter, without WebGL or a model.
  * [PROTOCOL]: Update this header and tests/.folder.md when changed.
  */
@@ -91,7 +91,11 @@ test('ribbon recoloring preserves geometry and a multi-shade hair family for bot
 
 const clips = {
   nod: { tracks: { pitch: [[0, 0], [0.78, 0]] as [number, number][] } },
-  happy: { tracks: { y: [[0.08, 0], [0.24, 0.045], [0.7, 0]] as [number, number][], sy: [[0, 0], [0.08, -0.06], [0.9, 0]] as [number, number][] } },
+  happy: { tracks: {
+    y: [[0.08, 0], [0.24, 0.045], [0.7, 0]] as [number, number][], sy: [[0, 0], [0.08, -0.06], [0.9, 0]] as [number, number][],
+    lid: [[0, 'from'], [0.09, 0], [1.62, 'base']] as [number, number | 'from' | 'base'][],
+    bend: [[0.06, 'from'], [0.22, 1], [1.45, 'base']] as [number, number | 'from' | 'base'][],
+  } },
 }
 
 test('working ribbons repeat every four seconds while each native sweep keeps its full duration', () => {
@@ -113,17 +117,19 @@ test('working ribbons repeat every four seconds while each native sweep keeps it
   }
 })
 
-test('working reuses native nod/jump tracks then rests, and cancellation clears the pending action', async () => {
+test('working reuses native nod/jump/eye tracks then rests, and cancellation clears the pending action', async () => {
   vi.useFakeTimers()
   const finished: (() => void)[] = []
   const play = vi.fn((_action: unknown) => new Promise<void>(resolve => finished.push(resolve)))
   const stop = playCharacterActions({ play, isConnected: true }, 'working', clips)
   expect(play).toHaveBeenCalledTimes(1)
   const action = play.mock.calls[0][0] as Parameters<typeof playCharacterActions>[2][string]
-  expect(action.tracks).toEqual({ pitch: clips.nod.tracks.pitch, y: clips.happy.tracks.y, sy: clips.happy.tracks.sy })
+  expect(action.tracks).toEqual({ pitch: clips.nod.tracks.pitch, ...clips.happy.tracks })
   expect(action.tracks.pitch).toBe(clips.nod.tracks.pitch)
   expect(action.tracks.y).toBe(clips.happy.tracks.y)
   expect(action.tracks.sy).toBe(clips.happy.tracks.sy)
+  expect(action.tracks.lid).toBe(clips.happy.tracks.lid)
+  expect(action.tracks.bend).toBe(clips.happy.tracks.bend)
   finished.shift()!(); await Promise.resolve()
   await vi.advanceTimersByTimeAsync(5999)
   expect(play).toHaveBeenCalledTimes(1)

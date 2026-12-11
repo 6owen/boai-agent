@@ -1,6 +1,6 @@
 <!--
 [INPUT]: 用户要求停用员工毛绒头像，先使用 Jaciezyt 示例素材试用。
-[OUTPUT]: 工作态补原生happy的跳跃/落地通道，保持点头后休息6秒；光带周期改4秒，已确认完成态保持。
+[OUTPUT]: 工作态补原生happy的开心眼变化，与点头/跳跃一起播放并自然恢复；6秒休息、4秒光带与已确认完成态保持。
 [POS]: 本次头像试用的交付记录，未合并或安装。
 [PROTOCOL]: 修改时同步 Header 和所属 .folder.md。
 -->
@@ -8,7 +8,7 @@
 
 本次在独立 worktree `boai-jaciezyt-avatar` 实现试用。没有推送、合并、替换个人应用或修改个人员工数据。
 
-**现行版本见文末「工作态增加原生跳跃与光带频率」；前面记录各次试用。生成特效、锁定pose、缩小人物、串行点头/摇头和固定Done表情均已撤掉。**
+**现行版本见文末「工作态增加原生开心眼」；前面记录各次试用。生成特效、锁定pose、缩小人物、串行点头/摇头和固定Done表情均已撤掉。**
 
 ## 实现
 
@@ -205,7 +205,7 @@ worktree 和本地预览服务暂保留，供用户试用。正式采用、更�
 预览继续使用 <http://127.0.0.1:5196/>。
 
 
-## 工作态增加原生跳跃与光带频率（现行）
+## 工作态增加原生跳跃与光带频率
 
 按用户补充，Working 在原有间歇点头上叠加 Jaciezyt 原生 happy 的 `y` 跳跃与 `sy` 落地伸缩通道。直接引用公开 clips 中的原数组，幅度、时长和缓动不改，不引入摇头或开心眼。整组动作结束后仍休息 6 秒，保留原生跟随和眨眼；用户已认可的 Done 完整 happy 循环保持。
 
@@ -220,3 +220,12 @@ worktree 和本地预览服务暂保留，供用户试用。正式采用、更�
 - 未推送、合并或安装；本地试用预览保持 <http://127.0.0.1:5196/>。
 
 证据目录：`/Users/wangwenbo/Desktop/demo/boai/boai-agent/.local/review-screenshots/jaciezyt-avatar-working-hop/`，包含 `working-hop.png`、`working-ribbons.png`、`done-preserved.png`、`working-hop.webm`、浏览器回执与原始采样、复现脚本及检查日志。
+
+
+## 工作态增加原生开心眼（现行）
+
+按用户补充，Working 加上原生 happy 的 `lid`/`bend` 眼部通道，与原有点头、跳跃和落地一起播放。原始眼部曲线不改，动作结束前自然恢复基础眼型，再休息 6 秒；整组动作现在随原生眼部通道完整播放约 1.62 秒。4 秒工作光带、原生跟随/眨眼和已认可的 Done 保持。
+
+本轮先查看变更选测列表，仅定向运行动作模块 9 项，全部通过；TypeScript 与包内 lint 通过。实际 Chrome 中两角色均出现 `lid=0 / bend=1` 的开心眼，随后恢复自然眼型，核对工作动作复用的眼部/跳跃/点头曲线与上游一致，原生跟随属性不被覆盖，页面错误 0。已查看实际截图；未重复完整测试、构建或 Electron，未推送、合并或安装。
+
+证据目录：`/Users/wangwenbo/Desktop/demo/boai/boai-agent/.local/review-screenshots/jaciezyt-avatar-working-eyes/`，包含 `working-happy-eyes.png`、`working-eyes-restored.png`、`working-happy-eyes.webm`、浏览器回执/脚本和定向检查日志。预览继续使用 <http://127.0.0.1:5196/>。

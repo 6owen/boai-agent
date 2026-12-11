@@ -1,6 +1,6 @@
 /*
  * [INPUT]: Six-state activity, character identity and a monotonic animation clock.
- * [OUTPUT]: Native work hops/nods, more frequent original ribbon sweeps and unchanged happy loops.
+ * [OUTPUT]: Native work happy eyes/hops/nods, frequent original ribbon sweeps and unchanged Done.
  * [POS]: Public animation bridge; reuses both upstream engines without generated effects.
  * [PROTOCOL]: Update this header and the owning .folder.md when changed.
  */
@@ -52,9 +52,12 @@ export function createAvatarMotion(id: BotAvatarId) {
 }
 
 export function playCharacterActions(player: Pick<BotAvatarElement, 'play' | 'isConnected'>, state: 'working' | 'done', clips: Record<string, AvatarClip>) {
-  // Reuse the happy action's jump/squash tracks with the original nod. No yaw
-  // or happy eye tracks are added to Working; its calm six-second rest remains.
-  const action = state === 'done' ? 'happy' : { tracks: { ...clips.nod.tracks, y: clips.happy.tracks.y, sy: clips.happy.tracks.sy } }
+  // Reuse the happy action's eyes, jump and landing with the original nod.
+  // Native eye tracks return to the base look before the six-second rest.
+  const action = state === 'done' ? 'happy' : { tracks: {
+    ...clips.nod.tracks, y: clips.happy.tracks.y, sy: clips.happy.tracks.sy,
+    lid: clips.happy.tracks.lid, bend: clips.happy.tracks.bend,
+  } }
   let stopped = false
   let timer: ReturnType<typeof setTimeout> | undefined
   const play = () => {
