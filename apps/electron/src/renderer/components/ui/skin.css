@@ -1,5 +1,5 @@
 /*
- * [OUTPUT]: 顶栏与导航悬停、选中共用会话列表选中色；左右面板开关始终透明。
+ * [OUTPUT]: 顶栏与上方主导航共用会话列表选中色；左右面板开关始终透明。
  * [OUTPUT]: 基础Soft皮肤迁入@boai/ui，保留其后应用覆盖的原级联顺序。
  * [OUTPUT]: 2026-10-20文字尺寸与行高接入共享字体角色，随外观设置即时缩放。
  * [OUTPUT]: NumberField 步进按钮间的竖线复用全局细分割线 token。
@@ -103,6 +103,6 @@ details>summary::marker { font-size:var(--text-ui-secondary) }
 .global-toolbar button.soft-button-ghost:is(:hover,:focus-visible,[data-popup-open],[aria-expanded=true],[aria-pressed=true]):not(:disabled):not([aria-disabled=true]) {
   background:var(--toolbar-action-background, var(--selection));
 }
-.navigation-rail .rail-item:is(:hover,:focus-visible,.selected,[aria-current=page],[aria-expanded=true]):not(:disabled):not([aria-disabled=true]) {
+.rail-top .rail-item:is(:hover,:focus-visible,.selected,[aria-current=page],[aria-expanded=true]):not(:disabled):not([aria-disabled=true]) {
   background:var(--selection);
 }

@@ -1,7 +1,7 @@
 /*
  * [OUTPUT]: 磁盘跳转存储设置，重新统计更新扫描时间。
  * [INPUT]: 隔离桌面、订阅协议测试程序和本机资源采样。
- * [OUTPUT]: 侧栏与性能弹层沿用侧栏选中色，覆盖悬停与菜单展开。
+ * [OUTPUT]: 验证头像和额度的按钮背景，以及性能弹层的悬停与展开。
  * [POS]: 桌面用量 BDD 步骤。
  * [PROTOCOL]: 变化同步 Header 并检查所属目录 .folder.md。
  */
@@ -16,15 +16,15 @@ import { inspectProgram } from '../../../packages/runtime/src/modules/backends/p
 import { prepareV2DataRoot } from '../../../apps/electron/src/main/migration'
 import { test } from '../support/test'
 
-async function expectSelectionBackground(control: Locator) {
-  const expected = await control.evaluate(node => {
+async function expectBackground(control: Locator, token: '--selection' | '--accent' = '--selection') {
+  const expected = await control.evaluate((node, token) => {
     const probe = document.createElement('span')
-    probe.style.background = 'var(--selection)'
+    probe.style.background = `var(${token})`
     node.append(probe)
     const color = getComputedStyle(probe).backgroundColor
     probe.remove()
     return color
-  })
+  }, token)
   expect(expected).not.toBe('rgba(0, 0, 0, 0)')
   await expect(control).toHaveCSS('background-color', expected)
 }
@@ -93,10 +93,13 @@ Then('悬停额度圆环显示两个周期的剩余额度且点击进入用量�
   const { page } = runtime
   const quota = page.getByRole('button', { name: 'ChatGPT 订阅额度，查看用量统计' })
   await quota.hover()
-  await expect(quota).toHaveCSS('border-radius', '50%')
+  const avatar = page.getByRole('button', { name: '我的菜单' })
+  const radius = await avatar.evaluate(node => getComputedStyle(node).borderRadius)
+  expect(radius).not.toBe('50%')
+  await expect(quota).toHaveCSS('border-radius', radius)
   const ring = await quota.locator('.monitor-ring').boundingBox()
   expect((await quota.boundingBox())!.width - ring!.width).toBeGreaterThanOrEqual(8)
-  await expectSelectionBackground(quota)
+  await expectBackground(quota, '--accent')
   const tip = page.getByRole('tooltip', { name: /^ChatGPT/ })
   await expect(tip).toContainText('5 小时')
   await expect(tip).toContainText('剩余 76%')
@@ -112,7 +115,7 @@ Then('悬停额度圆环显示两个周期的剩余额度且点击进入用量�
   await expect(report.getByText('缓存命中率 40%')).toBeVisible()
   await report.getByRole('heading', { name: '每日费用' }).hover()
   await expect(page.getByRole('tooltip')).toHaveCount(0)
-  await expectSelectionBackground(quota)
+  await expect(quota).toHaveCSS('background-image', /linear-gradient/)
   await runtime.reviewCheckpoint('用量统计')
   await page.getByRole('button', { name: '筛选数字员工' }).click()
   await page.getByRole('menuitemradio', { name: 'bobo', exact: true }).click()
@@ -137,10 +140,10 @@ Then('机器性能显示实时采样与数据盘明细', async ({ runtime }) => 
   for (const name of ['刷新用量', '筛选数字员工', '用量指标', '统计周期']) {
     const control = page.getByRole('button', { name, exact: true })
     await control.hover()
-    await expectSelectionBackground(control)
+    await expectBackground(control)
   }
   await button.hover()
-  await expectSelectionBackground(button)
+  await expectBackground(button)
   await button.click()
   const panel = page.getByRole('dialog', { name: '机器', exact: true })
   await expect(panel.getByRole('progressbar', { name: 'CPU', exact: true })).toHaveAttribute('aria-valuenow', /\d+/)
@@ -150,7 +153,7 @@ Then('机器性能显示实时采样与数据盘明细', async ({ runtime }) => 
   await expect(panel).toContainText(/剩余 [\d.]+ GB/)
   await panel.hover()
   await expect(button).toHaveAttribute('aria-expanded', 'true')
-  await expectSelectionBackground(button)
+  await expectBackground(button)
   await runtime.reviewCheckpoint('机器性能与数据盘')
   await page.keyboard.press('Escape')
   await expect(panel).toBeHidden()
@@ -167,18 +170,18 @@ Then('机器性能显示实时采样与数据盘明细', async ({ runtime }) => 
   await runtime.reviewCheckpoint('本机存储')
   const account = page.getByRole('button', { name: '我的菜单' })
   await expect(account).toHaveAttribute('aria-current', 'page')
-  await expectSelectionBackground(account)
+  await expect(account).toHaveCSS('background-image', /linear-gradient/)
   await page.evaluate(async () => {
     const appearance = await window.boai.request('getAppearance', undefined)
     await window.boai.request('updateAppearance', { patch: { mode: 'dark' }, expectedRevision: appearance.revision })
   })
   await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark')
-  await expectSelectionBackground(account)
+  await expect(account).toHaveCSS('background-image', /linear-gradient/)
   await button.hover()
-  await expectSelectionBackground(button)
+  await expectBackground(button)
   const quota = page.getByRole('button', { name: 'ChatGPT 订阅额度，查看用量统计' })
   await quota.hover()
-  await expectSelectionBackground(quota)
+  await expectBackground(quota, '--accent')
   await storage.getByRole('button', { name: /^研究员/ }).click()
   await expect(page.getByRole('region', { name: '通讯录详情' })).toContainText('研究员')
   await button.click()
