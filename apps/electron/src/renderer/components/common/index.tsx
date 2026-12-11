@@ -1,4 +1,5 @@
 /*
+ * [OUTPUT]: 员工头像保留 Jaciezyt 原生大小与外沿光带，只有上传图片保留裁切；旧配置仅显示适配。
  * [OUTPUT]: ResourcePicker可提供独立详情入口，查看不切换勾选；网关就绪沿公开标识/真实凭据核对。
  * [OUTPUT]: Magpie本机公开标识和远程密钥分别判断已配置状态。
  * [OUTPUT]: 操作/加载/校验错误统一Sonner，页面不插入报错DOM；重试/核对等操作保持独立可用。
@@ -16,7 +17,11 @@ import { createContext, cloneElement, isValidElement, useCallback, useId, useCon
 import { ArrowRight, LoaderCircle, X } from '@/components/icons/index'
 import type { Connection, Resource } from '@boai/shared/domain'
 import type { AgentAvatar } from '@boai/shared/domain/avatars'
-import { avatarSource, type AvatarMotionState, type AvatarResolution } from '@/assets/avatars'
+import { type AvatarMotionState, type AvatarResolution } from '@/assets/avatars'
+import { BotAvatar } from '@boai/bot-avatar/react'
+import { resolveBotAvatarId } from '@boai/bot-avatar'
+import { avatarPoster } from '@boai/bot-avatar/assets'
+import { defaultAvatar } from '@boai/shared/domain/avatars'
 import { ErrorToast, showErrorToast } from './error-feedback'
 export { ErrorToast, showErrorToast } from './error-feedback'
 
@@ -35,15 +40,16 @@ export function useDirty(value: unknown) {
   useEffect(() => () => guard.setDirty(false), [guard.setDirty])
   return () => { initial.current = serialized; guard.setDirty(false) }
 }
-export function Avatar({ name, color = colors[0], small = false, avatar, seed = name, motion, resolution }: {
-  name: string; color?: string; small?: boolean; avatar?: AgentAvatar; seed?: string; motion?: AvatarMotionState; resolution?: AvatarResolution
+export function Avatar({ name, color = colors[0], small = false, avatar, seed = name, motion, explicitPlay }: {
+  name: string; color?: string; small?: boolean; avatar?: AgentAvatar; seed?: string; motion?: AvatarMotionState; resolution?: AvatarResolution; explicitPlay?: boolean
 }) {
-  const source = avatarSource(avatar, seed, motion, resolution)
+  const id = resolveBotAvatarId(avatar?.kind === 'image' ? defaultAvatar(seed) : avatar?.id ?? defaultAvatar(seed))
+  const source = avatar?.kind === 'image' ? avatar.dataUrl : undefined
   const [failedSource, setFailedSource] = useState<string | null>(null)
   const failed = failedSource === source
-  return <span className={`avatar${small ? ' small' : ''}`} style={{ background: avatar?.kind === 'image' && !failed ? `${color}18` : 'transparent', '--avatar-color': color } as CSSProperties} aria-hidden="true">
-    <img src={failed ? avatarSource(avatar?.kind === 'image' ? undefined : avatar, seed, undefined, resolution) : source}
-      alt="" draggable={false} onError={() => setFailedSource(source)} />
+  return <span className={`avatar${small ? ' small' : ''}`} style={{ background: source && !failed ? `${color}18` : 'transparent', overflow: source ? undefined : 'visible', '--avatar-color': color } as CSSProperties} aria-hidden="true">
+    {source ? <img src={failed ? avatarPoster(id) : source} alt="" draggable={false} onError={() => setFailedSource(source)} />
+      : <BotAvatar id={id} state={motion} playing={motion !== undefined} explicitPlay={explicitPlay} />}
   </span>
 }
 export function Banner({ children, kind = 'error', onClose }: { children: ReactNode; kind?: 'error' | 'notice'; onClose?: () => void }) {

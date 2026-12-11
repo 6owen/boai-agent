@@ -1,8 +1,9 @@
 /*
+ * [OUTPUT]: 四角色目录与透明素材检查，原上传/保存/跨页面/重启步骤保持。
  * [OUTPUT]: 员工 Popover 点选即用；从预览按钮进入 Dialog，上传可缓存、确认应用并跨重启复用。
  * [OUTPUT]: 未保存确认使用取消/退出；需保存时取消确认并操作原表单，不通过确认提交。
  * [INPUT]: 员工头像上传与跨页面持久化的中文场景、Electron fixture 与现有产品 API。
- * [OUTPUT]: 21 款头像顺序、离线加载及背景/孔洞透明、主体保留/浅深色截图、新旧头像与上传图片跨页面持久化的真实桌面业务步骤与断言。
+ * [OUTPUT]: 双角色顺序、离线加载及背景透明、主体保留/浅深色截图、新旧头像与上传图片跨页面持久化的真实桌面业务步骤与断言。
  * [POS]: tests/e2e/steps/avatars.steps.ts；场景状态仅在本次测试内共享。
  * [PROTOCOL]: 一旦本文件变化，必须同步更新 Header，并上浮检查所属目录 .folder.md。
  */
@@ -55,12 +56,9 @@ async function rejectInvalidAvatar(previous: Awaited<ReturnType<typeof launchAva
   await expect(picker.getByRole('heading', { name: '选择员工头像', exact: true })).toBeVisible()
   await expect(picker.getByRole('button', { name: '上传本地图片', exact: true })).toBeVisible()
   const presets = picker.getByRole('group', { name: '员工头像列表' })
-  await expect(presets.getByRole('button')).toHaveCount(21)
+  await expect(presets.getByRole('button')).toHaveCount(4)
   expect(await presets.getByRole('button').evaluateAll(buttons => buttons.map(button => button.getAttribute('aria-label')))).toEqual([
-    '小老鼠', '小牛', '小老虎', '小兔子', '小龙', '小蛇',
-    '小马', '小羊', '小猴子', '小鸡', '小狗', '小猪',
-    '帽子团子', '耳机团子', '眼镜星星', '眼镜方块', '小月亮', '小蘑菇',
-    '薄荷圆环', '贝雷团子', '围巾团子',
+    'Rin', 'Nadeshiko', '拉姆', '蕾姆',
   ])
   await expect
     .poll(() =>
@@ -83,7 +81,7 @@ async function rejectInvalidAvatar(previous: Awaited<ReturnType<typeof launchAva
       transparentOpening: !hasOpening || alpha(Math.floor(canvas.width * (name === '小月亮' ? 3 / 4 : 1 / 2)), Math.floor(canvas.height / 2)) === 0,
       transparentSurface: getComputedStyle(image.parentElement!).backgroundColor === 'rgba(0, 0, 0, 0)',
     }
-  }))).toEqual(Array.from({ length: 21 }, () => ({ transparentCorners: true, opaqueSubject: true, transparentOpening: true, transparentSurface: true })))
+  }))).toEqual(Array.from({ length: 4 }, () => ({ transparentCorners: true, opaqueSubject: true, transparentOpening: true, transparentSurface: true })))
   for (const mode of ['light', 'dark'] as const) {
     await page.evaluate(async mode => {
       const current = await window.boai.request('getAppearance', undefined)
@@ -91,11 +89,11 @@ async function rejectInvalidAvatar(previous: Awaited<ReturnType<typeof launchAva
     }, mode)
     if (mode === 'dark') await expect(page.locator('html')).toHaveClass(/dark/)
     else await expect(page.locator('html')).not.toHaveClass(/dark/)
-    await test.info().attach(`21款透明头像-${mode}`, { body: await picker.screenshot({ animations: 'disabled' }), contentType: 'image/png' })
+    await test.info().attach(`双角色透明头像-${mode}`, { body: await picker.screenshot({ animations: 'disabled' }), contentType: 'image/png' })
   }
-  await presets.getByRole('button', { name: '小老虎', exact: true }).focus()
+  await presets.getByRole('button', { name: 'Rin', exact: true }).focus()
   await page.keyboard.press('ArrowDown')
-  const rabbitOption = presets.getByRole('button', { name: '小兔子', exact: true })
+  const rabbitOption = presets.getByRole('button', { name: 'Nadeshiko', exact: true })
   await expect(rabbitOption).toBeFocused()
   await page.keyboard.press('Enter')
   await expect(rabbitOption).toHaveAttribute('aria-pressed', 'true')
@@ -103,8 +101,10 @@ async function rejectInvalidAvatar(previous: Awaited<ReturnType<typeof launchAva
   const previewPanel = page.getByRole('region', { name: '头像预览', exact: true })
   const play = previewPanel.getByRole('button', { name: '播放动画', exact: true })
   if (await play.isVisible()) await play.click()
-  await expect(previewPanel.locator('img')).toHaveAttribute('src', /rabbit-working/)
-  await expect(previewPanel.locator('img')).toHaveJSProperty('naturalWidth', 384)
+  await expect(previewPanel.locator('[data-bot-avatar]')).toHaveAttribute('data-bot-avatar', 'nadeshiko')
+  await expect(previewPanel.locator('[data-avatar-state]')).toHaveAttribute('data-avatar-state', 'working')
+  await expect(previewPanel.locator('bot-avatar')).toHaveCSS('opacity', '1')
+  expect(await previewPanel.locator('canvas').evaluate(canvas => (canvas as HTMLCanvasElement).width)).toBeGreaterThan(0)
   await page.getByRole('button', { name: '使用此头像', exact: true }).click()
   const preview = dialog.getByRole('button', { name: '更换员工头像' }).locator('img')
   const rabbit = await preview.getAttribute('src')
@@ -147,7 +147,7 @@ async function saveUploadedAvatar(previous: Awaited<ReturnType<typeof rejectInva
   const option = picker.getByRole('button', { name: 'my-avatar.png', exact: true })
   const image = picker.getByRole('region', { name: '头像预览' }).locator('img')
   await expect(option).toHaveAttribute('aria-pressed', 'true')
-  await expect(picker.getByRole('button', { name: '小兔子' })).toHaveAttribute('aria-current', 'true')
+  await expect(picker.getByRole('button', { name: 'Nadeshiko' })).toHaveAttribute('aria-current', 'true')
   await expect(image).toHaveAttribute('src', /^data:image\/png;base64,/)
   const uploaded = await image.getAttribute('src')
   await picker.getByRole('button', { name: '关闭头像选择' }).click()
@@ -251,11 +251,11 @@ async function verifyPersistedAvatar(previous: Awaited<ReturnType<typeof verifyM
   await page!.getByRole('group', { name: '联系人', exact: true }).getByRole('button', { name: '头像设计师', exact: true }).click()
   await expect(page!.locator('.contact-profile-heading img')).toHaveAttribute('src', uploaded!)
   await page!.getByRole('button', { name: '更换员工头像' }).click()
-  await page!.getByRole('group', { name: '快捷选择员工头像' }).getByRole('button', { name: '小牛', exact: true }).click()
+  await page!.getByRole('group', { name: '快捷选择员工头像' }).getByRole('button', { name: 'Nadeshiko', exact: true }).click()
   await expect(page!.locator('.contact-profile-heading img')).not.toHaveAttribute('src', uploaded!)
   expect((await page!.evaluate(() => window.boai.request('snapshot', undefined))).agents.find((a) => a.id === employee.id)?.avatar).toEqual({
-    kind: 'preset',
-    id: 'fox',
+    kind: 'bot',
+    id: 'nadeshiko',
   })
   const oldSource = await page!.locator('.contact-profile-heading img').getAttribute('src')
   await page!.getByRole('button', { name: '更换员工头像' }).click()
@@ -272,10 +272,10 @@ async function verifyPersistedAvatar(previous: Awaited<ReturnType<typeof verifyM
   await page!.getByRole('button', { name: '关闭头像选择', exact: true }).click()
   await expect(page!.locator('.contact-profile-heading img')).toHaveAttribute('src', uploaded!)
   await page!.getByRole('button', { name: '更换员工头像' }).click()
-  await page!.getByRole('group', { name: '快捷选择员工头像' }).getByRole('button', { name: '围巾团子', exact: true }).click()
+  await page!.getByRole('group', { name: '快捷选择员工头像' }).getByRole('button', { name: 'Rin', exact: true }).click()
   await expect(page!.locator('.contact-profile-heading img')).not.toHaveAttribute('src', oldSource!)
   const newSource = await page!.locator('.contact-profile-heading img').getAttribute('src')
-  expect((await page!.evaluate(() => window.boai.request('snapshot', undefined))).agents.find((a) => a.id === employee.id)?.avatar).toEqual({ kind: 'preset', id: 'purple-scarf' })
+  expect((await page!.evaluate(() => window.boai.request('snapshot', undefined))).agents.find((a) => a.id === employee.id)?.avatar).toEqual({ kind: 'bot', id: 'rin' })
   await runtime.close(); await launch(); page = runtime.page
   await page!.getByRole('navigation', { name: '主导航' }).getByRole('button', { name: '会话', exact: true }).click()
   await expect(page!.getByLabel('普通会话', { exact: true }).locator('.conversation-item').filter({ hasText: '头像设计师' }).locator('img')).toHaveAttribute('src', newSource!)

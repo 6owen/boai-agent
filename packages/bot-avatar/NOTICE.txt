@@ -1,0 +1,74 @@
+BOAI Jaciezyt bot-avatar trial
+
+Source: https://github.com/Jaciezyt/bot-avatar
+Asset source commit: f92570f78072b287c0157dd61ea15fdd5e745e50
+Runtime: @bot-avatar/core 0.1.1 and @bot-avatar/react 0.1.1 (unmodified npm packages).
+Copyright (c) 2026 Jaciezyt. Code licensed under MIT; see UPSTREAM-LICENSE.txt.
+
+Upstream demo asset notice:
+Demo character assets (Rin and Nadeshiko) are for non-commercial demonstration
+only and remain the property of their respective copyright holders.
+This trial uses them for non-commercial demonstration with attribution.
+The code's MIT license does not relicense these character assets.
+
+nadeshiko.json is copied unchanged from avatars/nadeshiko.json.
+rin.json packages the unchanged rigs.rin object from packages/core/src/bot-avatar.js
+and back/face/hair/eyes/flat data URLs from packages/core/src/rin-front-texture.js.
+Neither image layers nor rig parameters were redrawn or modified.
+
+Additional BOAI character artwork (2026-12-11): Ram and Rem from
+Re:Zero - Starting Life in Another World / Re:ゼロから始める異世界生活.
+Character design reference: https://re-zero-anime.jp/tv/character/
+Original work: Tappei Nagatsuki; original character illustration: Shinichirou Otsuka.
+Ram/Rem designs remain with their respective rights holders; these are AI-generated
+fan-art adaptations for this project's attributed non-commercial demonstration,
+not official artwork or assets supplied by Jaciezyt. The MIT code licenses do not
+relicense these characters.
+The built-in image_gen tool generated the source-art/*-front.png and *-nofront.png
+pairs using the existing Rin/Nadeshiko flat style and the user's canonical
+one-eye-covered fringe choice. The unchanged AvatarMaker.build at the pinned
+Jaciezyt revision generated ram.json and rem.json, including all five embedded
+WebP layers and automatically fitted rigs. No custom layer splitter was added.
+Both eyes exist behind the front-hair layer; the final portrait retains occlusion.
+Ram used automatic alignment at scale 1; Rem at scale 0.995 with no translation.
+Ram also uses source-art/ram-recolor.png with the Maker's original optional recolor
+input to repair front-lock segmentation. Its automatic alignment scale is 0.997.
+
+Archived BOAI source artwork (2026-12-11): Mikasa Ackerman from
+Attack on Titan / 進撃の巨人. Original work: Hajime Isayama.
+Character design reference: https://www.shingeki.tv/season1/character/
+Mikasa's design remains with its respective rights holders. This is AI-generated
+fan art for the same attributed non-commercial demonstration, not official artwork
+or a character asset supplied by Jaciezyt; the code licenses do not relicense it.
+The built-in image_gen tool generated mikasa-front.png, mikasa-nofront.png and the
+optional mikasa-recolor.png. The unchanged pinned Maker generated mikasa.json with
+five embedded WebP layers and its automatic rig. The classic black bob and compact
+red scarf are retained; the scarf stays in the native back layer. The optional
+recolor input fills the dark side-lock segmentation without changing the original
+front artwork or adding a custom accessory renderer.
+At the user's request Mikasa is no longer in the selectable catalog, preview or
+runtime packs. Source images and local review artifacts are retained for reference.
+
+Animation: open-bot-avatar 0.5.2 (unmodified npm package)
+Source: https://github.com/DominikScholz/open-bot-avatar
+Source commit: e10afe49d46da8ffcc6545f5d6e8ba1de4ea8c5d
+MIT license: see OPEN-BOT-AVATAR-LICENSE.txt.
+The VFX adapter directly calls createAnimator, computePose and sceneFrame.
+Character gaze and idle blinking use Jaciezyt defaults without pose/blink overrides.
+Its FNV-1a seed calculation matches the upstream hashString implementation.
+Thinking replaces the character with native hopping dots; Blocked with the native
+exclamation mark. Working/Done use the original timed ribbons and transitions.
+The character renderer keeps its original head-turn limits: the front-view 2.5D
+packs do not support the original Done animation's full 360-degree body rotation.
+Working combines the unchanged nod pitch track with the happy action's y/sy jump
+and landing tracks and lid/bend happy-eye tracks. Eyes return through the native
+transition before the six-second rest; Working still does not play shake. Done keeps the approved complete native happy loop.
+The public Open Bot Avatar state definition replays the first native working sweep
+every three seconds. A 1.2-second native-age offset keeps the entire original 1.5-second motion and
+fade envelopes inside each cycle without truncation.
+Character actions and native VFX have independent loops. Waiting uses narrowed eyes
+via the public expression registry and the original protocol lean.
+Native SVG gradient stop colors are remapped to multi-shade hair palettes (Rin blue-gray,
+Nadeshiko pink, Ram rose-pink, Rem sky-blue); paths, timing and ribbon geometry remain unchanged.
+Leaving an action loop replaces it with an empty clip, using the native fade handoff.
+No generated effect images, Sakuga graphics or CSS animation keyframes remain. The protocol is idle/thinking/working/waiting/blocked/done.

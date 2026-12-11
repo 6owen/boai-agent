@@ -1,4 +1,5 @@
 /*
+ * [OUTPUT]: 头像接受 Rin/Nadeshiko/Ram/Rem 四角色的 bot 标识，旧预设和上传图片继续兼容。
  * [OUTPUT]: 宿主执行与工具批准归 authorization；旧命令授权沿原事务与配置撤销。
  * [OUTPUT]: 2026-11-09 bobo忽略项目配置；旧API员工从项目之外的明确批准可初始化授权目录列表。
  * [OUTPUT]: 模板ID/版本首次创建由宿主核验；模板来源与版本化默认项目目录分别保留。
@@ -49,7 +50,7 @@ import type { AgentInput, DigitalAgent, Connection, Resource, MemoryEntry } from
 import { commandPermissionCollection, canRememberCommands } from '../authorization/command-grants'
 import { ProductStore, type StoredRecord, type RecordTransaction } from '../../adapters/storage/product-store'
 import { WorkspaceService } from '../workspaces/workspace-service'
-import { avatarPresets, AVATAR_IMAGE_MAX_LENGTH } from '@boai/shared/domain/avatars'
+import { botAvatarPresets, avatarPresets, AVATAR_IMAGE_MAX_LENGTH } from '@boai/shared/domain/avatars'
 import { assertThinkingPreference, thinkingLevelPattern, thinkingLevels } from '@boai/shared/domain/model-preferences'
 import { CORE_AGENT_ID, CORE_AGENT_DEFAULT_NAME, isCoreAgent } from '@boai/shared/domain/core-agent'
 import { executionPermissionNativeOptions } from '@boai/shared/domain/execution'
@@ -61,7 +62,7 @@ export const backendSchema=z.discriminatedUnion('kind',[z.object({kind:z.literal
 const id = z.string().trim().min(1).max(200)
 const ids = z.array(id).max(100).refine(value => new Set(value).size === value.length, '不能包含重复 ID')
 const text = (max: number) => z.string().trim().min(1).max(max)
-const avatarSchema = z.discriminatedUnion('kind', [
+const avatarSchema = z.discriminatedUnion('kind', [z.object({ kind: z.literal('bot'), id: z.enum(botAvatarPresets.map(item => item.id)) }).strict(),
   z.object({ kind: z.literal('preset'), id: z.enum(avatarPresets.map(preset => preset.id)) }).strict(),
   z.object({ kind: z.literal('image'), dataUrl: z.string().max(AVATAR_IMAGE_MAX_LENGTH).regex(/^data:image\/png;base64,iVBORw0KGgo[A-Za-z0-9+/]*={0,2}$/, '头像必须是本地 PNG 图片') }).strict(),
 ])

@@ -1,4 +1,5 @@
 /*
+ * [OUTPUT]: 新建员工直接保存四角色bot头像，模板与已有员工数量沿原顺序分配。
  * [OUTPUT]: 创建和编辑共用本机程序目录，验证成功后才切换当前草稿。
  * [OUTPUT]: 2026-11-09 创建员工可设项目目录，留空使用工作区。
  * [OUTPUT]: 创建仅持久原请求/会话请求ID；关闭重开可核对已创建员工并继续打开原会话，未知不重复创建。
@@ -43,7 +44,7 @@ import { selectAgentProfile } from './agent-model-selection'
 import { AgentModelFields, agentModelSelectionReady } from './agent-model-fields'
 import { AgentPermissionField } from './agent-permission-field'
 import type { ExecutionPermission } from '@boai/shared/domain/execution'
-import { avatarPresets, type AgentAvatar } from '@boai/shared/domain/avatars'
+import { botAvatarPresets, type AgentAvatar } from '@boai/shared/domain/avatars'
 import { ConnectionDialogLayout } from '@/pages/settings/connection-layout'
 import { ContactProfileSection, EmployeeFormSection } from './profile-card'
 
@@ -59,7 +60,7 @@ const returnFocus = () => document.querySelector<HTMLElement>('.list-heading [ar
 
 export function CreateAgentDialog({ api, snapshot, template, onClose, onCreated }: Props & { template?: string | number }) {
   const preset = resolveEmployeePreset(template)
-  const [form, setForm] = useState({ name: preset?.name ?? '', role: preset?.role ?? '', instructions: preset?.instructions ?? '', defaultProjectDirectory: '', skillIds: [] as string[], sourceIds: [] as string[], connectionId: '', modelId: '', executionPermission: 'ask' as ExecutionPermission, allowCommands: true, executionBackend: { kind: 'mastra-model' } as ExecutionBackend, avatar: { kind: 'preset', id: avatarPresets[(typeof template === 'number' ? template : snapshot.agents.length) % avatarPresets.length].id } as AgentAvatar })
+  const [form, setForm] = useState({ name: preset?.name ?? '', role: preset?.role ?? '', instructions: preset?.instructions ?? '', defaultProjectDirectory: '', skillIds: [] as string[], sourceIds: [] as string[], connectionId: '', modelId: '', executionPermission: 'ask' as ExecutionPermission, allowCommands: true, executionBackend: { kind: 'mastra-model' } as ExecutionBackend, avatar: { kind: 'bot', id: botAvatarPresets[(typeof template === 'number' ? template : snapshot.agents.length) % botAvatarPresets.length].id } as AgentAvatar })
   const creationIdentity = useRef(pendingEmployeeCreation())
   const [unresolved, setUnresolved] = useState(Boolean(creationIdentity.current))
   const pending = useRef<ApplicationRequest | null>(null)

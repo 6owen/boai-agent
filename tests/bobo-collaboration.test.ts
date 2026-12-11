@@ -1,4 +1,5 @@
 /*
+ * [OUTPUT]: 核对组织创建员工实际保存bot头像，原授权对象和事务保持。
  * [OUTPUT]: 工作额度与结果证据沿 shared/domain/work 的业务规则判断；预留、核权和结算由宿主事务负责。
  * [OUTPUT]: bobo忽略遗留默认项目并使用工作区，普通员工的默认项目仍随新群公告固定。
  * [OUTPUT]: 组织发布期间核心默认目录单改保留原持有者和启动身份，职责变化仍原子阻止员工/群/公告发布。
@@ -69,6 +70,7 @@ test.each(['employee_creation', 'organize_only', 'organize_and_execute'] as cons
   expect(existing.instructions).toBe('PRIVATE_EMPLOYEE_RULES'); expect(existing.allowCommands).toBe(true); expect(existing.allowBrowser).toBe(true)
   expect(await readFile(join(f.dataPath, f.writer.workspaceRef!, 'private/personal.txt'), 'utf8')).toBe(before)
   const created = agents.find(agent => agent.id === receipt.agents[0].id)!
+  expect(created.avatar).toEqual({ kind: 'bot', id: 'rin' })
   expect(created).toMatchObject({ allowCommands: false, allowBrowser: true, skillIds: [], knowledgeIds: [], creationSource: { kind: 'bobo-collaboration', operationId: receipt.id } })
   expect(await readFile(join(f.dataPath, created.workspaceRef!, 'AGENTS.md'), 'utf8')).toBe(plan.newEmployees[0].instructions)
   const groups = (await f.store.load<Conversation>('conversations')).filter(item => item.kind === 'group'), messages = await f.store.load<Message>('messages')
