@@ -1,6 +1,6 @@
 /*
  * [INPUT]: Six-state activity, character identity and a monotonic animation clock.
- * [OUTPUT]: Native work happy eyes/hops/nods, frequent original ribbon sweeps and unchanged Done.
+ * [OUTPUT]: Native work happy eyes/hops/nods, three-second original ribbon sweeps and unchanged Done.
  * [POS]: Public animation bridge; reuses both upstream engines without generated effects.
  * [PROTOCOL]: Update this header and the owning .folder.md when changed.
  */
@@ -26,13 +26,13 @@ function seedFor(id: string) {
   return seed >>> 0
 }
 
-// Replay the original first work sweep every four seconds. Its 1.2–2.4 s
-// lead-in plus 1.5 s sweep fit entirely inside the cycle, so no motion is cut
-// short or sped up; only the long idle gap between sweeps is reduced.
+// Repeat the first native sweep every three seconds. Sample native age
+// 1.2–4.2 s: both characters' 1.2–2.4 s start and full 1.5 s sweep fit
+// inside that window, so wrapping never truncates or accelerates a sweep.
 const nativeWorking = stateDefinition('working')
 const frequentWorking: AvatarStateDefinition = {
   ...nativeWorking,
-  pose: context => nativeWorking.pose({ ...context, stateAge: Math.max(0, context.stateAge ?? context.time) % 4 }),
+  pose: context => nativeWorking.pose({ ...context, stateAge: 1.2 + Math.max(0, context.stateAge ?? context.time) % 3 }),
 }
 
 export function createAvatarMotion(id: BotAvatarId) {

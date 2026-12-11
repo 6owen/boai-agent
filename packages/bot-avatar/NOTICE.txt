@@ -31,7 +31,8 @@ Working combines the unchanged nod pitch track with the happy action's y/sy jump
 and landing tracks and lid/bend happy-eye tracks. Eyes return through the native
 transition before the six-second rest; Working still does not play shake. Done keeps the approved complete native happy loop.
 The public Open Bot Avatar state definition replays the first native working sweep
-every four seconds. Its original 1.5-second motion and fade envelopes are unchanged.
+every three seconds. A 1.2-second native-age offset keeps the entire original 1.5-second motion and
+fade envelopes inside each cycle without truncation.
 Character actions and native VFX have independent loops. Waiting uses narrowed eyes
 via the public expression registry and the original protocol lean.
 Native SVG gradient stop colors are remapped to multi-shade hair palettes (Rin blue-gray,

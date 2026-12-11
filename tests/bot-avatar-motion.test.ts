@@ -1,6 +1,6 @@
 /*
  * [INPUT]: Open Bot Avatar animation bridge and a controllable frame scheduler.
- * [OUTPUT]: Native transitions, hair-family gradients, native work happy eyes/hops/nods and more frequent ribbons and continuous happy playback.
+ * [OUTPUT]: Native transitions, hair-family gradients, native work happy eyes/hops/nods and three-second ribbons and continuous happy playback.
  * [POS]: Focused regression for the native six-state adapter, without WebGL or a model.
  * [PROTOCOL]: Update this header and tests/.folder.md when changed.
  */
@@ -51,9 +51,9 @@ test('work uses periodic native sweeps and done uses the original cage then rest
     const frame = createAvatarMotion(id)
     frame(0, 'idle')
     frame(1000, 'working')
-    expect(frame(3500, 'working').pose.ribbons).toBeGreaterThan(0)
-    const gap = frame(6000, 'working')
-    expect(gap.scene.back + gap.scene.front).toBe('')
+    const work = Array.from({ length: 30 }, (_, i) => frame(1100 + i * 100, 'working'))
+    expect(work.some(({ pose }) => pose.ribbons > 0)).toBe(true)
+    expect(work.some(({ scene }) => scene.back + scene.front === '')).toBe(true)
     frame(6500, 'done')
     const done = frame(7500, 'done')
     expect(done.pose.cage).toBe(1)
@@ -98,7 +98,7 @@ const clips = {
   } },
 }
 
-test('working ribbons repeat every four seconds while each native sweep keeps its full duration', () => {
+test('working ribbons repeat every three seconds while each native sweep keeps its full duration', () => {
   for (const id of ['rin', 'nadeshiko'] as const) {
     const frame = createAvatarMotion(id)
     const starts: number[] = [], durations: number[] = []
@@ -109,10 +109,9 @@ test('working ribbons repeat every four seconds while each native sweep keeps it
       if (!next && visible) durations.push(now - starts[starts.length - 1])
       visible = next
     }
-    expect(starts).toHaveLength(3)
-    expect(starts[1] - starts[0]).toBe(4000)
-    expect(starts[2] - starts[1]).toBe(4000)
-    expect(durations).toHaveLength(3)
+    expect(starts).toHaveLength(4)
+    expect(starts.slice(1).map((start, i) => start - starts[i])).toEqual([3000, 3000, 3000])
+    expect(durations).toHaveLength(4)
     for (const duration of durations) { expect(duration).toBeGreaterThanOrEqual(1450); expect(duration).toBeLessThanOrEqual(1500) }
   }
 })

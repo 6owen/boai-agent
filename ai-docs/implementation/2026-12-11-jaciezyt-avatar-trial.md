@@ -1,6 +1,6 @@
 <!--
 [INPUT]: 用户要求停用员工毛绒头像，先使用 Jaciezyt 示例素材试用。
-[OUTPUT]: 工作态补原生happy的开心眼变化，与点头/跳跃一起播放并自然恢复；6秒休息、4秒光带与已确认完成态保持。
+[OUTPUT]: 工作态光带按用户指定改为3秒一轮，保留完整单轮时长；原生开心眼/点头/轻跳、6秒休息及已确认完成态保持。
 [POS]: 本次头像试用的交付记录，未合并或安装。
 [PROTOCOL]: 修改时同步 Header 和所属 .folder.md。
 -->
@@ -229,3 +229,10 @@ worktree 和本地预览服务暂保留，供用户试用。正式采用、更�
 本轮先查看变更选测列表，仅定向运行动作模块 9 项，全部通过；TypeScript 与包内 lint 通过。实际 Chrome 中两角色均出现 `lid=0 / bend=1` 的开心眼，随后恢复自然眼型，核对工作动作复用的眼部/跳跃/点头曲线与上游一致，原生跟随属性不被覆盖，页面错误 0。已查看实际截图；未重复完整测试、构建或 Electron，未推送、合并或安装。
 
 证据目录：`/Users/wangwenbo/Desktop/demo/boai/boai-agent/.local/review-screenshots/jaciezyt-avatar-working-eyes/`，包含 `working-happy-eyes.png`、`working-eyes-restored.png`、`working-happy-eyes.webm`、浏览器回执/脚本和定向检查日志。预览继续使用 <http://127.0.0.1:5196/>。
+
+
+### 工作光带改为 3 秒一轮
+
+用户指定将 Working 光带周期从 4 秒改为 3 秒。复用原版首轮时，采样起点前移到原生 age 1.2 秒，确保完整 1.5 秒转动/淡入淡出落在 3 秒窗口内，不因简单取模截断末尾。人物动作和 Done 保持。
+
+本轮先查看变更选测列表，动作模块9项与相关lint通过；双角色单轮仍完整保留1.5秒，12秒内各4轮。后台Chrome实测三次起点间隔约3.000/3.016/3.000秒，页面错误0。仅调整时序，未重复类型检查、构建或完整测试，未推送、合并或安装。检查日志归 `.local/review-screenshots/jaciezyt-avatar-ribbons-3s/`，本地预览已更新。
