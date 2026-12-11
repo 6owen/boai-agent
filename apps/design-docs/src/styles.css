@@ -1,4 +1,5 @@
 /*
+ * [OUTPUT]: 设计站及独立预览统一移除 focus outline/ring，保留正常边框、阴影和选中背景。
  * [OUTPUT]: 独立组件分类、紧凑总览与原生预览样式；基础尺度使用项目映射。
  * [OUTPUT]: 项目主题变量、真实样例画廊与独立原文导出同步，保留默认文档组件。
  * [OUTPUT]: 文档沿 Fumadocs 默认比例；样张与独立预览保留 BOAI 的语义排版。
@@ -93,7 +94,14 @@
 body { margin:0 }
 button,input,textarea,select { font-family:inherit }
 ::selection { color:var(--foreground);background:var(--selection) }
-:focus-visible { outline:2px solid var(--ring);outline-offset:3px }
+/* Site preference: suppress focus frames without removing surface shadows. */
+:is(:focus, :focus-visible, :focus-within) {
+  outline: 0 !important;
+  outline-offset: 0 !important;
+  --tw-ring-shadow: 0 0 #0000 !important;
+  --tw-ring-offset-shadow: 0 0 #0000 !important;
+  --tw-inset-ring-shadow: 0 0 #0000 !important;
+}
 .docs-brand { display:inline-flex;align-items:center;gap:10px;font-size:var(--text-ui-title);font-weight:600;letter-spacing:-.035em }
 .brand-mark { display:block;flex-shrink:0;width:30px;height:30px;color:var(--foreground) }
 .docs-not-found { padding:32px }
@@ -154,7 +162,6 @@ button,input,textarea,select { font-family:inherit }
 .icon-catalog { display:grid;grid-template-columns:repeat(auto-fill,minmax(min(160px,100%),1fr));gap:12px }
 .icon-tile { position:relative;min-width:0;min-height:140px;padding:24px 12px;border:1px solid var(--color-fd-border);border-radius:12px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:18px;background:var(--color-fd-background);cursor:pointer }
 .icon-tile:hover { background:var(--color-fd-muted) }
-.icon-tile:focus-visible { outline:2px solid var(--color-fd-ring);outline-offset:2px }
 .icon-catalog .app-icon { width:32px;height:32px }
 .icon-label { font-family:var(--font-code-family);font-size:var(--text-code-body);color:var(--color-fd-muted-foreground);overflow-wrap:anywhere;line-height:1.5 }
 .icon-anchor { position:absolute;top:0;scroll-margin-top:24px }
