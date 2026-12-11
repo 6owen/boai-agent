@@ -1,5 +1,5 @@
 /*
- * [OUTPUT]: 内存条与物理磁盘使用随包 Lucide 图形。
+ * [OUTPUT]: 内存条、磁盘与虚线侧栏图标使用随包 Lucide 图形。
  * [OUTPUT]: 补齐既有主题/设置/通知图标的离线 SVG，目录中的图形均使用共享真源。
  * [OUTPUT]: 2026-11-27 使用本地 Carbon 播放图标 mask。
  * [OUTPUT]: 新增离线 Carbon Model Alt 图标 mask。
@@ -88,3 +88,4 @@
 .i-lucide-hard-drive { --boai-icon:url("data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20viewBox%3D%220%200%2024%2024%22%3E%3Cpath%20fill%3D%22none%22%20stroke%3D%22currentColor%22%20stroke-linecap%3D%22round%22%20stroke-linejoin%3D%22round%22%20stroke-width%3D%222%22%20d%3D%22M10%2016h.01m-7.798-4.423a2%202%200%200%200-.212.896V18a2%202%200%200%200%202%202h16a2%202%200%200%200%202-2v-5.527a2%202%200%200%200-.212-.896L18.55%205.11A2%202%200%200%200%2016.76%204H7.24a2%202%200%200%200-1.79%201.11zm19.734.436H2.054M6%2016h.01%22%2F%3E%3C%2Fsvg%3E") }
 
 .i-lucide-memory-stick { --boai-icon:url("data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20viewBox%3D%220%200%2024%2024%22%3E%3Cg%20fill%3D%22none%22%20stroke%3D%22currentColor%22%20stroke-linecap%3D%22round%22%20stroke-linejoin%3D%22round%22%20stroke-width%3D%222%22%3E%3Cpath%20d%3D%22M12%2012v-2m0%208v-2m4-4v-2m0%208v-2M2%2011h1.5M20%2018v-2m.5-5H22M4%2018v-2m4-4v-2m0%208v-2%22%2F%3E%3Crect%20width%3D%2220%22%20height%3D%2210%22%20x%3D%222%22%20y%3D%226%22%20rx%3D%222%22%2F%3E%3C%2Fg%3E%3C%2Fsvg%3E") }
+.i-lucide-panel-left-dashed { --boai-icon:url("data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20viewBox%3D%220%200%2024%2024%22%3E%3Cg%20fill%3D%22none%22%20stroke%3D%22currentColor%22%20stroke-linecap%3D%22round%22%20stroke-linejoin%3D%22round%22%20stroke-width%3D%222%22%3E%3Crect%20width%3D%2218%22%20height%3D%2218%22%20x%3D%223%22%20y%3D%223%22%20rx%3D%222%22%2F%3E%3Cpath%20d%3D%22M9%2014v1m0%204v2M9%203v2m0%204v1%22%2F%3E%3C%2Fg%3E%3C%2Fsvg%3E") }
