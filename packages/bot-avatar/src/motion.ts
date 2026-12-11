@@ -1,11 +1,11 @@
 /*
  * [INPUT]: Six-state activity, character identity and a monotonic animation clock.
- * [OUTPUT]: Independent native VFX and continuous character actions with upstream handoff.
+ * [OUTPUT]: Independent native VFX, occasional working nods and continuous happy actions.
  * [POS]: Public animation bridge; reuses both upstream engines without generated effects.
  * [PROTOCOL]: Update this header and the owning .folder.md when changed.
  */
 import { computePose, createAnimator, sceneFrame, type AvatarDefinition } from 'open-bot-avatar'
-import type { AvatarClip, BotAvatarElement } from '@bot-avatar/core'
+import type { BotAvatarElement } from '@bot-avatar/core'
 import type { AvatarMotionState, BotAvatarId } from './index'
 import { avatarColors, themeRibbons } from './theme'
 
@@ -41,18 +41,23 @@ export function createAvatarMotion(id: BotAvatarId) {
   }
 }
 
-export function playCharacterActions(player: Pick<BotAvatarElement, 'play' | 'isConnected'>, state: 'working' | 'done', clips: Record<string, AvatarClip>) {
-  // Original nod/shake occupy different channels: play their curves together.
-  // Happy uses the complete native action, including eyes, hops and sway.
-  const action = state === 'done' ? 'happy' : { tracks: { ...clips.nod.tracks, ...clips.shake.tracks } }
+export function playCharacterActions(player: Pick<BotAvatarElement, 'play' | 'isConnected'>, state: 'working' | 'done') {
+  // Working rests between native nods; Done keeps the approved full happy loop.
+  const action = state === 'done' ? 'happy' : 'nod'
   let stopped = false
+  let timer: ReturnType<typeof setTimeout> | undefined
   const play = () => {
     if (stopped) return
-    void player.play(action).then(() => { if (!stopped) play() }).catch(() => { stopped = true })
+    void player.play(action).then(() => {
+      if (stopped) return
+      if (state === 'working') timer = setTimeout(play, 6000)
+      else play()
+    }).catch(() => { stopped = true })
   }
   play()
   return () => {
     stopped = true
+    clearTimeout(timer)
     // Replacing with an empty action uses the engine's own 0.2 s handoff.
     if (player.isConnected) void player.play({ tracks: {} }).catch(() => {})
   }

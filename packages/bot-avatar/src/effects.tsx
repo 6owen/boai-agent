@@ -1,6 +1,6 @@
 /*
  * [INPUT]: Original Open Bot Avatar sceneFrame and the Jaciezyt public player.
- * [OUTPUT]: Independent native ribbons/actions; preserves the character's own gaze and blinking.
+ * [OUTPUT]: Independent ribbons and occasional working nods; preserves native gaze/blinking.
  * [POS]: Rendering adapter only; no custom artwork or keyframe choreography.
  * [PROTOCOL]: Update this header and the owning .folder.md when changed.
  */
@@ -26,7 +26,7 @@ export function AvatarScene({ id, state, player, children }: {
     // Public expression registry; the waiting pose holds narrow eyes between blinks.
     if (window.BotAvatar) window.BotAvatar.expressions['boai-waiting'] ??= { lid: 0.1, bend: 0, cut: 0 }
     element.expression = state === 'waiting' ? 'boai-waiting' : 'neutral'
-    if ((state === 'working' || state === 'done') && window.BotAvatar) return playCharacterActions(element, state, window.BotAvatar.clips)
+    if (state === 'working' || state === 'done') return playCharacterActions(element, state)
   }, [state, player])
   useEffect(() => {
     const frame = createAvatarMotion(id)

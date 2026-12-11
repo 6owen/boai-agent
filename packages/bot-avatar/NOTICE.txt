@@ -27,8 +27,9 @@ Thinking replaces the character with native hopping dots; Blocked with the nativ
 exclamation mark. Working/Done use the original timed ribbons and transitions.
 The character renderer keeps its original head-turn limits: the front-view 2.5D
 packs do not support the original Done animation's full 360-degree body rotation.
-Working combines the unchanged native nod pitch and shake yaw tracks in one looping
-action. Done loops the complete native happy action (eyes, hops, sway and return).
+Working plays the native nod action, then rests for six seconds before another nod.
+It does not play shake. Done keeps the complete native happy loop (eyes, hops, sway
+and return) approved in the previous trial.
 Character actions and native VFX have independent loops. Waiting uses narrowed eyes
 via the public expression registry and the original protocol lean.
 Native SVG gradient stop colors are remapped to multi-shade hair palettes (Rin blue-gray,

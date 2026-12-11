@@ -1,6 +1,6 @@
 <!--
 [INPUT]: 用户要求停用员工毛绒头像，先使用 Jaciezyt 示例素材试用。
-[OUTPUT]: 恢复Jaciezyt原生鼠标跟随/眨眼和270px预览，动作与光带独立循环；官网实测对照与本轮验证。
+[OUTPUT]: 用户认可完成态；工作态撤掉连续摇头，原生nod后休息6秒，已确认的happy/光带/原生跟随保持。
 [POS]: 本次头像试用的交付记录，未合并或安装。
 [PROTOCOL]: 修改时同步 Header 和所属 .folder.md。
 -->
@@ -8,7 +8,7 @@
 
 本次在独立 worktree `boai-jaciezyt-avatar` 实现试用。没有推送、合并、替换个人应用或修改个人员工数据。
 
-**现行版本见文末「恢复原生人物行为」；前面记录各次试用。生成特效、锁定pose、缩小人物、串行点头/摇头和固定Done表情均已撤掉。**
+**现行版本见文末「工作态降低动作频率」；前面记录各次试用。生成特效、锁定pose、缩小人物、串行点头/摇头和固定Done表情均已撤掉。**
 
 ## 实现
 
@@ -154,7 +154,7 @@ worktree 和本地预览服务暂保留，供用户试用。正式采用、更�
 预览地址保持 <http://127.0.0.1:5196/>。
 
 
-## 恢复原生人物行为（现行）
+## 恢复原生人物行为
 
 用户指出 Working 串行动作僵硬、Done 只有固定表情且收尾突兀，以及预览尺寸/眼睛跟随不如官网。本轮直接对照 [Jaciezyt 首页](https://bot-avatar.jaciezyt.com/#/) 和固定上游源码的 HeroSection.vue、核心 lookAt/applyPose/原生 clips。
 
@@ -185,3 +185,21 @@ worktree 和本地预览服务暂保留，供用户试用。正式采用、更�
 `/Users/wangwenbo/Desktop/demo/boai/boai-agent/.local/review-screenshots/jaciezyt-avatar-native-follow/`
 
 包含官网原图、近/远距离原生跟随对照、270px 预览、Working/Done 截图、`native-follow-actions.webm`、`browser-checks.json`、`far-gaze-comparison.json`、复现脚本及本轮检查日志。之前版本的截图不是本轮结果。
+
+
+## 工作态降低动作频率（现行）
+
+用户明确认可 Done，只反馈 Working 不停摇头显得奇怪。本轮只收敛工作态人物动作：使用原生 `play('nod')`，每次完成后休息 6 秒再点头；完全取消 `shake` 及 nod/shake 通道组合。休息时保留原生鼠标跟随和眨眼，原版光带独立循环。Done 的完整 happy 循环、原生 handoff、发色与 270px 预览均保持。
+
+停止或离态会清除待播放的定时器；迟到的动作完成不会安排下一次点头。预览文案同步为「间歇点头 · 光带」。
+
+本轮实际检查：
+
+- 先运行 `pnpm test:changed HEAD --list` 查看关联范围；本次仅定向运行动作调度与头像生命周期两个文件，15 项通过，没有重复上一轮 53 文件选测。
+- TypeScript 与包内 lint 通过。本次无依赖/构建配置变化，未重复生产构建；jsdom WebGL 回退日志不作为真实渲染证据。
+- 后台 Chrome 连续采样：3 次 nod，起点间隔约 6.77/6.78 秒；摇头 0 次，52 帧中 45 帧头部动作处于休息，光带仍出现。离态后待决点头不再触发；原 Done happy 连播 3 次，减少动态正确卸载，页面错误 0。
+- 已查看实际工作态截图。未推送、合并、运行 Electron 或安装。
+
+证据目录：`/Users/wangwenbo/Desktop/demo/boai/boai-agent/.local/review-screenshots/jaciezyt-avatar-calm-work/`，包含 `working-calm.png`、`done-preserved.png`、`calm-work.webm`、浏览器回执、复现脚本和定向检查日志。
+
+预览继续使用 <http://127.0.0.1:5196/>。

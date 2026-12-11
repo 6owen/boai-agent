@@ -1,6 +1,6 @@
 /*
  * [INPUT]: Production Avatar/AvatarPicker and Jaciezyt example packs.
- * [OUTPUT]: Native 270px character preview, original gaze and independently looping actions/VFX.
+ * [OUTPUT]: Native 270px preview, calm working nods and approved happy/VFX loops.
  * [POS]: Browser fixture; does not initialize the BOAI runtime or personal data.
  * [PROTOCOL]: Update this header and the owning .folder.md when changed.
  */
@@ -15,7 +15,7 @@ import { TooltipProvider } from '@/components/ui/tooltip'
 import '@/styles/global.css'
 
 const labels = { idle: '空闲', thinking: '思考', working: '工作', waiting: '等待', blocked: '受阻', done: '完成' }
-const descriptions = { idle: '眨眼', thinking: '三点', working: '点头 · 摇头 · 光带', waiting: '侧倾 · 眯眼等待', blocked: '感叹号', done: '开心 · 交叉光带' }
+const descriptions = { idle: '眨眼', thinking: '三点', working: '间歇点头 · 光带', waiting: '侧倾 · 眯眼等待', blocked: '感叹号', done: '开心 · 交叉光带' }
 function Preview() {
   const [avatar, setAvatar] = useState<AgentAvatar>({ kind: 'bot', id: 'rin' })
   const [state, setState] = useState<AvatarMotionState>('idle')
