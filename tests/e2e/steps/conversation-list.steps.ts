@@ -1,7 +1,7 @@
 /*
  * [OUTPUT]: 空白 bobo 主聊拖放、重载及回到普通列表时零会话写入。
  * [INPUT]: 会话管理中文场景、普通检索 Dialog、隔离 Electron fixture 与产品 IPC。
- * [OUTPUT]: 原生拖放时目标高度与落定后的头像区连续，列表余白可直接取消置顶。
+ * [OUTPUT]: 空置顶区在拖入时展开、拖出时收起，落定后保留头像区高度，列表余白可取消置顶。
  * [OUTPUT]: 会话检索、分组折叠、原生鼠标排序及拖入头像置顶区、重启保留顺序、历史清理与空页回归。
  * [POS]: 会话列表 BDD 步骤；进程生命周期复用 Desktop。
  * [PROTOCOL]: 一旦本文件变化，必须同步更新 Header，并上浮检查所属目录 .folder.md。
@@ -43,16 +43,16 @@ Given('三个群聊出现在会话列表且全局顶栏提供检索入口', asyn
     for (const title of ['协作甲', '资料库项目', '协作乙']) await window.boai.request('createConversation', { title, kind: 'group', agentIds: ['researcher', 'writer'] })
   })
   await expect(conversationItems(runtime)).toHaveCount(3)
-  await expect(runtime.page.locator('.conversation-list-panel .list-heading button')).toHaveCount(1)
+  await expect(runtime.page.locator('.conversation-list-panel .list-heading').getByRole('button')).toHaveCount(1)
   const toolbar = runtime.page.locator('.global-toolbar'), searchButton = toolbar.getByRole('button', { name: '搜索会话内容', exact: true })
   const search = (await searchButton.boundingBox())!, browser = (await toolbar.getByRole('button', { name: '打开内置浏览器', exact: true }).boundingBox())!
   expect(Math.abs(search.y - browser.y)).toBeLessThan(2); expect(search.x).toBeGreaterThanOrEqual(browser.x + browser.width); expect(search.x - browser.x - browser.width).toBeLessThan(16)
   await toolbar.getByRole('button', { name: '显示或隐藏会话列表', exact: true }).click()
-  await expect(runtime.page.locator('.conversation-list-panel')).toHaveCount(0)
+  await expect(list(runtime)).toBeHidden()
   await searchButton.click()
   await expect(searchDialog(runtime)).toBeVisible()
   await expect(searchDialog(runtime).locator('[data-slot=input-group]')).toHaveCSS('height', '32px')
-  await expect(runtime.page.locator('.conversation-list-panel')).toHaveCount(0)
+  await expect(list(runtime)).toBeHidden()
   await runtime.reviewCheckpoint('侧栏收起时从浏览器右侧打开紧凑检索弹窗')
   await runtime.page.keyboard.press('Escape')
   await expect(searchDialog(runtime)).toBeHidden()
@@ -77,14 +77,14 @@ Given('三个群聊出现在会话列表且全局顶栏提供检索入口', asyn
   await expect(runtime.page.getByRole('button', { name: '新建', exact: true })).toBeFocused()
 })
 When('常驻名称输入筛选会话且清除恢复折叠', async ({ runtime }) => {
-  const page = runtime.page, panel = page.locator('.conversation-list-panel')
+  const page = runtime.page, panel = page.locator('.conversation-list-panel:visible')
   const input = panel.getByRole('textbox', { name: '搜索会话', exact: true })
   await expect(input).toBeVisible()
   await expect(input).toHaveAttribute('placeholder', '搜索会话名称')
   const core = (await snapshot(runtime)).agents.find(agent => agent.id === 'bobo' && agent.systemRole === 'core')!
   const entry = panel.getByRole('button', { name: `${core.name} 的主聊天`, exact: true })
   await expect(entry.locator('.conversation-title')).toHaveText(core.name)
-  await expect(entry.locator('.avatar.small img')).toHaveCount(1)
+  await expect(entry.locator('.avatar img')).toHaveCount(1)
   await expect.poll(() => entry.locator('img').evaluate(image => (image as HTMLImageElement).complete && (image as HTMLImageElement).naturalWidth > 0)).toBe(true)
   expect((await entry.boundingBox())!.y).toBeGreaterThanOrEqual((await input.boundingBox())!.y + (await input.boundingBox())!.height)
   const heading = list(runtime).getByRole('button', { name: '会话', exact: true })
@@ -106,6 +106,8 @@ When('常驻名称输入筛选会话且清除恢复折叠', async ({ runtime }) 
   await input.fill(''); await expect(group).toBeHidden()
   await heading.click(); await expect(group).toBeVisible()
   await expect.poll(() => titles(runtime)).toEqual(before)
+  await expect.poll(() => group.evaluate(element =>
+    element.closest('[data-slot=collapsible-content]')!.clientHeight >= element.clientHeight)).toBe(true)
 })
 When('拖动 bobo 空白主聊置顶和取消期间不创建会话', async ({ runtime }) => {
   const entry = list(runtime).locator('button[data-main-placeholder]')
@@ -113,28 +115,41 @@ When('拖动 bobo 空白主聊置顶和取消期间不创建会话', async ({ ru
   const ordinary = list(runtime).locator('.conversation-regular-drop')
   const start = async () => {
     await expect(entry).toHaveAttribute('draggable', 'true')
+    await entry.hover()
     const { x, y, width, height } = (await entry.boundingBox())!
     await runtime.page.mouse.move(x + width / 2, y + height / 2)
     await runtime.page.mouse.down()
     await runtime.page.mouse.move(x + width / 2 + 16, y + height / 2, { steps: 5 })
   }
-  const drop = async (target: Locator) => {
+  const dragOver = async (target: Locator) => {
     const { x, y, width, height } = (await target.boundingBox())!
     await runtime.page.mouse.move(x + width / 2, y + height / 2, { steps: 10 })
     await runtime.page.mouse.move(x + width / 2 + 1, y + height / 2)
     await expect(target).toHaveAttribute('data-drop', 'inside')
-    await runtime.page.mouse.up()
   }
   const before = (await snapshot(runtime)).conversations.map(room => room.id).sort()
+  const originalTop = (await ordinary.boundingBox())!.y
+  const hint = shelf.getByText('拖到此处置顶', { exact: true })
   await start()
-  await expect(shelf).toHaveText('拖到此处置顶')
+  await expect(shelf).toBeAttached()
+  await expect(hint).toBeHidden()
+  expect((await ordinary.boundingBox())!.y).toBe(originalTop)
+  await dragOver(shelf)
+  await expect(hint).toBeVisible()
   await expect(shelf).toHaveCSS('height', '90px')
-  await drop(shelf)
+  await runtime.reviewCheckpoint('拖入会话置顶区显示提示')
+  const shelfBox = (await shelf.boundingBox())!
+  await runtime.page.mouse.move(shelfBox.x + shelfBox.width / 2, shelfBox.y + shelfBox.height + 16, { steps: 4 })
+  await expect(hint).toBeHidden()
+  expect((await ordinary.boundingBox())!.y).toBe(originalTop)
+  await dragOver(shelf)
+  await runtime.page.mouse.up()
   await expect(shelf.locator('button[data-main-placeholder]')).toBeVisible()
   await runtime.page.reload()
   await expect(shelf.locator('button[data-main-placeholder]')).toBeVisible()
   await start()
-  await drop(ordinary)
+  await dragOver(ordinary)
+  await runtime.page.mouse.up()
   await expect(ordinary.locator('button[data-main-placeholder]')).toBeVisible()
   expect((await snapshot(runtime)).conversations.map(room => room.id).sort()).toEqual(before)
 })
@@ -164,12 +179,15 @@ When('把最后一个会话拖到首位并置顶另一个会话', async ({ runti
   await runtime.page.mouse.down()
   await runtime.page.mouse.move(pinFrom.x + 96, pinFrom.y + pinFrom.height / 2, { steps: 5 })
   const dropArea = list(runtime).locator('.conversation-pin-shelf')
-  await expect(dropArea).toHaveText('拖到此处置顶')
-  await expect(dropArea).toHaveCSS('height', '90px')
+  const hint = dropArea.getByText('拖到此处置顶', { exact: true })
+  await expect(dropArea).toBeAttached()
+  await expect(hint).toBeHidden()
   const drop = (await dropArea.boundingBox())!
   await runtime.page.mouse.move(drop.x + drop.width / 2, drop.y + drop.height / 2, { steps: 10 })
   await runtime.page.mouse.move(drop.x + drop.width / 2 + 1, drop.y + drop.height / 2)
   await expect(dropArea).toHaveAttribute('data-drop', 'inside')
+  await expect(hint).toBeVisible()
+  await expect(dropArea).toHaveCSS('height', '90px')
   await runtime.page.mouse.up()
   await expect(dropArea.locator('.conversation-pin-tile')).toHaveText(before[0])
   await expect(dropArea).toHaveCSS('height', '90px')

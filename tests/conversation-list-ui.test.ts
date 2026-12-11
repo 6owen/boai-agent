@@ -4,7 +4,7 @@
  * [OUTPUT]: 空白 bobo 主聊排序、拖放置顶、重载及首条消息后的实际主聊接续。
  * [OUTPUT]: 核对核心主聊使用员工名称，最后一个核心会话删除后只保留列表空态。
  * [OUTPUT]: 核对置顶员工话题只在标题栏 Popover 查阅，侧栏余白可取消置顶。
- * [OUTPUT]: 核对拖影和置顶卡片使用员工名、等待 IPC 时的落点。
+ * [OUTPUT]: 核对拖影和置顶卡片使用员工名、取消拖动清理空区及等待 IPC 时的落点。
  * [OUTPUT]: 核对 bobo 主聊统一展示、拖拽置顶与取消、置顶话题归属及空区回收。
  * [OUTPUT]: 聊天顶部和侧栏只让真正等待标题的首句闪烁。
  * [OUTPUT]: 列表夹具沿仅已发送消息的Props，不再向列表传入composer草稿。
@@ -352,8 +352,13 @@ it('moves an actual Bobo main chat into and out of the avatar shelf via drag', a
   expect(dragImage.textContent).toBe('Bobo')
   expect(dragImage.querySelector('.avatar img')).not.toBeNull()
   expect(dragImage.querySelector('time, .conversation-preview, svg')).toBeNull()
-  expect(shelf().textContent).toBe('拖到此处置顶')
+  expect(shelf().hasAttribute('data-drop')).toBe(false)
+  await drag(entry(), 'dragend')
+  expect(shelf()).toBeNull()
+  expect(props.onChange).not.toHaveBeenCalled()
+  await drag(entry(), 'dragstart')
   await drag(shelf(), 'dragover')
+  expect(shelf().textContent).toBe('拖到此处置顶')
   expect(shelf().getAttribute('data-drop')).toBe('inside')
   await drag(shelf(), 'drop')
   expect(props.onChange).toHaveBeenLastCalledWith({ id: main.id, action: 'pin', pinned: true })

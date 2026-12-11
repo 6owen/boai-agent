@@ -1,5 +1,5 @@
 /*
- * [OUTPUT]: 原生拖放进入或离开通讯录置顶区，重启核对保存顺序。
+ * [OUTPUT]: 原生拖放进入空置顶区才显示提示，重启核对保存顺序。
  * [OUTPUT]: 核心和普通成员可右键置顶，横向行持久排序，置顶组无标题。
  * [OUTPUT]: 群配置解散按标题定位Popover确认；原取消保留草稿、清理范围及终态断言保持。
  * [OUTPUT]: 原会话草稿使用共享messageDraft精确读富文本正文，兼容当前群/单聊编辑器而不降低内容断言。
@@ -113,21 +113,26 @@ When('在通讯录置顶员工后重启并取消置顶', async ({ runtime }) => 
     await runtime.page.mouse.down()
     await runtime.page.mouse.move(x + 56, y + height / 2, { steps: 5 })
   }
-  const dropAt = async (target: Locator, area = target) => {
+  const dragOver = async (target: Locator, area = target) => {
     const { x, y, width, height } = (await target.boundingBox())!
     await runtime.page.mouse.move(x + width / 2, y + height / 2, { steps: 10 })
     await runtime.page.mouse.move(x + width / 2 + 1, y + height / 2)
     await expect(area).toHaveAttribute('data-drop', 'inside')
-    await runtime.page.mouse.up()
   }
   const bobo = people().getByRole('button', { name: 'bobo', exact: true })
   const top = list.locator('.contacts-pin-drop')
   await expect(bobo).toBeVisible()
   await expect(top).toHaveCount(0)
+  const originalTop = (await bobo.boundingBox())!.y
+  const hint = top.getByText('拖到此处置顶', { exact: true })
   await beginDrag(bobo)
-  await expect(top).toHaveText('拖到此处置顶')
+  await expect(top).toBeAttached()
+  await expect(hint).toBeHidden()
+  expect((await bobo.boundingBox())!.y).toBe(originalTop)
+  await dragOver(top)
+  await expect(hint).toBeVisible()
   await expect(top).toHaveCSS('height', '55px')
-  await dropAt(top)
+  await runtime.page.mouse.up()
   await expect(pinned().getByRole('button', { name: 'bobo', exact: true })).toBeVisible()
   await expect(bobo).toHaveCount(0)
   await expect.poll(async () => (await contactPreferences(runtime)).pinnedAgentIds).toEqual(['bobo'])
@@ -151,7 +156,8 @@ When('在通讯录置顶员工后重启并取消置顶', async ({ runtime }) => 
   await runtime.page.keyboard.press('Escape')
   await beginDrag(pinned().getByRole('button', { name: 'bobo', exact: true }))
   const lower = list.locator('.contacts-regular-drop')
-  await dropAt(lower.locator('.contacts-section-heading'), lower)
+  await dragOver(lower.locator('.contacts-section-heading'), lower)
+  await runtime.page.mouse.up()
   await expect(people().getByRole('button', { name: 'bobo', exact: true })).toBeVisible()
   await expect(pinned().getByRole('button', { name: '研究员', exact: true })).toBeVisible()
   await expect.poll(async () => (await contactPreferences(runtime)).pinnedAgentIds).toEqual(['researcher'])
