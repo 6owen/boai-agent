@@ -12,7 +12,8 @@
   },
   "dependencies": {
     "@bot-avatar/core": "0.1.1",
-    "@bot-avatar/react": "0.1.1"
+    "@bot-avatar/react": "0.1.1",
+    "open-bot-avatar": "0.5.2"
   },
   "peerDependencies": { "react": ">=18" }
 }

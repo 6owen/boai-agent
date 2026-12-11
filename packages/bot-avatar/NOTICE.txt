@@ -15,12 +15,20 @@ nadeshiko.json is copied unchanged from avatars/nadeshiko.json.
 rin.json packages the unchanged rigs.rin object from packages/core/src/bot-avatar.js
 and back/face/hair/eyes/flat data URLs from packages/core/src/rin-front-texture.js.
 Neither image layers nor rig parameters were redrawn or modified.
-BOAI adds the six-state control adapter; thinking/working/waiting use custom
-clips and blocked/done invoke upstream shake/happy actions.
 
-The five transparent effects in src/assets/effects are generated for this trial
-with the built-in imagegen tool (2026-12-11), not taken from the character packs.
-Prompts and generation details are retained in src/assets/effects/PROMPTS.md.
-Visual inspiration: https://github.com/finktheartist/sakuga-vfx (AI Agent Status).
-No Sakuga code or graphic assets are bundled. All effects are local to each
-avatar, and the public protocol remains idle/thinking/working/waiting/blocked/done.
+Animation: open-bot-avatar 0.5.2 (unmodified npm package)
+Source: https://github.com/DominikScholz/open-bot-avatar
+Source commit: e10afe49d46da8ffcc6545f5d6e8ba1de4ea8c5d
+MIT license: see OPEN-BOT-AVATAR-LICENSE.txt.
+The adapter directly calls createAnimator, computePose, sceneFrame and pointerGaze.
+Its FNV-1a seed calculation matches the upstream hashString implementation.
+Thinking replaces the character with native hopping dots; Blocked with the native
+exclamation mark. Working/Done use the original timed ribbons and transitions.
+The character renderer keeps its original head-turn limits: the front-view 2.5D
+packs do not support the original Done animation's full 360-degree body rotation.
+Idle uses the native blink action. Working alternates the native nod/shake actions.
+Waiting holds narrowed eyes via the public expression registry; Done holds happy eyes.
+Native SVG gradient stop colors are remapped to multi-shade hair palettes (Rin blue-gray,
+Nadeshiko pink); paths, timing and ribbon geometry remain unchanged.
+The only adapter clip resets yaw/pitch when leaving Working.
+No generated effect images, Sakuga graphics or CSS animation keyframes remain. The protocol is idle/thinking/working/waiting/blocked/done.

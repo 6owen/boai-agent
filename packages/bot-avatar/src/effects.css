@@ -1,46 +1,11 @@
 /*
- * [INPUT]: Active six-state avatar markup; generated effects surround unchanged character layers.
- * [OUTPUT]: Distinct head motion, orbit/speed/sparkle effects within the host's avatar bounds.
- * [POS]: Package-local animation styles; hidden/reduced-motion playback is gated by the React adapter.
+ * [INPUT]: Original Open Bot Avatar scene transforms and unmodified character packs.
+ * [OUTPUT]: Shared 100-unit coordinates for native ribbons, marks and character motion.
+ * [POS]: Layout only; animation curves come from open-bot-avatar, with no CSS keyframes.
  * [PROTOCOL]: Update this header and the owning .folder.md when changed.
  */
 .boai-bot-stage { position:absolute;inset:0;overflow:hidden;isolation:isolate;pointer-events:none }
-.boai-bot-portrait { position:absolute;inset:15%;transform-origin:50% 70%;transition:inset .25s ease }
-.boai-bot-stage[data-motion=idle] .boai-bot-portrait { inset:5%;animation:boai-bot-breathe 4s ease-in-out infinite }
-.boai-bot-stage[data-motion=thinking] .boai-bot-portrait { animation:boai-bot-ponder 3.3s ease-in-out infinite }
-.boai-bot-stage[data-motion=working] .boai-bot-portrait { animation:boai-bot-busy 1.15s ease-in-out infinite }
-.boai-bot-stage[data-motion=waiting] .boai-bot-portrait { animation:boai-bot-wait 3.8s ease-in-out infinite }
-.boai-bot-stage[data-motion=blocked] .boai-bot-portrait { animation:boai-bot-shake .65s ease-out both }
-.boai-bot-stage[data-motion=done] .boai-bot-portrait { animation:boai-bot-celebrate 1.1s ease-out both }
-.boai-bot-fx { position:absolute;inset:3%;pointer-events:none }
-.boai-bot-fx-art { display:block;width:100%;height:100%;object-fit:contain;user-select:none }
-.boai-bot-fx[data-avatar-effect=thinking] .boai-bot-fx-art { animation:boai-bot-aura 2.6s ease-in-out infinite }
-.boai-bot-fx[data-avatar-effect=working] .boai-bot-fx-art { animation:boai-bot-spin 3s linear infinite }
-.boai-bot-fx[data-avatar-effect=waiting] .boai-bot-fx-art { animation:boai-bot-clock 4s ease-in-out infinite }
-.boai-bot-fx[data-avatar-effect=blocked] .boai-bot-fx-art { animation:boai-bot-impact .65s ease-out both }
-.boai-bot-fx[data-avatar-effect=done] .boai-bot-fx-art { animation:boai-bot-burst 1.1s ease-out both }
-.boai-bot-orbit { position:absolute;inset:7%;border-radius:50%;animation:boai-bot-spin 5s linear infinite }
-.boai-bot-orbit i { position:absolute;left:48%;top:0;width:6%;height:6%;background:#b9a4ff;border:1px solid #514385;transform:rotate(45deg);border-radius:15% }
-.boai-bot-orbit i:last-child { top:auto;bottom:0;width:4%;height:4%;background:#eee7ff }
-.boai-bot-speed { position:absolute;inset:0 }
-.boai-bot-speed i { position:absolute;left:4%;top:32%;width:15%;height:2%;background:#42d8be;border-radius:100%;animation:boai-bot-dash .85s ease-out infinite }
-.boai-bot-speed i:nth-child(2) { left:auto;right:4%;top:52%;animation-delay:-.3s }
-.boai-bot-speed i:nth-child(3) { top:70%;animation-delay:-.6s }
-.boai-bot-confetti { position:absolute;inset:0 }
-.boai-bot-confetti i { position:absolute;left:14%;top:20%;width:5%;height:5%;background:#ffd566;transform:rotate(45deg);animation:boai-bot-glint 1s ease-out 2 both }
-.boai-bot-confetti i:nth-child(2) { left:82%;top:30%;background:#ff67ae;animation-delay:.12s }
-.boai-bot-confetti i:nth-child(3) { left:22%;top:78%;background:#78e3bc;animation-delay:.24s }
-.boai-bot-confetti i:nth-child(4) { left:78%;top:74%;background:#ba9afa;animation-delay:.36s }
-@keyframes boai-bot-breathe { 0%,100% { transform:translateY(1%) scale(.98) } 50% { transform:translateY(-1.5%) scale(1) } }
-@keyframes boai-bot-ponder { 0%,100% { transform:translateY(1%) rotate(-3deg) } 45%,65% { transform:translateY(-6%) rotate(6deg) } }
-@keyframes boai-bot-busy { 0%,100% { transform:translateY(2%) rotate(-3deg) } 50% { transform:translateY(-4%) rotate(3deg) } }
-@keyframes boai-bot-wait { 0%,100% { transform:translateY(1%) rotate(-5deg) } 50% { transform:translateY(-2%) rotate(5deg) } }
-@keyframes boai-bot-shake { 0%,100% { transform:translateX(0) } 18%,54% { transform:translateX(-8%) rotate(-7deg) } 36%,72% { transform:translateX(8%) rotate(7deg) } 90% { transform:translateX(-2%) } }
-@keyframes boai-bot-celebrate { 0% { transform:translateY(4%) scale(.9,1.05) } 28% { transform:translateY(-14%) scale(1.08,.94) rotate(-7deg) } 48% { transform:translateY(3%) scale(.96,1.04) } 70% { transform:translateY(-5%) rotate(4deg) } 100% { transform:none } }
-@keyframes boai-bot-aura { 0%,100% { transform:translateY(1%) scale(.94) rotate(-3deg) } 50% { transform:translateY(-2%) scale(1) rotate(3deg) } }
-@keyframes boai-bot-spin { to { transform:rotate(360deg) } }
-@keyframes boai-bot-clock { 0%,100% { transform:rotate(-5deg) scale(.97) } 50% { transform:rotate(5deg) scale(1) } }
-@keyframes boai-bot-impact { 0% { opacity:0;transform:scale(.65) } 30% { opacity:1;transform:scale(1.04) rotate(-5deg) } 60% { transform:scale(.95) rotate(4deg) } 100% { opacity:1;transform:none } }
-@keyframes boai-bot-burst { 0% { opacity:0;transform:scale(.45) rotate(-18deg) } 40% { opacity:1;transform:scale(1.04) rotate(4deg) } 70% { transform:scale(.95) rotate(-2deg) } 100% { opacity:1;transform:none } }
-@keyframes boai-bot-dash { 0% { opacity:0;transform:translateX(30%) scaleX(.5) } 30% { opacity:1 } 100% { opacity:0;transform:translateX(-35%) scaleX(1.1) } }
-@keyframes boai-bot-glint { 0%,100% { opacity:0;transform:scale(.3) rotate(0) } 45% { opacity:1;transform:scale(1.2) rotate(90deg) } }
+.boai-bot-native-effects { position:absolute;inset:0;width:100%;height:100%;pointer-events:none }
+.boai-bot-space { position:absolute;inset:12.1212%;container-type:size }
+.boai-bot-motion { position:absolute;inset:0;transform-origin:50% 88% }
+.boai-bot-portrait { position:absolute;inset:7%;transform-origin:50% 50% }

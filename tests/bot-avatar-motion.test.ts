@@ -1,48 +1,113 @@
 /*
- * [INPUT]: Public six-state motion adapter and a controllable upstream player.
- * [OUTPUT]: Loops stop on replacement/unmount; terminal actions play once and rejection stops retrying.
- * [POS]: Focused lifecycle regression without WebGL or a model.
+ * [INPUT]: Open Bot Avatar animation bridge and a controllable frame scheduler.
+ * [OUTPUT]: Native transitions, hair-family gradients and cancellable nod/shake playback.
+ * [POS]: Focused regression for the native six-state adapter, without WebGL or a model.
  * [PROTOCOL]: Update this header and tests/.folder.md when changed.
  */
 import { afterEach, expect, test, vi } from 'vitest'
-import { playAvatarState, stateActions } from '@boai/bot-avatar/motion'
+import { createAvatarMotion, playWorkingActions, startAvatarMotion } from '@boai/bot-avatar/motion'
+import { themeRibbons } from '../packages/bot-avatar/src/theme'
 
-afterEach(() => vi.useRealTimers())
+afterEach(() => { vi.unstubAllGlobals(); vi.useRealTimers() })
 
-test('a stale working completion cannot restart after a new state or unmount', async () => {
+test('unmount cancels the frame and a late callback cannot restart the animation', () => {
+  let scheduled!: FrameRequestCallback
+  const request = vi.fn((callback: FrameRequestCallback) => { scheduled = callback; return 1 })
+  const cancel = vi.fn()
+  vi.stubGlobal('requestAnimationFrame', request)
+  vi.stubGlobal('cancelAnimationFrame', cancel)
+  const draw = vi.fn()
+  const stop = startAvatarMotion(draw)
+  expect(draw).toHaveBeenCalledTimes(1)
+  scheduled(16)
+  expect(draw).toHaveBeenCalledTimes(2)
+  stop()
+  scheduled(32)
+  expect(cancel).toHaveBeenCalledWith(1)
+  expect(draw).toHaveBeenCalledTimes(2)
+  expect(request).toHaveBeenCalledTimes(2)
+})
+
+test('the original marks replace the character and transition back to the waiting face', () => {
+  const frame = createAvatarMotion('rin')
+  frame(0, 'idle')
+  expect(frame(1000, 'thinking').scene.body).toBe(1)
+  const thinking = frame(1800, 'thinking')
+  expect(thinking.scene.body).toBe(0)
+  expect(thinking.scene.front.match(/<path /g)).toHaveLength(3)
+  frame(2000, 'blocked')
+  const blocked = frame(2800, 'blocked')
+  expect(blocked.scene.body).toBe(0)
+  expect(blocked.scene.front.match(/<path /g)).toHaveLength(2)
+  frame(3000, 'waiting')
+  const waiting = frame(3800, 'waiting')
+  expect(waiting.scene.body).toBe(1)
+  expect(waiting.scene.front).toBe('')
+  expect(waiting.pose.eyes.slit).toBe(1)
+})
+
+test('work uses periodic native sweeps and done uses the original cage then rests', () => {
+  for (const id of ['rin', 'nadeshiko'] as const) {
+    const frame = createAvatarMotion(id)
+    frame(0, 'idle')
+    frame(1000, 'working')
+    expect(frame(3500, 'working').pose.ribbons).toBeGreaterThan(0)
+    const gap = frame(6000, 'working')
+    expect(gap.scene.back + gap.scene.front).toBe('')
+    frame(6500, 'done')
+    const done = frame(7500, 'done')
+    expect(done.pose.cage).toBe(1)
+    expect(done.scene.back).toContain('<path')
+    expect(done.scene.front).toContain('<path')
+    expect(frame(11500, 'done').pose.ribbons).toBe(0)
+    expect(frame(14000, 'done').pose.ribbons).toBeGreaterThan(0)
+  }
+})
+
+test('mounting an already completed avatar follows the upstream resting start', () => {
+  const frame = createAvatarMotion('rin')(0, 'done')
+  expect(frame.pose.ribbons).toBe(0)
+  expect(frame.scene.body).toBe(1)
+})
+
+test('ribbon recoloring preserves geometry and a multi-shade hair family for both characters', () => {
+  const source = '<path d="M0 0L5 5" opacity="0.5"/><linearGradient><stop offset="0" stop-color="#000000"/><stop offset="0.5" stop-color="#808080"/><stop offset="1" stop-color="#ffffff"/></linearGradient>'
+  const stripColors = (value: string) => value.replace(/stop-color="#[0-9a-f]{6}"/g, '')
+  for (const id of ['rin', 'nadeshiko'] as const) {
+    const colored = themeRibbons(source, id)
+    expect(stripColors(colored)).toBe(stripColors(source))
+    const frame = createAvatarMotion(id)
+    frame(0, 'idle'); frame(1000, 'done')
+    const { scene } = frame(2000, 'done')
+    const colors = [...new Set([...((scene.back + scene.front).matchAll(/stop-color="(#[0-9a-f]{6})"/g))].map(match => match[1]))]
+    expect(colors.length).toBeGreaterThanOrEqual(3)
+    for (const hex of colors) {
+      const [r, g, b] = [1, 3, 5].map(i => Number.parseInt(hex.slice(i, i + 2), 16))
+      if (id === 'rin') { expect(b).toBeGreaterThan(g); expect(g).toBeGreaterThan(r) }
+      else { expect(r).toBeGreaterThan(b); expect(b).toBeGreaterThan(g) }
+    }
+  }
+})
+
+test('working alternates native nod and shake, then cancels the pending repeat', async () => {
+  vi.useFakeTimers()
+  const play = vi.fn().mockResolvedValue(undefined)
+  const stop = playWorkingActions({ play, isConnected: true })
+  expect(play).toHaveBeenNthCalledWith(1, 'nod')
+  await vi.advanceTimersByTimeAsync(350)
+  expect(play).toHaveBeenNthCalledWith(2, 'shake')
+  stop()
+  expect(play.mock.calls[2][0]).toMatchObject({ tracks: { yaw: [[0, 0], [0.2, 0]], pitch: [[0, 0], [0.2, 0]] } })
+  await vi.advanceTimersByTimeAsync(10000)
+  expect(play).toHaveBeenCalledTimes(3)
+})
+
+test('a removed player cannot restart gestures when its action finishes late', async () => {
   vi.useFakeTimers()
   let finish!: () => void
   const play = vi.fn(() => new Promise<void>(resolve => { finish = resolve }))
-  const stop = playAvatarState({ play }, 'working')
-  const finishWorking = finish
-  stop()
-  finishWorking()
-  await vi.runAllTimersAsync()
-  expect(play).toHaveBeenCalledTimes(2)
-  expect(play.mock.calls[0]).toEqual([stateActions.working])
-})
-
-test('ongoing activity repeats with a gap; completion only celebrates once', async () => {
-  vi.useFakeTimers()
-  const play = vi.fn(async () => {})
-  const stop = playAvatarState({ play }, 'thinking')
-  await vi.advanceTimersByTimeAsync(650)
-  expect(play).toHaveBeenCalledTimes(3)
-  stop()
-  await vi.runAllTimersAsync()
-  expect(play).toHaveBeenCalledTimes(4)
-  play.mockClear()
-  const stopDone = playAvatarState({ play }, 'done')
-  await vi.advanceTimersByTimeAsync(10_000)
-  expect(play).toHaveBeenCalledExactlyOnceWith('happy')
-  stopDone()
-})
-
-test('an unavailable player does not produce an unhandled rejection or retry loop', async () => {
-  vi.useFakeTimers()
-  const play = vi.fn(async () => { throw new Error('unavailable') })
-  const stop = playAvatarState({ play }, 'working')
-  await vi.runAllTimersAsync()
+  const stop = playWorkingActions({ play, isConnected: false })
+  stop(); finish()
+  await vi.advanceTimersByTimeAsync(10000)
   expect(play).toHaveBeenCalledTimes(1)
-  stop()
 })

@@ -1,6 +1,6 @@
 /*
  * [INPUT]: Production Avatar/AvatarPicker and Jaciezyt example packs.
- * [OUTPUT]: Interactive six-state VFX, side-by-side comparison and picker preview.
+ * [OUTPUT]: Original Open Bot Avatar six-state motion on Rin/Nadeshiko and the production picker.
  * [POS]: Browser fixture; does not initialize the BOAI runtime or personal data.
  * [PROTOCOL]: Update this header and the owning .folder.md when changed.
  */
@@ -15,7 +15,7 @@ import { TooltipProvider } from '@/components/ui/tooltip'
 import '@/styles/global.css'
 
 const labels = { idle: '空闲', thinking: '思考', working: '工作', waiting: '等待', blocked: '受阻', done: '完成' }
-const descriptions = { idle: '呼吸 · 眨眼', thinking: '歪头 · 浮石环绕', working: '点头 · 旋转气流', waiting: '轻摆 · 沙漏轨迹', blocked: '摇头 · 碎裂冲击', done: '弹跳 · 星芒庆祝' }
+const descriptions = { idle: '眨眼', thinking: '三点', working: '点头 · 摇头 · 光带', waiting: '侧倾 · 眯眼等待', blocked: '感叹号', done: '开心 · 交叉光带' }
 function Preview() {
   const [avatar, setAvatar] = useState<AgentAvatar>({ kind: 'bot', id: 'rin' })
   const [state, setState] = useState<AvatarMotionState>('idle')
@@ -28,7 +28,7 @@ function Preview() {
   }, [cycling])
   return <TooltipProvider><main style={{ padding: 40, maxWidth: 1060, margin: '0 auto', minHeight: '100vh' }}>
     <header style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 32 }}>
-      <div><h1 style={{ fontSize: 24 }}>BOAI 头像试用</h1><p style={{ color: 'var(--muted-foreground)', marginTop: 8 }}>Jaciezyt / bot-avatar · Rin & Nadeshiko</p></div>
+      <div><h1 style={{ fontSize: 24 }}>BOAI 头像试用</h1><p style={{ color: 'var(--muted-foreground)', marginTop: 8 }}>Rin & Nadeshiko · Open Bot Avatar 六态动作</p></div>
       <Button variant="secondary" onClick={() => { document.documentElement.classList.toggle('dark', !dark); setDark(!dark) }}>切换主题</Button>
     </header>
     <section style={{ display: 'flex', gap: 32, alignItems: 'center', border: '1px solid var(--border)', borderRadius: 'var(--radius-lg)', padding: 32 }}>
@@ -52,7 +52,7 @@ function Preview() {
         <div style={{ display: 'flex', alignItems: 'center', gap: 12, marginBottom: 16 }}><div className="trial-portrait" style={{ width: 32, height: 32 }}><Avatar name={id} avatar={{ kind: 'bot', id }} motion={state} /></div><h2>{id === 'rin' ? 'Rin' : 'Nadeshiko'}</h2></div>
         <div className="trial-portrait" style={{ width: 192, height: 192, margin: 'auto' }}><Avatar name={id} avatar={{ kind: 'bot', id }} motion={state} /></div>
       </section>)}</div>
-    <footer style={{ marginTop: 24, color: 'var(--muted-foreground)' }}>角色：Jaciezyt/bot-avatar · 环绕素材：AI 生成 · 动效参考：Sakuga VFX · 非商业试用</footer>
+    <footer style={{ marginTop: 24, color: 'var(--muted-foreground)' }}>角色：Jaciezyt/bot-avatar · 动画：open-bot-avatar · 非商业试用</footer>
   </main></TooltipProvider>
 }
 
