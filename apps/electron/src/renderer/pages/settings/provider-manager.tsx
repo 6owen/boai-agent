@@ -43,10 +43,10 @@ export function ProviderManager({ api, connections, onSaved, onClose, finalFocus
               </InputGroup>
               <div className="grid grid-cols-2 gap-2">
                 <Button ref={importButton} variant="secondary" className="min-w-0 px-1.5" disabled={working} onClick={() => setDialog('import')}>
-                  <FolderOpen />导入
+                  <FolderOpen size={14} />导入
                 </Button>
                 <Button ref={customButton} variant="secondary" className="min-w-0 px-1.5" disabled={working} onClick={() => setDialog('custom')}>
-                  <Plus />自定义
+                  <Plus size={14} />自定义
                 </Button>
               </div>
             </div>
