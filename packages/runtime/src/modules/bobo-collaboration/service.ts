@@ -1,4 +1,5 @@
 /*
+ * [OUTPUT]: 组织创建的新员工按Rin/Nadeshiko/Ram/Rem四项分配bot头像，原发布事务保持。
  * [OUTPUT]: 持久标识的 JSON 字节摘要使用共用编码，字段及顺序由本业务传入。
  * [OUTPUT]: 核心组织授权使用执行配置版本；单独默认项目修改不废弃原组织持有者，其他配置变更仍阻止发布。
  * [OUTPUT]: 新组织群与首条公告在原受理事务复制成员各自默认项目，后继群工作沿同一来源快照执行。
@@ -15,7 +16,7 @@ import { createHash, randomUUID } from 'node:crypto'
 import { join } from 'node:path'
 import { z } from 'zod'
 import type { Conversation, DigitalAgent, Message, WorkBudget, WorkItem } from '@boai/shared/domain'
-import { avatarPresets } from '@boai/shared/domain/avatars'
+import { botAvatarPresets } from '@boai/shared/domain/avatars'
 import { boboCollaborationPlanSchema, employeeCandidateQuerySchema, type BoboCollaborationOperation, type BoboCollaborationReceipt, type BoboCollaborationSource, type BoboOrganizationAuthority } from '@boai/shared/domain/bobo-collaboration'
 import { emptyContactList, type ContactListPreferences } from '@boai/shared/domain/contact-list'
 import { isCoreAgent, isCoreConversation } from '@boai/shared/domain/core-agent'
@@ -132,7 +133,7 @@ export class BoboCollaborationService {
       }
       const creationSource: BoboCollaborationSource = { kind: 'bobo-collaboration', operationId: id, requestId: organization.requestId }
       const agents: DigitalAgent[] = plan.newEmployees.map((member, index) => {
-        const agentId = randomUUID(), definition = agentSchema.parse({ ...member, color: member.color ?? teamColors[index % teamColors.length], avatar: { kind: 'preset', id: avatarPresets[index % avatarPresets.length].id }, executionBackend: model.executionBackend, nativeOptions: model.nativeOptions, connectionId: model.connectionId, modelId: model.modelId, skillIds: [], knowledgeIds: [], allowBrowser: model.executionBackend.kind === 'mastra-model', allowCommands: false, active: true })
+        const agentId = randomUUID(), definition = agentSchema.parse({ ...member, color: member.color ?? teamColors[index % teamColors.length], avatar: { kind: 'bot', id: botAvatarPresets[index % botAvatarPresets.length].id }, executionBackend: model.executionBackend, nativeOptions: model.nativeOptions, connectionId: model.connectionId, modelId: model.modelId, skillIds: [], knowledgeIds: [], allowBrowser: model.executionBackend.kind === 'mastra-model', allowCommands: false, active: true })
         return { ...definition, id: agentId, configVersion: 1, workspaceRef: `agents/${agentId}/workspace`, memoryNamespace: `employee:${agentId}`, policyVersion: 2, creationSource }
       })
       const groupConversationId = organization.mode === 'employee_creation' ? undefined : randomUUID()

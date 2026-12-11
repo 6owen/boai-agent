@@ -1,5 +1,6 @@
 // @vitest-environment jsdom
 /*
+ * [OUTPUT]: 手动员工创建通过原业务API提交bot头像，技能与项目目录检查保持。
  * [INPUT]: Production application and source OAuth UI, isolated DOM and controlled application receipts.
  * [OUTPUT]: Real menu/checkbox selection excludes managed/employee-owned resources; directory and unknown-close recovery preserve the original creation intent.
  * [POS]: WT2 focused renderer tests; no Electron, personal accounts or real network.
@@ -168,6 +169,7 @@ test('assistant creation binds only an explicitly selected public skill and send
   await input('项目目录', '  /fixtures/project  '); await click('创建员工')
   const submitted = request.mock.calls.find(args => args[1]?.operation === 'employees.create')![1]
   expect(submitted.input).toMatchObject({ templateId: 'researcher', templateVersion: '1', skillIds: ['global-skill'], sourceIds: [], defaultProjectDirectory: '/fixtures/project', connectionId: 'api' })
+  expect(submitted.input.avatar).toEqual({ kind: 'bot', id: 'rin' })
   expect(submitted.input).not.toHaveProperty('directoryGrants')
   expect(created).toHaveBeenCalledExactlyOnceWith(conversation)
 })

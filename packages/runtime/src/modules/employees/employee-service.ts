@@ -1,5 +1,5 @@
 /*
- * [OUTPUT]: 头像接受 Rin/Nadeshiko 的 bot 标识，旧预设和上传图片继续兼容。
+ * [OUTPUT]: 头像接受 Rin/Nadeshiko/Ram/Rem 四角色的 bot 标识，旧预设和上传图片继续兼容。
  * [OUTPUT]: 宿主执行与工具批准归 authorization；旧命令授权沿原事务与配置撤销。
  * [OUTPUT]: 2026-11-09 bobo忽略项目配置；旧API员工从项目之外的明确批准可初始化授权目录列表。
  * [OUTPUT]: 模板ID/版本首次创建由宿主核验；模板来源与版本化默认项目目录分别保留。

@@ -1,4 +1,5 @@
 /*
+ * [OUTPUT]: 团队发布按新角色ID保存bot头像，历史草稿的preset头像仍可恢复发布。
  * [OUTPUT]: 两条新团队方案路径共用宿主持久成员身份、头像、颜色和后端能力说明。
  * [OUTPUT]: 持久标识的 JSON 字节摘要使用共用编码，字段及顺序由本业务传入。
  * [OUTPUT]: 新团队群在受理事务冻结各成员项目选择，发布/重启/重复请求沿同一快照，不追随后续员工默认目录。
@@ -17,6 +18,7 @@ import { randomUUID } from 'node:crypto'
 import { join } from 'node:path'
 import { z } from 'zod'
 import type { Conversation, DigitalAgent } from '@boai/shared/domain'
+import { botAvatarPresets } from '@boai/shared/domain/avatars'
 import { teamId, teamModelPlanSchema, teamPlanSchema, type TeamCreationOperation, type TeamDraft, type TeamGeneration } from '@boai/shared/domain/team-creation'
 import { agentSchema, backendSchema } from '../employees/employee-service'
 import { createTeamContactCategory } from '../employees/contact-list'
@@ -89,7 +91,8 @@ export class TeamCreationService {
     const memberIds = plan.members.map(member => ({ memberKey: member.memberKey, agentId: randomUUID() }))
     const agents: DigitalAgent[] = plan.members.map((member, index) => {
       const agentId = memberIds[index].agentId
-      const definition = agentSchema.parse({ name: member.name, role: member.role, instructions: member.instructions, color: member.color, avatar: { kind: 'preset', id: member.avatarId }, executionBackend: draft.executionBackend ?? { kind: 'mastra-model' }, nativeOptions: draft.nativeOptions, connectionId: draft.selectedConnectionId, modelId: draft.resolvedModelId!, skillIds: [], knowledgeIds: [], allowBrowser: !draft.executionBackend || draft.executionBackend.kind === 'mastra-model', allowCommands: false, active: true })
+      const bot = botAvatarPresets.find(preset => preset.id === member.avatarId)
+      const definition = agentSchema.parse({ name: member.name, role: member.role, instructions: member.instructions, color: member.color, avatar: bot ? { kind: 'bot', id: bot.id } : { kind: 'preset', id: member.avatarId }, executionBackend: draft.executionBackend ?? { kind: 'mastra-model' }, nativeOptions: draft.nativeOptions, connectionId: draft.selectedConnectionId, modelId: draft.resolvedModelId!, skillIds: [], knowledgeIds: [], allowBrowser: !draft.executionBackend || draft.executionBackend.kind === 'mastra-model', allowCommands: false, active: true })
       return { ...definition, id: agentId, configVersion: 1, workspaceRef: `agents/${agentId}/workspace`, memoryNamespace: `employee:${agentId}`, policyVersion: 2, creationSource: { kind: 'team-planner', operationId: id, memberKey: member.memberKey, plannerVersion: plan.plannerVersion } }
     })
     const conversationId = draft.createGroup ? randomUUID() : undefined

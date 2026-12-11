@@ -1,4 +1,5 @@
 /*
+ * [OUTPUT]: 四角色目录与透明素材检查，原上传/保存/跨页面/重启步骤保持。
  * [OUTPUT]: 员工 Popover 点选即用；从预览按钮进入 Dialog，上传可缓存、确认应用并跨重启复用。
  * [OUTPUT]: 未保存确认使用取消/退出；需保存时取消确认并操作原表单，不通过确认提交。
  * [INPUT]: 员工头像上传与跨页面持久化的中文场景、Electron fixture 与现有产品 API。
@@ -55,9 +56,9 @@ async function rejectInvalidAvatar(previous: Awaited<ReturnType<typeof launchAva
   await expect(picker.getByRole('heading', { name: '选择员工头像', exact: true })).toBeVisible()
   await expect(picker.getByRole('button', { name: '上传本地图片', exact: true })).toBeVisible()
   const presets = picker.getByRole('group', { name: '员工头像列表' })
-  await expect(presets.getByRole('button')).toHaveCount(2)
+  await expect(presets.getByRole('button')).toHaveCount(4)
   expect(await presets.getByRole('button').evaluateAll(buttons => buttons.map(button => button.getAttribute('aria-label')))).toEqual([
-    'Rin', 'Nadeshiko',
+    'Rin', 'Nadeshiko', '拉姆', '蕾姆',
   ])
   await expect
     .poll(() =>
@@ -80,7 +81,7 @@ async function rejectInvalidAvatar(previous: Awaited<ReturnType<typeof launchAva
       transparentOpening: !hasOpening || alpha(Math.floor(canvas.width * (name === '小月亮' ? 3 / 4 : 1 / 2)), Math.floor(canvas.height / 2)) === 0,
       transparentSurface: getComputedStyle(image.parentElement!).backgroundColor === 'rgba(0, 0, 0, 0)',
     }
-  }))).toEqual(Array.from({ length: 2 }, () => ({ transparentCorners: true, opaqueSubject: true, transparentOpening: true, transparentSurface: true })))
+  }))).toEqual(Array.from({ length: 4 }, () => ({ transparentCorners: true, opaqueSubject: true, transparentOpening: true, transparentSurface: true })))
   for (const mode of ['light', 'dark'] as const) {
     await page.evaluate(async mode => {
       const current = await window.boai.request('getAppearance', undefined)

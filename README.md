@@ -1,5 +1,5 @@
 <!--
-[OUTPUT]: packages/bot-avatar提供Jaciezyt双角色本地试用、六态适配及隔离预览入口。
+[OUTPUT]: packages/bot-avatar提供Rin/Nadeshiko/Ram/Rem四角色，接入数字员工创建、选择、持久化与六态展示。
 [OUTPUT]: pnpm dev 自动启动本机设计站并随桌面退出；默认 45193，占用顺延。
 [OUTPUT]: 2026-11-25定时执行直达员工话题，与旧看板后台解耦；看板入口隐藏、前端保留，定时页面布局保持。
 [OUTPUT]: 全局通知通过右上角 Sonner 显示，本机 Agent 版本与安装入口位于模型连接。
@@ -171,7 +171,7 @@ ai-docs/             设计、规格与实施记录
 
 本地用 `pnpm test:changed` 按 Git 变更运行相关 Vitest。开发完成后默认提 PR，用户要求先看图时先返回实际截图的绝对路径。普通 PR 在 Linux 运行类型和 lint，文档只检查 diff。开发 Agent 从 UI PR diff 指定目标，CI 将目标状态和全局主界面两张 PNG 写回正文。正式 release 在 main 手动触发完整 Test。详见 [UI 测试与 CI 用法](UI_TEST_CI.md)。
 
-头像试用：[实施与验证](ai-docs/implementation/2026-12-11-jaciezyt-avatar-trial.md)。`@boai/bot-avatar` 提供六态 React 组件，Rin/Nadeshiko 素材来源及非商业演示许可见 [NOTICE](packages/bot-avatar/NOTICE.txt)。隔离预览：`pnpm exec vite tests/fixtures/bot-avatar --config vite.config.ts --port 5196 --strictPort`。
+数字员工头像：[实施与验证](ai-docs/implementation/2026-12-11-jaciezyt-avatar-trial.md)。`@boai/bot-avatar` 提供 Rin、Nadeshiko、拉姆、蕾姆四角色及六态 React 组件，创建、头像快选、预览和聊天共用。来源与非商业演示说明见 [NOTICE](packages/bot-avatar/NOTICE.txt)。隔离预览：`pnpm exec vite tests/fixtures/bot-avatar --config vite.config.ts --port 5196 --strictPort`。
 
 官方文件浏览器：`@boai/file-explorer-plugin` 提供员工工作区与授权目录的文件树和预览，沿插件设置启停；目录边界与实际验证见[第19组18](ai-docs/spec/19.应用插件架构/18-文件浏览器插件与目录入口.md)。
 

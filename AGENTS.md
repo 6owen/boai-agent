@@ -1,6 +1,6 @@
 <!--
 [OUTPUT]: 2026-12-11当前图片转交互头像技能按用户指定保存于.agent/skills/image-to-bot-avatar；固定原版Maker与已确认六态。
-[OUTPUT]: 2026-12-11头像试用：packages/bot-avatar提供Jaciezyt双角色与六态实时适配；员工旧头像仅显示映射，不改历史配置，试用未合并。
+[OUTPUT]: 2026-12-11数字员工接入Rin/Nadeshiko/Ram/Rem四角色与六态；手动/组织/团队创建分配新头像，旧配置仅显示映射；交付状态见头像实施记录。
 [OUTPUT]: 2026-11-30 21 款数字员工头像由仓库 generate-avatar Skill 离线导出。会话按员工状态选择 WebP，封面使用 PNG。
 [OUTPUT]: 2026-11-26 macOS arm64签名前裁剪DuckDB架构，安装包过滤暂停的语音引擎；实际对照归22组03。
 [OUTPUT]: 2026-11-25定时执行直达员工话题，与旧看板后台解耦；看板入口隐藏、前端保留，定时页面布局保持。

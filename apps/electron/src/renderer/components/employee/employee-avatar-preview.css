@@ -1,6 +1,6 @@
 /*
- * [INPUT]: 头像缩略图、双倍密度预览素材与共享主题。
- * [OUTPUT]: 员工列表选项和居中预览的取景。
+ * [INPUT]: 四角色头像缩略图、原生270px预览与共享主题。
+ * [OUTPUT]: 员工列表选项和随可用空间缩小的270px预览取景。
  * [POS]: 数字员工头像选择器局部样式。
  * [PROTOCOL]: 修改时同步所属目录 .folder.md。
  */
@@ -8,6 +8,6 @@
 .employee-avatar-option[aria-pressed=true] { background: var(--selection); color: var(--foreground) }
 .employee-avatar-option > .avatar { width: 24px; height: 24px; border-radius: var(--radius-sm) }
 .employee-avatar-option .employee-avatar-check { width: 12px; height: 12px; margin-left: auto; color: var(--muted-foreground) }
-.employee-avatar-stage { display: grid; place-items: center; flex: 1; min-height: 0; max-height: 192px; container-type: size }
-.employee-avatar-stage > .avatar { width: min(192px, 100cqw, 100cqh); height: auto; aspect-ratio: 1; border-radius: 0 }
+.employee-avatar-stage { display: grid; place-items: center; flex: 1; min-height: 0; max-height: 270px; container-type: size }
+.employee-avatar-stage > .avatar { width: min(270px, 100cqw, 100cqh); height: auto; aspect-ratio: 1; border-radius: 0 }
 .employee-avatar-stage img { object-fit: contain }

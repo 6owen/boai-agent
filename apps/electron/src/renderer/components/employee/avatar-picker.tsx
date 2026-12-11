@@ -1,5 +1,5 @@
 /*
- * [OUTPUT]: 员工头像试用 Jaciezyt 双角色和六态实时动画；旧配置仅显示适配，个人原画保持。
+ * [OUTPUT]: 数字员工使用 Rin/Nadeshiko/Ram/Rem 四角色和六态实时动画；旧配置显示兼容，个人原画保持。
  * [OUTPUT]: 员工在 Popover 点选即用，标题的预览按钮打开分栏 Dialog。
  * [INPUT]: 个人/员工头像值、内置头像、本地图片选择及Dialog、Popover、Tooltip 与 Button。
  * [OUTPUT]: 员工上传后先暂存，点击使用才回填；个人上传在裁剪后保存。

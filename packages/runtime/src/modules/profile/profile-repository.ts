@@ -1,5 +1,5 @@
 /*
- * [OUTPUT]: 头像接受 Rin/Nadeshiko 的 bot 标识，旧预设和上传图片继续兼容。
+ * [OUTPUT]: 头像接受 Rin/Nadeshiko/Ram/Rem 四角色的 bot 标识，旧预设和上传图片继续兼容。
  * [OUTPUT]: 日期与时区计算沿 shared/domain/calendar。
  * [OUTPUT]: 2026-11-24 活动读取保留运行与官方指标，旧回执兼容且不双计。
  * [OUTPUT]: 实际外部阶段退出补齐普通调用结束时间；缺少终态计量保持未知，已知部分不清空，完整回执/预算归属/API观测不改。
