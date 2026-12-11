@@ -1,6 +1,6 @@
 <!--
 [INPUT]: 用户要求停用员工毛绒头像，先使用 Jaciezyt 示例素材试用。
-[OUTPUT]: 用户认可完成态；工作态撤掉连续摇头，原生nod后休息6秒，已确认的happy/光带/原生跟随保持。
+[OUTPUT]: 工作态补原生happy的跳跃/落地通道，保持点头后休息6秒；光带周期改4秒，已确认完成态保持。
 [POS]: 本次头像试用的交付记录，未合并或安装。
 [PROTOCOL]: 修改时同步 Header 和所属 .folder.md。
 -->
@@ -8,7 +8,7 @@
 
 本次在独立 worktree `boai-jaciezyt-avatar` 实现试用。没有推送、合并、替换个人应用或修改个人员工数据。
 
-**现行版本见文末「工作态降低动作频率」；前面记录各次试用。生成特效、锁定pose、缩小人物、串行点头/摇头和固定Done表情均已撤掉。**
+**现行版本见文末「工作态增加原生跳跃与光带频率」；前面记录各次试用。生成特效、锁定pose、缩小人物、串行点头/摇头和固定Done表情均已撤掉。**
 
 ## 实现
 
@@ -187,7 +187,7 @@ worktree 和本地预览服务暂保留，供用户试用。正式采用、更�
 包含官网原图、近/远距离原生跟随对照、270px 预览、Working/Done 截图、`native-follow-actions.webm`、`browser-checks.json`、`far-gaze-comparison.json`、复现脚本及本轮检查日志。之前版本的截图不是本轮结果。
 
 
-## 工作态降低动作频率（现行）
+## 工作态降低动作频率
 
 用户明确认可 Done，只反馈 Working 不停摇头显得奇怪。本轮只收敛工作态人物动作：使用原生 `play('nod')`，每次完成后休息 6 秒再点头；完全取消 `shake` 及 nod/shake 通道组合。休息时保留原生鼠标跟随和眨眼，原版光带独立循环。Done 的完整 happy 循环、原生 handoff、发色与 270px 预览均保持。
 
@@ -203,3 +203,20 @@ worktree 和本地预览服务暂保留，供用户试用。正式采用、更�
 证据目录：`/Users/wangwenbo/Desktop/demo/boai/boai-agent/.local/review-screenshots/jaciezyt-avatar-calm-work/`，包含 `working-calm.png`、`done-preserved.png`、`calm-work.webm`、浏览器回执、复现脚本和定向检查日志。
 
 预览继续使用 <http://127.0.0.1:5196/>。
+
+
+## 工作态增加原生跳跃与光带频率（现行）
+
+按用户补充，Working 在原有间歇点头上叠加 Jaciezyt 原生 happy 的 `y` 跳跃与 `sy` 落地伸缩通道。直接引用公开 clips 中的原数组，幅度、时长和缓动不改，不引入摇头或开心眼。整组动作结束后仍休息 6 秒，保留原生跟随和眨眼；用户已认可的 Done 完整 happy 循环保持。
+
+工作光带通过 open-bot-avatar 公开 `stateDefinition` 扩展点重复原版第一轮，每 4 秒一轮，约为之前 7.5 秒加抖动周期的两倍频率。仅缩短光带之间的空档，单轮 1.5 秒转动、原版淡入淡出、人物各自 1.2–2.4 秒起始错位和发色渐变保持；每轮完整落在 4 秒内，不截断或加速。人物动作与光带仍独立。
+
+本轮实际检查：
+
+- 先查看 `pnpm test:changed HEAD --list`，定向运行动作/头像生命周期两文件，16 项通过；新增双角色 4 秒周期且每轮仍为 1.5 秒的检查，以及 nod/y/sy 原始通道复用检查。TypeScript 与包内 lint 通过。本次没有重复完整选测、生产构建或 Electron；jsdom WebGL 回退不作为渲染证据。
+- 后台 Chrome 记录 3 次原生点头/跳跃组合，起点间隔约 6.90/6.88 秒；最大采样跳起约 0.040 模型单位，实际观察到落地伸缩。共观察 5 轮光带，采样间隔约 4 秒；摇头 0 次。
+- 离态后待决跳跃取消，Done 仍连续播放原生 happy 3 次；pose/blink 不被覆盖，减少动态正确卸载；页面错误 0。已查看工作态跳跃和光带实际截图。
+- 首次录屏取样断言失败，日志保留；补录逐帧/动作数据并按真实时间间隔检查后通过，没有为录屏修改动画。
+- 未推送、合并或安装；本地试用预览保持 <http://127.0.0.1:5196/>。
+
+证据目录：`/Users/wangwenbo/Desktop/demo/boai/boai-agent/.local/review-screenshots/jaciezyt-avatar-working-hop/`，包含 `working-hop.png`、`working-ribbons.png`、`done-preserved.png`、`working-hop.webm`、浏览器回执与原始采样、复现脚本及检查日志。

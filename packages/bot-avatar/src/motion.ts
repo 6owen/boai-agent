@@ -1,11 +1,11 @@
 /*
  * [INPUT]: Six-state activity, character identity and a monotonic animation clock.
- * [OUTPUT]: Independent native VFX, occasional working nods and continuous happy actions.
+ * [OUTPUT]: Native work hops/nods, more frequent original ribbon sweeps and unchanged happy loops.
  * [POS]: Public animation bridge; reuses both upstream engines without generated effects.
  * [PROTOCOL]: Update this header and the owning .folder.md when changed.
  */
-import { computePose, createAnimator, sceneFrame, type AvatarDefinition } from 'open-bot-avatar'
-import type { BotAvatarElement } from '@bot-avatar/core'
+import { computePose, createAnimator, sceneFrame, stateDefinition, type AvatarDefinition, type AvatarStateDefinition } from 'open-bot-avatar'
+import type { AvatarClip, BotAvatarElement } from '@bot-avatar/core'
 import type { AvatarMotionState, BotAvatarId } from './index'
 import { avatarColors, themeRibbons } from './theme'
 
@@ -26,13 +26,23 @@ function seedFor(id: string) {
   return seed >>> 0
 }
 
+// Replay the original first work sweep every four seconds. Its 1.2–2.4 s
+// lead-in plus 1.5 s sweep fit entirely inside the cycle, so no motion is cut
+// short or sped up; only the long idle gap between sweeps is reduced.
+const nativeWorking = stateDefinition('working')
+const frequentWorking: AvatarStateDefinition = {
+  ...nativeWorking,
+  pose: context => nativeWorking.pose({ ...context, stateAge: Math.max(0, context.stateAge ?? context.time) % 4 }),
+}
+
 export function createAvatarMotion(id: BotAvatarId) {
   const animator = createAnimator()
   const definition = motionDefinitions[id]
   return (now: number, state: AvatarMotionState) => {
     const mood = state === 'done' ? 'happy' : 'neutral'
-    const step = animator.step({ now, state, mood, target: null, reducedMotion: false })
-    const options = { time: now / 1000, state, mood, color: avatarColors[id], ...step } as const
+    const motion = state === 'working' ? frequentWorking : state
+    const step = animator.step({ now, state: motion, mood, target: null, reducedMotion: false })
+    const options = { time: now / 1000, state: motion, mood, color: avatarColors[id], ...step } as const
     const pose = computePose({ ...options, seed: seedFor(id), reducedMotion: false, blend: step.motionBlend })
     const scene = sceneFrame(definition, options)
     scene.back = themeRibbons(scene.back, id)
@@ -41,9 +51,10 @@ export function createAvatarMotion(id: BotAvatarId) {
   }
 }
 
-export function playCharacterActions(player: Pick<BotAvatarElement, 'play' | 'isConnected'>, state: 'working' | 'done') {
-  // Working rests between native nods; Done keeps the approved full happy loop.
-  const action = state === 'done' ? 'happy' : 'nod'
+export function playCharacterActions(player: Pick<BotAvatarElement, 'play' | 'isConnected'>, state: 'working' | 'done', clips: Record<string, AvatarClip>) {
+  // Reuse the happy action's jump/squash tracks with the original nod. No yaw
+  // or happy eye tracks are added to Working; its calm six-second rest remains.
+  const action = state === 'done' ? 'happy' : { tracks: { ...clips.nod.tracks, y: clips.happy.tracks.y, sy: clips.happy.tracks.sy } }
   let stopped = false
   let timer: ReturnType<typeof setTimeout> | undefined
   const play = () => {

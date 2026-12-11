@@ -27,9 +27,11 @@ Thinking replaces the character with native hopping dots; Blocked with the nativ
 exclamation mark. Working/Done use the original timed ribbons and transitions.
 The character renderer keeps its original head-turn limits: the front-view 2.5D
 packs do not support the original Done animation's full 360-degree body rotation.
-Working plays the native nod action, then rests for six seconds before another nod.
-It does not play shake. Done keeps the complete native happy loop (eyes, hops, sway
-and return) approved in the previous trial.
+Working combines the unchanged nod pitch track with the happy action's y/sy jump
+and landing tracks, then rests for six seconds. It does not play shake or change
+the eye expression. Done keeps the approved complete native happy loop.
+The public Open Bot Avatar state definition replays the first native working sweep
+every four seconds. Its original 1.5-second motion and fade envelopes are unchanged.
 Character actions and native VFX have independent loops. Waiting uses narrowed eyes
 via the public expression registry and the original protocol lean.
 Native SVG gradient stop colors are remapped to multi-shade hair palettes (Rin blue-gray,

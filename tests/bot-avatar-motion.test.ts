@@ -1,6 +1,6 @@
 /*
  * [INPUT]: Open Bot Avatar animation bridge and a controllable frame scheduler.
- * [OUTPUT]: Native transitions, hair-family gradients, sparse working nods and continuous happy playback.
+ * [OUTPUT]: Native transitions, hair-family gradients, native work hops/nods and more frequent ribbons and continuous happy playback.
  * [POS]: Focused regression for the native six-state adapter, without WebGL or a model.
  * [PROTOCOL]: Update this header and tests/.folder.md when changed.
  */
@@ -89,18 +89,47 @@ test('ribbon recoloring preserves geometry and a multi-shade hair family for bot
   }
 })
 
-test('working uses a native nod then rests before repeating, and cancellation clears the pending nod', async () => {
+const clips = {
+  nod: { tracks: { pitch: [[0, 0], [0.78, 0]] as [number, number][] } },
+  happy: { tracks: { y: [[0.08, 0], [0.24, 0.045], [0.7, 0]] as [number, number][], sy: [[0, 0], [0.08, -0.06], [0.9, 0]] as [number, number][] } },
+}
+
+test('working ribbons repeat every four seconds while each native sweep keeps its full duration', () => {
+  for (const id of ['rin', 'nadeshiko'] as const) {
+    const frame = createAvatarMotion(id)
+    const starts: number[] = [], durations: number[] = []
+    let visible = false
+    for (let now = 0; now <= 12000; now += 50) {
+      const next = frame(now, 'working').pose.ribbons > 0
+      if (next && !visible) starts.push(now)
+      if (!next && visible) durations.push(now - starts[starts.length - 1])
+      visible = next
+    }
+    expect(starts).toHaveLength(3)
+    expect(starts[1] - starts[0]).toBe(4000)
+    expect(starts[2] - starts[1]).toBe(4000)
+    expect(durations).toHaveLength(3)
+    for (const duration of durations) { expect(duration).toBeGreaterThanOrEqual(1450); expect(duration).toBeLessThanOrEqual(1500) }
+  }
+})
+
+test('working reuses native nod/jump tracks then rests, and cancellation clears the pending action', async () => {
   vi.useFakeTimers()
   const finished: (() => void)[] = []
   const play = vi.fn((_action: unknown) => new Promise<void>(resolve => finished.push(resolve)))
-  const stop = playCharacterActions({ play, isConnected: true }, 'working')
-  expect(play).toHaveBeenCalledExactlyOnceWith('nod')
+  const stop = playCharacterActions({ play, isConnected: true }, 'working', clips)
+  expect(play).toHaveBeenCalledTimes(1)
+  const action = play.mock.calls[0][0] as Parameters<typeof playCharacterActions>[2][string]
+  expect(action.tracks).toEqual({ pitch: clips.nod.tracks.pitch, y: clips.happy.tracks.y, sy: clips.happy.tracks.sy })
+  expect(action.tracks.pitch).toBe(clips.nod.tracks.pitch)
+  expect(action.tracks.y).toBe(clips.happy.tracks.y)
+  expect(action.tracks.sy).toBe(clips.happy.tracks.sy)
   finished.shift()!(); await Promise.resolve()
   await vi.advanceTimersByTimeAsync(5999)
   expect(play).toHaveBeenCalledTimes(1)
   await vi.advanceTimersByTimeAsync(1)
   expect(play).toHaveBeenCalledTimes(2)
-  expect(play).toHaveBeenLastCalledWith('nod')
+  expect(play).toHaveBeenLastCalledWith(action)
   finished.shift()!(); await Promise.resolve()
   stop()
   expect(play).toHaveBeenLastCalledWith({ tracks: {} })
@@ -111,7 +140,7 @@ test('working uses a native nod then rests before repeating, and cancellation cl
 test('done repeats the complete upstream happy action independently of the ribbon clock', async () => {
   const finished: (() => void)[] = []
   const play = vi.fn((_action: unknown) => new Promise<void>(resolve => finished.push(resolve)))
-  const stop = playCharacterActions({ play, isConnected: true }, 'done')
+  const stop = playCharacterActions({ play, isConnected: true }, 'done', clips)
   expect(play).toHaveBeenLastCalledWith('happy')
   for (let i = 0; i < 3; i++) { finished.shift()!(); await Promise.resolve() }
   expect(play).toHaveBeenCalledTimes(4)
@@ -124,7 +153,7 @@ test('done repeats the complete upstream happy action independently of the ribbo
 test('a removed player cannot restart gestures when its action finishes late', async () => {
   let finish!: () => void
   const play = vi.fn((_action: unknown) => new Promise<void>(resolve => { finish = resolve }))
-  const stop = playCharacterActions({ play, isConnected: false }, 'working')
+  const stop = playCharacterActions({ play, isConnected: false }, 'working', clips)
   stop(); finish(); await Promise.resolve()
   expect(play).toHaveBeenCalledTimes(1)
 })
