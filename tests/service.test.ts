@@ -2,7 +2,7 @@
  * [OUTPUT]: 选文回复在消息历史与员工输入中分别保留显示正文和引用上下文。
  * [OUTPUT]: 宿主执行与工具批准归 authorization；旧命令授权沿原事务与配置撤销。
  * [OUTPUT]: 用户手动改名在写入成功时使待生成标题的原请求失效，失败保留原状态和显式重试。
- * [OUTPUT]: 真实快照每次只扫描一次已加载消息，保留现有会话排序和已完成预览。
+ * [OUTPUT]: 真实快照只取一次逐会话摘要，禁止遍历全量消息，保留现有会话排序和已完成预览。
  * [OUTPUT]: 使用私有配置凭据的执行事件保持 JSON 类型和历史遮蔽文字。
  * [OUTPUT]: 连续成功聊天/任务与暂缓路径释放运行上下文，持久历史可查且清空后不残留活跃引用。
  * [OUTPUT]: 新消息在已取消的后台记忆适配器实际退出前开始；原优先级断言保持，测试失败也释放挂起调用。
@@ -1714,13 +1714,15 @@ describe('local product service', () => {
     expect(state.conversations[1].lastMessageAt).toBe(oldMessage.createdAt)
     expect(state.conversations[2].lastMessageAt).toBeUndefined()
     const latest = await send(service, older, '现在的新消息', 'latest-message', []); await idle(service, older, 0)
-    const messages = (service as unknown as { messages: Map<string, Message> }).messages
-    const reads = vi.spyOn(messages, 'values')
+    const messages = service['messages']
+    const reads = vi.spyOn(messages, 'values'), heads = vi.spyOn(messages, 'heads')
     try {
       state = await snapshot(service)
-      expect(reads).toHaveBeenCalledTimes(1)
+      expect(reads).not.toHaveBeenCalled()
+      expect(heads).toHaveBeenCalledTimes(1)
+      expect(state.conversations.map(item => item.id)).toEqual([older.id, newer.id, empty.id])
       expect(state.conversations[0]).toMatchObject({ id: older.id, lastMessageAt: latest.createdAt, lastMessagePreview: '现在的新消息' })
-    } finally { reads.mockRestore() }
+    } finally { reads.mockRestore(); heads.mockRestore() }
   })
 
   it('keeps past greetings as history without counting them as a response in a new turn', async () => {

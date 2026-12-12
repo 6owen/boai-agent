@@ -1,4 +1,5 @@
 /*
+ * [OUTPUT]: 执行步骤与提及选择沿现行控件，清除已无元素的旧时间轴、卡片和选择列表规则。
  * [OUTPUT]: 阅读回执独立响应悬停和键盘焦点，短消息的操作栏避开回执图标。
  * [OUTPUT]: 消息操作按正文或附件的实际宽度触发，鼠标可跨过气泡与工具栏的间距。
  * [OUTPUT]: 选区工具条输入时仍可辨认引用的正文；选文包装层内的末块不额外占用段间距。
@@ -59,16 +60,6 @@
 .message-receipt { flex:none;margin-bottom:4px;display:inline-flex;align-items:center;color:var(--muted-foreground) }
 .message-receipt.is-received { color:var(--success) }
 .chat-question-action { margin-top:8px }
-.chat-panel .chat-execution-card { display:flex;align-items:center;gap:12px;width:fit-content;max-width:100%;margin-top:12px;padding:12px 16px;text-align:left }
-.chat-panel .message-execution-row .chat-execution-card { margin-top:0 }
-.chat-execution-content { display:flex;flex:1;flex-direction:column;gap:4px;min-width:0 }
-.chat-execution-content>:is(span,small) { color:var(--muted-foreground) }
-.execution-progress { margin:12px 0 }
-.execution-progress-entry { display:flex;gap:12px;align-items:flex-start;text-align:left }
-.execution-progress-entry>time { flex:none;font-size:var(--text-ui-caption);color:var(--muted-foreground) }
-.execution-progress-entry>div { flex:1;min-width:0 }
-.execution-progress-entry small { color:var(--muted-foreground) }
-.execution-progress-entry p { margin:4px 0 0;font-size:var(--text-ui-body) }
 .chat-panel .message-author.soft-button { position:relative;padding:0;background:transparent;color:var(--muted-foreground);box-shadow:none;line-height:inherit;text-align:left }
 .chat-panel .message-author strong { color:inherit;font-weight:500 }
 .chat-panel .message-author-at { position:absolute;right:100%;opacity:0 }
@@ -205,9 +196,6 @@
 .reaction-grid .reaction-choice[aria-pressed=true] { background:var(--selection) }
 .reaction-frequent { background:var(--muted) }
 .reaction-frequent h4 { margin:0;padding:10px 16px 6px;font-size:var(--text-ui-body);font-weight:400;color:var(--muted-foreground) }
-.mention-picker-list { display:flex;flex-direction:column;max-height:260px;overflow-y:auto }
-.mention-picker-list .soft-button { justify-content:flex-start;gap:9px;padding:8px;text-align:left }
-.mention-picker-list .avatar { width:26px;height:26px }
 .chat-panel .reply-preview { padding:4px 8px;gap:8px;border-radius:5px;margin-bottom:8px }
 .chat-panel .reply-preview>button { flex:none;width:22px;height:22px;order:0 }
 .chat-panel .reply-preview>span { border-left:1px solid var(--border);padding-left:8px;text-align:left }

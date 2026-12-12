@@ -1,7 +1,7 @@
 /*
  * [OUTPUT]: 2026-11-24 第三阶段：补充输入回执共用原业务仲裁，API 的实际投递由官方 Session 执行。
  * [INPUT]: Explicit owner message, exact active native run/turn and original message transaction.
- * [OUTPUT]: One native submission per accepted message; durable receipt and unknown recovery without replay.
+ * [OUTPUT]: One native submission per accepted message. AppService marks interrupted receipts as unknown during startup without replay.
  * [POS]: Live input delivery only; native execution and business scheduling remain with their original owners.
  * [PROTOCOL]: Changes update Header and .folder.md.
  */
@@ -73,12 +73,5 @@ export class NativeSteering {
     })()
     this.deliveries.set(message.id, operation)
     try { return await operation } finally { this.deliveries.delete(message.id) }
-  }
-  async recover() {
-    await this.store.transaction(async tx => {
-      for (const message of await tx.list<Message>('messages')) if (message.nativeSteering?.delivery === 'accepted') {
-        await tx.put({ collection: 'messages', id: message.id, value: { ...message, status: 'failed', nativeSteering: { ...message.nativeSteering, delivery: 'unknown' } } })
-      }
-    })
   }
 }

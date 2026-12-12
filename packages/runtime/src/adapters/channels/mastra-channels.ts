@@ -1,4 +1,5 @@
 /*
+ * [OUTPUT]: 仅在建立对应渠道连接时加载飞书或 Telegram SDK。
  * [OUTPUT]: 飞书/Lark与Telegram回应复用现有SDK适配器，消息/线程ID来自原平台来源。
  * [INPUT]: Mastra 1.71 Channels、TelegramProvider 0.2.2、飞书/Lark适配器0.3.0与channel0.7.1、Rovai钉钉模块。
  * [OUTPUT]: 每绑定独立应用期连接，自定义handler只进入BOAI；保留官方域名，飞书资源/原始消息事件观察使用原厂能力，无入站正文日志。
@@ -16,9 +17,8 @@ import { AgentChannels, type ChannelHandler, type ChannelHandlers } from '@mastr
 import { Mastra } from '@mastra/core/mastra'
 import { Agent } from '@mastra/core/agent'
 import { LibSQLStore } from '@mastra/libsql'
-import { TelegramProvider } from '@mastra/telegram'
-import { LarkAdapter } from '@larksuite/vercel-chat-adapter'
-import { createLarkChannel, type LarkChannel, type NormalizedMessage } from '@larksuite/channel'
+import type { TelegramProvider } from '@mastra/telegram'
+import type { LarkChannel, NormalizedMessage } from '@larksuite/channel'
 import type { Attachment, Logger, Message as ChatMessage, Thread } from 'chat'
 import type { ChannelBinding } from '@boai/shared/domain/channels'
 import { MATERIAL_LIMITS } from '@boai/shared/domain/materials'
@@ -61,7 +61,6 @@ export function channelTransportFactory(dataPath: string, secrets: SecretStore):
     if (binding.platform === 'dingtalk') return dingTalk(binding, credential, receive, failed)
     await mkdir(join(dataPath, 'channel-state'), { recursive: true })
     const storage = new LibSQLStore({ id: `channel-${binding.id}`, url: pathToFileURL(join(dataPath, 'channel-state', `${binding.id}.sqlite`)).href })
-    await storage.init()
     let running = false
     const handler: ChannelHandler = async (thread, message) => { if (binding.platform === 'telegram') observed?.(); await receive(normalizeChatInbound(binding, thread, message)) }
     const handlers: ChannelHandlers = { onDirectMessage: handler, onMention: handler, onSubscribedMessage: handler, onAction: false, onSlashCommand: false }
@@ -70,6 +69,8 @@ export function channelTransportFactory(dataPath: string, secrets: SecretStore):
     let provider: TelegramProvider | undefined
     let mastra: Mastra
     if (binding.platform === 'feishu' || binding.platform === 'lark') {
+      const [{ LarkAdapter }, { createLarkChannel }] = await Promise.all([import('@larksuite/vercel-chat-adapter'), import('@larksuite/channel')])
+      await storage.init()
       class EmployeeLarkAdapter extends LarkAdapter {
         override parseMessage(message: NormalizedMessage) {
           const parsed = super.parseMessage(message)
@@ -88,6 +89,8 @@ export function channelTransportFactory(dataPath: string, secrets: SecretStore):
       channels = new AgentChannels({ adapters: { lark: adapter }, handlers, tools: false, userName: binding.name, threadContext: { maxMessages: 0, addSystemMessage: false }, chatOptions: { logger: logger(failed) } })
       mastra = new Mastra({ storage })
     } else {
+      const { TelegramProvider } = await import('@mastra/telegram')
+      await storage.init()
       const encryptionRef = `channel-encryption-${binding.id}`
       let encryptionKey = await secrets.get(encryptionRef)
       if (!encryptionKey) { encryptionKey = randomBytes(32).toString('hex'); await secrets.set(encryptionRef, encryptionKey) }

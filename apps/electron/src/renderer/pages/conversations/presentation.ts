@@ -1,4 +1,5 @@
 /*
+ * [OUTPUT]: 保留实际使用的执行状态、工作结果和草稿展示，清理退役轮次卡片专属的投影。
  * [OUTPUT]: 员工主聊天显示通讯录当前姓名，群聊和独立话题使用自身标题。
  * [OUTPUT]: 回复草稿与冻结请求保留选文。
  * [OUTPUT]: 仅输入器提交携带用于清除匹配草稿的指纹。
@@ -17,7 +18,7 @@
  * [PROTOCOL]: 一旦本文件变化，必须同步更新 Header，并上浮检查所属目录 .folder.md。
  */
 import { isEmployeeMainChat } from '@boai/shared/domain/conversation-list'
-import type { AgentDelivery, Conversation, DigitalAgent, TurnStatus, WorkDisposition } from '@boai/shared/domain'
+import type { Conversation, DigitalAgent, TurnStatus, WorkDisposition } from '@boai/shared/domain'
 import type { MaterialSelection } from '@boai/shared/domain/materials'
 import type { MaterialDraftItem } from './-components/material-draft'
 import type { ChatQuestionTarget } from './question-state'
@@ -33,8 +34,6 @@ export function conversationDisplayTitle(conversation: Conversation, agents: rea
 
 export const runLabels = { queued: '排队中', running: '正在处理', waiting_approval: '等待授权', completed: '已完成', failed: '失败', cancelled: '已取消', interrupted: '已中断' }
 export const workDispositionLabels: Record<WorkDisposition, string> = { delivered: '已交付', progress: '已有进展', waiting: '等待输入或依赖', blocked: '需要处理', no_progress: '尚无交付结论' }
-export const deliveryLabels: Record<AgentDelivery['status'], string> = { pending: '待处理', evaluating: '正在判断', ready: '等待发言', waiting: '等待前序结果', passed: '本次不发言', responding: '正在回复', completed: '已处理', failed: '处理失败', cancelled: '已取消', interrupted: '已中断', skipped: '未参与' }
-export const turnLabels: Record<TurnStatus, string> = { queued: '下一轮排队中', evaluating: '成员正在判断', responding: '成员正在回复', executing: '正在执行任务', waiting_user: '等待补充信息', completed: '本轮已完成', cancelled: '本轮已停止', failed: '本轮失败', interrupted: '本轮中断', budget_exhausted: '本轮已达到限额' }
 export const liveTurn = (status: TurnStatus) => ['queued', 'evaluating', 'responding', 'executing'].includes(status)
 export interface DraftMention { resource?: import('@boai/shared/domain/composer-references').ComposerReference; prompt?: import('@boai/shared/domain/prompt-templates').PromptTemplateReference; id: string; label: string; start: number; end: number }
 export interface ChatDraft {
@@ -53,15 +52,6 @@ export interface ChatDraft {
   }
 }
 
-export function latestMemberDeliveries(deliveries: AgentDelivery[]) {
-  const latest = new Map<string, AgentDelivery>()
-  for (const delivery of deliveries) {
-    const previous = latest.get(delivery.agentId)
-    if (!previous || delivery.observedThroughSequence > previous.observedThroughSequence ||
-      (delivery.observedThroughSequence === previous.observedThroughSequence && delivery.updatedAt >= previous.updatedAt)) latest.set(delivery.agentId, delivery)
-  }
-  return latest
-}
 export function failureSummary(error: string) {
   if (/api.?key|unauthorized|authentication|401|403/i.test(error)) return '模型连接认证失败，请检查连接设置。'
   if (/rate.?limit|quota|429|insufficient/i.test(error)) return '模型服务暂时受限，请稍后重试或检查额度。'

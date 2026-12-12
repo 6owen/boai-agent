@@ -1,5 +1,5 @@
 /*
- * [OUTPUT]: 回执提示显示在图标下方，鼠标可直接移回正文及操作栏。
+ * [OUTPUT]: 回执提示显示在图标下方，执行过程由当前消息共用的步骤组件显示。
  * [OUTPUT]: 聊天步骤沿当前轮思考状态显示动作，并在完成时打开本轮执行轨迹。
  * [OUTPUT]: 普通数字员工聊天共用底部时间、活动状态与轨迹入口，头像由消息行渲染。
  * [OUTPUT]: Claude 的公开回复与执行步骤共用一处实时状态、展开和停止入口。
@@ -46,16 +46,6 @@ export function MessageReceipt({ runs, steering }: { runs: AgentRun[]; steering?
   return <Tooltip disableHoverablePopup><TooltipTrigger render={<span className={`message-receipt${delivered ? ' is-received' : ''}`} tabIndex={0} aria-label={label} />}>
     {delivered ? <Icon name="CircleCheck" /> : <Clock />}
   </TooltipTrigger><TooltipContent side="bottom">{label}</TooltipContent></Tooltip>
-}
-
-export function ExecutionProgress({ run }: { run: AgentRun }) {
-  if (!run.progress?.length) return null
-  return <section className="execution-progress flex flex-col gap-2" aria-label="处理过程">
-    {run.progress.map(event => <div key={`${event.kind}:${event.id}`} className="execution-progress-entry">
-      <time dateTime={event.createdAt}>{new Date(event.createdAt).toLocaleTimeString('zh-CN', { hour: '2-digit', minute: '2-digit', second: '2-digit' })}</time>
-      <div><small>{event.kind === 'summary' ? '执行摘要' : event.kind === 'commentary' ? '进度说明' : '执行阶段'}</small><p className="whitespace-pre-wrap break-words">{event.text}</p></div>
-    </div>)}
-  </section>
 }
 
 function currentAction(run: AgentRun) {

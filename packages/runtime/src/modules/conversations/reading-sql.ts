@@ -1,4 +1,5 @@
 /*
+ * [OUTPUT]: 消息和未读投影使用不同的会话顺序索引，首项及计数复用同一授权范围。
  * [OUTPUT]: 2026-10-15最新16组03 §16替代旧只读镜像/额外讨论：渠道记录直接续聊共用上下文与session，回发按本轮来源；回答工具条明确发送，实际进度02 §7.23。
  * [OUTPUT]: 2026-10-15渠道镜像/独立内部讨论与明确外发按16组03 §14；源码与实际检查归02 §7.21。
  * [OUTPUT]: 渠道分页在SQL限额前排除历史本地输入及其回复，原记录保留，明确外发可见。
@@ -67,15 +68,31 @@ export function conversationMessagesSql(query: Pick<ConversationMessagePageQuery
   return { sql: `SELECT m.value AS source,completion.value AS completion FROM records m JOIN records c ON c.collection='conversations' AND c.id=json_extract(m.value,'$.conversationId') LEFT JOIN records clock ON clock.collection='conversationCompletionClocks' AND clock.id=c.id LEFT JOIN records completion ON completion.collection='conversationCompletions' AND completion.id=m.id AND json_extract(completion.value,'$.messageId')=m.id AND json_extract(completion.value,'$.conversationId')=c.id AND json_extract(completion.value,'$.epoch')=json_extract(clock.value,'$.epoch') WHERE ${predicates.join(' AND ')} ORDER BY json_extract(m.value,'$.sequence') ${direction},m.id ${direction} LIMIT ?`, args }
 }
 
-/** Called inside the read-state transaction; message start order never decides which completion is unread. */
-export function firstUnreadCompletionSql(query: FirstUnreadCompletionSqlQuery) {
+// Match the indexed expression to the TEXT affinity of records.id. Both projections
+// must enforce the current clock, message identity and cleanup boundary before LIMIT.
+function unreadScope(query: FirstUnreadCompletionSqlQuery) {
   if (!Number.isSafeInteger(query.epoch) || query.epoch < 1 || !Number.isSafeInteger(query.boundary) || query.boundary < 0 || !Array.isArray(query.sparseSeen) || query.sparseSeen.length > READING_LIMITS.sparseSeen || query.sparseSeen.some(ordinal => !Number.isSafeInteger(ordinal) || ordinal < 1)) throw new Error('未读边界和缺口须为当前周期的有界完成序号')
   const unseen = query.sparseSeen.length ? ` AND json_extract(completion.value,'$.ordinal') NOT IN (${query.sparseSeen.map(() => '?').join(',')})` : ''
-  return { sql: `SELECT completion.value AS completion FROM records completion JOIN records c ON c.collection='conversations' AND c.id=json_extract(completion.value,'$.conversationId') JOIN records clock ON clock.collection='conversationCompletionClocks' AND clock.id=c.id AND json_extract(clock.value,'$.epoch')=json_extract(completion.value,'$.epoch') JOIN records m ON m.collection='messages' AND m.id=completion.id AND json_extract(m.value,'$.id')=m.id AND json_extract(completion.value,'$.messageId')=m.id AND json_extract(m.value,'$.conversationId')=c.id AND json_extract(m.value,'$.senderType')='agent' AND json_extract(m.value,'$.status')='completed' WHERE completion.collection='conversationCompletions' AND c.id=? AND json_extract(completion.value,'$.epoch')=? AND json_extract(completion.value,'$.ordinal')>?${unseen} AND NOT EXISTS(SELECT 1 FROM records cleanup WHERE cleanup.collection='conversationCleanup' AND cleanup.id=c.id) ORDER BY json_extract(completion.value,'$.ordinal') ASC,completion.id ASC LIMIT 1`, args: [query.conversationId, query.epoch, query.boundary, ...query.sparseSeen] }
+  const sql = `FROM records completion
+    JOIN records c ON c.collection='conversations' AND c.id=CAST(json_extract(completion.value,'$.conversationId') AS TEXT)
+    JOIN records clock ON clock.collection='conversationCompletionClocks' AND clock.id=c.id
+      AND json_extract(clock.value,'$.epoch')=json_extract(completion.value,'$.epoch')
+    JOIN records m ON m.collection='messages' AND m.id=completion.id AND json_extract(m.value,'$.id')=m.id
+      AND json_extract(completion.value,'$.messageId')=m.id AND json_extract(m.value,'$.conversationId')=c.id
+      AND json_extract(m.value,'$.senderType')='agent' AND json_extract(m.value,'$.status')='completed'
+    WHERE completion.collection='conversationCompletions' AND c.id=? AND json_extract(completion.value,'$.epoch')=?
+      AND json_extract(completion.value,'$.ordinal')>?${unseen}
+      AND NOT EXISTS(SELECT 1 FROM records cleanup WHERE cleanup.collection='conversationCleanup' AND cleanup.id=c.id)`
+  return { sql, args: [query.conversationId, query.epoch, query.boundary, ...query.sparseSeen] }
 }
 
-/** Count the visible projection without altering any historical read receipt. */
+/** Message start order never decides which completion is unread. */
+export function firstUnreadCompletionSql(query: FirstUnreadCompletionSqlQuery) {
+  const { sql, args } = unreadScope(query)
+  return { sql: `SELECT completion.value AS completion ${sql} ORDER BY json_extract(completion.value,'$.ordinal') ASC,completion.id ASC LIMIT 1`, args }
+}
+
 export function unreadCompletionCountSql(query: FirstUnreadCompletionSqlQuery) {
-  const statement = firstUnreadCompletionSql(query)
-  return { sql: `SELECT COUNT(*) AS count FROM (${statement.sql.split(' ORDER BY ')[0]})`, args: statement.args }
+  const { sql, args } = unreadScope(query)
+  return { sql: `SELECT COUNT(*) AS count ${sql}`, args }
 }

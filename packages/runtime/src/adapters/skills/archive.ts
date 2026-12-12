@@ -1,10 +1,10 @@
 /*
  * [INPUT]: 有大小上限的 ZIP 字节、受管 staging 根与取消信号。
- * [OUTPUT]: 逐项校验和流式解包的临时目录；不执行文件，失败删除本次临时副本。
+ * [OUTPUT]: 按需加载 ZIP 读取器并逐项校验、流式解包；不执行文件，失败删除本次临时副本。
  * [POS]: Skills 安装/便携库共用的归档边界。
  * [PROTOCOL]: 一旦本文件变化，必须同步更新 Header，并上浮检查所属目录 .folder.md。
  */
-import { fromBufferPromise, type Entry } from 'yauzl'
+import type { Entry } from 'yauzl'
 import { mkdir, mkdtemp, rm } from 'node:fs/promises'
 import { createWriteStream } from 'node:fs'
 import { pipeline } from 'node:stream/promises'
@@ -34,6 +34,8 @@ function validateEntry(entry: Entry) {
 export async function extractSkillArchive(bytes: Buffer, stagingParent: string, signal?: AbortSignal) {
   signal?.throwIfAborted()
   if (bytes.length > SKILL_DOWNLOAD_LIMITS.bytes) throw new Error('ZIP 输入超过 100 MB 上限')
+  const { fromBufferPromise } = await import('yauzl')
+  signal?.throwIfAborted()
   const zip = await fromBufferPromise(bytes, { lazyEntries: true, strictFileNames: true, validateEntrySizes: true })
   let root: string | undefined
   try {

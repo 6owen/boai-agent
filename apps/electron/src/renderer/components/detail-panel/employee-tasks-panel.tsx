@@ -1,4 +1,5 @@
 /*
+ * [OUTPUT]: 任务看板保留独立视图，挂载开关和导航由 app-shell 的 employee-task-navigation 管理。
  * [OUTPUT]: 2026-11-25 保留看板组件供未来复用，默认关闭所有产品入口与挂载。
  * [OUTPUT]: 清空按员工/状态调用原子全分页接口，刷新卡片与分页；在途保留及清空数量沿Sonner反馈。
  * [OUTPUT]: 2026-11-04外部任务定位保留消息身份交给原任务Dialog；手动选卡不携带其他任务的定位。
@@ -10,7 +11,7 @@
  * [POS]: Employee main-chat right-side task panel; scheduled-plan page remains separate.
  * [PROTOCOL]: Update Header and owning .folder.md on change.
  */
-import { createContext, useEffect, useRef, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { notify as toast } from '@boai/ui/sonner'
 import type { Snapshot } from '@boai/shared/domain'
 import { EMPLOYEE_TASK_STATUSES, type TrackedTaskPage, type TrackedTaskStatus } from '@boai/shared/domain/tracked-tasks'
@@ -28,8 +29,6 @@ import { EmployeeTaskDisplay, readHiddenTaskColumns, taskVisibilityKey } from '.
 import type { TaskColumnClear } from './employee-task-display'
 import type { DetailTarget } from './tabs-state'
 // Retain the board components for later reuse; they no longer provide an execution entry.
-export const EMPLOYEE_TASK_BOARD_ENABLED = false
-export const EmployeeTasksNavigation = createContext<(employeeId: string) => void>(() => {})
 type Props = Pick<EmployeeTaskDetailProps, 'onSource' | 'renderChat' | 'onMaterials' | 'onContext'> & { api: DesktopApi; snapshot: Snapshot; employeeId: string; active: boolean; target: Extract<DetailTarget, { type: 'employee-tasks' }> }
 export function EmployeeTasksPanel({ api, snapshot, employeeId, target, active, ...detail }: Props) {
   const [selected, setSelected] = useState<{ id?: string; occurrenceId?: string; focusMessage?: { id: string; requestId: string } } | undefined>(target.taskId || target.occurrenceId ? { id: target.taskId, occurrenceId: target.occurrenceId, focusMessage: target.focusMessage } : undefined)

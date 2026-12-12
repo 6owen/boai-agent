@@ -1,5 +1,5 @@
 /*
- * [OUTPUT]: Relevant saved memory precedes raw observed dialogue within the same budget; pinning, growth and source gates retain priority.
+ * [OUTPUT]: 按消息身份读取实际获知原文。预算中相关记忆优先，保留固定、成长与来源门槛。
  * [INPUT]: SQLite 员工记忆/获知回执、宿主来源授权、已发布消息及当前请求。
  * [OUTPUT]: 有界召回携带实际来源版本；成长依赖仅在原授权与预算内优先召回，管理列表不进入模型。
  * [POS]: runtime/modules/memory/memory-recall.ts；不调用模型或读取其他员工目录。
@@ -14,7 +14,7 @@ export interface MemoryRecallInput {
   observations: MemoryObservation[]
   access: MemoryAccess
   request: string
-  messages: Map<string, Message>
+  messages: Pick<ReadonlyMap<string, Message>, 'get'>
   tokenBudget?: number
   preferredIds?: string[]
 }

@@ -1,4 +1,5 @@
 /*
+ * [OUTPUT]: 启动按消息 ID 读取工作来源，不展开其余消息。单次汇总预算、释放运行并中断在途唤醒，只回写变化项。
  * [OUTPUT]: 工作额度与结果证据沿 shared/domain/work 的业务规则判断；预留、核权和结算由宿主事务负责。
  * [OUTPUT]: 单项工作按固定 ID 核会话和可选负责人，列表与完整工作视图各自使用对应读取。
  * [OUTPUT]: 2026-10-28组织判断承接沿用户原绝对期限计入耗时，不追加固定五分钟上限或续期。
@@ -30,6 +31,7 @@
  * [POS]: collaboration 的持久工作控制；不选举发言人、不重放工具。
  * [PROTOCOL]: 一旦本文件变化，必须同步更新 Header，并上浮检查所属目录 .folder.md。
  */
+import { isDeepStrictEqual } from 'node:util'
 import { newWorkBudget, WORK_BUDGET_ACTIVITY_DEFAULTS, WorkUnavailableError, workEvidenceError } from '@boai/shared/domain/work'
 import { isNativeBackend, sameBackendBinding } from '@boai/shared/domain/backends'
 import { assertChannelSourceAccess } from '../channels/channel-workspace'
@@ -98,47 +100,59 @@ export class WorkRepository {
     return work
   }
 
-  async init() {
+  async init(messages?: Pick<ReadonlyMap<string, Pick<Message, 'origin'>>, 'get'>) {
     await this.store.transaction(async tx => {
       const format = await tx.get<{ id: string; version: number }>('collaborationSchema', 'work')
       if (format && ![1, 2].includes(format.version)) throw new Error('工作数据版本高于当前应用支持范围')
-      const executions = await tx.list<WorkExecution>('workExecutions')
-      const messages = new Map((await tx.list<Message>('messages')).map(message => [message.id, message]))
-      for (const work of await tx.list<WorkItem>('workItems')) {
+      const works = new Map((await tx.list<WorkItem>('workItems')).map(work => [work.id, work]))
+      const retained = new Map<string, number>()
+      const release = new Set<string>()
+      for (const work of works.values()) {
         if (![1, 2].includes(work.schemaVersion)) throw new Error('不能读取未知版本的工作记录')
-        if (Number(work.schemaVersion) === 1) Object.assign(work, { rootWorkId: work.id, dependsOnWorkIds: [], requiredResults: [], observedResults: [], waitRevision: 0, schemaVersion: 2 })
-        const origin = work.origin ?? messages.get(work.sourceMessageId)?.origin
-        if (origin) {
-          work.origin = origin
-          for (const execution of executions) if (execution.workId === work.id) { execution.origin = origin; await tx.put(row('workExecutions', execution)) }
-        }
-        if (work.activeRunId || ['ready', 'waiting'].includes(work.status)) {
-          const execution = executions.find(run => run.id === work.activeRunId)
-          if (execution) { execution.status = 'released'; await tx.put(row('workExecutions', execution)) }
+        if (work.budgetPolicy !== 'native') retained.set(work.budgetId, (retained.get(work.budgetId) ?? 0) + 1)
+        const legacy = Number(work.schemaVersion) === 1
+        if (legacy) Object.assign(work, { rootWorkId: work.id, dependsOnWorkIds: [], requiredResults: [], observedResults: [], waitRevision: 0, schemaVersion: 2 })
+        const origin = !work.origin && (messages
+          ? messages.get(work.sourceMessageId)
+          : await tx.get<Message>('messages', work.sourceMessageId))?.origin
+        if (origin) work.origin = origin
+        const interrupted = work.activeRunId || work.status === 'ready' || work.status === 'waiting'
+        if (interrupted) {
+          if (work.activeRunId) release.add(work.activeRunId)
           delete work.activeRunId; work.status = 'interrupted'; work.requiresReview = true
           work.version++; work.updatedAt = timestamp()
         }
-        await tx.put(row('workItems', work))
+        if (legacy || origin || interrupted) await tx.put(row('workItems', work))
+      }
+      for (const execution of await tx.list<WorkExecution>('workExecutions')) {
+        const origin = works.get(execution.workId)?.origin
+        const inherit = origin && !isDeepStrictEqual(execution.origin, origin)
+        if (inherit) execution.origin = origin
+        if (release.has(execution.id)) execution.status = 'released'
+        else if (!inherit) continue
+        await tx.put(row('workExecutions', execution))
       }
       for (const budget of await tx.list<WorkBudget>('workBudgets')) {
         if (budget.schemaVersion !== 1) throw new Error('不能读取未知版本的工作预算')
         const migrated = { ...WORK_BUDGET_ACTIVITY_DEFAULTS, ...budget }
         upgradeWorkExecutionAllowance(migrated)
-        const retainedItems = (await tx.list<WorkItem>('workItems')).filter(work => work.budgetId === budget.id && work.budgetPolicy !== 'native').length
-        migrated.workItems = budget.collaborationRequestId ? Math.max(budget.workItems, retainedItems) : retainedItems
-        await tx.put(row('workBudgets', migrated))
+        const count = retained.get(budget.id) ?? 0
+        migrated.workItems = budget.collaborationRequestId ? Math.max(budget.workItems, count) : count
+        if (!isDeepStrictEqual(migrated, budget)) await tx.put(row('workBudgets', migrated))
       }
       for (const wake of await tx.list<WorkWake>('workWakes')) {
-        const work = await tx.get<WorkItem>('workItems', wake.workId)
-        if (work?.origin && !wake.origin) { wake.origin = work.origin; await tx.put(row('workWakes', wake)) }
-        if (!['pending', 'scheduled'].includes(wake.status)) continue
-        wake.status = 'interrupted'; wake.reason = '应用重启，接续需要明确恢复'; await tx.put(row('workWakes', wake))
+        const origin = !wake.origin && works.get(wake.workId)?.origin
+        if (origin) wake.origin = origin
+        if (wake.status === 'pending' || wake.status === 'scheduled') {
+          wake.status = 'interrupted'; wake.reason = '应用重启，接续需要明确恢复'
+        } else if (!origin) continue
+        await tx.put(row('workWakes', wake))
       }
       for (const intent of await tx.list<CollaborationStartIntent>('collaborationStarts')) if (intent.status === 'pending') {
         intent.status = 'interrupted'; intent.reason = '应用重启，群协作未自动开工'; await tx.put(row('collaborationStarts', intent))
       }
       // Historical Contribution records intentionally retain their original meaning.
-      await tx.put(row('collaborationSchema', { id: 'work', version: 2 }))
+      if (format?.version !== 2) await tx.put(row('collaborationSchema', { id: 'work', version: 2 }))
     })
   }
 

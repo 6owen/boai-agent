@@ -1,4 +1,5 @@
 /*
+ * [OUTPUT]: 任务入口只订阅导航上下文，不装载隐藏的看板。
  * [OUTPUT]: 员工资源导入与文件保存结果通过全局 Sonner 反馈。
  * [OUTPUT]: 2026-11-25 隐藏员工详情的旧任务入口；定时任务配置保持。
  * [OUTPUT]: 工作区的默认项目字段对API/native员工均可编辑，目录授权仍仅API处理。
@@ -30,7 +31,7 @@
 import { Button } from '@/components/ui/button'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import { Textarea } from '@/components/ui/textarea'
-import { EmployeeTasksNavigation, EMPLOYEE_TASK_BOARD_ENABLED } from '@/components/detail-panel/employee-tasks-panel'
+import { EmployeeTasksNavigation, EMPLOYEE_TASK_BOARD_ENABLED } from '@/components/app-shell/employee-task-navigation'
 import { OwnerAutomations } from '@/pages/schedules/owner-automations'
 import { MemoryPane } from './memory-pane'
 import { EmployeeExecutionPane } from './execution-pane'

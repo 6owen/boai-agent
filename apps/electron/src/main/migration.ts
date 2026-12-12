@@ -1,4 +1,9 @@
-import { createClient } from '@libsql/client'
+/*
+ * [INPUT]: 已取得实例锁的桌面数据目录及可选旧库。
+ * [OUTPUT]: 校验或原子迁移 v2 目录，仅迁移实际旧库时加载 libSQL 本地驱动。
+ * [POS]: 桌面主进程首次打开数据目录。
+ * [PROTOCOL]: 一旦本文件变化，必须同步更新 Header，并上浮检查所属目录 .folder.md。
+ */
 import { randomUUID } from 'node:crypto'
 import { copyFile, lstat, mkdir, readFile, readdir, rename, rm, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
@@ -31,6 +36,7 @@ export async function prepareV2DataRoot(legacyRoot: string): Promise<string> {
     const oldDatabase = join(legacyRoot, 'boai.sqlite')
     if (await exists(oldDatabase)) {
       if ((await lstat(oldDatabase)).isSymbolicLink()) throw new Error('旧数据库不能是符号链接')
+      const { createClient } = await import('@libsql/client/sqlite3')
       const source = createClient({ url: pathToFileURL(oldDatabase).href })
       try {
         const checked = await source.execute('PRAGMA integrity_check')

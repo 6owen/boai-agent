@@ -1,4 +1,5 @@
 <!--
+[OUTPUT]: 2026-12-12桌面启动按需加载运行时和页面，消息及未读按会话查询。隔离测速入口为 scripts/benchmark-startup.cjs，复测和限制见 ai-docs/implementation/2026-12-12-instant-start.md。
 [OUTPUT]: 2026-12-11当前图片转交互头像技能按用户指定保存于.agent/skills/image-to-bot-avatar；固定原版Maker与已确认六态。
 [OUTPUT]: 2026-12-11数字员工接入Rin/Nadeshiko/Ram/Rem四角色与六态；手动/组织/团队创建分配新头像，旧配置仅显示映射；交付状态见头像实施记录。
 [OUTPUT]: 2026-11-30 21 款数字员工头像由仓库 generate-avatar Skill 离线导出。会话按员工状态选择 WebP，封面使用 PNG。

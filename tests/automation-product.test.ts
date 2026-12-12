@@ -1,4 +1,5 @@
 /*
+ * [OUTPUT]: 清理后的调度通过真实串行队列及工作仓库核对，不依赖已移除的 workTimers。
  * [OUTPUT]: 手动和定点触发直接提交到独立话题，推理与输出的实时状态仅归当前话题。
  * [OUTPUT]: 2026-11-27 日志删除保留会话、执行和文件；UI或Session删除会话时关联日志同步消失。
  * [OUTPUT]: 2026-11-25 定时运行直接关联话题；定位、流式、旧记录迁移、独立上下文及原删除合同回归。
@@ -295,14 +296,21 @@ it('deletes only the log while the scheduled session is still running', async ()
 })
 it('runs after clearing the employee chat without scheduling archived conversation aliases', async () => {
   const f = await setup(), personal = await f.service.handle('createConversation', { kind: 'direct', title: '员工主私聊', agentIds: ['researcher'] }) as Conversation
-  const host = f.service as unknown as { store: ProductStore; conversations: Map<string, Conversation>; mutations: Promise<unknown>; workTimers: Map<string, ReturnType<typeof setTimeout>> }
+  const host = f.service as unknown as { store: ProductStore; conversations: Map<string, Conversation>; mutations: Promise<unknown>; works: import('../packages/runtime/src/modules/collaboration/work-repository').WorkRepository }
+  const refresh = vi.spyOn(host.works, 'refreshWaitingWork')
   const alias: Conversation = { ...personal, id: 'archived-chat', mainPrivate: undefined, mergedInto: personal.id, list: { hidden: true } }
   await host.store.write([{ collection: 'conversations', id: alias.id, value: alias }]); host.conversations.set(alias.id, alias)
   await f.service.handle('clearConversationHistory', { id: personal.id, hide: true })
   const plan = await f.service.handle('saveAutomation', f.input) as AutomationDefinition
   const run = await f.service.handle('runAutomation', { id: plan.id, requestId: 'after-clear' }) as AutomationOccurrence
   await waitForTopic(f, run)
-  await until(async () => { await host.mutations; return host.workTimers.size === 0 })
+  await until(async () => {
+    const pending = host.mutations
+    await pending
+    return host.mutations === pending
+  })
+  expect(refresh).not.toHaveBeenCalledWith(alias.id)
+  expect(await host.store.load('runs', { conversationId: alias.id })).toEqual([])
   expect((await f.detail(run.conversationId)).messages.some(message => message.senderType === 'agent')).toBe(true)
   expect(f.events.filter(event => event.type === 'runtime-error')).toEqual([])
 })
