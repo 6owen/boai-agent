@@ -1,4 +1,5 @@
 /*
+ * [OUTPUT]: 宿主就绪后才查找已有服务，连接与主窗加载并行，窗口加载不等待图标写入。
  * [OUTPUT]: 受信主窗读取本机 CPU、内存、数据盘，并向运行服务查询订阅额度。
  * [OUTPUT]: skills CLI 的包内路径由实际构建回传给 Main，测试核对两端使用同一归档。
  * [OUTPUT]: 主窗聚合任务、应用和 Agent 更新；Agent 版本只在应用启动时检查一次，安装由用户确认。
@@ -110,7 +111,7 @@ import { readMachineUsage } from './machine-usage'
 import { app, BrowserWindow, dialog, ipcMain, shell, utilityProcess, nativeTheme, protocol, Notification, Menu, clipboard, powerMonitor } from 'electron'
 import type { UtilityProcess } from 'electron'
 import { randomUUID } from 'node:crypto'
-import { mkdir, realpath, stat, rm, readFile, writeFile } from 'node:fs/promises'
+import { realpath, stat, rm, readFile, writeFile } from 'node:fs/promises'
 import { basename, extname, isAbsolute, join, relative, resolve } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { AppearanceStore } from './appearance'
@@ -392,6 +393,7 @@ function startRuntime() {
   if (ready) return ready
   ready = browserConnectionDrain.then(async () => {
     const attached = await findAttachedRuntime(dataPath, app.getVersion(), desktopHostId)
+    if (quitting) { attached?.kill(); throw new Error('应用正在退出') }
     try { await connectRuntime(attached) }
     catch (error) {
       if (!(error instanceof RuntimeStartupOwnedError) || quitting) throw error
@@ -1096,31 +1098,31 @@ else {
   initialized = app.whenReady().then(async () => {
     desktopLifecycle.start(powerMonitor)
     await prepareV2DataRoot(legacyDataPath)
-    await pluginSettings.init()
-    if (voicePlugin) await voice.init()
-    await appearance.init()
-    await desktopSettings.init()
-    await notifications.init(app.getVersion())
+    if (quitting) return
     installMenu()
-    await shortcutSettings.init()
+    await Promise.all([
+      pluginSettings.init().then(() => Promise.all([appearance.init(), voicePlugin && voice.init()])),
+      desktopSettings.init(), shortcutSettings.init(), notifications.init(app.getVersion()), materialSources.recover(),
+    ])
+    if (quitting) return
     nativeTheme.themeSource=appearance.snapshot().preferences.mode
     nativeTheme.on('updated',()=>appearance.systemChanged())
     protocol.handle('boai-asset',async request=>{try{const url=new URL(request.url);if(url.hostname!=='appearance'||url.search||url.hash)throw new Error('无效路径');const asset=await appearance.asset(decodeURIComponent(url.pathname.slice(1)));return new Response(new Uint8Array(asset.bytes),{headers:{'Content-Type':asset.type,'Cache-Control':'no-store'}})}catch{return new Response('Not found',{status:404})}})
     registerIpc()
     if (app.isPackaged && !app.setAsDefaultProtocolClient('boai')) importErrors.push('无法注册模型导入链接，请在模型连接中手动添加。')
     background.init(appearance.snapshot().preferences.appIconId)
-    await appIconController.apply(appearance.snapshot().preferences.appIconId)
-    creatingWindow = createWindow(!desktopSettings.hiddenAtLogin(process.argv))
-    try { await creatingWindow } finally { creatingWindow = null }
-    await materialSources.recover()
     const runtimeStarting = startRuntime()
-    cliStarting = runtimeStarting.then(() => gatewayImportInbox.start()).catch(error => sendEvent({ type: 'runtime-error', error: error.message }))
+    void runtimeStarting.then(() => { if (!quitting) return notifications.check(false) }, () => {})
+    creatingWindow = createWindow(!desktopSettings.hiddenAtLogin(process.argv))
+    cliStarting = Promise.all([runtimeStarting, creatingWindow]).then(() => { if (!quitting) return gatewayImportInbox.start() }).catch(error => sendEvent({ type: 'runtime-error', error: error.message }))
+    try { await Promise.all([creatingWindow, appIconController.apply(appearance.snapshot().preferences.appIconId)]) }
+    finally { creatingWindow = null }
     // An externally owned CLI runtime may keep executing from this app bundle after the window exits.
     void cliStarting.then(() => {
+      if (quitting) return
       if (runtime instanceof AttachedRuntime) appUpdates.disable('命令行服务正在独立运行。退出该服务并重新打开应用后恢复更新。')
       else return startAppUpdates()
     })
-    void runtimeStarting.then(() => { if (!quitting) return notifications.check(false) }, () => {})
     app.on('activate', () => { void showMainWindow() })
   }).catch((error) => { diagnostics.record('app-start-failed', diagnosticError(error)); dialog.showErrorBox('BoAI Agent 启动失败', error.message); app.quit() })
   app.on('window-all-closed', () => { if (process.platform !== 'darwin' && !background.shouldHide()) app.quit() })
@@ -1138,7 +1140,7 @@ else {
       return child instanceof AttachedRuntime ? child.detach() : child ? stopRuntime(child) : undefined
     })
     // A timeout may terminate the worker, but never counts as Chromium action exit.
-    const cliExit = (cliStarting ?? Promise.resolve()).then(async () => { await cli?.close(); cli = undefined })
+    const cliExit = (cliStarting ?? ready?.catch(() => {}) ?? Promise.resolve()).then(async () => { await cli?.close(); cli = undefined })
     const userTerminalExit = Promise.all([userTerminals.close(), skillInstallationTerminal.close()])
     void Promise.all([runtimeExit, cliExit, iconExit, userTerminalExit, localSkillCli.close(), canvas.close(), voice.close(), runtimeExit.then(() => notifications.flush()), browsers.shutdown(), materialSources.close(), fileOpening.close(), desktopSettings.flush(), shortcutSettings.flush(), pluginSettings.flush(), cliInstaller.flush()]).then(async () => {
       diagnostics.record('app-quit'); desktopLifecycle.stop(); background.destroy(); quitApproved = true

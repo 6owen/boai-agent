@@ -1,4 +1,5 @@
 /*
+ * [OUTPUT]: 已有计划启动时完成时钟核对。仅人格行为的时钟经同一队列后台启动，成功时不重复刷新聊天。
  * [OUTPUT]: 会话队列和调度准入使用同一持久顺序；执行器容量单独判断。
  * [OUTPUT]: 执行状态沿 shared/domain/automations 的完整状态或在途判断读取。
  * [OUTPUT]: 员工定时只将消息提交给普通会话；会话状态由聊天运行时负责。
@@ -38,12 +39,12 @@ import type { AutomationCreationSource, AutomationDefinition, AutomationInput, A
 import { automationNeedsAttention, isOngoingOccurrence, compareQueuedOccurrences } from '@boai/shared/domain/automations'
 import type { Message } from '@boai/shared/domain'
 import { ProductStore, type RecordTransaction, type StoredRecord } from '../../adapters/storage/product-store'
-import { NativeSchedules, AUTOMATION_WORKFLOW, nativeScheduleCron, type NativeAutomationVersion } from './native-schedules'
+import type { NativeSchedules, NativeAutomationVersion } from './native-schedules'
 import { monitorPolicySchema } from './automation-monitor'
 import { linkEmployeeTask, syncEmployeeTask, taskIdentity, hasEmployeeTaskResult } from './employee-task-records'
 import { AutomationRepository } from './automation-repository'
 import { automationCollaborationSchema, automationOwnerSchema } from './automation-plan'
-import { activeOccurrence, sharesTaskExecutor, MAX_ACTIVE_AUTOMATIONS, nextTimes, scheduleSchema, automationCron, normalizeSchedule } from './schedule-policy'
+import { AUTOMATION_WORKFLOW, nativeScheduleCron, activeOccurrence, sharesTaskExecutor, MAX_ACTIVE_AUTOMATIONS, nextTimes, scheduleSchema, automationCron, normalizeSchedule } from './schedule-policy'
 export { calendarSlot, automationCron, nextTimes } from './schedule-policy'
 
 export const automationInputSchema = scheduleSchema.extend({ employeeTask: z.object({ id: z.string().min(1).max(200), expectedRevision: z.number().int().positive(), requirements: z.string().max(40000).optional(), message: z.custom<import('@boai/shared/ipc').Methods['sendMessage']['input']>().optional() }).strict().optional(), purpose: z.literal('employee-task').optional(), owner: automationOwnerSchema.optional(), collaboration: automationCollaborationSchema.optional(), requestId: z.string().min(1).max(200).optional(), id: z.string().max(200).optional(), expectedRevision: z.number().int().positive().optional(), name: z.string().trim().min(1).max(100), description: z.string().trim().max(1000).optional(), prompt: z.string().trim().min(1).max(40000), conversationPolicy: z.enum(['existing-conversation', 'new-conversation']).optional(), conversationId: z.string().min(1).max(200).optional(), employeeIds: z.array(z.string().min(1).max(200)).min(1).max(12).optional(), enabled: z.boolean(), notify: z.boolean(), notificationPolicy: z.enum(['all_results', 'important_only', 'muted']).optional(), taskKind: z.enum(['report', 'monitor']).optional(), monitor: monitorPolicySchema.optional() }).strict()
@@ -92,7 +93,7 @@ export class AutomationService {
   private native?: NativeSchedules
   private tail: Promise<unknown> = Promise.resolve()
   private monitors = new Map<string, { controller: AbortController; task: Promise<void> }>()
-  private retryTimer?: ReturnType<typeof setTimeout>
+  private syncTimer?: ReturnType<typeof setTimeout>
   private retryCount = 0
   private initialized = false
   private closing = false
@@ -146,7 +147,10 @@ export class AutomationService {
       }
     }); await this.repository.recover(); await this.refresh()
     await this.hooks.critical(() => this.reconcile(true))
-    if (this.definitions.size || await this.hooks.behaviors?.hasSchedules()) await this.synchronize()
+    if (this.definitions.size) await this.synchronize()
+    // When there are no product schedules, give the first snapshot a turn before
+    // loading the personality clock. Explicit changes and backup start it immediately.
+    else if (await this.hooks.behaviors?.hasSchedules()) this.scheduleSync(300)
     this.initialized = true
     await this.serialize(() => this.recoverDueOnce())
   }
@@ -174,6 +178,9 @@ export class AutomationService {
   async synchronizeBehaviors() { return this.serialize(async () => { if (this.closing || this.backingUp) throw new Error('时钟正在退出或备份'); await this.ensureNative(); await this.hooks.behaviors?.synchronize(this.native!) }) }
   private async ensureNative() {
     if (this.native) return
+    clearTimeout(this.syncTimer)
+    this.syncTimer = undefined
+    const { NativeSchedules } = await import('./native-schedules')
     const native = new NativeSchedules(join(this.dataPath, 'automation-mastra.sqlite'), (id, revision, runId, time, version) => this.admit(id, revision, 'schedule', runId, time, version).then(() => {}), (input, runId, time) => this.hooks.behaviors?.dispatch(input, runId, time) ?? Promise.reject(new Error('行为服务未注册')))
     try {
       await native.init(); this.native = native
@@ -235,16 +242,20 @@ export class AutomationService {
       for (const d of this.definitions.values()) if (d.id === id || d.sync !== 'synced') await this.repository.acknowledgeSync(d.id, d.revision, this.error)
     }
     await this.refresh()
-    if (this.error || [...this.definitions.values()].some(d => d.sync !== 'synced')) this.scheduleRetry()
+    if (this.error || [...this.definitions.values()].some(d => d.sync !== 'synced')) this.scheduleSync()
     this.hooks.notify()
   }
-  private scheduleRetry() {
-    if (this.closing || this.backingUp || this.retryTimer || this.retryCount >= retryDelays.length) return
-    this.retryTimer = setTimeout(() => {
-      this.retryTimer = undefined
-      void this.serialize(async () => { if (this.closing || this.backingUp) return; await this.synchronize(); this.hooks.changed() }).catch(error => { this.error = String(error) })
-    }, retryDelays[this.retryCount++])
-    this.retryTimer.unref()
+  private scheduleSync(initialDelay?: number) {
+    if (this.closing || this.backingUp || this.syncTimer || this.retryCount >= retryDelays.length) return
+    this.syncTimer = setTimeout(() => {
+      this.syncTimer = undefined
+      void this.serialize(async () => {
+        if (this.closing || this.backingUp) return
+        await this.synchronize()
+        if (initialDelay === undefined || this.error || this.definitions.size) this.hooks.changed()
+      }).catch(error => { this.error = String(error); this.hooks.changed() })
+    }, initialDelay ?? retryDelays[this.retryCount++])
+    this.syncTimer.unref()
   }
   save(input: AutomationInput, authorize?: () => Promise<void>, creationSource?: AutomationCreationSource, creationFingerprint?: string) {
     if (input.employeeTask && input.purpose !== 'employee-task') throw new ScheduleError('INVALID_INPUT', '任务执行必须归属员工任务', ['purpose'])
@@ -358,7 +369,7 @@ export class AutomationService {
     }
     this.occurrences.set(o.id, o)
     const current = await this.store.get<AutomationDefinition>('automations', id)
-    if (current?.onceConsumedAt) { await this.sync(current); if (this.definitions.get(id)?.sync !== 'synced') this.scheduleRetry() }
+    if (current?.onceConsumedAt) { await this.sync(current); if (this.definitions.get(id)?.sync !== 'synced') this.scheduleSync() }
     if (!result.created) return structuredClone(o)
     if (result.dispatch) o = await this.dispatchOccurrence(o, result.dispatch)
     this.hooks.changed(); this.hooks.notify(); this.observe(); return structuredClone(o)
@@ -540,11 +551,12 @@ export class AutomationService {
     })
   }
   async beforeBackup() {
+    if (this.syncTimer && !this.native) await this.serialize(() => this.synchronize())
     await this.tail; await this.refresh()
     if ([...this.occurrences.values()].some(o => activeOccurrence.has(o.status))) throw new Error('自动化正在执行，请先停止本次运行')
-    this.backingUp = true; clearTimeout(this.retryTimer); this.retryTimer = undefined; await this.native?.stop()
+    this.backingUp = true; clearTimeout(this.syncTimer); this.syncTimer = undefined; await this.native?.stop()
   }
   async backup(path: string) { await this.native?.backup(join(path, 'automation-mastra.sqlite')) }
-  async afterBackup() { this.backingUp = false; this.observe(); if (!this.closing) { await this.native?.start(); if ([...this.definitions.values()].some(d => d.sync !== 'synced')) this.scheduleRetry() } }
-  async close() { this.closing = true; clearTimeout(this.retryTimer); for (const entry of this.monitors.values()) entry.controller.abort(new Error('应用正在退出')); await this.tail; await Promise.all([...this.monitors.values()].map(entry => entry.task)); await this.native?.close() }
+  async afterBackup() { this.backingUp = false; this.observe(); if (!this.closing) { await this.native?.start(); if ([...this.definitions.values()].some(d => d.sync !== 'synced')) this.scheduleSync() } }
+  async close() { this.closing = true; clearTimeout(this.syncTimer); for (const entry of this.monitors.values()) entry.controller.abort(new Error('应用正在退出')); await this.tail; await Promise.all([...this.monitors.values()].map(entry => entry.task)); await this.native?.close() }
 }

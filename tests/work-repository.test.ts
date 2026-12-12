@@ -1,4 +1,5 @@
 /*
+ * [OUTPUT]: 启动按原消息补齐执行与唤醒来源，排除原生工作计数，第二次启动不重写相同记录。
  * [OUTPUT]: 会话工作视图保留本地无工作预算、跨会话与旧缺会话预算，以及各集合原顺序。
  * [OUTPUT]: 2026-10-27 本轮相关回归合同/源码更新；执行状态另行记录，不以源码存在判通过。
  * [OUTPUT]: 验证默认无执行配额、旧默认精确迁移、显式预算仍执行以及用户取消；不调用真实供应商。
@@ -36,6 +37,39 @@ const request = (runId: string, agentId = 'researcher', key = 'main') => ({
 const receipt = { messageId: 'answer-1', content: '计算结果为 42。', artifactIds: [] as string[] }
 
 describe('durable work ownership', () => {
+  it.each([true, false])('recovers source, release and wake once with a preloaded message index (%s)', async preloaded => {
+    const { works, store } = await fixture()
+    const work = await works.claim(request('live'))
+    const origin = { kind: 'automation' as const, automationId: 'job', occurrenceId: 'occurrence', name: 'daily', authorizedFingerprint: 'proof' }
+    const source = { id: work.sourceMessageId, origin }
+    const budget = (await works.view('group')).workBudgets[0]
+    await store.write([
+      { collection: 'messages', id: source.id, value: source },
+      { collection: 'workItems', id: work.id, value: { ...work, schemaVersion: 1 } },
+      { collection: 'workItems', id: 'native', value: { ...work, id: 'native', status: 'completed', activeRunId: undefined, budgetPolicy: 'native' } },
+      { collection: 'workWakes', id: 'wake', value: { id: 'wake', workId: work.id, status: 'scheduled' } },
+      { collection: 'workBudgets', id: budget.id, value: { ...budget, workItems: 9 } },
+    ])
+    const writes: string[] = [], reads: string[] = []
+    const transaction = store.transaction.bind(store)
+    store.transaction = operation => transaction(tx => operation({
+      ...tx,
+      get: (collection, id) => { if (collection === 'messages') reads.push(id); return tx.get(collection, id) },
+      put: record => { writes.push(record.collection); return tx.put(record) },
+    }))
+    const index = preloaded ? new Map([[source.id, source]]) : undefined
+    await works.init(index)
+    expect(reads).toEqual(preloaded ? [] : [source.id, source.id])
+    expect(await store.get('workItems', work.id)).toMatchObject({ schemaVersion: 2, rootWorkId: work.id, status: 'interrupted', requiresReview: true, origin })
+    expect(await store.get('workExecutions', 'live')).toMatchObject({ status: 'released', origin })
+    expect(await store.get('workWakes', 'wake')).toMatchObject({ status: 'interrupted', origin })
+    expect(await store.get('workBudgets', budget.id)).toMatchObject({ workItems: 1 })
+    expect(writes).toContain('workExecutions')
+    writes.length = 0
+    await works.init(index)
+    expect(writes).toEqual([])
+  })
+
   it('returns only the conversation work and wakes, including all owned and referenced budgets in insertion order', async () => {
     const { works, store } = await fixture()
     const records = [

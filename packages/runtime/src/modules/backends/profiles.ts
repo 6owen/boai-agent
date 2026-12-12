@@ -1,5 +1,5 @@
 /*
- * [OUTPUT]: 受管 Agent 更新按原配置、程序身份和验证结果整体切换。
+ * [OUTPUT]: 受管 Agent 更新整体切换，版本目录另核对保存时的文件身份，保持日常连接可用性语义。
  * [OUTPUT]: Codex实际版本观察独立保存并核对配置revision/程序身份，不覆盖人工验证；失败验证清除观察。
  * [OUTPUT]: 受信运行时包登记/内容hash/CAS/租约、通用连接验证与配置指纹。
  * [OUTPUT]: 插件连接固定包hash与严格配置，测试/保存沿原草稿身份核对。
@@ -34,12 +34,16 @@ export class LaunchProfiles {
  async init(){this.items=new Map((await this.store.load<LaunchProfile>('launchProfiles')).map(({ disabled: _, ...p })=>[p.id,p]))}
  list(){return structuredClone([...this.items.values()])}
  get(id:string){const p=this.items.get(id);if(!p)throw new Error('请配置外部 Agent 启动项');return structuredClone(p)}
- async status(id:string):Promise<LaunchProfileStatus>{
+ async status(id:string, purpose: 'availability' | 'inventory' = 'availability'):Promise<LaunchProfileStatus>{
   const profile=this.get(id),checkedAt=new Date().toISOString()
   try{
    if(profile.runtimePlugin)this.plugins?.resolve(profile.runtimePlugin)
-   inspectProgram(profile.executable,profile.protocol==='claude-cli'?CLAUDE_PROGRAM_LIMIT:undefined)
+   const inventory = purpose === 'inventory'
+   const file = inspectProgram(profile.executable, profile.protocol === 'claude-cli' ? CLAUDE_PROGRAM_LIMIT : undefined, inventory ? 'unchanged' : undefined)
    if(profile.codexHome&&!(await stat(profile.codexHome)).isDirectory())throw new Error('登录目录不可用')
+   if (inventory && (file.path !== profile.executable || file.hash !== profile.executableHash)) {
+    return { profile, status: 'changed', checkedAt, detail: '程序文件已变化，已记录的版本不适用于当前文件。' }
+   }
    return {profile,status:'available',checkedAt,detail:'本机程序可用。'}
   }catch{return {profile,status:'unavailable',checkedAt,detail:'程序或指定登录目录当前不可读取，请在配置中核对。'}}
  }

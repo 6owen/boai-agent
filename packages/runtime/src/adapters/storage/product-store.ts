@@ -1,4 +1,5 @@
 /*
+ * [OUTPUT]: 本地 libSQL SQLite 按主键取行号或批量查指定身份，启动按行号批量读取消息原文和恢复字段。
  * [OUTPUT]: 按会话聚合 SQLite 消息条数与 UTF-8 记录字节。
  * [OUTPUT]: 用量报表在同一只读快照投影运行和消息计数。
  * [OUTPUT]: 聊天步骤投影按修订分页，动作摘要读取简单命令的程序名和 工具参数 filePath，工具详情按需读取。
@@ -38,7 +39,7 @@
  * [POS]: 产品持久化边界；事务回调不得再调用外层存储方法；只读取证连接不执行迁移、索引失效或建表写入。
  * [PROTOCOL]: 一旦本文件变化，必须同步更新 Header，并上浮检查所属目录 .folder.md。
  */
-import { createClient, type Client, type ResultSet } from '@libsql/client'
+import { createClient, type Client, type ResultSet } from '@libsql/client/sqlite3'
 import { usageReportRecords } from './usage-report-records'
 import { RawHistoryIndex } from './raw-history-index'
 import { queryTaskDiagnosisRecords, type TaskDiagnosisRecordScope } from './task-diagnosis-records'
@@ -46,6 +47,7 @@ import type { HistorySearchQuery } from '@boai/shared/domain/history-search'
 import { taskPageSql, type TaskPageSqlQuery } from './task-page-sql'
 import type { TrackedTaskListItem } from '@boai/shared/domain/tracked-tasks'
 import { executionWindowPage } from '../../modules/conversations/execution-window'
+import { StoredMessage } from '../../modules/conversations/records'
 import { mkdir, stat } from 'node:fs/promises'
 import { dirname } from 'node:path'
 import { pathToFileURL } from 'node:url'
@@ -66,7 +68,7 @@ import type { WorkBudget, WorkItem, WorkWake } from '@boai/shared/domain/work'
 import type { ExecutionEvidence, ExecutionEvidencePage } from '@boai/shared/domain/execution'
 import type { EmployeeExecutionQuery, EmployeeExecutionSummary, ExecutionConfiguration } from '@boai/shared/domain/employee-executions'
 import { EMPLOYEE_EXECUTION_LIMITS } from '@boai/shared/domain/employee-executions'
-import type { AgentRun } from '@boai/shared/domain'
+import type { AgentRun, Message } from '@boai/shared/domain'
 import type { StoredTraceSpan } from '@boai/shared/domain/traces'
 
 const transactionAdmissionDelays = [10, 20, 40, 80, 160, 320]
@@ -104,16 +106,22 @@ function invalidateSearchBodies(collection: string, id: string, value?: string) 
 const conversationFileCollections = ['materials', 'artifacts']
 // SQLite uses this partial index only when the query also includes its predicate.
 const conversationFilePredicate = `collection IN (${conversationFileCollections.map(name => `'${name}'`).join(',')})`
-type RecordFilter = { conversationId: string } | { status: string }
+type RecordFilter = { conversationId: string } | { status: string } | { ids: readonly string[] }
 
 function recordListQuery(collection: string, filter?: RecordFilter) {
+  // SQLite can order the rowids from the covering (collection, id) index before
+  // fetching the JSON. Sorting the full values spills large histories to disk.
+  if (!filter) return { sql: 'SELECT value FROM records WHERE rowid IN (SELECT rowid FROM records WHERE collection=?) ORDER BY rowid', args: [collection] }
   const conditions = ['collection=?']
   const args = [collection]
-  if (filter && 'conversationId' in filter) {
+  if ('ids' in filter) {
+    conditions.push('id IN (SELECT value FROM json_each(?))')
+    args.push(JSON.stringify(filter.ids))
+  } else if ('conversationId' in filter) {
     if (conversationFileCollections.includes(collection)) conditions.push(conversationFilePredicate)
     conditions.push("json_extract(value,'$.conversationId')=?")
     args.push(filter.conversationId)
-  } else if (filter) {
+  } else {
     conditions.push("json_extract(value,'$.status')=?")
     args.push(filter.status)
   }
@@ -195,6 +203,8 @@ export class ProductStore {
     await this.client.execute({ sql: "INSERT INTO records(collection,id,value) VALUES('workViewClock','current',json_object('id','current','revision',1,'epoch',?)) ON CONFLICT(collection,id) DO UPDATE SET value=json_set(records.value,'$.revision',COALESCE(json_extract(records.value,'$.revision'),0)+1,'$.epoch',?)", args: [viewEpoch, viewEpoch] })
     // Read projections use the existing records; these indexes add no second task authority.
     await this.client.batch([
+      { sql: "CREATE INDEX IF NOT EXISTS conversation_message_page ON records(json_extract(value,'$.conversationId'),json_extract(value,'$.sequence'),id) WHERE collection='messages'", args: [] },
+      { sql: "CREATE INDEX IF NOT EXISTS conversation_unread_page ON records(CAST(json_extract(value,'$.conversationId') AS TEXT),json_extract(value,'$.epoch'),json_extract(value,'$.ordinal'),id) WHERE collection='conversationCompletions'", args: [] },
       { sql: "CREATE INDEX IF NOT EXISTS work_view_scope ON records(json_extract(value,'$.conversationId'),json_extract(value,'$.createdAt') DESC,id DESC) WHERE collection='workItems'", args: [] },
       { sql: "CREATE INDEX IF NOT EXISTS work_view_owner ON records(json_extract(value,'$.ownerAgentId'),json_extract(value,'$.status'),json_extract(value,'$.createdAt') DESC,id DESC) WHERE collection='workItems'", args: [] },
       { sql: "CREATE INDEX IF NOT EXISTS work_view_parent ON records(json_extract(value,'$.parentWorkId'),json_extract(value,'$.conversationId')) WHERE collection='workItems'", args: [] },
@@ -216,6 +226,40 @@ export class ProductStore {
   }
   async load<T>(collection: string, scope?: { conversationId: string }): Promise<T[]> {
     return this.enqueue(() => listRecords<T>(this.client, collection, scope))
+  }
+  loadInitialMessages() {
+    return this.enqueue(async () => {
+      // Batch up to 128 rows, in insertion order. A literal record separator
+      // cannot occur inside valid JSON, even when the message contains U+001E.
+      let result: ResultSet
+      try {
+        result = await this.client.execute(`SELECT
+          json_group_array(json_extract(value,'$.id','$.conversationId','$.sequence','$.status','$.nativeSteering.delivery') ORDER BY rowid) AS headers,
+          CAST(group_concat(value, char(30) ORDER BY rowid) AS BLOB) AS payload
+          FROM records WHERE rowid IN (SELECT rowid FROM records WHERE collection='messages')
+          GROUP BY rowid/128 ORDER BY rowid/128`)
+      } catch (error) {
+        // An individual row can be valid even when its batch exceeds SQLite's limit.
+        if (!(error && typeof error === 'object' && 'code' in error && error.code === 'SQLITE_TOOBIG')) throw error
+        const entries = await listRecords<Message>(this.client, 'messages')
+        return { entries, pending: entries.filter(m => m.status === 'streaming' || m.nativeSteering?.delivery === 'accepted') }
+      }
+      const entries: StoredMessage[] = [], pending: Message[] = []
+      for (const row of result.rows) {
+        const bytes = Buffer.from(row.payload as ArrayBuffer)
+        const headers: [string, string, number, string, string | null][] = JSON.parse(String(row.headers))
+        let offset = 0
+        for (const [index, [id, conversationId, sequence, status, delivery]] of headers.entries()) {
+          const end = bytes.indexOf(30, offset)
+          if ((end < 0) !== (index === headers.length - 1)) throw new Error('消息批次与正文数量不一致')
+          const entry = new StoredMessage(id, conversationId, sequence, bytes.subarray(offset, end < 0 ? undefined : end))
+          entries.push(entry)
+          if (status === 'streaming' || delivery === 'accepted') pending.push(entry.read())
+          offset = end + 1
+        }
+      }
+      return { entries, pending }
+    })
   }
   pendingConversationCleanups<T>(): Promise<T[]> {
     return this.enqueue(async () => recordValues<T>(await this.client.execute({

@@ -1,4 +1,5 @@
 <!--
+[OUTPUT]: 新增隔离的桌面启动和真实输入测速命令，结果与前提归启动优化记录。
 [OUTPUT]: packages/bot-avatar提供Rin/Nadeshiko/Ram/Rem四角色，接入数字员工创建、选择、持久化与六态展示。
 [OUTPUT]: pnpm dev 自动启动本机设计站并随桌面退出；默认 45193，占用顺延。
 [OUTPUT]: 2026-11-25定时执行直达员工话题，与旧看板后台解耦；看板入口隐藏、前端保留，定时页面布局保持。
@@ -154,6 +155,7 @@ ai-docs/             设计、规格与实施记录
 ```
 
 - `pnpm build` / `pnpm start`：构建并运行桌面应用。编译产物在`dist/`；现有打包命令的安装包统一到`dist/releases/`，均被Git忽略。候选控制/恢复记录继续留在`.local`；具体位置见[命令说明](.agents/skills/boai-agent-dev-skills/references/commands.md)。
+- 构建完成后可用 `node scripts/benchmark-startup.cjs --runs 7 --rooms 200 --perRoom 50` 在临时目录测量首次启动和带 1 万条消息的重启。隐藏窗口会打开 bobo 主聊天，输入一段文字并核对草稿，全程不发送。详见[启动优化与复测](ai-docs/implementation/2026-12-12-instant-start.md)。
 - `pnpm dev:cli --help`：查看 CLI 开发入口。
 - `pnpm dev:design`：单独启动设计文档站（默认 `http://127.0.0.1:45193/`，占用顺延）；`pnpm dev` 会自动一并启动，头像菜单跟随实际地址。
 - `pnpm plugin:create /绝对路径/新插件目录`：创建运行时插件示例。

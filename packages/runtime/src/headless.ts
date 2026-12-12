@@ -1,4 +1,5 @@
 /*
+ * [OUTPUT]: 默认模型引擎由共同装配入口按需创建，显式传入的引擎保持原行为。
  * [OUTPUT]: 服务凭据变量名由 EnvironmentSecrets 定义；启动只读取符合绑定规则的环境值。
  * [OUTPUT]: 环境绑定在原连接 CAS 内准备私有槽并原子切换，外部状态沿业务连接 ID。
  * [OUTPUT]: 同profile共享访问覆盖原服务排空、宿主/RPC退出与发现文件删除，维护锁不在中途释放。
@@ -16,14 +17,13 @@
  * [PROTOCOL]: 变化同步Header与所属.folder.md。
  */
 import { randomBytes } from 'node:crypto'
-import { basename, join } from 'node:path'
+import { basename } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { z } from 'zod'
 import type { ServerOptions } from 'node:https'
 import { startOwnedRuntime } from './bootstrap'
 import { RuntimeOwnedError } from './owner'
 import { acquireRuntimeProfileAccess, ProfileAccessBusyError } from './profile-access'
-import { MastraEngine } from './adapters/mastra/engine'
 import { credentialEnvironmentName, EnvironmentSecrets } from './environment-secrets'
 import { connectionSchema, conversationSchema } from './service'
 import { agentSchema } from './modules/employees/employee-service'
@@ -61,7 +61,7 @@ export async function startHeadlessServer(options: HeadlessOptions) {
   let state: 'ready' | 'stopping' | 'stopped' = 'ready'
   let stopped!: () => void
   const finished = new Promise<void>(resolve => { stopped = resolve })
-  const owned = await startOwnedRuntime({ dataPath: options.dataPath, toolClientPath: options.toolClientPath ?? fileURLToPath(new URL('../cli/employee-tools.mjs', import.meta.url)), secrets, browserHost: desktop, applicationHost: { get available() { return desktop.available }, request: async (method, input) => await desktop.application(method, input) as never }, engine: options.engine ?? new MastraEngine({ memoryPath: join(options.dataPath, 'memory', 'bobo-mastra.db') }), skillDiscovery: { homeDir: options.skillHome, bundledRoot: options.bundledSkillRoot ?? fileURLToPath(new URL('../agent-skills/', import.meta.url)) }, emit(event) {
+  const owned = await startOwnedRuntime({ dataPath: options.dataPath, toolClientPath: options.toolClientPath ?? fileURLToPath(new URL('../cli/employee-tools.mjs', import.meta.url)), secrets, browserHost: desktop, applicationHost: { get available() { return desktop.available }, request: async (method, input) => await desktop.application(method, input) as never }, engine: options.engine, skillDiscovery: { homeDir: options.skillHome, bundledRoot: options.bundledSkillRoot ?? fileURLToPath(new URL('../agent-skills/', import.meta.url)) }, emit(event) {
     if (server) publishAppEvent(server, event)
     desktop.publish(event)
   } }, () => secrets.init()).catch(error => { access.release(); if (error instanceof RuntimeOwnedError || error instanceof ProfileAccessBusyError) throw new CliError('SERVER_BUSY', error.message); throw error })

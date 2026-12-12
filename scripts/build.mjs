@@ -1,4 +1,5 @@
 /*
+ * [OUTPUT]: 桌面与独立服务共用 UTF-8 运行时代码，按需加载可选适配器，保留原入口相对路径。
  * [OUTPUT]: skills CLI 的包内路径由实际构建回传给 Main，测试核对两端使用同一归档。
  * [OUTPUT]: Electron 分发带本地清点优化的上游 skills CLI，供系统 npx 运行。
  * [OUTPUT]: Build the narrow hidden-canvas preload and preserve tldraw license/notice in distribution.
@@ -17,7 +18,7 @@ import { buildRuntimePlugins } from './build-runtime-plugins.mjs'
 import buildDesktopActivity from './build-desktop-activity.mjs'
 import buildProcessGuard from './build-process-guard.mjs'
 import buildAppIcon from './build-app-icon.mjs'
-import { copyFile, cp, readFile, rm, mkdir } from 'node:fs/promises'
+import { copyFile, cp, readFile, readdir, rm, mkdir } from 'node:fs/promises'
 import { basename, dirname, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { buildWorkspace as build, workspaceRoot } from './workspace-packages.mjs'
@@ -37,7 +38,7 @@ async function context(inputHash) {
   const inputs = inputHash ?? await buildInputHash(workspaceRoot)
   const { version } = JSON.parse(await readFile('package.json', 'utf8'))
   const define = { __BOAI_APPLICATION_BUILD__: JSON.stringify({ version, inputHash: inputs }) }
-  return { inputs, compile: options => build({ ...options, define: { ...options.define, ...define } }) }
+  return { inputs, compile: options => build({ charset: 'utf8', ...options, define: { ...options.define, ...define } }) }
 }
 async function assertUnchanged(inputs) {
   if (await buildInputHash(workspaceRoot) !== inputs) throw new Error('应用构建期间源码或资源变化，请重新构建后启动')
@@ -52,12 +53,26 @@ async function buildClient(compile) {
   for (const name of ['LICENSE.txt', 'NOTICE.txt', 'source-manifest.json']) await copyFile(`packages/shared/src/cli/${name}`, `dist/cli/${name}`)
 }
 
-async function buildRuntime(compile) {
+async function buildRuntime(compile, desktop = false) {
   await buildProcessGuard()
-  await Promise.all([
+  const entryPoints = { serve: 'packages/runtime/src/serve.ts' }
+  if (desktop) entryPoints.worker = 'apps/electron/src/worker/index.ts'
+  // Shared chunks must stay beside both entries for import.meta.url resource lookups.
+  const outdir = 'dist/runtime'
+  const previous = desktop ? await readdir(outdir).catch(error => {
+    if (error.code === 'ENOENT') return []
+    throw error
+  }) : []
+  const [, result] = await Promise.all([
     buildRuntimePlugins(),
-    compile({ entryPoints: ['packages/runtime/src/serve.ts'], outfile: 'dist/runtime/serve.mjs', bundle: true, platform: 'node', format: 'esm', target: 'node22', packages: 'external', sourcemap: true }),
+    compile({ entryPoints, outdir, outExtension: { '.js': '.mjs' }, chunkNames: 'shared-[hash]', splitting: true, metafile: true,
+      bundle: true, platform: 'node', format: 'esm', target: 'node22', packages: 'external', sourcemap: true }),
   ])
+  // A CLI-only build must not remove the desktop worker's lazy dependencies.
+  for (const file of previous) {
+    const path = `${outdir}/${file}`
+    if (/^shared-[A-Z0-9]{8}\.mjs(?:\.map)?$/.test(file) && !result.metafile.outputs[path]) await rm(path, { force: true })
+  }
   await cp('packages/runtime/src/modules/presentations/alma', 'dist/runtime/alma', { recursive: true, filter: path => basename(path) !== '.folder.md' })
   const skillManifest = JSON.parse(await readFile('resources/agent-skills/manifest.json', 'utf8'))
   await Promise.all(skillManifest.skills.map(name => readFile(`resources/agent-skills/${name}/SKILL.md`, 'utf8')))
@@ -95,7 +110,6 @@ async function buildElectronHost(compile) {
     compile({ entryPoints: ['apps/electron/src/preload/canvas-renderer.ts'], outfile: 'dist/main/canvas-renderer-preload.cjs', bundle: true, platform: 'node', format: 'cjs', target: 'node22', external: ['electron'] }),
     compile({ entryPoints: ['apps/electron/src/preload/browser-toolbar.ts'], outfile: 'dist/main/browser-toolbar-preload.cjs', bundle: true, platform: 'node', format: 'cjs', target: 'node22', external: ['electron'] }),
     compile({ entryPoints: ['apps/electron/src/preload/index.ts'], outfile: 'dist/main/preload.cjs', bundle: true, platform: 'node', format: 'cjs', target: 'node22', external: ['electron'] }),
-    compile({ entryPoints: ['apps/electron/src/worker/index.ts'], outfile: 'dist/runtime/worker.mjs', bundle: true, platform: 'node', format: 'esm', target: 'node22', packages: 'external', sourcemap: true }),
   ])
   await mkdir('dist/file-explorer', { recursive: true })
   for (const name of ['LICENSE.txt', 'source-manifest.json']) await copyFile(`packages/file-explorer-plugin/${name}`, `dist/file-explorer/${name}`)
@@ -128,7 +142,7 @@ export async function buildHost({ inputHash } = {}) {
   const { buildDesign } = await import('./design-packages.mjs')
   await buildDesign()
   await buildClient(compile)
-  await buildRuntime(compile)
+  await buildRuntime(compile, true)
   await buildElectronHost(compile)
   await assertUnchanged(inputs)
 }

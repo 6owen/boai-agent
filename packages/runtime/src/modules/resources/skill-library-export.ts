@@ -1,13 +1,12 @@
 /*
  * [INPUT]: 已选择的本机/受管 Skills、版本化来源/收藏、宿主授予的 ZIP 保存位置与 ProductStore。
  * [OUTPUT]: 原版 BoAI 仓库 ZIP（meta/lock/脚本/完整 skills）与 JSON 收藏附录；从冻结 ZIP 内容生成实际文件目录/大小预览、可取消异步 ZIP、禁止覆盖的原子发布及持久结果；不改变资源或授权。
- * [POS]: resources 的便携技能库导出用例；库格式读取由 adapters/skills/library-format 负责。
+ * [POS]: resources 的便携技能库导出用例，实际导出时加载压缩器；库格式读取由 adapters/skills/library-format 负责。
  * [PROTOCOL]: 一旦本文件变化，必须同步更新 Header，并上浮检查所属目录 .folder.md。
  */
 import { createHash, randomUUID } from 'node:crypto'
 import { link, lstat, open, realpath, unlink } from 'node:fs/promises'
 import { basename, dirname, isAbsolute, join } from 'node:path'
-import { zip } from 'fflate'
 import { z } from 'zod'
 import type { Resource } from '@boai/shared/domain'
 import type { ExportSkillLibraryInput, PlanSkillLibraryExportInput, SkillInstallation, SkillLibraryExportPlan, SkillOperation } from '@boai/shared/domain/skills'
@@ -163,6 +162,7 @@ export class SkillLibraryExport {
     const temporary = join(dirname(target), `.boai-skills-${randomUUID()}.tmp`)
     let published = false, created = false
     try {
+      const { zip } = await import('fflate')
       const bytes = await new Promise<Uint8Array>((resolve, reject) => {
         signal.throwIfAborted()
         const cancel = zip(plan.files, { level: 6 }, (error, data) => { signal.removeEventListener('abort', abort); if (error) reject(error); else resolve(data) })

@@ -1,4 +1,5 @@
 /*
+ * [OUTPUT]: 运行真实原生会话才加载本次产品工具，恢复历史无需加载执行器。
  * [OUTPUT]: 停止后记录退出，重开时将历史背景与当前输入分开。
  * [OUTPUT]: 能报告投递边界的驱动在调用前退出时保留 prepared；取消不会把未发送的消息变为投递未知。
  * [OUTPUT]: 交接绑定实际会话 ID，恢复时使用单独的持久引用；一次性插件会话也可绑定交接。
@@ -60,7 +61,6 @@ import { workingDirectoryTarget } from '../modules/workspaces/working-directory'
 import { NativeSessions } from './native-sessions'
 import { decisionMessageData } from '../modules/conversations/message-context'
 import { boboResponseInstructions } from '../modules/employees/phase-instructions'
-import { createNativeProducts } from './native-products'
 
 export interface NativeConversationInput {
   instructions: string; nativeInstructions?: string; prompt: string; threadId?: string; ephemeral?: boolean; images: string[]; tools: NativeTool[]
@@ -110,6 +110,8 @@ export abstract class NativeConversationEngine {
       context = { ...context, nativeProjectTarget: target, runtimeDirectory: { ...context.runtimeDirectory, cwd: target.path } }
     }
     this.checkCapabilities(context)
+    const { createNativeProducts } = await import('./native-products')
+    context.signal.throwIfAborted()
     const fingerprint = digest(['native-conversation-v2', ...(context.capabilityPackageFingerprint ? ['capability-packages-v1', context.capabilityPackageFingerprint] : []), ...(context.workingDirectory ? ['business-cwd-v1', context.runtimeDirectory?.cwd] : []), launchProfileConfiguration(context.runtimeProfile), context.connection, context.agent.modelId, context.agent.nativeOptions, (context.agent.configVersion - (context.agent.projectDefaultChanges ?? 0)), context.bootstrap?.hashes, context.bootstrap?.promptEvidence?.capabilityHash, context.memory?.invalidationEpoch, context.environment?.knowledge.map(version => [version.resource.id, version.hash, version.resource.path, version.resource.knowledge?.copyId, version.resource.knowledge?.revision]), ...(this.runtime === 'claude' && !context.runtimeProfile?.useExistingLogin && context.connection?.gateway ? ['claude-magpie-source-v1'] : []), ...(this.runtime === 'codex' && context.connection?.gateway ? ['codex-magpie-source-v1'] : [])])
     await context.idleCompaction?.cancel(context.agent.id, context.conversation.id)
     const { session, threadId, messages, priorReply, history } = await this.sessions.begin(context, fingerprint, ref => this.canResume(ref))

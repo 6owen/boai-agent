@@ -1,4 +1,5 @@
 /*
+ * [OUTPUT]: 仅含旧 meta.ts 的技能库加载 Babel 解析器。
  * [INPUT]: 已通过文件边界检查的 boai-skill-library v1、旧 meta.ts 字面量与可选 JSON 来源/收藏附录。
  * [OUTPUT]: 离线包校验、可携带来源和按包内条目关联的收藏恢复提示；兼容旧库缺失收藏附录，不指示已移除的“我的”选项；不执行 TypeScript 或访问网络。
  * [POS]: Skills 便携库格式适配；管理提交和员工授权由 resources 用例负责。
@@ -8,7 +9,6 @@ import { createHash } from 'node:crypto'
 import { constants } from 'node:fs'
 import { lstat, open, readdir } from 'node:fs/promises'
 import { join } from 'node:path'
-import { parse } from '@babel/parser'
 import { z } from 'zod'
 import type { SkillFile, SkillSource } from '@boai/shared/domain/skills'
 import { inspectResourceTree } from '../../modules/resources/local-resources'
@@ -85,7 +85,8 @@ export function legacyLibraryChecksum(files: { path: string; bytes: Uint8Array }
 
 type AstLiteral = { type: string; value?: unknown; name?: string; properties?: AstLiteral[]; key?: AstLiteral; computed?: boolean; shorthand?: boolean }
 /** The old exporter emits only string/object literals for vendors. Other code is never evaluated. */
-function readLegacyVendors(source: string) {
+async function readLegacyVendors(source: string) {
+  const { parse } = await import('@babel/parser')
   if (source.length > 256 * 1024) throw new Error('meta.ts 过大')
   const program = parse(source, { sourceType: 'module', plugins: ['typescript'], attachComment: false }).program
   const declarations = program.body.flatMap(statement => statement.type === 'ExportNamedDeclaration' && statement.declaration?.type === 'VariableDeclaration' && statement.declaration.kind === 'const' ? statement.declaration.declarations : [])
@@ -137,10 +138,10 @@ export async function prepareSkillLibrary(prepared: PreparedSkillSource, signal:
   if (!names.length || names.length !== locked.size || names.some(name => !locked.has(name))) throw new Error('技能库 lock 与 skills 目录不一致')
   for (const key of [...Object.keys(sources?.entries ?? {}), ...Object.keys(collections?.entries ?? {})]) if (!locked.has(key.slice('skills/'.length))) throw new Error('技能库附录引用了不存在的技能')
   for (const value of Object.values(collections?.entries ?? {})) if (value.group && (!value.favorite || !groups.has(value.group))) throw new Error('技能库收藏分组引用无效')
-  let vendors: ReturnType<typeof readLegacyVendors> = {}
+  let vendors: Awaited<ReturnType<typeof readLegacyVendors>> = {}
   const meta = await optionalText(prepared.root, 'meta.ts')
   if (meta !== undefined && !sources) {
-    try { vendors = readLegacyVendors(meta) }
+    try { vendors = await readLegacyVendors(meta) }
     catch { warnings.push('旧库来源声明无法静态验证，相关技能保留为内容快照。') }
   }
   const entries = new Map<string, { source: SkillSource; hash: string; warnings: string[]; error?: string; collection?: { favorite: boolean; group?: string } }>()

@@ -1,147 +1,8 @@
 /*
- * [OUTPUT]: 顶栏磁盘进入独立存储设置，员工与会话明细沿现有导航打开。
- * [OUTPUT]: 设置页的本人菜单沿用 secondary 背景。
- * [OUTPUT]: 用量和设置页的标题栏展示本机性能，侧栏额度圆环进入用量页。
- * [OUTPUT]: 仅开发模式使用启动脚本注入的实际设计站地址；正式构建不显示入口及分隔线。
- * [OUTPUT]: 选文作为回复字段随草稿或快捷指令发送。
- * [OUTPUT]: 聊天选文独立冻结发送正文，沿原消息请求与回执处理，保留输入器草稿。
- * [OUTPUT]: 资源库左栏沿全局顶栏按钮和侧栏快捷键收起或展开。
- * [OUTPUT]: 窗口顶栏的会话头像玻璃标签已暂停，保留入口供后续调整。
- * [OUTPUT]: 主聊天的刷新、实时事件和翻页统一从分页结果投影可见消息。
- * [OUTPUT]: 打开核心助手时仅续接可见主聊，已隐藏的旧会话通过空白首发入口重新开始。
- * [OUTPUT]: 群设置面板使用基础配置表单。
- * [OUTPUT]: 员工主聊天和独立话题在标题栏共用现有会话导航，支持从置顶员工进入话题。
- * [OUTPUT]: 会话列表写入返回快照刷新的完成回执，支持置顶落点连续呈现。
- * [OUTPUT]: 会话列表用共用员工主聊与话题入口，渠道列表沿独立投影。
- * [OUTPUT]: 2026-11-27 定时日志行复用会话定位，跳转原消息，无需先打开过程。
- * [OUTPUT]: 2026-11-26 定时执行定位仅打开原聊天消息，不自动打开右侧执行过程。
- * [OUTPUT]: 侧栏切换恢复右侧详情的显隐和标签，跳过恢复时的宽度及内容过渡。
- * [OUTPUT]: 首发草稿通过既有传输协议随首条消息提交图片或文件，选取不创建会话。
- * [OUTPUT]: 宿主通知经全局 Sonner 展示，查看动作沿原员工任务、定时结果与更新导航。
- * [OUTPUT]: 2026-11-25 任务面板暂时隐藏并清除残留标签；新定时结果定位原话题，旧任务链接仅兼容打开原会话。
- * [OUTPUT]: 全局通知入口紧随检索按钮，复用员工任务、定时记录及设置导航。
- * [OUTPUT]: 技能全局检查、单项和批量更新由 Shell 共享 CLI 运行状态，目录工具栏和技能详情各使用终端浮层。
- * [OUTPUT]: 浏览器按钮仅会话页可见；其他配置展开共用设置分类二级菜单，沿原导航守卫。
- * [OUTPUT]: 2026-11-09移除header独立工作区按钮，右侧标签栏加号复用原工具开始页入口。
- * [OUTPUT]: 2026-11-09通讯录不再传递工作区按钮入口，项目目录沿员工资料配置。
- * [OUTPUT]: 2026-11-09 工作区工具开始页接员工任务/知识资料，右侧顶栏图标统一500ms延迟Tooltip。
- * [OUTPUT]: 2026-11-09 普通发送由宿主解析员工项目目录，不再把聊天旧目录作为显式覆盖提交。
- * [OUTPUT]: 资源库助手目录沿原员工创建回执打开主会话，使用现有快照与创建回调。
- * [OUTPUT]: 2026-11-07 受管画板按员工会话打开；右侧、中间与弹窗共用文档控制器，迁移/关闭先保存，背景聊天保持草稿但停交互。
- * [OUTPUT]: 画板SDK按需加载；单一宿主flush/resume订阅涵盖隐藏视图与无视图回执，备份持锁按身份释放。
- * [OUTPUT]: 发送冻结当前项目版本与目录；项目保存回执立即更新原聊天/任务上下文，重启未决消息保留原选择。
- * [OUTPUT]: 2026-11-06 知识资料面板直接追加到当前同员工会话草稿并聚焦输入器，保留文字/附件且去重；不跨会话写入或自动发送。
- * [OUTPUT]: 2026-11-06 会话文件/知识资料使用独立菜单、面板身份与标签标题，员工配置入口复用知识资料面板。
- * [OUTPUT]: 会话列表只缓存completed消息摘要，不透传输入草稿；流式/失败状态仍沿原聊天刷新。
- * [OUTPUT]: 全局订阅员工任务结果Sonner，查看直接打开原员工任务会话，卸载解除订阅。
- * [OUTPUT]: 2026-11-04定时/任务执行定位及系统提醒进入所属员工任务面板和原任务Dialog，不另开执行会话页或右侧过程；旧群/监控保留原入口。
- * [OUTPUT]: bobo任务入口保持当前核心会话，复用员工任务面板和消息显式转任务，不创建额外主私聊。
- * [OUTPUT]: 本人菜单与设置侧栏共用语义图标；其他配置使用滑杆，原导航守卫保持。
- * [OUTPUT]: 员工任务恢复与主聊天并列的右侧面板；撤回主区互斥Tabs，原定时过程/记录导航保持。
- * [OUTPUT]: 员工主区以聊天/任务Tabs切换；任务入口定位主会话任务视图，不再创建右侧任务标签，定时过程导航保持。
- * [OUTPUT]: 任务要求透传共享ChatView历史首部slot，与原消息共用ScrollArea；不改定时页面导航。
- * [OUTPUT]: 恢复定时记录/过程按钮原页面右侧执行详情；仅明确员工任务入口打开员工任务面板，聊天图标按原消息定位。
- * [OUTPUT]: 任务Dialog复用完整ChatView、材料/审批/输入回执；任务发送使用原员工队列。
- * [OUTPUT]: 消息显式设为任务/定位任务及原来源执行过程；面板仅位于所属员工主会话。
- * [OUTPUT]: 员工任务面板仅管理任务并定位主聊天；原问题作用域与执行过程保持。
- * [OUTPUT]: 恢复定时任务主页面；所有员工任务入口先定位员工主会话，再在会话右侧面板读取，主聊天保持聊天。
- * [OUTPUT]: 执行记录定位聊天后，右侧打开原occurrence/Run，跨页面导航保留同一次运行身份。
- * [OUTPUT]: 提示词新建/编辑使用资源库右侧标签和原bobo管理入口；保存更新名称，列表删除关闭对应标签。
- * [OUTPUT]: 用户要求暂时隐藏工作区入口与标签；既有终端关闭后不重建开始页。
- * [OUTPUT]: 2026-10-29 员工工作区、会话授权目录分别命名并在撤权/成员移除/插件停用时卸载。
- * [OUTPUT]: 设置查询缓存的宿主事件与窗口恢复订阅由Shell统一持有，切换设置分类时保留快照和失效通知。
- * [OUTPUT]: 当前轮次补充复用冻结消息请求与回执核对，未知输入不自动重发。
- * [OUTPUT]: 本人菜单头像进入个人资料；个人设置快捷入口及其他配置进入模型连接，全部沿原草稿守卫，移除菜单分享/帮助。
- * [OUTPUT]: 定时任务说明由页面标题Tooltip承接，保留旧详情标签的兼容恢复。
- * [OUTPUT]: 2026-10-27 默认关闭语音插件接线、可信主窗口与原草稿/生命周期边界。
- * [OUTPUT]: 用户终端仅渲染xterm，撤销顶部开始/重连工具栏及其导航透传。
- * [OUTPUT]: 终端关闭先停止所有挂载视图的读写/附着，再等待真实退出；关闭失败保留标签并重连。
- * [OUTPUT]: 系统唤醒/解锁后沿原只读刷新恢复显示，不重发消息。
- * [OUTPUT]: 工作区开始、真实目录浏览和用户终端独立标签；终端关闭等待宿主退出，原附件/成果与浏览器保持。
- * [OUTPUT]: 审批传递本次运行同类操作选择；目录回执核对包括该选择，未知回答不冒充成功。
- * [OUTPUT]: 员工右键配置跳转通讯录；定时运行图标沿原主会话定位与详情导航。
- * [OUTPUT]: 员工会话右键配置跳转现有通讯录选中项；定时运行按用户点击查看过程/聊天。
- * [OUTPUT]: 个人资料技能菜单经原导航守卫进入资源库全部技能，清除旧定位，不打开设置页资源详情。
- * [OUTPUT]: 头像菜单由Base UI内部管理开关，避免重渲染Shell与聊天历史；保留导航关闭、Escape及快捷键门禁，移除会话header网页预览回调。
- * [OUTPUT]: 普通/材料/明确回复发送通过原校验后通知当前聊天回到最新窗口；清除历史定位并使旧分页失效，核对未知回执不触发跳转。
- * [OUTPUT]: 管理入口切到普通核心会话并追加去重的管理技能标签，保留草稿和未知首发身份；定时创建不再使用专用聊天。
- * [OUTPUT]: 清理同时隔离详情和分页请求的迟到结果与错误。
- * [OUTPUT]: 四项应用快捷键由 Main 已保存快照匹配，录入不执行，原上下文守卫保持。
- * [OUTPUT]: 会话侧栏只打开网页预览，忽略旧终端show事件，原员工执行路径保持。
- * [OUTPUT]: 清理操作和宿主清理窗口暂停详情读取并失效迟到错误；隐藏完成即时退出原会话，刷新失败不重报删除失败。
- * [OUTPUT]: 阅读历史锚点的有界页不再改写侧栏最新摘要/时间；仅尾页读取与原实时消息更新列表，历史定位/分页/草稿保持。
- * [OUTPUT]: 四组默认应用快捷键与工具栏共用搜索、三页列表和原历史动作；输入、自定义选择控件、组合键与浮层保留自身按键。
- * [OUTPUT]: 主聊天按选中会话元信息立即保留ChatView外框，不再以会话ID重建整个聊天；首屏40条、刷新保留已加载窗口且最多80条，原请求代次/锚点/清理隔离保持。
- * [OUTPUT]: 同会话终端/预览侧栏；设置不再透传桌面活动日报首发回调。
- * [OUTPUT]: 保留挂载的主会话与渠道聊天各提供浮层可见作用域，切页/隐藏详情立即撤下Portal，不清理正文、草稿和阅读位置。
- * [OUTPUT]: 会话消息与群标题头像的配置入口统一跳转通讯录并选中对应员工，bobo与创建的员工共用原导航守卫。
- * [OUTPUT]: 2026-10-19 员工配置检索服务入口导航到独立设置页，沿原未保存守卫。
- * [OUTPUT]: 已发布知识引用按宿主实际读取身份打开原全局预览；明确重开更新定位，失效不跳到新内容。
- * [OUTPUT]: 员工文件中的旧知识资料携带员工身份进入统一预览，保留全局资源管理入口。
- * [OUTPUT]: Dialog/Popover的Escape事件不继续关闭底层详情标签；知识共享返回原文件视图。
- * [OUTPUT]: 员工知识资料经原文件标签管理，受管知识内容沿全局资源标签共用预览组件；未另建主导航。
- * [OUTPUT]: 组合命令目录审批响应未知时只核对原目录回执，不重发批准或命令。
- * [OUTPUT]: 目录审批响应未知时只读核对原审批回执，已提交则刷新；不重发原文件操作。
- * [OUTPUT]: 群聊资料保存回执局部更新会话快照并隔离旧读取，不因更名/成员配置刷新页面。
- * [OUTPUT]: 员工身份保存按回执局部替换对应员工，保留其余快照和页面；旧版本/已删员工不回填，已发旧快照请求失效。
- * [OUTPUT]: 空任务页面、路由和会话菜单入口已移除。
- * [OUTPUT]: 员工资源查看复用资源库数据源/受管资源详情与原导航，编辑器先处理草稿并关闭弹窗；主页面原守卫保持。
- * [OUTPUT]: 版本化Magpie系统导入先持久草稿、明确确认后事务保存连接/回执；冷启动有界队列、未知核对和Sonner反馈，完整应用验收仍待运行。
- * [OUTPUT]: 通讯录员工/群执行列表在当前全局右侧标签打开固定Run，沿原未保存守卫与聊天定位。
- * [OUTPUT]: 数据源列表删除后按ID关闭当前资源库中对应详情标签，其他标签保持。
- * [OUTPUT]: 定时执行历史删除后关闭各页面对应过程标签，保留其他详情与主聊天。
- * [OUTPUT]: AI管理不注入管理话术；目录入口保留草稿，单资源入口仅追加去重ID，普通bobo导航保持。
- * [OUTPUT]: 普通和定时执行卡片共用聊天定位，复用消息滚动高亮与导航草稿守卫。
- * [OUTPUT]: 数据源列表/侧栏/聊天结果共用右侧配置标签，沿技能面板位置与显隐生命周期。
- * [OUTPUT]: 全局标题/分割线名称统一资源库，内部skills路由与历史偏好保持。
- * [OUTPUT]: AI管理进入普通bobo首发草稿并保留原输入，真实结果定位全局目录；bobo所有设置入口统一通讯录。
- * [OUTPUT]: 员工主私聊的任务公开回复沿automationPublication打开原occurrence执行过程，不创建第二份运行。
- * [OUTPUT]: 定时任务执行记录进入独立右侧标签，仅显示本次执行卡片；主区配置/检索保持，隐藏停读。
- * [OUTPUT]: 自定义本机/商城技能选择进入共用右侧详情标签，主目录与搜索状态保留；商城详情沿active暂停隐藏读取。
- * [OUTPUT]: 审批可明确保存当前员工的永久命令授权，原一次批准/拒绝保持。
- * [OUTPUT]: Composer管理模型经导航守卫定位通讯录员工/群；配置保存回传真实员工版本，连续选择不使用旧版本。
- * [OUTPUT]: 技能旧路由进入自定义工作区，统一技能与数据源导航。
- * [OUTPUT]: 定时任务创建位于主区，员工只读入口通过同一导航上下文定位计划。
- * [OUTPUT]: Composer仅修改当前连接模型/推理，保存时保留nativeOptions原权限配置。
- * [OUTPUT]: 员工文件归右侧独立详情标签；取消互斥视图和旧偏好读取，主聊天持续读取/发送/滚动，文件保留固定员工或群范围。
- * [OUTPUT]: 移除空任务页面及入口；员工文件跨可见会话汇总，群/渠道文件按原会话读取；工作执行沿原会话。
- * [OUTPUT]: 会话标题配置经原导航守卫跳转通讯录并选中实际员工/群；渠道信息仍在原面板核对。
- * [OUTPUT]: 左侧会话/通讯录/定时任务及右侧详情共用 transitions-dev 宽度过渡，拖动时即时调整，显隐业务状态不延迟。
- * [OUTPUT]: 员工事件刷新在显式分页完成后按已加载窗口补读，不取消或淘汰新页；实时消息合并、阅读锚点及卸载/清理隔离保持。
- * [OUTPUT]: 实时正文仅在当前聊天读取期间缓冲，结束/替换/清理释放；不累计全应用历史消息。
- * [OUTPUT]: 2026-10-15最新16组03 §16替代旧只读镜像/额外讨论：渠道记录直接续聊共用上下文与session，回发按本轮来源；回答工具条明确发送，实际进度02 §7.23。
- * [OUTPUT]: 内部答复明确外发仅携带本轮实际渠道引用，具体内容草稿独立；发送页返回同一渠道容器。
- * [OUTPUT]: 2026-10-15渠道镜像/独立内部讨论与明确外发按16组03 §14；源码与实际检查归02 §7.21。
- * [OUTPUT]: 文件预览编辑归独立文件会话，不再由Shell改写原聊天草稿/导航；历史未决草稿兼容保持。
- * [OUTPUT]: 渠道侧边聊天与单个详情视图共用员工根标签；列表Popover、返回及替换经本标签守卫，来源导航显式携带容器身份，不递归开面板。
- * [OUTPUT]: 右侧容器常驻全局layout，统一宽度/缩放归DetailPanel；渠道与其他内容切换不改变分栏尺寸。
- * [OUTPUT]: 2026-10-15渠道列表和聊天进入员工专属右侧标签，主会话保持；两处共用发送/材料/修订，独立阅读窗口与来源导航。
- * [OUTPUT]: 2026-10-15文件预览标注进入原聊天明确修改；成果固定版本修订、附件固定来源/权限和未知回执保持；实际结果归8组14。
- * [OUTPUT]: 当前网页引用附于原消息草稿；固定实例/页面版本随发送回执持久，标题URL只展示宿主核验来源，原附件工具栏保持。
- * [OUTPUT]: 员工/群自动化沿原详情页和精确结果导航，全局计划与归属面板共数据。
- * [OUTPUT]: 2026-10-14现行分离合同：员工专属渠道页面/返回主聊天；搜索和Work来源导航按真实房间进入对应页面，草稿/详情作用域保持。
- * [OUTPUT]: 渠道会话详情复用只读来源/接入员工面板，外部私聊与群均不进入BOAI群编辑器。
- * [OUTPUT]: 2026-10-14已选旧房间归档后自动定位主房间，沿用稳定消息ID和原页面，不在归档房间继续发送。
- * [OUTPUT]: 2026-10-11 第13组原生员工与Rovai执行过程接线，沿用BOAI视觉组件；消息流程卡片退役，输入框工具栏保持。
- * [OUTPUT]: 2026-10-10 员工执行详情经来源/current与可见会话核对导航原聊天；复用原主页面/未保存守卫，不新建会话。
- * [OUTPUT]: 聊天及核心首发统一选择模型API/本机Agent；底部原子保存含后端与具体来源，区分真实保存回执/尚未提交/未知，刷新失败不改已保存事实，保留配置版本/实际退出门禁。
- * [OUTPUT]: 底部本机设置只读核对原员工/绑定再导航到原向导；离开原页面的迟到结果不导航，员工设置复用原标签与草稿守卫。
- * [OUTPUT]: 用户原消息打开执行过程时不把user身份当员工筛选，原轮次及全部实际员工记录保持可见。
- * [OUTPUT]: 普通IM与ACP共用持久冻结请求，跨重启只读核对，存储失败禁止首次提交且不覆盖未知记录。
- * [OUTPUT]: 可信工作来源回查固定定时触发，宿主核对/目标清理代际/来源与页面资格隔离迟到响应，零执行。
- * [OUTPUT]: 任务审批按原approval/run身份二次核对后聚焦原聊天请求卡；未发布Run正文不冒充Message，清理移除定位。
- * [OUTPUT]: 会话主区域保持聊天，文件和执行详情归右侧面板；隐藏聊天暂停主动窗口读取/阅读观测，草稿和锚点保留，源消息导航再次核对不恢复隐藏会话。
- * [OUTPUT]: 全局检索按钮位于浏览器图标右侧，Shell承载同一普通Dialog与明确会话检索，侧栏收起及跨页仍可打开，材料/成果预览保留发起页详情作用域，换页/关闭停读，实际导航成功才关闭。
- * [OUTPUT]: 聊天附件随消息发到当前聊天，移除所有草稿/消息共享设置与授权修改回调。
- * [OUTPUT]: 图片/文件附件粘贴与拖入沿现有材料草稿/发送回执接线；不按模型视觉能力限制，消息列表复用真实附件原件预览。
- * [OUTPUT]: ACP未决请求仅在成功权威快照后清理已删除聊天，首次读取失败保持原身份；按原通道/载荷/key持久化，跨重启只读核对，执行过程精确停止原run；composer仅发送消息，无停止本轮/停止并发送按钮或即时停止回调；普通发送不主动取消当前处理，员工回复继续沿消息流展示。
- * [OUTPUT]: 员工固定主聊天导航、每员工话题草稿与首发回执、标题栏新话题。
- * [INPUT]: sidebar 主页面及其独立详情标签作用域、领域类型、员工思考强度配置、IPC 事件、独立页面组件与桌面请求入口、统一 UI 基础组件与 Sonner 操作提示。
- * [OUTPUT]: 成果采用/稍后处理与修订未知回执留在原聊天；修订通过同一composer固定原成果版本和明确员工，右侧仅只读预览，提交失败立即复核已开正文。
- * [OUTPUT]: 顶栏始终打开应用级独立浏览器，不绑定员工/会话、不创建工作或调用模型；页面瞬时操作/校验/宿主错误使用 Sonner，成果未决身份的本地存储故障保留持续提醒；核心会话行/右键/更多和聊天标题菜单共用明确会话标题弹窗，仅调用列表rename且刷新快照，失败留在弹窗不重写成员/配置；边界滚动有界分页的同步请求门禁/保留当前位置与请求期间实时消息，方向反转后不淘汰当前阅读锚点，清空/删除同步移除固定消息定位与导航历史定位，过期详情失败不显示顶栏错误；独立个人有界历史/真实完成未读与稳定锚点、普通 Dialog 会话/正文/文件混合搜索点击复核和固定目标导航；搜索不隐式恢复隐藏会话，编辑器延迟导航后再次只读核对原目标与当前可见元信息，实际导航成功才关闭弹窗，弹窗期间暂停背景阅读，隐藏会话暂停查询；撤销独立待处理主页面，原问题消息通过聊天输入框明确关联回复；补充未决载荷持久化并只读核对，原审批和任务记录保留；员工技能绑定按主页面/详情标签传递活跃状态与作用域，隐藏暂停回执读取；成果按逻辑家族复用明确版本标签，未决修订/采用身份沿页面隔离并持久化，关闭/重启只读核对、清理删除私有输入；会话材料原生选择/drop、按聊天保留草稿与稳定发送请求、未知准备/发送回执只读核对、当前聊天发送范围、独立材料来源标签与清理失效；聊天头像资料导航指定员工配置或本人资料，复用既有导航/详情标签并保留未保存守卫；真实群删除清除选中会话、草稿和导航历史，群编辑解散使用独立刷新回调；核心助手空白页重复打开保留输入、首次发送稳定受理才持久化、失败只读核对原请求回执；团队名称与需求弹窗受理后即时会话导航及当前工作团队结果/恢复入口，普通单聊复用排除核心会话；头像菜单首项进入个人资料，后接外观/快捷键/运行选项/桌面活动与日报和其他配置；分享保留在个人资料页；个人资料导航及唯一快照、设置分类/滚动与聊天 DOM 保留；定时任务常驻阅读状态与隐藏暂停读取，七项手动/Agent/专用监控共用编辑标签；通讯录加号菜单团队创建弹窗； 发送时分离 composer 行内标签和正文，沿用结构化成员 ID；移除独立外部 Agent 设置路由与导航菜单项；设置与定时任务复用列表拖拽线、键盘调宽、双击复位及宽度记忆；右侧标签按 sidebar 页面分别保留顺序/选中/显隐与编辑草稿，切换主页面不混用标签；技能更新使用工具栏及详情终端浮层，升级后刷新本机技能；移除 Skills 统计并回退旧分类偏好；技能/商城复用会话可调分栏，旧更新/记录页面偏好回到本地； 单一技能图标与统一页面、本地/收藏/商城顶部 Tabs、独立于员工资源、独立列表详情及重启不自动联网；启动与删除当前会话后保持未选中，仅展示居中的共用毛绒伙伴插画，不含标题、按钮或模板卡片；消费系统提醒导航，重载后定位具体结果或无消息的执行记录；独立定时任务编辑标签/选中计划、指定结果消息导航与普通单聊复用隔离；商店详情复用独立标签；回复旁图标打开固定消息/员工的执行过程标签；Carbon 导航、会话页按手动宽度和显式开关控制的分栏容器、保留草稿和独立会话上下文的顶栏多标签及下方配置、通讯录/会话路由、共用创建入口、列表排序/置顶/隐藏恢复、创建弹窗、头像配置保存、工作树停止及支持局部标签切换的退出编辑保护。 置顶仅归列表，列表和标题下拉菜单共用清理能力、会话清理缓存及右侧窗口排序。
- * [OUTPUT]: 聊天标题栏不提供阅读状态或返回未读/最新按钮，滚动锚点/历史加载/可见阅读观测保持。
- * [OUTPUT]: 删除资料库主页面与导航；旧资料库启动偏好回退会话，技能页及共享资源详情保留。
- * [POS]: apps/electron/apps/electron/src/renderer/components/app-shell/index.tsx。
+ * [INPUT]: 类型化桌面请求和事件、会话与员工上下文、页面导航、草稿及关闭守卫。
+ * [OUTPUT]: 主窗口同步装载新聊天输入，历史聊天和非首页视图首次进入才装载，设置和定时页保留已打开的编辑状态。
+ *           员工配置沿通讯录打开，聊天输入、上传、历史和执行投影保留各自生命周期。
+ * [POS]: apps/electron/src/renderer/components/app-shell/index.tsx，主界面装配及导航。
  * [PROTOCOL]: 一旦本文件变化，必须同步更新 Header，并上浮检查所属目录 .folder.md。
  */
 import { shortcuts } from '@/stores/shortcuts'
@@ -150,8 +11,6 @@ import { WorkspacePanel } from '../detail-panel/workspace-panel'
 import { WorkspaceHome } from '../detail-panel/workspace-home'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
 import { useCanvasEnabled, useFileExplorerEnabled, WORKSPACE_UI_ENABLED } from '@/stores/plugins'
-import { WorkspaceFiles } from '../detail-panel/workspace-files'
-import { WorkspaceTerminal } from '../detail-panel/workspace-terminal'
 import { CanvasMenu } from '../canvas/menu'
 import { createCanvasHostBarrier } from '../canvas/host-barrier'
 import type { CanvasPlacement, CanvasWorkspaceHandle } from '../canvas/workspace'
@@ -168,13 +27,9 @@ import { Tabs } from '@/components/ui/tabs'
 import { useEditorGuard } from '@/components/common/use-editor-guard'
 import { detailWorkspacesReducer, detailTargetKey, emptyDetailTabs, type DetailWorkspaces, type DetailTabsAction, type DetailTarget as Panel } from '../detail-panel/tabs-state'
 import { DetailTabSession, type DetailTabHandle } from '../detail-panel/tab-session'
-import { ChannelPublishPanel } from '../detail-panel/channel-publish-panel'
-import { ChannelsTab, type ChannelChatWindow } from '../detail-panel/channels-tab'
+import type { ChannelChatWindow } from '../detail-panel/channels-tab'
 import { EmployeeExecutionNavigation } from '../employee/execution-pane'
 import { EmployeeResourceNavigation } from '../employee/resource-navigation'
-import { TraceTab } from '../detail-panel/trace-tab'
-import { MaterialTab } from '../detail-panel/material-tab'
-import { ArtifactTab } from '../detail-panel/artifact-tab'
 import { useChatArtifacts } from '@/pages/conversations/use-chat-artifacts'
 import type { ArtifactRevisionInput } from '@boai/shared/domain/artifacts'
 import { fileEditContent } from '@boai/shared/domain/file-edit'
@@ -183,7 +38,6 @@ import { ARTIFACT_PENDING_KEY, restoreArtifactPending, updateArtifactPending, ty
 import { useChatMaterials } from './use-chat-materials'
 import { withFirstMessageUploads } from './first-message-uploads'
 import { getDesktopClient } from '@/services/request/desktop-client'
-import { UsagePage } from '@/pages/usage/usage-page'
 import { MachineMeter, UsageRail } from './usage-monitors'
 import { DesktopToolbar } from './desktop-toolbar'
 // import { ConversationIdentityTab } from './conversation-identity-tab'
@@ -192,11 +46,9 @@ import type { NotificationTarget } from '@boai/shared/ipc/notifications'
 import { PanelResize } from '@/components/common/panel-resize'
 import { HeaderBrowser } from './header-browser'
 import { GatewayImportDialog } from '@/pages/settings/gateway-import-dialog'
-import { PromptDetailPanel } from '@/pages/library/prompt-detail-panel'
-import { SourceDetailPanel } from '@/pages/sources/source-detail'
 import { SkillsNavigation } from './skills-navigation'
 import { DetailPanel, DetailPanelHeader, useDetailPanelLayout } from '../detail-panel/index'
-import { lazy, Suspense, useCallback, useEffect, useLayoutEffect, useReducer, useRef, useState, type ReactNode, type CSSProperties, type PointerEvent, type KeyboardEvent } from 'react'
+import { lazy, Suspense, type ComponentType, useCallback, useEffect, useLayoutEffect, useReducer, useRef, useState, type ReactNode, type CSSProperties, type PointerEvent, type KeyboardEvent } from 'react'
 import { ArrowLeft, Clock, Home, Contact, MessageCircle, Users, FileText, Workflow, Search, Sliders, Plus, BookOpen } from '@/components/icons/index'
 import { channelConversations, conversationSection, isEmployeeMainChat, isChannelConversation, type ConversationListChange } from '@boai/shared/domain/conversation-list'
 import type { AppEvent, Methods } from '@boai/shared/ipc'
@@ -204,16 +56,13 @@ import type { Artifact, DigitalAgent, Conversation, Message, Snapshot } from '@b
 import { READING_LIMITS, type ConversationReadingState, type ConversationSearchResult, type ConversationSearchTarget, type ConversationView } from '@boai/shared/domain/reading'
 import { mergeMessagePages, mergeReadingState, readingSourceKey, sameSearchTarget, updateLiveMessage, withMessagePage } from '@/pages/conversations/reading-state'
 import { LiveMessageBuffer } from '@/pages/conversations/live-message-buffer'
-import { ConversationSearch, type ConversationSearchRequest } from '@/pages/conversations/-components/conversation-search'
+import type { ConversationSearchRequest } from '@/pages/conversations/-components/conversation-search'
 import { MATERIAL_LIMITS, type ConversationMaterial } from '@boai/shared/domain/materials'
-import { CORE_AGENT_ID, isCoreAgent, isCoreConversation } from '@boai/shared/domain/core-agent'
+import { CORE_AGENT_ID, isCoreAgent } from '@boai/shared/domain/core-agent'
 import { IllustratedEmpty } from '@/components/common/illustrated-empty'
-import { ConversationFiles } from '@/components/work-views/conversation-files'
-import { EmployeeKnowledge, KnowledgePreviewPane } from '@/components/work-views/employee-knowledge'
-import { KnowledgeCitationPane } from '@/components/work-views/knowledge-citation'
 import type { ConversationFileItem, ConversationFileTarget } from '@boai/shared/domain/work-views'
 import type { SelectionMessage } from '@/pages/conversations/-components/chat-selection-actions'
-import { ChatView, type ChatViewProps } from '@/pages/conversations/-components/chat-view'
+import type { ChatViewProps } from '@/pages/conversations/-components/chat-view'
 import { useChatQuestionReplies } from '@/pages/conversations/question-reply'
 import { CoreChatStart } from '@/pages/conversations/-components/core-chat-start'
 import type { ComposerAgentPatch, ComposerAgentSaveResult } from '@/pages/conversations/-components/composer-toolbar'
@@ -223,34 +72,64 @@ import { ConversationTitleDialog } from '@/pages/conversations/-components/conve
 import { MESSAGE_SEND_PENDING_KEY, pendingMessageRequests, restorePendingMessageDrafts, draftFingerprint, matchingMessageSubmission } from '@/pages/conversations/message-send-state'
 import { conversationDisplayTitle, type ChatDraft } from '@/pages/conversations/presentation'
 import { draftContent } from '@/pages/conversations/inline-mentions'
-import { GroupEditor } from '@/components/employee/editors'
 import { ChannelConversationInfo } from '@/components/employee/channel-conversation-info'
-import { CreateAgentDialog, CreateGroupDialog } from '@/components/employee/creation-dialogs'
-import { EmployeeDetail } from '@/components/employee/index'
 import { TeamCreator } from '@/pages/contacts/team-creator'
-import { ContactsPage, type ContactSelection } from '@/pages/contacts'
-import { HelpPage } from '@/pages/help'
-import { type SkillsSection } from '@/pages/library/skills-workspace'
-import { LocalSkillPanel } from '@/pages/library/skills-workspace'
-import { CustomizationWorkspace } from '@/pages/library/customization-workspace'
+import type { ContactSelection } from '@/pages/contacts'
+import type { SkillsSection } from '@/pages/library/skills-workspace'
 import type { SkillMarketplaceProvider } from '@boai/shared/domain/skill-marketplace'
-import { SkillMarketplaceDetail } from '@/pages/library/skill-marketplace'
 import { useLocalSkillUpdates } from '@/pages/library/local-skill-cli'
-import { ResourceDetail } from '@/pages/library/resource-detail'
 import { ScheduleNavigationContext } from '@/pages/schedules/owner-automations'
-import { isEmployeeTaskHost, resolveEmployeeTaskDestination, type EmployeeTaskTarget } from './employee-task-navigation'
-import { EmployeeTasksPanel, EmployeeTasksNavigation, EMPLOYEE_TASK_BOARD_ENABLED } from '@/components/detail-panel/employee-tasks-panel'
-import { ScheduleDetail, SchedulePage, type ScheduleLocation } from '@/pages/schedules'
-import { AutomationOccurrenceView } from '@/pages/schedules/automation-history'
-import { AutomationEditorTab } from '@/pages/schedules/automation-editor'
+import { EmployeeTasksNavigation, EMPLOYEE_TASK_BOARD_ENABLED, isEmployeeTaskHost, resolveEmployeeTaskDestination, type EmployeeTaskTarget } from './employee-task-navigation'
+import type { ScheduleLocation } from '@/pages/schedules'
 import { UserAvatar } from '@/components/common/user-avatar'
-import { SettingsPage, type SettingsTab } from '@/pages/settings'
+import type { SettingsTab } from '@/pages/settings'
 import { personalSettingsShortcuts, configurationSettingsShortcuts } from '@/pages/settings/settings-navigation'
 import type { LocalAgentTarget } from '@/pages/settings/local-agents'
-import { Avatar, Banner, errorText, GuardContext, Loading } from '@/components/common/index'
+import { Banner, errorText, GuardContext, Loading } from '@/components/common/index'
 import { notify as toast } from '@boai/ui/sonner'
 import { initializeSettingsQueries } from '@/stores/settings-query'
 
+// Keep suspension local to each view. Opening a tab must not hide the chat
+// or tear down another tab's editor, terminal or unsaved-change guard.
+function lazyView<P extends object>(load: () => Promise<ComponentType<P>>) {
+  const View = lazy(async () => ({ default: await load() }))
+  return function DeferredView(props: P) {
+    return <Suspense fallback={null}><View {...props} /></Suspense>
+  }
+}
+
+const ArtifactTab = lazyView(async () => (await import('../detail-panel/artifact-tab')).ArtifactTab)
+const AutomationEditorTab = lazyView(async () => (await import('@/pages/schedules/automation-editor')).AutomationEditorTab)
+const AutomationOccurrenceView = lazyView(async () => (await import('@/pages/schedules/automation-history')).AutomationOccurrenceView)
+const ChannelPublishPanel = lazyView(async () => (await import('../detail-panel/channel-publish-panel')).ChannelPublishPanel)
+const ChannelsTab = lazyView(async () => (await import('../detail-panel/channels-tab')).ChannelsTab)
+const ChatView = lazyView(async () => (await import('@/pages/conversations/-components/chat-view')).ChatView)
+const ContactsPage = lazyView(async () => (await import('@/pages/contacts')).ContactsPage)
+const ConversationFiles = lazyView(async () => (await import('@/components/work-views/conversation-files')).ConversationFiles)
+const ConversationSearch = lazyView(async () => (await import('@/pages/conversations/-components/conversation-search')).ConversationSearch)
+const CreateAgentDialog = lazyView(async () => (await import('@/components/employee/creation-dialogs')).CreateAgentDialog)
+const CreateGroupDialog = lazyView(async () => (await import('@/components/employee/creation-dialogs')).CreateGroupDialog)
+const CustomizationWorkspace = lazyView(async () => (await import('@/pages/library/customization-workspace')).CustomizationWorkspace)
+const EmployeeDetail = lazyView(async () => (await import('@/components/employee/index')).EmployeeDetail)
+const EmployeeKnowledge = lazyView(async () => (await import('@/components/work-views/employee-knowledge')).EmployeeKnowledge)
+const EmployeeTasksPanel = lazyView(async () => (await import('@/components/detail-panel/employee-tasks-panel')).EmployeeTasksPanel)
+const GroupEditor = lazyView(async () => (await import('@/components/employee/editors')).GroupEditor)
+const HelpPage = lazyView(async () => (await import('@/pages/help')).HelpPage)
+const KnowledgeCitationPane = lazyView(async () => (await import('@/components/work-views/knowledge-citation')).KnowledgeCitationPane)
+const KnowledgePreviewPane = lazyView(async () => (await import('@/components/work-views/employee-knowledge')).KnowledgePreviewPane)
+const LocalSkillPanel = lazyView(async () => (await import('@/pages/library/skills-workspace')).LocalSkillPanel)
+const MaterialTab = lazyView(async () => (await import('../detail-panel/material-tab')).MaterialTab)
+const PromptDetailPanel = lazyView(async () => (await import('@/pages/library/prompt-detail-panel')).PromptDetailPanel)
+const ResourceDetail = lazyView(async () => (await import('@/pages/library/resource-detail')).ResourceDetail)
+const ScheduleDetail = lazyView(async () => (await import('@/pages/schedules')).ScheduleDetail)
+const SchedulePage = lazyView(async () => (await import('@/pages/schedules')).SchedulePage)
+const SettingsPage = lazyView(async () => (await import('@/pages/settings')).SettingsPage)
+const SkillMarketplaceDetail = lazyView(async () => (await import('@/pages/library/skill-marketplace')).SkillMarketplaceDetail)
+const SourceDetailPanel = lazyView(async () => (await import('@/pages/sources/source-detail')).SourceDetailPanel)
+const TraceTab = lazyView(async () => (await import('../detail-panel/trace-tab')).TraceTab)
+const UsagePage = lazyView(async () => (await import('@/pages/usage/usage-page')).UsagePage)
+const WorkspaceFiles = lazyView(async () => (await import('../detail-panel/workspace-files')).WorkspaceFiles)
+const WorkspaceTerminal = lazyView(async () => (await import('../detail-panel/workspace-terminal')).WorkspaceTerminal)
 const CanvasWorkspace = lazy(() => import('../canvas/workspace').then(module => ({ default: module.CanvasWorkspace })))
 
 type Page = 'conversations' | 'contacts' | 'schedules' | 'skills' | 'settings' | 'help' | 'usage'
@@ -401,8 +280,8 @@ export function AppShell() {
   const materialDrafts = useChatMaterials({ api, snapshot, drafts, onChange: bumpDrafts, onError: toast.error })
   const [previews, setPreviews] = useState<Record<string,string>>({})
   const [messageTimes, setMessageTimes] = useState<Record<string,string>>({})
-  const settingsMounted = useRef(route.page === 'settings')
-  if (route.page === 'settings') settingsMounted.current = true
+  const visited = useRef(new Set<Page>())
+  visited.current.add(route.page)
   const [settingsSection,setSettingsSection]=useState<SettingsTab>('connections')
   const [usageToolbar, setUsageToolbar] = useState<HTMLDivElement | null>(null)
   const [localAgentTarget, setLocalAgentTarget] = useState<LocalAgentTarget>()
@@ -842,7 +721,6 @@ export function AppShell() {
     if (tabDirty[key]) dispatchDetails({ type: 'select', key })
     tabHandles.current.get(key)?.close()
   }
-  const openAgent = (agent: DigitalAgent, configurationRequest?: string) => isCoreAgent(agent) ? openContact({ kind: 'agent', id: agent.id }) : openPanel({ type: 'agent', id: agent.id, conversationId: selectedId ?? undefined, configurationRequest })
   const openContact = (selection: ContactSelection) => navigate(() => {
     setContactSelection(selection)
     applyRoute({ ...route, page: 'contacts' })
@@ -1307,7 +1185,7 @@ export function AppShell() {
     {(route.page === 'usage' || route.page === 'settings') && <MachineMeter api={api} openStorage={() => openSettings('storage')} />}
     {route.page === 'usage' && <div className="usage-toolbar" ref={setUsageToolbar} />}{canvasEnabled && route.page === 'conversations' && conversation?.agentIds.length === 1 && <CanvasMenu key={`${conversation.agentIds[0]}:${conversation.id}`} api={api} scope={{ employeeId: conversation.agentIds[0]!, conversationId: conversation.id }} onOpen={target => openPanel(target, 'conversations')} />}{route.page === 'conversations' && <HeaderBrowser api={api} />}<Dialog open={conversationSearchOpen} onOpenChange={setConversationSearchOpen}>
     {route.page !== 'usage' && <Tooltip><TooltipTrigger delay={500} render={<DialogTrigger render={<Button className="titlebar-no-drag" variant="ghost" size="icon-sm" aria-label="搜索会话内容" />} onClick={openSearch} />}><Search /></TooltipTrigger><TooltipContent side="bottom">搜索会话内容</TooltipContent></Tooltip>}
-    <ConversationSearch api={api} active={conversationSearchOpen} snapshot={snapshot} selectedId={selectedId} request={searchRequest} onOpen={(result, current) => openSearchResult(result, current, () => setConversationSearchOpen(false))} onUnavailable={searchSourceUnavailable} />
+    {searchRequest && <ConversationSearch api={api} active={conversationSearchOpen} snapshot={snapshot} selectedId={selectedId} request={searchRequest} onOpen={(result, current) => openSearchResult(result, current, () => setConversationSearchOpen(false))} onUnavailable={searchSourceUnavailable} />}
   </Dialog></>
   return <DesktopNotificationProvider api={api} onOpen={openNotification}><GuardContext.Provider value={guard}><ScheduleNavigationContext.Provider value={id => { setScheduleLocation({ kind: 'definition', id }); applyRoute({ ...routeRef.current, page: 'schedules' }) }}><EmployeeResourceNavigation.Provider value={target => target.kind === 'web-search-settings' ? (() => { setSettingsSection('web-search'); applyRoute({ ...routeRef.current, page: 'settings' }) })() : target.kind === 'knowledge-files' ? openPanel({ type: 'knowledge', id: target.id }) : openCatalogResult(target.kind, target.id, target.name)}><EmployeeTasksNavigation.Provider value={id => openPanel({ type: 'employee-tasks', id, requestId: crypto.randomUUID() })}><EmployeeExecutionNavigation.Provider value={target => openPanel({ type: 'trace', id: target.conversationId, agentId: target.agentId, runId: target.runId, title: target.title })}><Tabs value={detailTabs.activeKey} onValueChange={value => { if (typeof value === 'string') { const task = detailTabs.tabs.find(tab => tab.key === value)?.target; if (task?.type === 'employee-tasks') void openEmployeeTask(task); else dispatchDetails({ type: 'select', key: value }) } }} className={`app-shell gap-0${effectiveList ? ' list-open' : ''}${skillsNavigation ? ' skills-navigation' : ''}`} data-page={route.page} data-detail-motion={animateDetail ? undefined : 'none'} data-panel-resizing={listResizing || detailLayout.resizing} style={{'--list-width':`${listWidth}px`,'--detail-width':`${detailLayout.width}px`} as CSSProperties}>
     <DesktopToolbar title={title} showTitle={route.page === 'usage'}
@@ -1351,11 +1229,11 @@ export function AppShell() {
       </div></FloatingLayerScope>}
       {route.page==='contacts'&&<ContactsPage onConversation={(id, messageId) => selectConversation(id, true, messageId)} active={route.page === 'contacts'} onCreateTeam={() => openCreation({ type: 'team' })} api={api} snapshot={snapshot} selected={contactSelection} onSelect={setContactSelection} onMessage={messageContact} onCreate={type=>openCreation({type})} refresh={refreshSnapshot} onAgentSaved={updateAgentSnapshot} onGroupSaved={updateGroupSnapshot} sidebarShown={effectiveList} divider={listResizer} generation={panelGeneration} busy={busy}/>}
       {route.page==='skills'&&<CustomizationWorkspace sidebarShown={effectiveList} snapshot={snapshot} onEmployeeCreated={createdConversation} selectedPrompt={panel?.type === 'prompt' ? panel.id : undefined} onOpenPrompt={prompt => openPanel({ type: 'prompt', id: prompt.id, name: prompt.name, requestId: crypto.randomUUID() })} onCreatePrompt={() => openPanel({ type: 'prompt', id: crypto.randomUUID(), name: '新建提示词', requestId: crypto.randomUUID(), create: true })} onRemovePrompt={id => { for (const tab of allDetailTabs) if (tab.target.type === 'prompt' && tab.target.id === id) dispatchDetails({ type: 'close', key: tab.key }, tab.scope) }} onRemoveSource={id => { for (const tab of detailTabs.tabs) if (tab.target.type === 'source' && tab.target.id === id) dispatchDetails({ type: 'close', key: tab.key }) }} focusSource={focusedSource} selectedSource={panel?.type === 'source' ? panel.id : undefined} onOpenSource={source => openPanel({ type: 'source', id: source.id, name: source.name, requestId: crypto.randomUUID() })} onManage={openCatalogManagement} onOpenSkill={skill => openPanel({ type: 'local-skill', id: skill.id, name: skill.name, requestId: crypto.randomUUID() })} onOpenMarketplace={item => openPanel({ type: 'marketplace', provider: item.provider, id: item.id, name: item.name })} api={api} section={skillsSection} onSection={setSkillsSection} provider={skillProvider} onProvider={setSkillProvider} divider={listResizer} updates={skillUpdates} focusSkill={focusedSkill} revision={skillsRevision} />}
-      <SchedulePage api={api} snapshot={snapshot} active={route.page==='schedules'} sidebarShown={effectiveList} divider={listResizer} location={scheduleLocation} onLocation={setScheduleLocation} onCreateConversation={() => openCatalogManagement('automations')} onConversation={(id, messageId, navigated) => {
+      {visited.current.has('schedules') && <SchedulePage api={api} snapshot={snapshot} active={route.page==='schedules'} sidebarShown={effectiveList} divider={listResizer} location={scheduleLocation} onLocation={setScheduleLocation} onCreateConversation={() => openCatalogManagement('automations')} onConversation={(id, messageId, navigated) => {
         const origin = routeRef.current
         void selectConversation(id, true, messageId, () => mounted.current && routeRef.current === origin, navigated)
-      }}/>
-      {settingsMounted.current && <div style={{ display: route.page === 'settings' ? 'contents' : 'none' }}><SettingsPage onOpenEmployee={id => openContact({ kind: 'agent', id })} onOpenConversation={selectConversation} key={panelGeneration} divider={listResizer} tab={settingsSection} setTab={tab => { setLocalAgentTarget(undefined); setSettingsSection(tab) }} localAgentTarget={localAgentTarget} active={route.page === 'settings'} onOpenSkills={() => navigate(() => { setFocusedSource(undefined); setFocusedSkill(undefined); setSkillsSection('all'); applyRoute({ ...routeRef.current, page: 'skills' }) })} api={api} snapshot={snapshot} refresh={refreshSnapshot}/></div>}
+      }}/>}
+      {visited.current.has('settings') && <div style={{ display: route.page === 'settings' ? 'contents' : 'none' }}><SettingsPage onOpenEmployee={id => openContact({ kind: 'agent', id })} onOpenConversation={selectConversation} key={panelGeneration} divider={listResizer} tab={settingsSection} setTab={tab => { setLocalAgentTarget(undefined); setSettingsSection(tab) }} localAgentTarget={localAgentTarget} active={route.page === 'settings'} onOpenSkills={() => navigate(() => { setFocusedSource(undefined); setFocusedSkill(undefined); setSkillsSection('all'); applyRoute({ ...routeRef.current, page: 'skills' }) })} api={api} snapshot={snapshot} refresh={refreshSnapshot}/></div>}
       {route.page === 'usage' && <UsagePage api={api} agents={snapshot.agents} toolbar={usageToolbar} />}
       {route.page==='help'&&<HelpPage/>}
       </div>

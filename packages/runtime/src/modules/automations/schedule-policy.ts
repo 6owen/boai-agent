@@ -1,4 +1,5 @@
 /*
+ * [OUTPUT]: 工作流 ID 和单次 cron 投影不依赖运行时引擎。
  * [OUTPUT]: 日期与时区计算沿 shared/domain/calendar。
  * [OUTPUT]: 会话队列和调度准入使用同一持久顺序；执行器容量单独判断。
  * [OUTPUT]: 单次日程共用确定性本地时间解析、预览和目标时刻匹配；cron仅为唯一原生时钟的内部映射。
@@ -16,6 +17,25 @@ import { Cron } from 'croner'
 import { z } from 'zod'
 import { ScheduleError, scheduleInstant } from '@boai/shared/domain/schedules'
 import type { AutomationDefinition, AutomationInput, AutomationOccurrence, OccurrenceStatus } from '@boai/shared/domain/automations'
+
+export const BEHAVIOR_WORKFLOW = 'boai-agent-behavior-dispatch-v1'
+export const AUTOMATION_WORKFLOW='boai-automation-dispatch-v1'
+/** Mastra computes the successor before publishing the current fire. A finite cron alone loses its last fire. */
+export function nativeScheduleCron(d: Pick<AutomationDefinition, 'frequency' | 'cron' | 'startsOn' | 'time'>) {
+  if (d.frequency !== 'once') return d.cron
+  if (!d.startsOn) throw new ScheduleError('MISSING_FIELD', '单次预约缺少执行日期。', ['trigger.date'])
+  const year = Number(d.startsOn.slice(0, 4)), month = Number(d.startsOn.slice(5, 7)), day = Number(d.startsOn.slice(8))
+  const [hour, minute] = d.time.split(':').map(Number)
+  let successor = year + 1
+  // Feb 29 must survive non-leap centuries too. This slot is a clock cursor, never another business appointment.
+  while (successor <= 9999) {
+    const date = new Date(Date.UTC(successor, month - 1, day))
+    if (date.getUTCMonth() === month - 1 && date.getUTCDate() === day) break
+    successor++
+  }
+  if (successor > 9999) throw new ScheduleError('UNSUPPORTED_SCHEDULE', '执行日期超出原生调度可表示范围。', ['trigger.date'])
+  return `0 ${minute} ${hour} ${day} ${month} * ${year},${successor}`
+}
 
 export const AUTOMATION_MISFIRE_MS = 10 * 60_000
 export const MAX_ACTIVE_AUTOMATIONS = 2

@@ -1,4 +1,5 @@
 /*
+ * [OUTPUT]: 桌面构建将头像的动态 WebP 图层按内容存为包内资源，封面保留同步 data URL。
  * [OUTPUT]: 共享模块只通过公开包入口解析。
  * [OUTPUT]: 2026-11-09桌面开发依赖使用独立renderer缓存，启动即预构建xterm及fit，避免终端首次打开时依赖缓存缺失。
  * [OUTPUT]: Workspace源码路径迁至apps/packages，保留既有输出与业务合同。
@@ -10,15 +11,18 @@
  * [PROTOCOL]: 一旦本文件变化，必须同步更新 Header，并上浮检查所属目录 .folder.md。
  */
 import { defineConfig } from 'vite'
+import { createHash } from 'node:crypto'
+import { readFile } from 'node:fs/promises'
 import react from '@vitejs/plugin-react'
 import tailwindcss from '@tailwindcss/vite'
-import { resolve } from 'node:path'
+import { dirname, resolve } from 'node:path'
 import { workspaceViteAliases } from './scripts/workspace-packages.mjs'
 // @ts-expect-error Shared Node build helper has no declaration file.
 import { designTokensPlugin } from './scripts/design-packages.mjs'
 
 // Public workspace exports always resolve inside this worktree.
 const workspaceAliases = workspaceViteAliases()
+const avatars = resolve('packages/bot-avatar/src/assets')
 
 export default defineConfig({
   root: resolve('apps/electron/src/renderer'),
@@ -27,6 +31,24 @@ export default defineConfig({
   optimizeDeps: { include: ['@xterm/xterm', '@xterm/addon-fit'], exclude: ['@tldraw/assets/imports.vite'] },
   resolve: { alias: [...workspaceAliases, { find: '@', replacement: resolve('apps/electron/src/renderer') }] },
   plugins: [react(), tailwindcss(), designTokensPlugin(), {
+    name: 'offline-avatar-layers',
+    apply: 'build',
+    enforce: 'pre',
+    async load(id) {
+      if (!id.endsWith('.json') || dirname(id) !== avatars) return
+      const pack = JSON.parse(await readFile(id, 'utf8')) as { layers: Record<string, string> }
+      // Preserve avatarPoster's synchronous WebP data URL contract. Only live
+      // players need to load the other layers.
+      for (const [layer, url] of Object.entries(pack.layers)) {
+        if (layer === 'flat' || !url.startsWith('data:image/webp;base64,')) continue
+        const source = Buffer.from(url.slice(url.indexOf(',') + 1), 'base64')
+        const fileName = `assets/avatar-${createHash('sha256').update(source).digest('hex').slice(0, 16)}.webp`
+        this.emitFile({ type: 'asset', fileName, source })
+        pack.layers[layer] = './' + fileName
+      }
+      return JSON.stringify(pack)
+    },
+  }, {
     name: 'development-refresh-policy',
     apply: 'serve',
     transformIndexHtml(html) {

@@ -1,5 +1,5 @@
 /*
- * [OUTPUT]: 快照按活动优先级、消息序号和渠道持久页生成；标题与隐藏操作不读消息时间。
+ * [OUTPUT]: 快照按活动优先级、消息序号和渠道持久页生成，核对排序复用与流式状态变化；标题与隐藏操作不读消息时间。
  * [OUTPUT]: 核心主聊与普通会话共用置顶及排序，兼容旧核心话题。
  * [OUTPUT]: 2026-10-14现行分离合同：主列表一员工一项、员工渠道私聊/群范围隔离及原排序分类回归。
  * [OUTPUT]: 渠道/普通/核心分别排序置顶，本人主私聊仍归普通分类。
@@ -11,6 +11,7 @@
  */
 import { describe, expect, it, vi } from 'vitest'
 import { conversationOverviews } from '../packages/runtime/src/modules/conversations/list-overview'
+import { MessageRecords } from '../packages/runtime/src/modules/conversations/records'
 import type { AgentRun, Conversation, DiscussionTurn, Message } from '../packages/shared/src/domain'
 import { channelConversations, mainConversations, CONVERSATION_TITLE_MAX_LENGTH, conversationListUpdates, sortedConversations, type ConversationListChange } from '../packages/shared/src/domain/conversation-list'
 const conversation = (id: string, time: string): Conversation => ({ id, kind: 'group', title: id, agentIds: ['researcher'], mode: 'natural', workspacePath: `/work/${id}`, sharedKnowledgeIds: [], createdAt: time, updatedAt: time, configVersion: 3 })
@@ -149,13 +150,35 @@ it('projects streaming and completed heads separately and uses only the persiste
     row('ordinary', 7, 'first'), row('ordinary', 8, 'partial', 'streaming'), row('ordinary', 4, 'earlier'),
     row('ordinary', 7, 'last-equal'), row('channel', 100, 'evicted'), row('empty-channel', 8, 'stale'),
   ]
-  const rows = conversationOverviews({ rooms, messages, runs: [], turns: [],
+  const project = (messages: Iterable<Message>) => conversationOverviews({ rooms, messages, runs: [], turns: [],
     channelMessages: new Map([['channel', [row('channel', 9, 'saved')]], ['empty-channel', []]]),
     channelUnread: new Map([['channel', 2]]),
   })
+  const rows = project(messages)
   expect(rows.find(r => r.id === 'ordinary')).toMatchObject({ lastMessageAt: 'time-partial', lastMessagePreview: 'last-equal' })
   expect(rows.find(r => r.id === 'channel')).toMatchObject({ lastMessageAt: 'time-saved', lastMessagePreview: 'saved', channelUnreadCount: 2 })
   expect(rows.find(r => r.id === 'empty-channel')).toMatchObject({ lastMessageAt: undefined, lastMessagePreview: '', channelUnreadCount: 0 })
+  const records = new MessageRecords()
+  for (const message of messages) records.set(message.id, message)
+  expect(project(records.heads())).toEqual(rows)
+  const ordered = records.history('ordinary')
+  messages[1].status = 'completed'
+  expect(project(records.heads())).toEqual(project(records.values()))
+  expect(records.history('ordinary')).toBe(ordered)
+  expect(records.lastCompleted('ordinary', 'user')?.id).toBe('partial')
+  records.set('partial', { ...messages[1], sequence: 7, status: 'failed' })
+  records.delete('last-equal')
+  expect(project(records.heads())).toEqual(project(records.values()))
+  expect(records.lastCompleted('ordinary')?.id).toBe('first')
+  const history = records.history('ordinary')
+  records.set('new', row('ordinary', 9, 'new'))
+  expect(records.history('ordinary')).toBe(history)
+  records.set('imported', row('ordinary', 2, 'imported'))
+  expect(records.history('ordinary').map(item => item.id)).toEqual(['imported', 'earlier', 'first', 'partial', 'new'])
+  expect(project(records.heads())).toEqual(project(records.values()))
+  records.clear()
+  expect([...records.heads()]).toEqual([])
+  expect(records.history('ordinary')).toEqual([])
 })
 
 it('prioritizes active runs and considers the latest run and turn independently after they settle', () => {

@@ -1,4 +1,5 @@
 <!--
+[OUTPUT]: 新增桌面启动、会话与工作恢复提速的实测和复测指引。
 [OUTPUT]: 2026-12-01新增数字员工接第三方 Agent 选型，含四个项目、BOAI 已有 ACP 接入及两款适配器的受控续聊实测。
 [OUTPUT]: 2026-11-25新增OpenBot服务商源码与BOAI设置设计索引，详情归第19组21。
 [OUTPUT]: code-review/docs/README.md 收录 2026-11-20 项目模块审查与验证。
@@ -218,6 +219,7 @@ BoAI Agent 是 Electron + React + Mastra 的本地数字员工应用。当前代
 
 ## 现在读什么
 
+- [桌面启动优化与复测](./implementation/2026-12-12-instant-start.md) 区分首次启动、历史恢复、输入可用和草稿校验，列出首屏资源和源码两种体积口径。
 - [数字员工接第三方 Agent 的现成方案](./2026-12-01-数字员工接第三方Agent的现成方案.md) 比较直接使用、借用后端和复用 BOAI 通用驱动的成本，附两款适配器的会话恢复实测。
 
 - [OpenBot 服务商源码与 BOAI 设置设计](./spec/19.应用插件架构/21-OpenBot服务商源码与BOAI设置设计.md)从源码追踪多 Agent 接入和 Claude 详情，把列表、默认绑定、运行时版本及账号映射到 BOAI。

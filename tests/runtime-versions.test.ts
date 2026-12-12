@@ -1,5 +1,5 @@
 /*
- * [OUTPUT]: 覆盖独立握手观察、旧回执/配置拒绝、文件变化及失败验证撤销，不执行真实程序。
+ * [OUTPUT]: 覆盖独立握手观察、旧回执/配置拒绝、变更文件仍可连接但版本失效及失败验证撤销，不执行真实程序。
  * [INPUT]: Isolated SQLite profiles, package bytes, the host worker dependency and original verification records.
  * [OUTPUT]: Compiled identity stays bound to loaded code despite later builds; uncompiled inventory remains unknown, with zero executable launches.
  * [POS]: Runtime inventory provenance and read-only regression checks; verification versions are fixtures.
@@ -60,6 +60,7 @@ it.each(['acp', 'codex-app-server', 'claude-cli'] as const)('%s versions stay un
   for (const hidden of [f.root, 'Private launch name', 'private-argument', 'executableHash']) expect(serialized).not.toContain(hidden)
   await writeFile(executable, `${bytes}// changed\n`)
   expect((await query()).programs[0]).toMatchObject({ version: null, source: 'unknown', availability: 'changed', lastVerification: { version: verified.version } })
+  expect((await f.profiles.status(profile.id)).status).toBe('available')
   await rm(executable)
   expect((await query()).programs[0]).toMatchObject({ version: null, source: 'unknown', availability: 'unavailable', lastVerification: { version: verified.version } })
   expect(await f.store.load('launchProfiles')).toEqual(original)

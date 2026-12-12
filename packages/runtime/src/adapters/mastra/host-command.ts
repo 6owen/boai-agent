@@ -1,4 +1,5 @@
 /*
+ * [OUTPUT]: 命令沙箱按需加载，在执行前保留取消和授权重验。
  * [OUTPUT]: macOS 在终止期间返回 EPERM 时再次核对整组消失，仍存活则上报权限错误。
  * [OUTPUT]: 本机协议与宿主命令复用进程组实际退出屏障，独立原生传输可单独装载。
  * [OUTPUT]: 2026-11-24 第三阶段：官方 Durable Agent/Session.steer、Workspace 文件工具、LocalSandbox 进程和原生 Trace；授权及发布保留业务适配。
@@ -13,7 +14,7 @@
  * [PROTOCOL]: 一旦本文件变化，必须同步更新Header，并上浮检查所属目录.folder.md。
  */
 import { waitForProcessGroupExit } from '../native-process-supervisor'
-import { LocalSandbox } from '@mastra/core/workspace'
+import type { LocalSandbox } from '@mastra/core/workspace'
 import { directoryCommandBoundary, type CommandDirectoryScope } from '../../modules/workspaces/directory-command'
 import { employeeEnvironment } from '@boai/shared/cli/employee-environment'
 import type { RunCliEnvironment } from '@boai/shared/cli/run-access'
@@ -50,12 +51,14 @@ async function stopRemainingProcessGroup(pid: number) {
 }
 
 export async function executeCommand(command: string, cwd: string, signal: AbortSignal, timeoutMs = 0, directories?: CommandDirectoryScope, cli?: RunCliEnvironment, beforeStart?: () => Promise<void>) {
+  check(signal)
+  const { LocalSandbox } = await import('@mastra/core/workspace')
   return withHostCommandAdmission(signal, async () => {
     await beforeStart?.(); check(signal)
-    return executeAdmittedCommand(command, cwd, signal, timeoutMs, directories, cli)
+    return executeAdmittedCommand(LocalSandbox, command, cwd, signal, timeoutMs, directories, cli)
   })
 }
-async function executeAdmittedCommand(command: string, cwd: string, signal: AbortSignal, timeoutMs: number, directories?: CommandDirectoryScope, cli?: RunCliEnvironment) {
+async function executeAdmittedCommand(Sandbox: typeof LocalSandbox, command: string, cwd: string, signal: AbortSignal, timeoutMs: number, directories?: CommandDirectoryScope, cli?: RunCliEnvironment) {
   check(signal)
   const boundary = directories ? await directoryCommandBoundary(command, directories) : undefined
   check(signal)
@@ -65,7 +68,7 @@ async function executeAdmittedCommand(command: string, cwd: string, signal: Abor
   }
   env.BOAI_RUN_DIR = cwd
   if (directories) env.TMPDIR = env.TMP = env.TEMP = cwd
-  const sandbox = new LocalSandbox({ workingDirectory: cwd, env, timeout: timeoutMs })
+  const sandbox = new Sandbox({ workingDirectory: cwd, env, timeout: timeoutMs })
   // BOAI only adapts the approved OS policy; Mastra owns spawning, decoding,
   // bounded output, cancellation and timeout. Zero means no default deadline.
   const quote = (value: string) => "'" + value.replaceAll("'", "'\\''") + "'"

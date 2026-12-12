@@ -1,4 +1,5 @@
 /*
+ * [OUTPUT]: 启动共用已验文件升级旧出厂值，仅回写变化的员工。追加技能在原事务内批量查重，不触碰员工提示词。
  * [OUTPUT]: 头像接受 Rin/Nadeshiko/Ram/Rem 四角色的 bot 标识，旧预设和上传图片继续兼容。
  * [OUTPUT]: 宿主执行与工具批准归 authorization；旧命令授权沿原事务与配置撤销。
  * [OUTPUT]: 2026-11-09 bobo忽略项目配置；旧API员工从项目之外的明确批准可初始化授权目录列表。
@@ -106,6 +107,7 @@ export class EmployeeService {
   }
   async initialize(): Promise<StoredRecord[]> {
     this.definitions = new Map((await this.store.load<DigitalAgent>('agents')).map(agent => [agent.id, agent]))
+    const original = new Map([...this.definitions].map(([id, agent]) => [id, JSON.stringify(agent)]))
     const updates: StoredRecord[] = []
     if([...this.definitions.values()].some(a=>!a.executionBackend)) await this.store.backup(this.store.filename + '.before-backends-' + Date.now())
     for(const a of this.definitions.values()) if(!a.executionBackend){a.executionBackend={kind:'mastra-model'};a.configVersion=(a.configVersion??1)+1}
@@ -117,7 +119,7 @@ export class EmployeeService {
       ]
       for (const [id, name, role, instructions, color] of defaults) {
         const agent: DigitalAgent = { id, name, role, instructions, color, executionBackend:{kind:'mastra-model'}, connectionId: '', modelId: '', skillIds: [], knowledgeIds: [], allowBrowser: true, allowCommands: false, active: true, configVersion: 1 }
-        this.definitions.set(id, agent); updates.push(record('agents', agent))
+        this.definitions.set(id, agent)
       }
     }
     for (const agent of this.definitions.values()) if (agent.id !== CORE_AGENT_ID && agent.systemRole === 'core') { delete agent.systemRole; agent.configVersion++ }
@@ -137,34 +139,21 @@ export class EmployeeService {
     if (core && core.executionPermission === undefined && (core.executionBackend?.kind ?? 'mastra-model') === 'mastra-model') { core.executionPermission = 'full-access'; core.allowCommands = true; core.configVersion++ }
     for (const agent of this.definitions.values()) {
       agent.allowBrowser = (agent.executionBackend?.kind ?? 'mastra-model') === 'mastra-model'
-      await this.homes.initialize(agent)
-      // Upgrade only exact, untouched shipped defaults. Custom persona/rules are authoritative.
-      if (isCoreAgent(agent)) for (const [name, previous, next] of [['AGENTS.md', LEGACY_BOBO_RULES, BOBO_RULES], ['SOUL.md', DEFAULT_EMPLOYEE_SOUL, BOBO_SOUL], ['SOUL.md', LEGACY_SIMPLIFIED_BOBO_SOUL, BOBO_SOUL]] as const) {
-        const file = await this.homes.read(agent, name).catch(() => undefined)
-        if (file?.content === previous) {
-          await this.homes.save(agent, name, next, file.hash)
-          agent.configVersion++
-          if (name === 'AGENTS.md') agent.instructions = next
-          await this.homes.commit(agent)
+      const sources = await this.homes.initialize(agent)
+      // Only replace exact shipped defaults. save() rechecks the original hash before writing.
+      for (const { name, content, hash } of sources) {
+        let next = previousPromptHashes[name]?.includes(hash) ? promptSourceDefaults[name] : undefined
+        if (isCoreAgent(agent)) {
+          if (name === 'AGENTS.md' && content === LEGACY_BOBO_RULES) next = BOBO_RULES
+          if (name === 'SOUL.md' && (content === DEFAULT_EMPLOYEE_SOUL || content === LEGACY_SIMPLIFIED_BOBO_SOUL || previousBoboPersonaHashes.some(value => value === hash))) next = BOBO_SOUL
         }
+        if (!next || next === content) continue
+        await this.homes.save(agent, name as AgentSourceName, next, hash)
+        if (name === 'AGENTS.md') agent.instructions = next
+        agent.configVersion++
+        await this.homes.commit(agent)
       }
-      for (const [name, next] of Object.entries(promptSourceDefaults)) {
-        const file = await this.homes.read(agent, name)
-        if (file.status !== 'missing' && file.status !== 'invalid' && file.content !== next && previousPromptHashes[name]?.includes(file.hash)) {
-          await this.homes.save(agent, name as AgentSourceName, next, file.hash)
-          agent.configVersion++
-          await this.homes.commit(agent)
-        }
-      }
-      if (isCoreAgent(agent)) {
-        const file = await this.homes.read(agent, 'SOUL.md')
-        if (previousBoboPersonaHashes.some(hash => hash === file.hash)) {
-          await this.homes.save(agent, 'SOUL.md', BOBO_SOUL, file.hash)
-          agent.configVersion++
-          await this.homes.commit(agent)
-        }
-      }
-      updates.push(record('agents', agent))
+      if (original.get(agent.id) !== JSON.stringify(agent)) updates.push(record('agents', agent))
     }
     return updates
   }
@@ -183,9 +172,10 @@ export class EmployeeService {
     if (agent.configVersion !== expectedConfigVersion) fail('员工配置已变更，请刷新后绑定')
     if (agent.executionBackend?.kind === 'acp-local') fail('外部任务后端暂不支持 BoAI 的 Skills 绑定')
     if (resource.kind !== 'skill' || (resource.ownerAgentId && resource.ownerAgentId !== agent.id)) fail('不能绑定其他员工的专属技能')
-    for (const skillId of agent.skillIds) {
-      const bound = await tx.get<Resource>('resources', skillId) ?? fail('已绑定技能不存在，请刷新员工')
-      if (bound.id !== resource.id && bound.name === resource.name) fail('同一员工不能绑定名称相同但来源或内容不同的 Skills')
+    if (agent.skillIds.length) {
+      const bound = await tx.list<Resource>('resources', { ids: agent.skillIds })
+      if (bound.length !== new Set(agent.skillIds).size) fail('已绑定技能不存在，请刷新员工')
+      if (bound.some(item => item.id !== resource.id && item.name === resource.name)) fail('同一员工不能绑定名称相同但来源或内容不同的 Skills')
     }
     if (agent.skillIds.includes(resource.id)) return agent
     if (agent.skillIds.length >= 100) fail('员工最多绑定 100 个 Skills')
@@ -204,7 +194,8 @@ export class EmployeeService {
     if (additive && this.hooks.skillsAdded) await this.hooks.skillsAdded(previous, agent)
     else if (!same(previous, agent)) await this.hooks.cancel(agent.id, '员工技能已变更，请重新执行')
     await this.hooks.invalidateMemory(agent.id, entry => entry.sourceResourceIds.some(id => ![...agent.skillIds, ...agent.knowledgeIds].includes(id)))
-    await this.homes.commit(agent)
+    if (additive) await this.homes.commitBindings(agent)
+    else await this.homes.commit(agent)
     this.hooks.changed()
   }
   /** Only an additive, explicitly approved directory change; never changes model/session configuration. */

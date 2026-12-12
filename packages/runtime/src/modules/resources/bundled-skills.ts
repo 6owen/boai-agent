@@ -1,4 +1,5 @@
 /*
+ * [OUTPUT]: 只读查询种子与既有回执，直接核验清单中的内置技能，首次启动不扫描用户技能目录。
  * [OUTPUT]: 暂停TTS默认分发，旧未完成种子跳过disabledSkills；实现与用户已保存副本保留。
  * [INPUT]: 随程序分发的固定技能清单、新 Bobo 初始化标记与原绑定服务。
  * [OUTPUT]: 首次创建的独立技能副本；旧computer-use种子跳过退役项，其他未知项继续报错；不覆盖自定义或恢复用户解绑。
@@ -34,7 +35,7 @@ export async function initializeBundledSkills(input: {
   employee: () => DigitalAgent; resources: () => Resource[]; failed: (error: string) => void
 }) {
   const { store, catalog, skills } = input
-  const seed = await store.transaction(tx => tx.get<DefaultSkillSeed>(collection, CORE_AGENT_ID))
+  const seed = await store.get<DefaultSkillSeed>(collection, CORE_AGENT_ID)
   if (!seed || seed.status !== 'pending') return
   const save = () => store.write([{ collection, id: seed.id, value: seed }])
   try {
@@ -45,16 +46,15 @@ export async function initializeBundledSkills(input: {
       const requestId = `bobo-default-skills-v${seed.version}-${name}`
       // The original transaction owns the outcome. A cleared receipt means a later explicit
       // removal, so even a crash between binding and this marker must not restore it.
-      const prior = await store.transaction(tx => tx.get<{ cleared?: boolean; binding?: { receipt: { status: string } } }>('skillOperations', requestId))
+      const prior = await store.get<{ cleared?: boolean; binding?: { receipt: { status: string } } }>('skillOperations', requestId)
       if (prior && !prior.cleared && prior.binding?.receipt.status !== 'completed') throw new Error(`默认技能绑定未完成，请核对原回执：${name}`)
       const employee = input.employee()
       const existing = input.resources().some(resource => resource.kind === 'skill' && resource.name === name && (resource.ownerAgentId === employee.id || employee.skillIds.includes(resource.id)))
       if (!prior && !existing) {
-        const localSkillId = bundledSkillIdentity(name)
-        const { skill } = await catalog.detail(localSkillId)
-        if (skill.source !== 'builtin') throw new Error(`默认技能来源不匹配：${name}`)
-        const plan = await skills.prepareLocalBinding({ agentId: employee.id, localSkillId, expectedConfigVersion: employee.configVersion }, skill, await catalog.source(localSkillId))
-        const receipt = await skills.bindLocal({ agentId: employee.id, localSkillId, expectedConfigVersion: employee.configVersion, requestId, planId: plan.id, contentHash: plan.contentHash })
+        const { skill, canonical } = await catalog.bundled(name)
+        const binding = { agentId: employee.id, localSkillId: skill.id, expectedConfigVersion: employee.configVersion }
+        const plan = await skills.prepareLocalBinding(binding, skill, canonical)
+        const receipt = await skills.bindLocal({ ...binding, requestId, planId: plan.id, contentHash: plan.contentHash })
         if (receipt.status !== 'completed') throw new Error(`默认技能绑定未完成：${name}；${receipt.error ?? '请核对原回执'}`)
       }
       seed.settled.push(name)
