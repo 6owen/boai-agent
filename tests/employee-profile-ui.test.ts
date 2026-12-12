@@ -1,5 +1,6 @@
 // @vitest-environment jsdom
 /*
+ * [OUTPUT]: 个人头像快选复用四个角色的静态封面，保留毛绒预设与已选标记。
  * [OUTPUT]: 核对单人头像、快选及预览列表的交互模式，减少动态时按明确选择播放。
  * [OUTPUT]: 头像快选包含Rin/Nadeshiko与新Ram/Rem四角色，沿原保存路径。
  * [OUTPUT]: Jaciezyt角色选择与六态交互的对应范围检查。
@@ -30,9 +31,12 @@ import { afterEach, beforeEach, expect, test, vi } from 'vitest'
 import type { AgentInput, DigitalAgent, Snapshot } from '../packages/shared/src/domain'
 import type { AppEvent, DesktopApi } from '../packages/shared/src/ipc'
 import { defaultAgentProfile } from '../packages/shared/src/domain/agent-profile'
+import { avatarPresets, botAvatarPresets } from '../packages/shared/src/domain/avatars'
+import { avatarPoster } from '@boai/bot-avatar/assets'
 import { GuardContext } from '../apps/electron/src/renderer/components/common'
 import { useEditorGuard } from '../apps/electron/src/renderer/components/common/use-editor-guard'
 import { AgentEditor } from '../apps/electron/src/renderer/components/employee/editors'
+import { AvatarPicker } from '../apps/electron/src/renderer/components/employee/avatar-picker'
 import { ApprovalCard } from '../apps/electron/src/renderer/pages/conversations/-components/chat-view'
 import { EmployeeProfile } from '../apps/electron/src/renderer/pages/contacts/employee-profile'
 import { ContactsPage } from '../apps/electron/src/renderer/pages/contacts'
@@ -380,6 +384,26 @@ test('identity typing and focus survive an in-flight save and the next blur save
   expect(host.querySelector('.contact-document')!.hasAttribute('data-identity-saving')).toBe(false)
   expect(button('发消息').disabled).toBe(false)
   expect(button('高级配置').disabled).toBe(false)
+})
+
+test('personal picker offers static character portraits alongside the original presets', async () => {
+  const onChange = vi.fn()
+  await act(async () => root.render(h(AvatarPicker, {
+    personal: true, name: '我', value: { kind: 'bot', id: 'rem' }, onChange, onBusyChange: vi.fn(),
+  })))
+  await click('更换个人头像')
+  const grid = document.querySelector('[aria-label="内置头像"]')!
+  const options = [...grid.querySelectorAll('button')]
+  expect(options.map(option => option.getAttribute('aria-label'))).toEqual([...botAvatarPresets, ...avatarPresets].map(item => item.name))
+  for (const { id, name } of botAvatarPresets) {
+    const option = grid.querySelector(`[aria-label="${name}"]`)!
+    expect(option.querySelector('img')?.getAttribute('src')).toBe(avatarPoster(id))
+    expect(option.getAttribute('aria-pressed')).toBe(String(id === 'rem'))
+  }
+  expect(grid.querySelector('[data-bot-avatar], bot-avatar')).toBeNull()
+  expect(host.querySelector('.user-avatar img')?.getAttribute('src')).toBe(avatarPoster('rem'))
+  await click('拉姆')
+  expect(onChange).toHaveBeenCalledWith({ kind: 'bot', id: 'ram' })
 })
 
 test('quick picker applies the clicked employee preset and closes', async () => {
