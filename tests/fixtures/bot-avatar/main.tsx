@@ -1,6 +1,6 @@
 /*
  * [INPUT]: Production Avatar/AvatarPicker and the shared four-character catalog.
- * [OUTPUT]: Native 270px preview, native working happy eyes/hops/nods and approved happy/VFX loops.
+ * [OUTPUT]: Switchable live list sizes, native 270px preview and the six approved motion states.
  * [POS]: Browser fixture; does not initialize the BOAI runtime or personal data.
  * [PROTOCOL]: Update this header and the owning .folder.md when changed.
  */
@@ -18,6 +18,7 @@ const labels = { idle: '空闲', thinking: '思考', working: '工作', waiting:
 const descriptions = { idle: '眨眼', thinking: '三点', working: '开心眼 · 点头 · 轻跳 · 光带', waiting: '侧倾 · 眯眼等待', blocked: '感叹号', done: '开心 · 交叉光带' }
 function Preview() {
   const [avatar, setAvatar] = useState<AgentAvatar>({ kind: 'bot', id: 'rin' })
+  const [size, setSize] = useState(32)
   const [state, setState] = useState<AvatarMotionState>('idle')
   const [dark, setDark] = useState(false)
   const [cycling, setCycling] = useState(false)
@@ -28,14 +29,32 @@ function Preview() {
   }, [cycling])
   return <TooltipProvider><main style={{ padding: 40, maxWidth: 1060, margin: '0 auto', minHeight: '100vh' }}>
     <header style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 32 }}>
-      <div><h1 style={{ fontSize: 24 }}>BOAI 头像试用</h1><p style={{ color: 'var(--muted-foreground)', marginTop: 8 }}>{botAvatarPresets.map(preset => preset.name).join(' · ')}</p></div>
+      <h1 style={{ fontSize: 24 }}>BOAI 头像试用</h1>
       <Button variant="secondary" onClick={() => { document.documentElement.classList.toggle('dark', !dark); setDark(!dark) }}>切换主题</Button>
     </header>
+    <section style={{ marginBottom: 24 }}>
+      <div role="group" aria-label="列表头像尺寸" style={{ display: 'flex', alignItems: 'center', flexWrap: 'wrap', gap: 4 }}>
+        <h2 style={{ fontSize: 16, marginRight: 12 }}>列表头像</h2>
+        {[24, 30, 32, 42, 64, 88].map(value => <Button key={value} size="sm" aria-pressed={size === value}
+          variant={size === value ? 'secondary' : 'ghost'} onClick={() => setSize(value)}>{value} px</Button>)}
+      </div>
+      <div data-bot-list="" style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(190px, 1fr))', gap: 10, marginTop: 12 }}>
+        {botAvatarPresets.map(({ id, name }) => {
+          const selected = avatar.kind === 'bot' && avatar.id === id
+          return <Button key={id} data-bot-zone="" aria-pressed={selected} variant={selected ? 'secondary' : 'outline'}
+            style={{ height: 100 }} onClick={() => setAvatar({ kind: 'bot', id })}>
+            <span className="trial-portrait" style={{ width: size, height: size, flexShrink: 0 }}>
+              <Avatar name={name} avatar={{ kind: 'bot', id }} mode="list" />
+            </span>
+            {name}
+          </Button>
+        })}
+      </div>
+    </section>
     <section style={{ display: 'flex', gap: 32, alignItems: 'center', border: '1px solid var(--border)', borderRadius: 'var(--radius-lg)', padding: 32 }}>
       <div className="trial-portrait" style={{ width: 'min(270px, 58vw)', height: 'min(270px, 58vw)', flexShrink: 0 }}><Avatar name="示例员工" avatar={avatar} motion={state} /></div>
       <div style={{ display: 'grid', gap: 20 }}>
         <h2 style={{ fontSize: 18 }}>{state.toUpperCase()} · {descriptions[state]}</h2>
-        <div style={{ display: 'flex', gap: 4, flexWrap: 'wrap' }}>{botAvatarPresets.map(({ id, name }) => <Button key={id} aria-pressed={avatar.kind === 'bot' && avatar.id === id} variant={avatar.kind === 'bot' && avatar.id === id ? 'secondary' : 'ghost'} onClick={() => setAvatar({ kind: 'bot', id })}>{name}</Button>)}</div>
         <div style={{ display: 'flex', gap: 4, flexWrap: 'wrap' }}>{avatarMotionStates.map(value => <Button key={value} aria-pressed={value === state} variant={value === state ? 'secondary' : 'ghost'} onClick={() => { setCycling(false); setState(value) }}>{labels[value]}</Button>)}</div>
         <Button variant="secondary" onClick={() => { setState('idle'); setCycling(!cycling) }}>{cycling ? '停止轮播' : '按六态播放'}</Button>
         <div style={{ display: 'flex', gap: 12, alignItems: 'center' }}><AvatarPicker name="示例员工" value={avatar} onChange={setAvatar} onBusyChange={() => {}} /><span>打开现有头像选择器</span></div>

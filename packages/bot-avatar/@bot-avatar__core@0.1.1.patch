@@ -1,0 +1,205 @@
+diff --git a/src/bot-avatar.js b/src/bot-avatar.js
+index d4276097b16034a7b22f19e4082ae880bf00b4ba..4fb0655680f55d1911e583d8cca3a65d1448ad33 100644
+--- a/src/bot-avatar.js
++++ b/src/bot-avatar.js
+@@ -1,3 +1,9 @@
++/*
++ * [INPUT]: Jaciezyt core 0.1.1, the avatar's CSS width and the device pixel ratio.
++ * [OUTPUT]: A shared compact mesh and sharper texture sampling for small portraits.
++ * [POS]: BOAI pnpm patch. Large portraits retain the upstream rendering settings.
++ * [PROTOCOL]: Update this header and packages/bot-avatar/.folder.md when changing this patch.
++ */
+ /*
+  * <bot-avatar> — a flat bot avatar that looks at the cursor, faking 3D.
+  *
+@@ -77,7 +83,7 @@
+   if (window.customElements?.get('bot-avatar')) return;
+
+   const DEG = Math.PI / 180;
+-  const GRID = 112; // mesh resolution (GRID x GRID quads)
++  const COMPACT_MAX_WIDTH = 64; // CSS pixels, independent of display density
+
+   // ---------------------------------------------------------------------------
+   // Rigs: everything that is specific to one drawing. Coordinates are texture UV
+@@ -231,11 +237,11 @@
+   // that follow the head ellipse (a square grid would make its outline ragged — it *is*
+   // the outline on the side turning away). Shallower toward the chin (taper), so looking
+   // up doesn't grow hair under the chin.
+-  function buildBackMesh(rig) {
++  function buildBackMesh(rig, compact) {
+     const h = rig.head;
+     const { depth, taper: [t0, t1] } = rig.backShell;
+     const RINGS = [0, 0.25, 0.45, 0.6, 0.72, 0.82, 0.89, 0.94, 0.97, 0.985, 0.995, 1];
+-    const SEG = 192;
++    const SEG = compact ? 96 : 192;
+     const nv = 1 + (RINGS.length - 1) * SEG;
+     const pos = new Float32Array(nv * 3);
+     const uv = new Float32Array(nv * 2);
+@@ -303,7 +309,8 @@
+     return side * smoothstep(L.root, L.full, v);
+   }
+
+-  function buildMesh(rig) {
++  function buildMesh(rig, compact) {
++    const GRID = compact ? 48 : 112;
+     const n = GRID + 1;
+     const pos = new Float32Array(n * n * 3);
+     const uv = new Float32Array(n * n * 2);
+@@ -752,6 +759,7 @@
+     uniform vec3 uEyeColL;     // the left eye's color (for the closed / ^ strokes)
+     uniform vec3 uEyeColR;     // ...and the right eye's
+     uniform float uPx;         // eye-texture uv per screen pixel (antialiasing)
++    uniform float uDetailBias; // prefer one finer mip on small portraits
+     varying vec2 vUV;
+     varying float vShade;
+     varying float vShadeIn;
+@@ -813,7 +821,7 @@
+
+     // The drawn eye at t (premultiplied); a negative bias keeps a squashed lookup sharp.
+     vec4 eyeTex(vec2 t, float bias, bool right) {
+-      vec4 e = texture2D(uEyes, t, bias);
++      vec4 e = texture2D(uEyes, t, bias + uDetailBias);
+       return uEyeMode > 1.5 ? vec4(spriteRgb(e, right), e.a) : vec4(uIris, 1.0) * e.r;
+     }
+
+@@ -866,7 +874,7 @@
+     void main() {
+       // The back shell continues the outline next to it (see shellColor); solid — its edge is
+       // the mesh's. Without the map (layer pixels unreadable) it shows a scaled-down drawing.
+-      vec4 c = uBackPass > 0.5 && uShellOn > 0.5 ? vec4(shellColor(), 1.0) : texture2D(uTex, vUV);
++      vec4 c = uBackPass > 0.5 && uShellOn > 0.5 ? vec4(shellColor(), 1.0) : texture2D(uTex, vUV, uDetailBias);
+       if (uEyeMode > 1.5) {
+         // Shifted (and resized) eyes over the face, only where there is face (premultiplied "over").
+         vec2 p = vUV - uEyeShift;
+@@ -877,13 +885,13 @@
+         if (uForm > 0.5) {
+           e = formedEye(t) * c.a;
+         } else {
+-          e = texture2D(uEyes, t) * c.a;
++          e = texture2D(uEyes, t, uDetailBias) * c.a;
+           e.rgb = spriteRgb(e, !left);
+         }
+         c.rgb = e.rgb + c.rgb * (1.0 - e.a);
+       } else if (uEyeMode > 0.5) {
+-        vec4 m = texture2D(uEyes, vUV);
+-        float moved = (uForm > 0.5 ? formedEye(vUV - uEyeShift).a : texture2D(uEyes, vUV - uEyeShift).r) * m.g;
++        vec4 m = texture2D(uEyes, vUV, uDetailBias);
++        float moved = (uForm > 0.5 ? formedEye(vUV - uEyeShift).a : texture2D(uEyes, vUV - uEyeShift, uDetailBias).r) * m.g;
+         // Paint the drawn eyes out with skin (they sit on plain skin), then redraw them shifted.
+         // The erase area (b) is a little larger than the eyes so no faint rim stays behind.
+         float erase = max(clamp(m.r * 3.0, 0.0, 1.0), m.b);
+@@ -983,6 +991,7 @@
+         uEyeColL: U('uEyeColL'),
+         uEyeColR: U('uEyeColR'),
+         uPx: U('uPx'),
++        uDetailBias: U('uDetailBias'),
+         uShellOn: U('uShellOn'),
+         uShellR: U('uShellR'),
+         uShellHead: U('uShellHead'),
+@@ -1007,12 +1016,12 @@
+       this.tick = this.tick.bind(this);
+     }
+
+-    mesh(rigName, back = false) {
+-      const key = back ? `${rigName}|back` : rigName;
++    mesh(rigName, compact, back = false) {
++      const key = `${rigName}|${compact ? 'compact' : 'full'}|${back ? 'back' : 'front'}`;
+       let m = this.meshes.get(key);
+       if (m) return m;
+       const gl = this.gl;
+-      const data = back ? buildBackMesh(rigs[rigName]) : buildMesh(rigs[rigName]);
++      const data = back ? buildBackMesh(rigs[rigName], compact) : buildMesh(rigs[rigName], compact);
+       const buf = (target, arr) => {
+         const b = gl.createBuffer();
+         gl.bindBuffer(target, b);
+@@ -1020,6 +1029,7 @@
+         return b;
+       };
+       m = {
++        rigName,
+         pos: buf(gl.ARRAY_BUFFER, data.pos),
+         uv: buf(gl.ARRAY_BUFFER, data.uv),
+         nrm: buf(gl.ARRAY_BUFFER, data.nrm),
+@@ -1034,9 +1044,8 @@
+
+     // Drop the meshes of a rig whose geometry changed (they're rebuilt on the next draw).
+     forget(rigName) {
+-      for (const key of [rigName, `${rigName}|back`]) {
+-        const m = this.meshes.get(key);
+-        if (!m) continue;
++      for (const [key, m] of this.meshes) {
++        if (m.rigName !== rigName) continue;
+         for (const b of [m.pos, m.uv, m.nrm, m.hang, m.root, m.idx]) this.gl.deleteBuffer(b);
+         this.meshes.delete(key);
+       }
+@@ -1224,7 +1233,8 @@
+         this.canvas.height = Math.max(this.canvas.height, h);
+       }
+       const rig = av.config;
+-      const m = this.mesh(av.rigName);
++      const m = this.mesh(av.rigName, av.compact);
++      gl.uniform1f(loc.uDetailBias, av.compact ? -1 : 0);
+
+       gl.viewport(0, 0, w, h);
+       gl.scissor(0, 0, w, h);
+@@ -1344,7 +1354,7 @@
+           // First the back of the skull, with the same hair. Only its rim ever shows: on the
+           // side turning away, where the front shrinks, it keeps the outline round. Depth-
+           // tested against itself (the part folding toward the viewer wins), then cleared.
+-          const bm = this.mesh(av.rigName, true);
++          const bm = this.mesh(av.rigName, av.compact, true);
+           bind(bm);
+           // measured for this head; a redefined rig falls back until its own map is in
+           const map = av.shellMap && av.shellMapFor === rig.head ? av.shellMap : null;
+@@ -1717,7 +1727,10 @@
+           this[name] = v;
+         }
+       if (!this.canvas.isConnected) this.append(this.canvas);
+-      this.ro = new ResizeObserver(() => this.resize());
++      this.ro = new ResizeObserver(([entry]) => {
++        this.layoutWidth = entry.contentRect.width;
++        this.resize();
++      });
+       this.ro.observe(this);
+       addEventListener('resize', this.onWindowResize); // zoom / DPR changes
+       this.bindTracking();
+@@ -1742,7 +1755,6 @@
+         this.lockYaw = this.yaw;
+         this.vLock = 0;
+       }
+-      this.style.setProperty('--bot-avatar-bleed', `${(bleedOf(r) * 100).toFixed(2)}%`);
+       this.resize();
+       const loaded = this.load();
+       if (!keepPose) this.applyPose();
+@@ -1751,6 +1763,7 @@
+
+     disconnectedCallback() {
+       this.ro?.disconnect();
++      this.layoutWidth = undefined;
+       removeEventListener('resize', this.onWindowResize);
+       this.unbindTracking();
+       renderer?.active.delete(this);
+@@ -1851,9 +1864,20 @@
+
+     resize() {
+       const dpr = Math.min(window.devicePixelRatio || 1, 3);
+-      const box = this.getBoundingClientRect();
+-      const side = Math.round(box.width * (1 + 2 * bleedOf(this.config)) * dpr);
+-      if (side && side !== this.canvas.width) {
++      // A popover or expression can be scaled during mount. Its transform does not
++      // trigger another resize when it settles. Keep the unscaled, fractional width.
++      const width = this.layoutWidth ?? this.clientWidth;
++      const compact = width <= COMPACT_MAX_WIDTH;
++      const bleed = bleedOf(this.config);
++      // Round the two margins symmetrically so the center stays on the pixel grid.
++      const side = compact
++        ? Math.round(width * dpr) + 2 * Math.round(width * dpr * bleed)
++        : Math.round(width * (1 + 2 * bleed) * dpr);
++      // Match the CSS extent to the backing store even at fractional row positions.
++      const margin = compact ? `${(side / dpr - width) / 2}px` : `${(bleed * 100).toFixed(2)}%`;
++      this.style.setProperty('--bot-avatar-bleed', margin);
++      if (side && (side !== this.canvas.width || compact !== this.compact)) {
++        this.compact = compact;
+         this.canvas.width = this.canvas.height = side;
+         renderer?.draw(this);
+       }
