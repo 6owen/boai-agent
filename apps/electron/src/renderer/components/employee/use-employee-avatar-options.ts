@@ -1,9 +1,8 @@
 /*
- * [OUTPUT]: 数字员工使用 Rin/Nadeshiko/Ram/Rem 四角色和六态实时动画；旧配置显示兼容，个人原画保持。
- * [INPUT]: 当前员工头像、选择器打开状态和本机头像缓存。
- * [OUTPUT]: 快选与预览共用的头像列表、当前项和缓存读写操作。
- * [POS]: 员工头像选择器。
- * [PROTOCOL]: 修改时同步所属目录 .folder.md。
+ * [INPUT]: 共享角色与毛绒预设、当前员工头像、选择器打开状态和本机头像缓存。
+ * [OUTPUT]: 个人快选先列出四个角色的静态头像，再列出原有预设。员工快选与预览共用角色和本地缓存。
+ * [POS]: 个人与数字员工头像选择器的候选列表。
+ * [PROTOCOL]: 一旦本文件变化，必须同步更新 Header，并上浮检查所属目录 .folder.md。
  */
 import { useEffect, useState } from 'react'
 import { botAvatarPresets, avatarPresets, type AgentAvatar } from '@boai/shared/domain/avatars'
@@ -11,9 +10,12 @@ import { resolveBotAvatarId } from '@boai/bot-avatar'
 import { errorText } from '@/components/common'
 import { listLocalAvatars, removeLocalAvatar, saveLocalAvatar, type LocalAvatar } from './local-avatar-library'
 
-export const personalPresetOptions = avatarPresets.map(({ id, name }) => ({ id, name, avatar: { kind: 'preset' as const, id } }))
-
 export const presetOptions = botAvatarPresets.map(({ id, name }) => ({ id, name, avatar: { kind: 'bot' as const, id } }))
+
+export const personalPresetOptions = [
+  ...presetOptions,
+  ...avatarPresets.map(({ id, name }) => ({ id, name, avatar: { kind: 'preset' as const, id } })),
+]
 
 export function useEmployeeAvatarOptions(active: boolean, current: AgentAvatar) {
   const [uploads, setUploads] = useState<LocalAvatar[]>()
