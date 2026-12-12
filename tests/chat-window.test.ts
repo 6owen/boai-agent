@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 /*
- * [OUTPUT]: Jaciezyt标题按六态带特效播放，消息/执行头像保持同角色静态封面。
- * [OUTPUT]: 标题状态头像和消息头像打开相同的员工资料，流式回复与执行卡使用静态头像。
+ * [OUTPUT]: 标题使用会话状态，历史消息和执行卡使用轻量头像，员工资料卡使用全页跟随。
+ * [OUTPUT]: 标题和消息头像打开同一员工资料，加载和暂停时保持同一角色封面。
  * [OUTPUT]: 渠道读尾页期间只接受本会话实时正文；迟到旧页和手动取消仍有独立保护。
  * [OUTPUT]: 恢复已挂载的同一会话时跳过消息入场，新会话就绪仍有过渡。
  * [OUTPUT]: 切换会话立即更换标题状态，隐藏或减少动态时显示静态封面。
@@ -34,6 +34,7 @@ import { MentionInput, type MentionInputHandle } from '../apps/electron/src/rend
 import type { ChatDraft } from '../apps/electron/src/renderer/pages/conversations/presentation'
 import { ChannelsTab, type ChannelChatWindow } from '../apps/electron/src/renderer/components/detail-panel/channels-tab'
 import { avatarPoster } from '@boai/bot-avatar/assets'
+import { visibleAvatarViewport } from './fixtures/avatar-viewport'
 
 const mediaQuery = (matches = false) => ({ matches, addEventListener: vi.fn(), removeEventListener: vi.fn() })
 let host: HTMLDivElement, root: Root, props: ChatViewProps
@@ -72,7 +73,8 @@ beforeEach(() => {
 afterEach(async () => { await act(async () => root.unmount()); host.remove(); vi.clearAllTimers(); vi.useRealTimers(); vi.unstubAllGlobals(); vi.restoreAllMocks() })
 const render = () => act(async () => root.render(h(ChatView, props)))
 
-it('plays the room state beside the title and keeps message and execution avatars static', async () => {
+it('plays room status in the title and uses lightweight native players on message and execution rows', async () => {
+  visibleAvatarViewport()
   vi.spyOn(document, 'hidden', 'get').mockReturnValue(false)
   props.snapshot.agents[0].avatar = { kind: 'preset', id: 'fox' }
   const detail = props.detail!
@@ -85,6 +87,7 @@ it('plays the room state beside the title and keeps message and execution avatar
   expect(host.querySelector('canvas[aria-label="角色动画"]')).toBeNull()
   const header = () => host.querySelector('.chat-header-avatar [data-avatar-state]')?.getAttribute('data-avatar-state')
   const messageAvatars = () => [...host.querySelectorAll('.messages .message-avatar img')].map(img => img.getAttribute('src'))
+  const portraits = () => host.querySelectorAll('.messages [data-avatar-mode="message"] bot-avatar[track="hover"]')
   const poster = avatarPoster('nadeshiko')
   expect(host.querySelector('.chat-header-avatar + .chat-heading .chat-title')?.textContent).toBe('同事')
   expect(host.querySelector('.chat-header-actions img')).toBeNull()
@@ -97,6 +100,8 @@ it('plays the room state beside the title and keeps message and execution avatar
   expect(host.querySelector('.chat-header-avatar [data-avatar-effect]')?.getAttribute('data-avatar-effect')).toBe('thinking')
   expect(host.querySelector('[data-chat-execution-run="run"]')).not.toBeNull()
   expect(messageAvatars()).toEqual([poster, poster])
+  expect(portraits()).toHaveLength(2)
+  expect(host.querySelector('.messages [data-avatar-effect]')).toBeNull()
   props.detail = { ...detail, messages: [{ ...message, status: 'streaming' }] }
   await render()
   expect(header()).toBe('working')
@@ -105,6 +110,7 @@ it('plays the room state beside the title and keeps message and execution avatar
   props.pageActive = false
   await render()
   expect(header()).toBe('still')
+  expect(portraits()).toHaveLength(0)
   expect(host.querySelector('.chat-header-avatar img')?.getAttribute('src')).toBe(poster)
   expect(host.querySelector('.chat-header-avatar .boai-bot-stage')).toBeNull()
   expect(messageAvatars()).toEqual([poster])
@@ -126,6 +132,7 @@ it('opens the same employee profile from the conversation header and messages, a
   const header = () => host.querySelector<HTMLButtonElement>('button.chat-header-avatar')!
   const card = () => document.querySelector<HTMLElement>('.agent-info-popover[data-open]')!
   await act(async () => host.querySelector<HTMLButtonElement>('.messages .message-avatar-trigger')!.click())
+  expect(card().querySelector('[data-avatar-mode="focus"]')).not.toBeNull()
   const messageProfile = card().textContent
   await act(async () => card().querySelector('button')!.click())
   await act(async () => header().click())

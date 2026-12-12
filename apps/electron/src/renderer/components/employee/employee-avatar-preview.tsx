@@ -1,4 +1,5 @@
 /*
+ * [OUTPUT]: 头像选择列表整行悬停跟随，右侧仅按六态预览及明确的播放、暂停选择展示。
  * [OUTPUT]: 数字员工预览使用四角色和六态实时动画，原生270px尺寸随容器缩小。
  * [INPUT]: 员工当前头像、预览与缩略图素材、Dialog 标题、共享按钮和滚动容器。
  * [OUTPUT]: 与快选共用候选列表，上传后预览，确认后应用；本机图片可重新选用和删除；预设使用全局 Tabs 预览六态动画。
@@ -64,7 +65,7 @@ export function EmployeeAvatarPreview({ titleId, library, previewId, onPreview, 
   }
 
   const preview = <div className="employee-avatar-stage" role="img" aria-label={animated ? `${choice.name} · ${stateLabels[motion]}` : choice.name}>
-    <Avatar name={choice.name} avatar={choice.avatar} resolution="preview" explicitPlay={playback === 'play'} motion={animated && playing ? motion : undefined} />
+    <Avatar name={choice.name} avatar={choice.avatar} mode="focus" resolution="preview" explicitPlay={playback === 'play'} playing={animated && playing} motion={motion} />
   </div>
 
   return <ResizablePanelGroup orientation="horizontal" className="min-h-0 min-w-0 flex-1">
@@ -80,9 +81,9 @@ export function EmployeeAvatarPreview({ titleId, library, previewId, onPreview, 
         <div className="flex shrink-0 items-center px-[12px]">{uploadAction}</div>
         <ScrollArea className="min-h-0 flex-1 py-5" viewportProps={{ ref: list, className: 'overscroll-contain scroll-fade-y scroll-fade-6' }}>
           <div className="px-[12px]">
-            <ToggleGroup orientation="vertical" value={[choice.id]} aria-label="员工头像列表" aria-busy={!library.loaded && !library.error} disabled={disabled || removing}
+            <ToggleGroup data-bot-list="" orientation="vertical" value={[choice.id]} aria-label="员工头像列表" aria-busy={!library.loaded && !library.error} disabled={disabled || removing}
               onValueChange={([id]) => { if (id) onPreview(id) }} className="w-full">
-              {choices.map(item => <ToggleGroupItem key={item.avatar.kind === 'image' && item.id === currentId ? 'current-image' : item.id} value={item.id} aria-label={item.name}
+              {choices.map(item => <ToggleGroupItem data-bot-zone="" key={item.avatar.kind === 'image' && item.id === currentId ? 'current-image' : item.id} value={item.id} aria-label={item.name}
                 aria-current={item.id === currentId || undefined} className="employee-avatar-option h-10 rounded-md">
                 <Avatar name={item.name} avatar={item.avatar} />
                 <span className="truncate">{item.name}</span>

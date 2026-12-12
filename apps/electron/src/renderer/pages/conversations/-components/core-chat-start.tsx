@@ -1,4 +1,5 @@
 /*
+ * [OUTPUT]: 首发页面的单个欢迎头像使用原版整页视线跟随。
  * [OUTPUT]: 首发草稿的聊天标题展示当前员工的可打开员工资料的空闲头像，所选附件在发送前可移除。
  * [OUTPUT]: 2026-11-09 bobo首发不配置项目目录，使用默认工作区。
  * [OUTPUT]: 首发显示员工默认项目并沿原配置版本编辑；不提前创建空会话，首次发送由宿主固定目录。
@@ -74,7 +75,7 @@ export function CoreChatStart({ pageActive, api, snapshot, draft, setDraft, busy
         onSave={onChangeAgent} onConfigure={onConfigureAgent} onProviders={() => onSettings()} />}
     </ConversationHeaderLayout>
     <div className="messages"><div className="chat-empty">
-      <div className="avatar-stack">{employee && <Avatar name={employee.name} seed={employee.id} avatar={employee.avatar} color={employee.color} />}</div>
+      <div className="avatar-stack">{employee && <Avatar mode="focus" name={employee.name} seed={employee.id} avatar={employee.avatar} color={employee.color} />}</div>
       {!topic && <h2>与{name}聊一聊</h2>}
     </div></div>
     <div className="composer-wrap">

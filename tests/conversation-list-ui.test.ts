@@ -1,5 +1,6 @@
 // @vitest-environment jsdom
 /*
+ * [OUTPUT]: 会话整行启用视线跟随，置顶时拖影仅用原画。
  * [OUTPUT]: 核心聊天内容标题使用绑定员工的名称，与左侧员工资料入口并列。
  * [OUTPUT]: 空白 bobo 主聊排序、拖放置顶、重载及首条消息后的实际主聊接续。
  * [OUTPUT]: 核对核心主聊使用员工名称，最后一个核心会话删除后只保留列表空态。
@@ -348,10 +349,12 @@ it('moves an actual Bobo main chat into and out of the avatar shelf via drag', a
   expect(entry().closest('[aria-label="普通会话"]')).not.toBeNull()
   expect(shelf()).toBeNull()
   await drag(entry(), 'dragstart')
+  expect(entry().matches('[data-bot-zone]')).toBe(true)
+  expect(entry().querySelector('[data-avatar-mode="list"]')).not.toBeNull()
   const dragImage = transfer.setDragImage.mock.calls[0][0] as HTMLElement
   expect(dragImage.textContent).toBe('Bobo')
   expect(dragImage.querySelector('.avatar img')).not.toBeNull()
-  expect(dragImage.querySelector('time, .conversation-preview, svg')).toBeNull()
+  expect(dragImage.querySelector('time, .conversation-preview, svg, bot-avatar, canvas')).toBeNull()
   expect(shelf().hasAttribute('data-drop')).toBe(false)
   await drag(entry(), 'dragend')
   expect(shelf()).toBeNull()

@@ -1,4 +1,5 @@
 /*
+ * [OUTPUT]: 消息平时眨眼、悬停打招呼，群成员行独立跟随，打开的资料卡头像整页跟随。
  * [OUTPUT]: 普通/执行消息共用资料卡与rounded-md头像触发器，不传独立round覆盖。
  * [OUTPUT]: 消息和聊天标题共用员工资料卡；群头像展开成员后同样打开该员工的资料。
  * [INPUT]: 当前员工与已绑定资料快照、头像所在位置、配置导航回调、共享 Avatar/Popover/Separator。
@@ -14,20 +15,23 @@ import { Popover, PopoverContent, PopoverDescription, PopoverTitle, PopoverTrigg
 import { Separator } from '@/components/ui/separator'
 import { ConversationAvatar, type AvatarActivity } from './conversation-avatar'
 
-export function AgentInfoPopover({ agent, resources, onConfigure, placement = 'message', activity, avatarTrigger }: { avatarTrigger?: ReactElement; activity?: AvatarActivity; agent: DigitalAgent; resources: Resource[]; onConfigure(): void; placement?: 'message' | 'toolbar' | 'member' }) {
+export function AgentInfoPopover({ agent, resources, onConfigure, placement = 'message', activity, playing = true, avatarTrigger }: { avatarTrigger?: ReactElement; activity?: AvatarActivity; playing?: boolean; agent: DigitalAgent; resources: Resource[]; onConfigure(): void; placement?: 'message' | 'toolbar' | 'member' }) {
   const [open, setOpen] = useState(false)
   const trigger = useRef<HTMLButtonElement>(null)
   const triggerClass = { message: 'message-avatar-trigger rounded-md', toolbar: 'toolbar-conversation-tab', member: 'conversation-member-row' }[placement]
+  const mode = placement === 'toolbar' ? 'focus' : placement === 'member' ? 'list' : 'message'
   const names = (ids: string[]) => ids.map(id => resources.find(resource => resource.id === id)?.name ?? '资料已移除').join('、') || '未绑定'
   return <Popover open={open} onOpenChange={setOpen}>
     <PopoverTrigger ref={trigger} aria-label={`查看 ${agent.name} 的资料`} render={avatarTrigger ?? <Button variant="ghost"
-      size={placement === 'message' ? 'icon' : 'content'} className={triggerClass} title={agent.name}>
-      {activity && agent.avatar?.kind !== 'image' ? <ConversationAvatar employee={agent} activity={activity} /> : <Avatar name={agent.name} seed={agent.id} avatar={agent.avatar} color={agent.color} />}
+      data-bot-zone={placement === 'member' ? '' : undefined} size={placement === 'message' ? 'icon' : 'content'} className={triggerClass} title={agent.name}>
+      {playing && activity && agent.avatar?.kind !== 'image'
+        ? <ConversationAvatar employee={agent} activity={activity} message={placement === 'message'} />
+        : <Avatar name={agent.name} seed={agent.id} avatar={agent.avatar} color={agent.color} mode={mode} playing={playing} />}
       {placement !== 'message' && <span className="truncate">{agent.name}</span>}
     </Button>} />
     <PopoverContent side={avatarTrigger || placement === 'toolbar' ? 'bottom' : 'right'} align="start" className="agent-info-popover w-72 max-w-[calc(100vw-24px)] gap-3 p-4">
       <div className="agent-info-heading">
-        <Avatar name={agent.name} seed={agent.id} avatar={agent.avatar} color={agent.color} />
+        <Avatar mode="focus" name={agent.name} seed={agent.id} avatar={agent.avatar} color={agent.color} />
         <div className="agent-info-identity"><PopoverTitle>{agent.name}</PopoverTitle></div>
       </div>
       <PopoverDescription>{agent.role || 'AI 员工'}</PopoverDescription>
@@ -49,7 +53,7 @@ export function GroupMembersPopover({ title, members, resources, onConfigureAgen
     <PopoverTrigger aria-label={`查看 ${title} 的成员`} render={trigger} />
     <PopoverContent align="start" className="w-52">
       <PopoverTitle>群聊成员</PopoverTitle>
-      <div className="grid max-h-[min(18rem,var(--available-height))] gap-0.5 overflow-y-auto" role="group" aria-label="群聊成员">
+      <div className="grid max-h-[min(18rem,var(--available-height))] gap-0.5 overflow-y-auto" data-bot-list="" role="group" aria-label="群聊成员">
         {members.map(member => <AgentInfoPopover key={member.id} agent={member} placement="member" resources={resources} onConfigure={() => onConfigureAgent(member)} />)}
       </div>
     </PopoverContent>

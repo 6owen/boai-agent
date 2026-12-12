@@ -1,10 +1,14 @@
 /*
  * [INPUT]: Original Open Bot Avatar scene transforms and unmodified character packs.
- * [OUTPUT]: Full-size native character and separately layered protocol effects.
+ * [OUTPUT]: Stable poster across player lifetimes, native character and separate protocol effects.
  * [POS]: Layout only; animation curves come from open-bot-avatar, with no CSS keyframes.
  * [PROTOCOL]: Update this header and the owning .folder.md when changed.
  */
+/* Keep the same image during scrolling, page hide and teardown. Only the player comes and goes. */
+[data-bot-avatar] > .boai-bot-poster { position:absolute;inset:0;width:100%;height:100%;object-fit:contain }
+[data-bot-avatar]:has(bot-avatar[data-bot-ready]) > .boai-bot-poster { display:none }
 .boai-bot-stage { position:absolute;inset:0;isolation:isolate;pointer-events:none }
+.boai-bot-stage:not(:has(bot-avatar[data-bot-ready])) { opacity:0 }
 .boai-bot-native-effects { position:absolute;inset:-16%;width:132%;height:132%;pointer-events:none }
 .boai-bot-space { position:absolute;inset:0;container-type:size }
 .boai-bot-motion { position:absolute;inset:0;transform-origin:50% 88% }

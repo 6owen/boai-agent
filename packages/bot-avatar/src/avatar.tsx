@@ -1,43 +1,52 @@
 /*
- * [INPUT]: Character identity, six-state activity and host playback preference.
- * [OUTPUT]: Native Jaciezyt gaze/blinking/actions with protocol VFX; static poster when paused.
- * [POS]: Public React adapter; independent of employee storage, application UI and IPC.
+ * [INPUT]: A local character, host presentation, real workflow state and playback preference.
+ * [OUTPUT]: Focused six-state gaze, native list or message gestures, or a paused poster.
+ * [POS]: Public React adapter. Use data-bot-list and data-bot-zone for whole-row interaction.
  * [PROTOCOL]: Update this header and the owning .folder.md when changed.
  */
-import { useRef, useState, useSyncExternalStore, type CSSProperties } from 'react'
-import { BotAvatar as UpstreamAvatar, type BotAvatarElement } from '@bot-avatar/react'
+import { useEffect, useRef, useState, type CSSProperties } from 'react'
+import { BotAvatar as UpstreamAvatar, defineAvatar, type BotAvatarElement } from '@bot-avatar/react'
 import { avatarPacks, avatarPoster } from './assets'
 import { AvatarScene } from './effects'
-import type { AvatarMotionState, BotAvatarId } from './index'
+import { botAvatarPresets, type AvatarMotionState, type BotAvatarId } from './index'
+import { bindInteraction, watchGaze, type AvatarMode } from './interaction'
+import { useAvatarMotion, useInView } from './playback'
 import './effects.css'
 
-const media = () => window.matchMedia?.('(prefers-reduced-motion: reduce)')
-const visible = () => !document.hidden
-const automatic = () => visible() && !media()?.matches
-function subscribe(changed: () => void) {
-  const query = media()
-  query?.addEventListener('change', changed)
-  document.addEventListener('visibilitychange', changed)
-  return () => { query?.removeEventListener('change', changed); document.removeEventListener('visibilitychange', changed) }
-}
+export type { AvatarMode }
+export { useAvatarMotion }
 
-export function BotAvatar({ id = 'rin', state = 'idle', playing = true, explicitPlay = false, className, style }: {
-  id?: BotAvatarId; state?: AvatarMotionState; playing?: boolean; explicitPlay?: boolean; className?: string; style?: CSSProperties
+// Reuse four registered rigs as rows come and go instead of defining a pack per message.
+const rig = (id: BotAvatarId) => 'boai-' + id
+for (const { id } of botAvatarPresets) defineAvatar(rig(id), avatarPacks[id])
+
+export function BotAvatar({ id = 'rin', mode = 'focus', state = 'idle', playing = true, explicitPlay = false, className, style }: {
+  id?: BotAvatarId; mode?: AvatarMode; state?: AvatarMotionState; playing?: boolean; explicitPlay?: boolean; className?: string; style?: CSSProperties
 }) {
-  const allowed = useSyncExternalStore(subscribe, explicitPlay ? visible : automatic, () => false)
-  const active = playing && allowed
-  return <span className={className} data-bot-avatar={id} data-avatar-state={active ? state : 'still'}
+  const host = useRef<HTMLSpanElement>(null)
+  const allowed = useAvatarMotion(explicitPlay)
+  const inView = useInView(host)
+  useEffect(() => {
+    if (playing && allowed && (mode === 'list' || mode === 'mini')) return watchGaze()
+  }, [playing, allowed, mode])
+  const active = playing && allowed && inView
+  const motion = mode === 'focus' ? state : 'idle'
+  return <span ref={host} className={className} data-bot-avatar={id} data-avatar-mode={mode} data-avatar-state={active ? motion : 'still'}
     style={{ display: 'inline-block', position: 'relative', width: '100%', height: '100%', ...style }}>
-    {active ? <LiveAvatar key={id} id={id} state={state} /> : <img src={avatarPoster(id)} alt="" draggable={false} style={{ width: '100%', height: '100%', objectFit: 'contain' }} />}
+    <img src={avatarPoster(id)} alt="" draggable={false} className="boai-bot-poster" />
+    {active && <LiveAvatar key={id + mode} id={id} mode={mode} state={motion} />}
   </span>
 }
 
-function LiveAvatar({ id, state }: { id: BotAvatarId; state: AvatarMotionState }) {
+function LiveAvatar({ id, state, mode }: { id: BotAvatarId; state: AvatarMotionState; mode: AvatarMode }) {
   const element = useRef<BotAvatarElement>(null)
   const [ready, setReady] = useState(false)
-  return <AvatarScene id={id} state={state} player={element}>
-    {!ready && <img src={avatarPoster(id)} alt="" draggable={false} style={{ position: 'absolute', inset: 0, width: '100%', height: '100%', objectFit: 'contain' }} />}
-    <UpstreamAvatar ref={element} pack={avatarPacks[id]} track="page" onLoad={() => setReady(true)}
-      aria-hidden="true" style={{ width: '100%', height: '100%', opacity: ready ? 1 : 0 }} />
-  </AvatarScene>
+  useEffect(() => {
+    if (mode !== 'focus' && ready && element.current) return bindInteraction(element.current, mode)
+  }, [mode, ready])
+  const focus = mode === 'focus'
+  const portrait = <UpstreamAvatar ref={element} rig={rig(id)} track={focus ? 'page' : 'hover'} idle={focus ? undefined : '0 0'}
+    data-bot-ready={ready ? '' : undefined} onLoad={() => setReady(true)} aria-hidden="true" inert={mode === 'message'}
+    style={{ position: 'absolute', inset: 0, width: '100%', height: '100%', opacity: ready ? 1 : 0 }} />
+  return focus ? <AvatarScene id={id} state={state} player={element}>{portrait}</AvatarScene> : portrait
 }

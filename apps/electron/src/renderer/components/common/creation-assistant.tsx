@@ -1,4 +1,5 @@
 /*
+ * [OUTPUT]: 新会话中的单个员工头像使用整页视线跟随。
  * [OUTPUT]: 计划/数据源共用回执核对；标题操作包入chat-header-actions，确保新对话按钮可点击。
  * [INPUT]: bobo真实核心会话/消息IPC、固定请求回执、共用聊天组件和已保存计划投影。
  * [OUTPUT]: 计划/数据源页共用持续对话与真实结果卡插槽；首发/续聊未知回执持久核对，隐藏停读、清理失效。
@@ -89,7 +90,7 @@ export function CreationAssistant({ api, snapshot, active, kind, renderResults }
   return <div className="chat-panel schedule-assistant-chat">
     <header className="chat-header"><div className="chat-heading"><h2 className="chat-title">与 {name} {copy.title}</h2></div><div className="chat-header-actions">{session.conversationId && <Button variant="ghost" size="sm" disabled={busy || !!session.pending} onClick={() => { persist({ draft: '' }); setView(undefined); setError('') }}>新对话</Button>}</div></header>
     <div ref={scroller} className="messages schedule-assistant-messages" onScroll={e => { const el = e.currentTarget; following.current = el.scrollHeight - el.scrollTop - el.clientHeight < 80 }}>
-      {!session.conversationId && <div className="chat-empty"><div className="avatar-stack">{core && <Avatar name={name} seed={core.id} avatar={core.avatar} color={core.color} />}</div><h2>{copy.empty}</h2><p>{copy.hint.replace('bobo', name)}</p></div>}
+      {!session.conversationId && <div className="chat-empty"><div className="avatar-stack">{core && <Avatar mode="focus" name={name} seed={core.id} avatar={core.avatar} color={core.color} />}</div><h2>{copy.empty}</h2><p>{copy.hint.replace('bobo', name)}</p></div>}
       {messages.map(message => <article key={message.id} className={`schedule-chat-message ${message.senderType === 'user' ? 'is-user' : ''}`}><Markdown>{message.content}</Markdown></article>)}
       {processing && <Loading>{name} 正在回复…</Loading>}
       {renderResults(session.conversationId)}

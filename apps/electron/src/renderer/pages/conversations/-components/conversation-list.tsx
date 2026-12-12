@@ -1,4 +1,5 @@
 /*
+ * [OUTPUT]: 置顶和普通会话共用可见行表情与整行跟随，拖拽影像只复制对应原画。
  * [OUTPUT]: bobo 空白主聊入口可拖拽排序和置顶；实际主聊出现后接续列表位置。
  * [OUTPUT]: 拖放置顶提示与通讯录复用同一套落点皮肤。
  * [OUTPUT]: 删除核心会话后不重新展示旧主聊或空白占位；仍可见的话题保留员工入口。
@@ -67,6 +68,8 @@ function setPinDragImage(event: DragEvent<HTMLElement>, name: string) {
   label.className = 'conversation-pin-name'
   label.textContent = name
   image.append(avatar.cloneNode(true), label)
+  // A cloned canvas is blank. Use the local poster without mounting duplicate players.
+  for (const player of image.querySelectorAll('bot-avatar')) player.remove()
   list.append(image)
   const { width, height } = image.getBoundingClientRect()
   event.dataTransfer.setDragImage(image, width / 2, height / 2)
@@ -258,7 +261,7 @@ export function ConversationList({ snapshot, selectedId, previews, messageTimes,
                 </DropdownMenuGroup></DropdownMenuContent>
               </DropdownMenu>
               </div>
-            </ContextMenuTrigger> : <ContextMenuTrigger render={<Button variant="ghost" size="content" className={cn('conversation-item', { selected: selectedId === conversation.id, 'drag-list-dragging': dragging }, tile && 'conversation-pin-tile')} data-active-topic={topicActive || undefined} />} aria-label={name}
+            </ContextMenuTrigger> : <ContextMenuTrigger render={<Button data-bot-zone="" variant="ghost" size="content" className={cn('conversation-item', { selected: selectedId === conversation.id, 'drag-list-dragging': dragging }, tile && 'conversation-pin-tile')} data-active-topic={topicActive || undefined} />} aria-label={name}
               {...dragProps} onDragStart={event => {
                 dragProps.onDragStart?.(event)
                 if (canPin && !event.defaultPrevented) setPinDragImage(event, pinName(conversation))
@@ -344,7 +347,7 @@ export function ConversationList({ snapshot, selectedId, previews, messageTimes,
     const topics = shownTopics(agent.id)
     const row = <DragListItem key={CORE_MAIN_ENTRY} id={CORE_MAIN_ENTRY} horizontal={tile} className={cn('conversation-row relative', tile && 'conversation-pin-item')}>{({ dragging, dragProps }) => {
       const entry = <ContextMenu>
-        <ContextMenuTrigger render={<Button variant="ghost" size="content" className={cn('conversation-item', { selected: mainDraftEmployeeId === agent.id, 'drag-list-dragging': dragging }, tile && 'conversation-pin-tile')} data-main-placeholder="" />}
+        <ContextMenuTrigger render={<Button data-bot-zone="" variant="ghost" size="content" className={cn('conversation-item', { selected: mainDraftEmployeeId === agent.id, 'drag-list-dragging': dragging }, tile && 'conversation-pin-tile')} data-main-placeholder="" />}
           {...dragProps} aria-label={`${agent.name} 的主聊天`} aria-current={mainDraftEmployeeId === agent.id ? 'page' : undefined}
           aria-description={`${tile ? '已置顶。' : ''}可拖拽排序，或按 Alt 加上下方向键移动。右键打开菜单。`}
           data-active-topic={selectedTopic?.agentIds[0] === agent.id || undefined}
@@ -365,7 +368,7 @@ export function ConversationList({ snapshot, selectedId, previews, messageTimes,
   return <div className="conversation-list-panel">
     {showHeading && <div className="list-heading"><h2>{channelAgent ? `${channelAgent.name}的渠道` : '会话'}</h2><div className="list-heading-actions">{channelAgent ? onBack && <Button variant="ghost" size="icon-sm" aria-label="返回员工主聊天" onClick={onBack}><ChevronLeft /></Button> : <AddContactMenu onCreate={onCreate} />}</div></div>}
     <InputGroup><InputGroupAddon><Search /></InputGroupAddon><InputGroupInput aria-label="搜索会话" placeholder="搜索会话名称" value={query} onChange={event => setQuery(event.target.value)} /></InputGroup>
-    <div className={cn("conversation-list", !channelAgent && "conversation-sidebar-list")} role="navigation" aria-label="会话列表">
+    <div data-bot-list="" className={cn("conversation-list", !channelAgent && "conversation-sidebar-list")} role="navigation" aria-label="会话列表">
       <DragList ids={dragIds} disabled={sortingBusy || Boolean(search)} canMove={(id, targetId) => {
         if (id === CORE_MAIN_ENTRY || targetId === CORE_MAIN_ENTRY) return groupOf(id) === groupOf(targetId) && isPinned(id) === isPinned(targetId)
         const source = byId.get(id), target = byId.get(targetId)

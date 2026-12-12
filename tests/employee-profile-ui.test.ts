@@ -1,5 +1,6 @@
 // @vitest-environment jsdom
 /*
+ * [OUTPUT]: 核对单人头像、快选及预览列表的交互模式，减少动态时按明确选择播放。
  * [OUTPUT]: 头像快选包含Rin/Nadeshiko与新Ram/Rem四角色，沿原保存路径。
  * [OUTPUT]: Jaciezyt角色选择与六态交互的对应范围检查。
  * [OUTPUT]: 核对本机 Agent 未选时的提示、菜单选项和选中结果。
@@ -37,6 +38,7 @@ import { EmployeeProfile } from '../apps/electron/src/renderer/pages/contacts/em
 import { ContactsPage } from '../apps/electron/src/renderer/pages/contacts'
 import { ContactList } from '../apps/electron/src/renderer/pages/contacts/contact-list'
 import { emptyContactList } from '../packages/shared/src/domain/contact-list'
+import { visibleAvatarViewport } from './fixtures/avatar-viewport'
 import { webSourceConfig } from './fixtures/web-search-server'
 import { SourcePicker } from '../apps/electron/src/renderer/pages/sources/source-picker'
 
@@ -385,7 +387,9 @@ test('quick picker applies the clicked employee preset and closes', async () => 
   await fixture()
   await click('更换员工头像')
   const grid = document.querySelector('[aria-label="快捷选择员工头像"]')!
+  expect(host.querySelector('.contact-profile-heading [data-avatar-mode="focus"]')).not.toBeNull()
   expect(grid.querySelectorAll('button')).toHaveLength(4)
+  expect(grid.querySelectorAll('[data-bot-zone] [data-avatar-mode="list"]')).toHaveLength(4)
   expect(grid.querySelector('[aria-label="拉姆"]')).not.toBeNull()
   expect(grid.querySelector('[aria-label="蕾姆"]')).not.toBeNull()
   expect(grid.querySelector('[aria-label="Nadeshiko"]')?.getAttribute('aria-pressed')).toBe('true')
@@ -397,6 +401,7 @@ test('quick picker applies the clicked employee preset and closes', async () => 
 })
 
 test('previews preset motion without saving until the employee applies the avatar', async () => {
+  visibleAvatarViewport()
   committed.avatar = { kind: 'preset', id: 'fox' }
   await fixture()
   await click('更换员工头像')
@@ -409,6 +414,8 @@ test('previews preset motion without saving until the employee applies the avata
   expect(sidebar.querySelector('.contact-manager-sidebar-heading [data-slot="dialog-title"] + button[aria-label="头像上传说明"]')).not.toBeNull()
   expect(sidebar.querySelector('button[aria-label="上传本地图片"]')?.getAttribute('data-size')).toBe('sm')
   expect(sidebar.querySelector('[aria-label="员工头像列表"]')).not.toBeNull()
+  expect(sidebar.querySelectorAll('[data-bot-zone] [data-avatar-mode="list"]')).toHaveLength(4)
+  expect(detail.querySelector('[data-avatar-mode="focus"]')).not.toBeNull()
   expect(popup.querySelector('[role="separator"][aria-label="调整员工头像列表宽度"]')).not.toBeNull()
   expect(detail.querySelector('h2, [role="heading"]')).toBeNull()
   expect(detail.querySelector('[role="tablist"][data-slot="tabs-list"]')).not.toBeNull()

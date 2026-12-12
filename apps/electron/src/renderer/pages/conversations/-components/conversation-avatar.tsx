@@ -1,4 +1,5 @@
 /*
+ * [OUTPUT]: 正在回复的员工头像使用实际运行状态，完成和受阻到期后回到消息头像。
  * [INPUT]: 当前会话、员工与真实运行/轮次状态，共享头像播放偏好。
  * [OUTPUT]: 聊天标题按当前会话的空闲、思考、工作和完成状态播放员工或群头像。完成播放一轮后恢复空闲。
  * [POS]: 聊天中的数字员工头像及标题状态。
@@ -37,6 +38,14 @@ export function runAvatarActivity(run: AgentRun): AvatarActivity {
       return terminal('done', run.finishedAt)
     case 'cancelled': return idle
   }
+}
+
+export function replyAvatarActivity(run: AgentRun, thinking = false): AvatarActivity | undefined {
+  if (thinking && run.status === 'running') return { state: 'thinking' }
+  const activity = runAvatarActivity(run)
+  if (run.status === 'queued' || run.status === 'running' || run.status === 'waiting_approval') return activity
+  // Never leave a historical message in a persistent waiting or blocked pose.
+  if (activity.until !== undefined && activity.until > Date.now()) return activity
 }
 
 function turnAvatarActivity(turn: DiscussionTurn): AvatarActivity {
@@ -134,10 +143,10 @@ function useCurrentAvatarState<State extends AvatarMotionState>({ state, until }
   return until !== undefined && !playingTerminal ? 'idle' : state
 }
 
-export function ConversationAvatar({ employee, activity }: { employee: DigitalAgent; activity?: AvatarActivity }) {
-  const visible = useAvatarMotion()
+export function ConversationAvatar({ employee, activity, message = false }: { employee: DigitalAgent; activity?: AvatarActivity; message?: boolean }) {
   const current = useCurrentAvatarState(activity ?? idle)
-  return <Avatar name={employee.name} avatar={employee.avatar} seed={employee.id} color={employee.color} motion={visible && activity ? current : undefined} />
+  return <Avatar name={employee.name} avatar={employee.avatar} seed={employee.id} color={employee.color}
+    mode={message && current === 'idle' ? 'message' : 'focus'} motion={current} />
 }
 
 export function useChatAvatarStatus(detail: ChatActivityView | null | undefined, overview: Conversation['activity'], active: boolean) {

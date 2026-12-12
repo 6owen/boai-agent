@@ -1,6 +1,6 @@
 /*
  * [INPUT]: Six-state activity, the shared character catalog and a monotonic animation clock.
- * [OUTPUT]: Native work happy eyes/hops/nods, three-second original ribbon sweeps and unchanged Done.
+ * [OUTPUT]: Native work happy eyes/hops/nods, three-second original ribbon sweeps and an idle-stop signal.
  * [POS]: Public animation bridge; reuses both upstream engines without generated effects.
  * [PROTOCOL]: Update this header and the owning .folder.md when changed.
  */
@@ -47,7 +47,7 @@ export function createAvatarMotion(id: BotAvatarId) {
     const scene = sceneFrame(definition, options)
     scene.back = themeRibbons(scene.back, id)
     scene.front = themeRibbons(scene.front, id)
-    return { pose, scene }
+    return { pose, scene, moving: step.moving }
   }
 }
 
@@ -77,14 +77,17 @@ export function playCharacterActions(player: Pick<BotAvatarElement, 'play' | 'is
   }
 }
 
-export function startAvatarMotion(read: () => void) {
+export function startAvatarMotion(read: () => boolean | void) {
   let stopped = false
   let scheduled = 0
   const tick = () => {
     if (stopped) return
-    read()
+    if (read() === false) return
     if (!stopped) scheduled = requestAnimationFrame(tick)
   }
   tick()
-  return () => { stopped = true; cancelAnimationFrame(scheduled) }
+  return () => {
+    stopped = true
+    if (scheduled) cancelAnimationFrame(scheduled)
+  }
 }

@@ -1,4 +1,9 @@
-/* Local storage settings. The report is read when this page opens or the user rescans. */
+/*
+ * [INPUT]: Local storage report and employee identities, refreshed on open or rescan.
+ * [OUTPUT]: Usage by employee and room, with row hover for employee portraits.
+ * [POS]: Local storage settings.
+ * [PROTOCOL]: Update this header and the owning .folder.md when changed.
+ */
 import type { ReactNode } from 'react'
 import type { DesktopApi, StorageReport } from '@boai/shared/ipc'
 import type { Snapshot } from '@boai/shared/domain'
@@ -32,7 +37,7 @@ const emptyStyle = 'px-4 py-3 text-muted-foreground'
 function UsageRow({ title, icon, detail, bytes, total, largest, onClick }: {
   title: string; icon: ReactNode; detail: string; bytes: number; total: number; largest: number; onClick(): void
 }) {
-  return <Button variant="ghost" size="content" className="flex w-full items-center gap-3 px-4 py-3 text-left" onClick={onClick}>
+  return <Button data-bot-zone="" variant="ghost" size="content" className="flex w-full items-center gap-3 px-4 py-3 text-left" onClick={onClick}>
     {icon}
     <span className="min-w-0 flex-1"><span className="block truncate font-medium">{title}</span>
       <small className="block text-muted-foreground">{detail}</small></span>

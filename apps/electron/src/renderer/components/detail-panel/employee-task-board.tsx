@@ -1,4 +1,5 @@
 /*
+ * [OUTPUT]: 负责人区域支持悬停跟随，拖拽副本只显示封面。
  * [OUTPUT]: 执行状态沿 shared/domain/automations 的完整状态或在途判断读取。
  * [OUTPUT]: 各状态列菜单支持带二次确认的全列清空，与列表共用操作。
  * [OUTPUT]: Mouse dragging board space pans the viewport; portaled menu events cannot start panning or steal item clicks.
@@ -140,7 +141,7 @@ const TaskCardBody = memo(function TaskCardBody({ task, employee, disabled, over
       <h4 className="m-0 mt-1 line-clamp-2 break-words text-sm font-medium leading-snug">{task.title}</h4>
       {summary && <p className="m-0 mt-1 truncate text-xs text-muted-foreground">{summary}</p>}
       <div className="mt-4 flex items-center justify-between gap-2 text-xs">
-        <span className="flex min-w-0 items-center gap-1.5 [&_.avatar]:size-5"><Avatar small name={employee.name} seed={employee.id} avatar={employee.avatar} color={employee.color} /><span className="truncate">{employee.name}</span></span>
+        <span data-bot-zone="" className="flex min-w-0 items-center gap-1.5 [&_.avatar]:size-5"><Avatar playing={!overlay} small name={employee.name} seed={employee.id} avatar={employee.avatar} color={employee.color} /><span className="truncate">{employee.name}</span></span>
         <span className="flex shrink-0 items-center gap-2 text-muted-foreground">
           {task.stepCount > 0 && <span className="tabular-nums" title="已完成步骤">{task.completedStepCount}/{task.stepCount}</span>}
           <time dateTime={task.updatedAt} title={new Date(task.updatedAt).toLocaleString('zh-CN')}>{relativeTime(task.updatedAt)}更新</time>
