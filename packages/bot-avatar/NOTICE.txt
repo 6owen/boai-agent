@@ -2,7 +2,10 @@ BOAI Jaciezyt bot-avatar trial
 
 Source: https://github.com/Jaciezyt/bot-avatar
 Asset source commit: f92570f78072b287c0157dd61ea15fdd5e745e50
-Runtime: @bot-avatar/core 0.1.1 and @bot-avatar/react 0.1.1 (unmodified npm packages).
+Runtime: @bot-avatar/core 0.1.1 and @bot-avatar/react 0.1.1.
+BOAI applies @bot-avatar__core@0.1.1.patch to the core renderer for small
+portraits (mesh density, texture sampling and pixel alignment). The React
+wrapper, source artwork, avatar rigs and action clips are unchanged.
 Copyright (c) 2026 Jaciezyt. Code licensed under MIT; see UPSTREAM-LICENSE.txt.
 
 Upstream demo asset notice:

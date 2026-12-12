@@ -1,5 +1,6 @@
 # [OUTPUT]: Mastra ACP 和 Claude ACP 连接器使用上游发布包。
-# [INPUT]: BOAI pnpm workspace与Lody固定diff依赖及补丁。
+# [INPUT]: BOAI pnpm workspace、固定版本依赖及补丁。
+# [OUTPUT]: 为 @bot-avatar/core 0.1.1 安装小头像的网格和取样调整。
 # [POS]: 仓库依赖配置。
 # [PROTOCOL]: 一旦本文件变化，必须同步更新Header，并上浮检查所属目录.folder.md。
 packages:
@@ -11,6 +12,7 @@ onlyBuiltDependencies:
   - esbuild
 
 patchedDependencies:
+  '@bot-avatar/core@0.1.1': packages/bot-avatar/@bot-avatar__core@0.1.1.patch
   skills@1.9.0: apps/electron/src/main/skills@1.9.0.patch
   '@pierre/diffs@1.0.10': apps/electron/src/renderer/components/common/lody/pierre-diffs-host.patch
   'react-aria@3.53.1': apps/electron/src/renderer/components/ui/react-aria@3.53.1.patch

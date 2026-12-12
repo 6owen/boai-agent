@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 /*
  * [INPUT]: Real player adapter, controllable visibility and native action spies.
- * [OUTPUT]: List cadence, hover handoff, quiet history and bounded player lifetimes.
+ * [OUTPUT]: List cadence, hover handoff, quiet history, bounded lifetimes and small-canvas alignment.
  * [POS]: Employee avatar interaction regressions, independent of the desktop and GPU.
  * [PROTOCOL]: Update this header and tests/.folder.md when changed.
  */
@@ -139,6 +139,43 @@ it('retains the pointer across a full viewport swap and forgets it on unmount', 
     await render()
     expect(pointer).not.toHaveBeenCalled()
   } finally { await act(async () => root.unmount()) }
+})
+
+it('sizes the canvas from layout, keeping whole-pixel margins on small portraits across zoom and preview transitions', () => {
+  let measure!: (width: number) => void
+  vi.stubGlobal('ResizeObserver', class {
+    constructor(private readonly callback: ResizeObserverCallback) {}
+    observe(target: Element) {
+      measure = width => this.callback([{ target, contentRect: new DOMRect(0, 0, width, width) } as ResizeObserverEntry], this as unknown as ResizeObserver)
+    }
+    disconnect() {}
+  })
+  vi.stubGlobal('devicePixelRatio', 2)
+  vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue(null)
+  // The built-in Rin rig has 10% bleed on either side. No image source or GPU is needed for layout.
+  const player = document.createElement('bot-avatar')
+  // A dialog mounts at scale(.96). Its final size must not depend on the opening frame.
+  vi.spyOn(player, 'clientWidth', 'get').mockReturnValue(270)
+  vi.spyOn(player, 'getBoundingClientRect').mockReturnValue(new DOMRect(0, 0, 259.2, 259.2))
+  document.body.append(player)
+  cleanups.push(() => player.remove())
+  const canvas = player.querySelector('canvas')!
+  expect(canvas.width).toBe(648)
+  measure(32)
+  expect(canvas.width).toBe(64 + 2 * 6)
+  expect(player.style.getPropertyValue('--bot-avatar-bleed')).toBe('3px')
+  measure(12.5)
+  expect(canvas.width).toBe(25 + 2 * 3)
+  expect(player.style.getPropertyValue('--bot-avatar-bleed')).toBe('1.5px')
+  vi.stubGlobal('devicePixelRatio', 1)
+  window.dispatchEvent(new Event('resize'))
+  expect(canvas.width).toBe(13 + 2)
+  measure(64)
+  expect(canvas.width).toBe(64 + 2 * 6)
+  measure(88)
+  expect(canvas.width).toBe(Math.round(88 * 1.2))
+  expect(canvas.height).toBe(canvas.width)
+  expect(player.style.getPropertyValue('--bot-avatar-bleed')).toMatch(/%$/)
 })
 
 it('uses posters if the native player cannot measure its surface', async () => {

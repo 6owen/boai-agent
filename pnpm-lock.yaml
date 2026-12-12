@@ -26,6 +26,9 @@ overrides:
   oniguruma-to-es@4.3.4>oniguruma-parser: 0.12.1
 
 patchedDependencies:
+  '@bot-avatar/core@0.1.1':
+    hash: d4781a08c29ce581e4c89caac1e8e04fb8b1bac274fdf9018d813376470da1cf
+    path: packages/bot-avatar/@bot-avatar__core@0.1.1.patch
   '@pierre/diffs@1.0.10':
     hash: 389aac33b5e4b5b8ac36ffa7cfa8ed3ba894c8daccc2fc587f6dae5337a56e6c
     path: apps/electron/src/renderer/components/common/lody/pierre-diffs-host.patch
@@ -634,7 +637,7 @@ importers:
     dependencies:
       '@bot-avatar/core':
         specifier: 0.1.1
-        version: 0.1.1
+        version: 0.1.1(patch_hash=d4781a08c29ce581e4c89caac1e8e04fb8b1bac274fdf9018d813376470da1cf)
       '@bot-avatar/react':
         specifier: 0.1.1
         version: 0.1.1(react@19.3.0)
@@ -9138,11 +9141,11 @@ snapshots:
     optionalDependencies:
       '@types/react': 19.3.0
 
-  '@bot-avatar/core@0.1.1': {}
+  '@bot-avatar/core@0.1.1(patch_hash=d4781a08c29ce581e4c89caac1e8e04fb8b1bac274fdf9018d813376470da1cf)': {}
 
   '@bot-avatar/react@0.1.1(react@19.3.0)':
     dependencies:
-      '@bot-avatar/core': 0.1.1
+      '@bot-avatar/core': 0.1.1(patch_hash=d4781a08c29ce581e4c89caac1e8e04fb8b1bac274fdf9018d813376470da1cf)
       react: 19.3.0
 
   '@chat-adapter/shared@4.41.1(zod@4.6.5)':
