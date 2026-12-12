@@ -1,4 +1,5 @@
 /*
+ * [OUTPUT]: 唤醒后只核对补跑窗口内、当前配置生效后的最近周期时刻。
  * [OUTPUT]: 工作流 ID 和单次 cron 投影不依赖运行时引擎。
  * [OUTPUT]: 日期与时区计算沿 shared/domain/calendar。
  * [OUTPUT]: 会话队列和调度准入使用同一持久顺序；执行器容量单独判断。
@@ -85,6 +86,16 @@ function matchesRecurringSlot(d: Schedule, slot: string) {
   if (d.frequency === 'hourly') return slot.slice(-2) === d.time.slice(-2)
   if (d.frequency === 'monthly') return slot.endsWith(d.time) && Number(slot.slice(8, 10)) === (d.dayOfMonth ?? Number(d.startsOn?.slice(8) ?? 1))
   return slot.endsWith(d.time) && scheduleDays(d).includes(new Date(`${slot.slice(0, 10)}T00:00:00Z`).getUTCDay())
+}
+
+/** Mastra can advance from an overdue cursor straight to tomorrow. Check at most eleven real minutes, including across DST. */
+export function recentScheduleTime(d: AutomationDefinition, now: number) {
+  if (!d.enabled || d.deletedAt || d.frequency === 'manual' || d.frequency === 'once' || d.sync !== 'synced') return
+  const earliest = Math.max(now - AUTOMATION_MISFIRE_MS, Date.parse(d.scheduleEffectiveAt))
+  const format = createZonedMinuteFormatter(d.timezone)
+  for (let at = Math.floor(now / 60_000) * 60_000; at >= earliest; at -= 60_000) {
+    if (matchesRecurringSlot(d, format(at))) return at
+  }
 }
 
 export function nextTimes(d: Schedule & Pick<AutomationDefinition, 'cron'> & { onceConsumedAt?: string }, count = 5, after = new Date()) {

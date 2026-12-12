@@ -1,5 +1,6 @@
 // @vitest-environment jsdom
 /*
+ * [OUTPUT]: 发送记录定位精确消息，跳过及未发送项只展示原因。全局查询直接展示任务名和时间。
  * [OUTPUT]: 执行记录回归仅显示本次员工和时间，覆盖原执行员工和旧会话补足的两种来源。
  * [OUTPUT]: 左上角双栏弹窗恢复默认折叠、选择详情及删除后清空右侧。
  * [OUTPUT]: 2026-11-27 验证列表只做会话定位，跳过记录静态展示原因。
@@ -99,7 +100,7 @@ test('an already loaded empty list does not alternate between empty and loading 
 
 const button = (label: string) => [...document.querySelectorAll<HTMLButtonElement>('button')].find(button => button.textContent === label)!
 const clearAllButton = () => host.querySelector<HTMLButtonElement>('button[aria-label="全部清空"]')!
-test('shows just the employee and time and opens the original conversation', async () => {
+test('opens the exact message on delivery and shows a reason for skipped records', async () => {
   const onConversation = vi.fn()
   await act(async () => root.render(createElement(AutomationHistory, {
     api, active: true, snapshot: historySnapshot, onConversation,
@@ -113,7 +114,7 @@ test('shows just the employee and time and opens the original conversation', asy
   const linked = host.querySelector<HTMLButtonElement>(`button[data-occurrence-id="${record.id}"]`)!
   expect(linked.textContent).toBe(`原执行员工${date}`)
   expect(linked.querySelector('time')?.dateTime).toBe(record.scheduledFor)
-  expect(host.querySelector('[data-occurrence-id="skipped"]')?.textContent).toBe(`研究员${date}`)
+  expect(host.querySelector('[data-occurrence-id="skipped"]')?.textContent).toBe(`研究员${date}已跳过 · 任务已暂停`)
   expect(host.querySelector('button[data-occurrence-id="skipped"]')).toBeNull()
   expect(host.querySelector('.automation-record-detail')).toBeNull()
   await act(async () => linked.click())
@@ -238,7 +239,7 @@ test('hiding the task during a clear stops unsent deletion requests', async () =
   expect(vi.mocked(api.request).mock.calls.filter(([method]) => method === 'deleteAutomationOccurrence')).toHaveLength(0)
 })
 
-test('the split history dialog keeps its list collapsed and opens the linked session', async () => {
+test('the history dialog lists tasks immediately and opens the linked session', async () => {
   const done = { ...record, id: 'done', status: 'completed' as const, runIds: [], conversationId: 'task-chat', messageId: 'trigger' }
   const failed = { ...done, id: 'failed', status: 'failed' as const }
   const request = vi.mocked(api.request)
@@ -250,6 +251,7 @@ test('the split history dialog keeps its list collapsed and opens the linked ses
   })))
   await resolve({ occurrences: [record, done, failed] })
   const dialog = document.querySelector('[role="dialog"][aria-label="执行记录"]')!
+  expect(document.getElementById(dialog.getAttribute('aria-labelledby')!)?.textContent).toBe('执行记录')
   const sidebar = dialog.querySelector('[aria-label="执行记录列表"]')!
   const details = dialog.querySelector('.contact-manager-main')!
   expect(dialog.querySelector('[role="separator"][aria-label="调整执行记录列表宽度"]')).not.toBeNull()
@@ -258,17 +260,14 @@ test('the split history dialog keeps its list collapsed and opens the linked ses
   expect(sidebar.querySelector('[data-slot="scroll-area-viewport"]')).not.toBeNull()
   expect(sidebar.querySelector('[aria-label="执行记录筛选"]')).toBeNull()
   expect(sidebar.querySelector('[role=tablist]')).toBeNull()
-  expect(sidebar.querySelectorAll('[data-occurrence-id]')).toHaveLength(0)
+  expect(sidebar.querySelectorAll('[data-occurrence-id]')).toHaveLength(3)
   expect(details.textContent).toContain('选择一条执行记录')
   expect(request.mock.calls.every(([method]) => method === 'listAutomationHistory')).toBe(true)
 
-  const headings = [...sidebar.querySelectorAll<HTMLButtonElement>('.contact-manager-filter-heading')]
-  expect(headings.map(item => item.textContent)).toEqual(['全部记录3'])
-  expect(headings.every(item => item.getAttribute('aria-expanded') === 'false')).toBe(true)
-  await act(async () => headings[0].click())
+  expect(sidebar.querySelector('.contact-manager-filter-heading')).toBeNull()
   const row = sidebar.querySelector<HTMLButtonElement>('button[data-occurrence-id=done]')!
   expect(row.querySelector('.skill-list-icon')).toBeNull()
-  expect(row.querySelector('.conversation-title')?.textContent).toBe('研究员')
+  expect(row.querySelector('.conversation-title')?.textContent).toBe(done.name)
   expect(row.querySelector('.conversation-preview')?.textContent).toBe(new Date(record.scheduledFor).toLocaleString('zh-CN', { hour12: false }))
   expect(row.querySelector('time')?.getAttribute('datetime')).toBe(record.scheduledFor)
   expect(sidebar.querySelector('button[data-occurrence-id=failed]')).not.toBeNull()
@@ -291,7 +290,7 @@ test('Dialog search remains server-backed and clear freezes all history pages in
   const first = { ...record, status: 'completed' as const, automationId: 'plan-a', stateVersion: 7 }
   const older = { ...first, id: 'other-plan', automationId: 'plan-b', stateVersion: 3 }
   const running = { ...record, id: 'running' }
-  await act(async () => root.render(createElement(AutomationHistory, { api, snapshot: historySnapshot, active: true, grouped: true })))
+  await act(async () => root.render(createElement(AutomationHistory, { api, snapshot: historySnapshot, active: true, onOccurrence: vi.fn() })))
   await resolve({ occurrences: [first, running] })
   const input = host.querySelector<HTMLInputElement>('input[aria-label="搜索执行记录"]')!
   await act(async () => {

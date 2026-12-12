@@ -1,4 +1,5 @@
 /*
+ * [OUTPUT]: 周期补跑覆盖时间窗临界点、配置生效时间、暂停、原生未决回执与本地日历。
  * [OUTPUT]: 每次周期预览只创建一个时区分钟格式器，并保留闰日、半小时和午夜边界。
  * [OUTPUT]: 满容量或同上下文持久排队，不同手动请求分别受理，相同请求仍归并。
  * [OUTPUT]: 本轮覆盖复制/员工入口、定时运行防连点、失败过程、严格私有判断及保留原预算的显式继续；实际范围以各用例为准。
@@ -17,7 +18,7 @@ import { ProductStore, type StoredRecord } from '../packages/runtime/src/adapter
 import { AutomationRepository, type AutomationTrigger } from '../packages/runtime/src/modules/automations/automation-repository'
 import { AutomationService } from '../packages/runtime/src/modules/automations/automation-service'
 import { NativeSchedules, AUTOMATION_WORKFLOW } from '../packages/runtime/src/modules/automations/native-schedules'
-import { calendarSlot, matchesSchedule, nextTimes, automationCron } from '../packages/runtime/src/modules/automations/schedule-policy'
+import { calendarSlot, matchesSchedule, nextTimes, recentScheduleTime, automationCron } from '../packages/runtime/src/modules/automations/schedule-policy'
 
 const roots: string[] = [], stores: ProductStore[] = [], services: AutomationService[] = [], natives: NativeSchedules[] = []
 afterEach(async () => {
@@ -247,6 +248,27 @@ it('uses one calendar rule for missing/repeated DST hours and future previews', 
   const weekly = { ...fall, frequency: 'weekly' as const, weekday: 1 }
   expect(automationCron(weekly)).toBe('30 1 * * 1')
   expect(matchesSchedule(weekly, Date.parse('2026-11-01T05:30:00Z'))).toBe(false)
+})
+
+it('recovers only an effective recent slot and respects the plan timezone, pauses, edits and unknown receipts', async () => {
+  const { repository } = await fixture()
+  frozen('2026-12-10T00:00:00Z')
+  const plan = await repository.save(input({ time: '07:00', timezone: 'Asia/Shanghai' }), 'allowed')
+  const synced = (await repository.acknowledgeSync(plan.id, plan.revision))!
+  const at = Date.parse('2026-12-12T23:00:00Z')
+  expect(recentScheduleTime(synced, at + 600_000)).toBe(at)
+  expect(recentScheduleTime(synced, at + 600_001)).toBeUndefined()
+  expect(recentScheduleTime(synced, at - 1)).toBeUndefined()
+  for (const change of [{ enabled: false }, { sync: 'error' }, { deletedAt: '2026-12-11T00:00:00Z' }, { startsOn: '2026-12-14' },
+    { frequency: 'manual' }, { frequency: 'once' }, { frequency: 'weekly', daysOfWeek: [1] }, { frequency: 'monthly', dayOfMonth: 12 }] as const) {
+    expect(recentScheduleTime({ ...synced, ...change } as AutomationDefinition, at)).toBeUndefined()
+  }
+  vi.setSystemTime(at + 60_000)
+  const pending = await repository.recordUnaccountedTrigger(synced.id, 'unconfirmed', at)
+  const attempt = await repository.claim(scheduled(synced, 'reconcile', at), () => { throw new Error('must never redispatch') })
+  expect(attempt).toMatchObject({ created: false, occurrence: { id: pending!.id, status: 'needs_review' } })
+  const changed = await repository.save(editing(synced, { prompt: '新指令' }), 'allowed')
+  expect(recentScheduleTime({ ...changed, sync: 'synced' }, at + 120_000)).toBeUndefined()
 })
 
 it.each([9, 11, 3 * 24 * 60])('admits only native misfires within the ten-minute window (%i minutes)', async minutes => {

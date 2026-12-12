@@ -1,4 +1,5 @@
 /*
+ * [OUTPUT]: 指令、执行员工和授权变化划定新的补跑起点，不补发变更前的时刻。
  * [OUTPUT]: 工作额度与结果证据沿 shared/domain/work 的业务规则判断；预留、核权和结算由宿主事务负责。
  * [OUTPUT]: 会话队列和调度准入使用同一持久顺序；执行器容量单独判断。
  * [OUTPUT]: 员工定时触发和新话题消息同事务提交，只留会话记录；旧任务和监控保留原运行账本。
@@ -236,7 +237,7 @@ export class AutomationRepository {
       const d: AutomationDefinition = { ...prior, ...fields, schemaVersion: 1, id: prior?.id ?? randomUUID(), revision: (prior?.revision ?? 0) + 1,
         creationSource: prior?.creationSource ?? creationSource,
         executionRevision: (prior?.executionRevision ?? 1) + Number(executionChanged), scheduleGeneration: (prior?.scheduleGeneration ?? 1) + Number(scheduleChanged),
-        scheduleEffectiveAt: !prior || scheduleChanged || (!prior.enabled && input.enabled) ? now : prior.scheduleEffectiveAt,
+        scheduleEffectiveAt: !prior || scheduleChanged || executionChanged || (!prior.enabled && input.enabled) ? now : prior.scheduleEffectiveAt,
         owner, collaboration: input.collaboration, taskKind: input.taskKind ?? 'report', monitor, conversationPolicy: policy, conversationId: input.conversationId, employeeIds: input.employeeIds, daysOfWeek: scheduleDays(input), notificationPolicy: notifications, notify: notifications !== 'muted', cron, authorizedFingerprint,
         sync: 'pending', createdAt: prior?.createdAt ?? now, updatedAt: now }
       if (executionChanged || scheduleChanged || prior?.enabled !== d.enabled) delete d.legacyRevision

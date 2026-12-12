@@ -1,4 +1,5 @@
 /*
+ * [OUTPUT]: 失败和跳过项附原因，已发送项保留原始消息锚点。
  * [OUTPUT]: 2026-11-27 预览已有记录绑定隔离会话的原消息，验证点击记录后的定位。
  * [OUTPUT]: CI截图与录屏共用已有消息的静态执行历史，支持收起状态截图，不调用模型或触发计划。
  * [INPUT]: 固定时间、隔离SQLite和原会话身份。
@@ -23,6 +24,7 @@ export async function seedScheduleUi(store: ProductStore, conversationId: string
   const occurrences: AutomationOccurrence[] = tasks.map((task, index) => ({
     schemaVersion: 1, id: `ui-occurrence-${index}`, stateVersion: 1, automationId: task.id, name: task.name, source: 'schedule',
     scheduledFor: at, startedAt: at, finishedAt: at, status: index === 0 ? 'completed' : index === 1 ? 'failed' : 'skipped',
+    ...(index === 1 ? { reason: '执行员工尚未配置模型' } : index === 2 ? { reason: '超过 10 分钟补跑窗口' } : {}),
     deliveryStatus: index === 0 ? 'no_change' : 'blocked', conversationId, ...(index === 0 && trigger ? { messageId: trigger.id } : {}), runIds: [], resultMessageIds: [], usageIncomplete: false,
   }))
   messages.sort((a, b) => a.sequence - b.sequence)

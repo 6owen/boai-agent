@@ -1,13 +1,11 @@
 /*
+ * [OUTPUT]: 定时页逐项核对原消息、跳过原因和标题栏历史，旧管理截图编号对应全局历史。
  * [OUTPUT]: 定时执行记录截图场景核对左右双栏、默认折叠及左侧选择后在右侧加载详情。
  * [OUTPUT]: 设置入口沿本人菜单的其他配置二级菜单选择模型连接，原业务断言保持。
  * [OUTPUT]: 语音页核对独立本地模型Card、三项真实目录和空安装Select；原默认关闭/控件/自动保存/快捷键断言保持。
  * [OUTPUT]: 菜单单行高度按同次DOM读取的布局尺寸比较，避免跨动画帧的缩放包围盒误判；等高及无溢出要求保持。
- * [OUTPUT]: 定时任务侧栏无搜索、选项文字单行；原截图后验证右键图标/危险色、取消不删、确认只删目标且历史保留。
- * [OUTPUT]: 标签浮层按唯一可访问名称单次点击，等待受控勾选和三项任务的实际保存回执，不要求异步保存同步完成。
  * [OUTPUT]: 本人菜单明暗两场核对头像与五项导航，菜单分享/帮助消失，逐个入口定位对应设置。
  * [OUTPUT]: 模型连接从本人菜单“其他配置”进入，原行为断言保持。
- * [OUTPUT]: 新增定时任务历史/管理明暗四场；实际标签CRUD、多选、拖拽/排序、筛选键盘与动效/布局覆盖，原20场保持。
  * [OUTPUT]: 新增头像点击与滚动均放原截图后，静态场景保持原交互轨迹，避免浮层重绘影响头像位图。
  * [OUTPUT]: 普通消息及生成中的执行卡员工头像均核对rounded-md和资料卡点击；执行卡无任务结果/查看/继续。
  * [OUTPUT]: 原截图后恢复走时再测流式滚动，核对Date.now推进；原截图时间、阈值和超时保持。
@@ -316,103 +314,36 @@ Then('当前场景与已接受的UI截图一致', async ({ runtime, uiRegression
   await test.info().attach('生成中聊天双向滚动', { body: JSON.stringify({ readingTop, calls: fixture.state.calls, directionChanges: 4, readingDriftLimit: 2 }), contentType: 'application/json' })
 })
 
-async function checkScheduleUi(runtime: import('../support/desktop').Desktop, showManager: boolean) {
+async function checkScheduleUi(runtime: import('../support/desktop').Desktop, showHistory: boolean) {
   const page = runtime.page, list = page.getByRole('complementary', { name: '定时任务列表', exact: true })
-  const read = () => page.evaluate(() => window.boai.request('getScheduleList', undefined))
   await expect(list.getByRole('textbox')).toHaveCount(0)
   await expect(list.getByRole('button', { name: '定时任务说明', exact: true })).toBeVisible()
-  await list.getByRole('button', { name: '定时任务选项', exact: true }).click()
-  await expect(page.getByRole('menuitem', { name: '定时执行说明', exact: true })).toHaveCount(0)
-  const menu = page.getByRole('menu')
-  await expect(menu.getByRole('menuitem')).toHaveCount(2)
-  // Layout heights are independent of the popup's in-flight scale transform.
-  const itemHeights = await menu.getByRole('menuitem').evaluateAll(items => items.map(item => (item as HTMLElement).offsetHeight))
-  expect(itemHeights).toHaveLength(2)
-  expect(itemHeights[0]).toBeGreaterThan(0)
-  expect(itemHeights[0]).toBe(itemHeights[1])
-  expect(await menu.evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true)
-  await page.getByRole('menuitem', { name: '定时任务管理', exact: true }).click()
-  const manager = page.getByRole('dialog', { name: '定时任务管理', exact: true })
-  for (const name of ['日常', '关注', '临时']) {
-    await manager.getByRole('button', { name: '新建标签', exact: true }).click()
-    await manager.getByRole('textbox', { name: '标签名称', exact: true }).fill(name)
-    await manager.getByRole('button', { name: '保存新标签', exact: true }).click()
-    await expect.poll(async () => (await read()).tags.some(tag => tag.name === name)).toBe(true)
-    await expect(manager.getByRole('button', { name: '新建标签', exact: true })).toBeEnabled()
-  }
-  await manager.getByRole('checkbox', { name: '全选当前结果', exact: true }).check()
-  await manager.getByRole('button', { name: '设置标签', exact: true }).click()
-  const assignment = page.getByRole('dialog', { name: '设置标签', exact: true })
-  await expect(assignment).toBeVisible()
-  for (const name of ['日常', '关注']) {
-    const checkbox = assignment.getByRole('checkbox', { name, exact: true })
-    await expect(checkbox).not.toBeChecked()
-    // This control reflects the host transaction, so its checked state changes after IPC acknowledgement.
-    await checkbox.click()
-    await expect(checkbox).toBeChecked()
-    await expect(checkbox).toBeEnabled()
-    await expect.poll(async () => {
-      const preferences = await read(), tag = preferences.tags.find(item => item.name === name)!
-      return ['ui-schedule-0', 'ui-schedule-1', 'ui-schedule-2'].every(id => preferences.tagIdsByAutomationId[id]?.includes(tag.id))
-    }).toBe(true)
-  }
-  await page.keyboard.press('Escape')
-  await expect(page.getByRole('textbox', { name: '搜索标签', exact: true })).toHaveCount(0)
-  await manager.getByRole('button', { name: '筛选标签 临时', exact: true }).click({ button: 'right' })
-  await page.getByRole('menuitem', { name: '重命名标签', exact: true }).click()
-  const rename = page.getByRole('dialog', { name: '重命名标签', exact: true })
-  await rename.getByRole('textbox', { name: '标签名称', exact: true }).fill('可删除')
-  await rename.getByRole('button', { name: '保存标签', exact: true }).click()
-  await expect(manager.getByRole('button', { name: '筛选标签 可删除', exact: true })).toBeEnabled()
-  await manager.getByRole('button', { name: '筛选标签 可删除', exact: true }).click({ button: 'right' })
-  await page.getByRole('menuitem', { name: '删除标签', exact: true }).click()
-  await page.getByRole('alertdialog').getByRole('button', { name: '删除标签', exact: true }).click()
-  await expect.poll(async () => (await read()).tags.map(tag => tag.name)).toEqual(['日常', '关注'])
-  await manager.getByRole('button', { name: '关闭定时任务管理', exact: true }).click()
-  await expect(manager).toHaveCount(0)
-  const daily = list.getByRole('group', { name: '日常', exact: true })
-  const source = daily.getByRole('button', { name: 'AI 新闻早报', exact: true })
-  const untagged = list.getByRole('button', { name: /^无标签/ })
-  await source.dragTo(untagged)
-  await expect.poll(async () => (await read()).tagIdsByAutomationId['ui-schedule-0']).toEqual([])
-  await expect(list.getByRole('group', { name: '无标签', exact: true }).getByRole('button', { name: 'AI 新闻早报', exact: true })).toBeVisible()
-  const row = daily.getByRole('button', { name: '每周五工作周报', exact: true })
-  await row.focus(); await page.keyboard.press('Alt+ArrowUp')
-  await expect.poll(async () => (await read()).order.slice(0, 2)).toEqual(['ui-schedule-0', 'ui-schedule-2'])
-  const count = await page.evaluate(async () => (await window.boai.request('listAutomations', undefined)).definitions.length)
-  expect(count).toBe(3)
-  await list.getByRole('button', { name: '定时任务选项', exact: true }).click()
-  await page.getByRole('menuitem', { name: '执行记录', exact: true }).click()
+  await expect(list.getByRole('group', { name: '全部定时任务' }).getByRole('button')).toHaveCount(3)
+  const content = page.locator('.schedule-content')
+  await list.getByRole('button', { name: 'AI 新闻早报', exact: true }).click()
+  await expect(content.locator('button[data-occurrence-id="ui-occurrence-0"]')).toHaveAttribute('title', '定位聊天记录')
+  await list.getByRole('button', { name: '每周五工作周报', exact: true }).click()
+  await expect(content.locator('[data-occurrence-id="ui-occurrence-2"]')).toContainText('已跳过 · 超过 10 分钟补跑窗口')
+  await expect(content.locator('button[data-occurrence-id="ui-occurrence-2"]')).toHaveCount(0)
+  await list.getByRole('button', { name: '执行记录', exact: true }).click()
   const history = page.getByRole('dialog', { name: '执行记录', exact: true })
   const records = history.getByRole('complementary', { name: '执行记录列表', exact: true })
-  const completed = records.getByRole('button', { name: /^已完成/ })
-  const attention = records.getByRole('button', { name: /^需处理/ })
   await expect(history.getByRole('separator', { name: '调整执行记录列表宽度' })).toBeVisible()
   await expect(history.getByRole('heading', { name: '运行详情', exact: true })).toBeVisible()
-  await expect(completed).toHaveAttribute('aria-expanded', 'false')
-  await expect(attention).toHaveAttribute('aria-expanded', 'false')
-  await expect(records.locator('[data-occurrence-id]')).toHaveCount(0)
-  await completed.focus()
-  await page.keyboard.press('Enter')
-  await expect(completed).toHaveAttribute('aria-expanded', 'true')
-  await expect(records.locator('[data-occurrence-id]')).toHaveCount(1)
-  await completed.click()
-  await expect(completed).toHaveAttribute('aria-expanded', 'false')
-  await attention.click()
-  await expect(records.locator('[data-occurrence-id]')).toHaveCount(2)
+  await expect(records.getByRole('button', { name: /^全部记录/ })).toHaveCount(0)
+  await expect(records.locator('[data-occurrence-id]')).toHaveCount(3)
   const skipped = records.locator('button[data-occurrence-id="ui-occurrence-2"]')
-  await skipped.click()
+  await expect(skipped).toContainText('每周五工作周报')
+  await skipped.focus()
+  await page.keyboard.press('Enter')
   await expect(skipped).toHaveAttribute('aria-pressed', 'true')
-  await expect(history.locator('[data-occurrence-detail-id="ui-occurrence-2"]').getByText('每周五工作周报', { exact: true })).toBeVisible()
-  if (showManager) {
+  const detail = history.locator('[data-occurrence-detail-id="ui-occurrence-2"]')
+  await expect(detail).toContainText('每周五工作周报')
+  await expect(detail).toContainText('已跳过 · 超过 10 分钟补跑窗口')
+  await expect(detail.getByRole('button', { name: '打开会话' })).toHaveCount(0)
+  if (!showHistory) {
     await history.getByRole('button', { name: '关闭执行记录', exact: true }).click()
     await expect(history).toHaveCount(0)
-    await list.getByRole('button', { name: '定时任务选项', exact: true }).click()
-    await page.getByRole('menuitem', { name: '定时任务管理', exact: true }).click()
-    await manager.getByRole('checkbox', { name: '选择 每日复盘日报', exact: true }).check()
-    await manager.getByRole('checkbox', { name: '选择 每周五工作周报', exact: true }).check()
-    await expect(manager.getByRole('button', { name: '设置标签', exact: true })).toBeInViewport()
-    expect(await manager.evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true)
   }
   await page.mouse.move(0, 0)
 }
@@ -427,6 +358,7 @@ async function checkScheduleDelete(runtime: import('../support/desktop').Desktop
   await row.click({ button: 'right' })
   const menu = page.getByRole('menu'), remove = menu.getByRole('menuitem', { name: '删除', exact: true })
   for (const item of await menu.getByRole('menuitem').all()) await expect(item.locator(':scope > :is(svg, .app-icon)')).toHaveCount(1)
+  await expect(menu.getByRole('menuitem')).toHaveCount(1)
   await expect(remove).toHaveAttribute('data-variant', 'destructive')
   await remove.click()
   const confirmation = page.getByRole('alertdialog', { name: '删除“AI 新闻早报”？', exact: true })
@@ -445,11 +377,8 @@ async function checkScheduleDelete(runtime: import('../support/desktop').Desktop
   expect(remaining.definitions).toEqual(before.definitions.filter(task => task.id !== 'ui-schedule-0'))
   expect(remaining.occurrences).toEqual(before.occurrences)
   await expect(page.locator('.schedule-content').getByRole('heading', { name: 'AI 新闻早报', exact: true })).toHaveCount(0)
-  await list.getByRole('button', { name: '定时任务选项', exact: true }).click()
-  await page.getByRole('menuitem', { name: '执行记录', exact: true }).click()
+  await list.getByRole('button', { name: '执行记录', exact: true }).click()
   const records = page.getByRole('dialog', { name: '执行记录', exact: true }).getByRole('complementary', { name: '执行记录列表', exact: true })
-  await records.getByRole('button', { name: /^已完成/ }).click()
-  await records.getByRole('button', { name: /^需处理/ }).click()
   await expect(records.locator('[data-occurrence-id]')).toHaveCount(3)
   expect(runtime.errors).toEqual([])
 }

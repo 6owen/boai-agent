@@ -1,4 +1,5 @@
 /*
+ * [OUTPUT]: 移除定时标签管理表格样式。
  * [OUTPUT]: 移除旧联系人配置卡、任务列表和技能选择控件专用规则，保留实际使用的管理弹窗和轨迹样式。
  * [OUTPUT]: 轨迹弹窗保留节点详情样式，清理旧时轴、筛选条和独立创建助手专属规则。
  * [OUTPUT]: Contact and detail-field layout rules come from shared profile-layout.css.
@@ -266,7 +267,6 @@
 .schedule-list { width:var(--list-width,312px);flex-shrink:0;overflow:hidden;background:var(--list);padding:0 10px }
 .schedule-list-title { display:flex;align-items:center;gap:4px;min-width:0 }
 .schedule-list-title>[data-slot=button] { color:var(--muted-foreground);flex-shrink:0 }
-.schedule-manager .contact-manager-table { min-width:560px }
 .schedule-create { display:flex;align-items:center;justify-content:flex-start;gap:8px;width:100%;height:32px;flex-shrink:0;margin:0 0 8px;font-size:var(--text-ui-secondary);font-weight:500;text-align:left }
 .schedule-items { display:grid;gap:3px }
 .schedule-item { display:grid;grid-template-columns:minmax(0,1fr);gap:2px;text-align:left;width:100%;min-height:52px;padding:8px;border:0;border-radius:var(--radius-control);background:transparent;color:var(--foreground);cursor:pointer }

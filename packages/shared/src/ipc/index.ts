@@ -1,4 +1,5 @@
 /*
+ * [OUTPUT]: 定时任务核对、仅本次投递及恢复后续计划分开确认，移除标签偏好接口。
  * [OUTPUT]: 定义本机存储报告请求和分类明细。
  * [OUTPUT]: 主窗只读接口返回机器资源与订阅周期的剩余额度。
  * [OUTPUT]: 发送消息与外部任务可随回复目标携带选文。
@@ -164,7 +165,6 @@ export type AppEvent =
   | { type: 'conversation:clearing'; conversationId: string }
   | { type: 'conversation:cleared'; conversationId: string; hidden?: boolean }
   | { type: 'conversation:deleted'; conversationId: string }
-  | { type: 'schedule-list:changed' }
   | { type: 'contact-list:changed' }
   | { type: 'browser:changed' }
   | { type: 'changed'; conversationId?: string }
@@ -308,8 +308,6 @@ export interface Methods extends EmployeeTaskMethods, MessageQueueMethods, Conte
   getTeamDraft: { input: { draftId: string }; output: TeamDraftView }
   abandonTeamDraft: { input: { draftId: string; expectedVersion: number }; output: TeamDraft }
   listTeamCreationRecovery: { input: undefined; output: TeamRecovery }
-  getScheduleList: { input: undefined; output: import('../domain/schedule-list').ScheduleListPreferences }
-  updateScheduleList: { input: import('../domain/schedule-list').ScheduleListChange; output: import('../domain/schedule-list').ScheduleListPreferences }
   getContactList: { input: undefined; output: ContactListPreferences }
   updateContactList: { input: { expectedRevision: number; action: ContactListAction }; output: ContactListPreferences }
   saveLocalSkill: { input: { id?: string; name?: string; content: string; expectedHash: string | null }; output: LocalSkillDetail & { contentHash: string; treeHash: string } }
@@ -355,6 +353,7 @@ export interface Methods extends EmployeeTaskMethods, MessageQueueMethods, Conte
   listExternalFiles: { input: {runId:string}; output: {directory:string;files:{name:string;relativePath:string}[]} }
   publishExternalArtifact: { input: {runId:string;relativePath:string}; output: void }
   getAutomation: { input: { id: string }; output: import('../domain/automations').AutomationDefinition | null }
+  listScheduleDefinitions: { input: undefined; output: { definitions: AutomationDefinition[]; error?: string } }
   listAutomations: { input: undefined; output: AutomationsView }
   listOwnerAutomations: { input: import('../domain/automations').AutomationListQuery; output: import('../domain/automations').AutomationListPage }
   getPendingAutomationNavigation: { input: undefined; output: { automationId: string; occurrenceId: string; conversationId?: string; messageId?: string } | null }
@@ -364,10 +363,11 @@ export interface Methods extends EmployeeTaskMethods, MessageQueueMethods, Conte
   saveAutomation: { input: AutomationInput; output: AutomationDefinition }
   getAutomationCreation: { input: { requestId: string }; output: AutomationDefinition | null }
   generateAutomationDraft: { input: AutomationDraftRequest; output: AutomationDraftResult }
-  resumeAutomation: { input: { id: string }; output: AutomationDefinition }
+  reviewAutomation: { input: { id: string; revision: number; requestId?: string }; output: import('../domain/automations').AutomationReview | null }
+  resumeAutomation: { input: { id: string; expectedRevision?: number; approval?: string }; output: AutomationDefinition }
   pauseAutomation: { input: {id:string}; output: void }
   deleteAutomation: { input: {id:string}; output: void }
-  runAutomation: { input: {id:string;requestId:string}; output: AutomationOccurrence }
+  runAutomation: { input: { id: string; requestId: string; expectedRevision?: number; approval?: string }; output: AutomationOccurrence }
   stopAutomation: { input: {id:string}; output: void }
   replyAutomation: { input: {occurrenceId:string;content:string;requestId:string;question?:{expectedVersion:number;questionMessageId:string}}; output: Message }
   previewAutomation: { input: Pick<AutomationInput, 'frequency' | 'time' | 'weekday' | 'daysOfWeek' | 'timezone' | 'startsOn' | 'dayOfMonth'>; output: {nextTimes:string[]} }

@@ -1,4 +1,5 @@
 /*
+ * [OUTPUT]: 桌面计划授权核对入口。移除定时标签列表的读写入口。
  * [OUTPUT]: 允许桌面读取本机存储报告。
  * [OUTPUT]: 本机技能 CLI 入口只开放给主窗口，公共 CLI/Agent 不可调用。
  * [OUTPUT]: 独立话题首发进入受信本人请求分发。
@@ -158,8 +159,6 @@ const methods = {
   getBrowserWindows: true,
   getChannelBindingReceipt: true,
   getConnectionApiKey: true,
-  getScheduleList: true,
-  updateScheduleList: true,
   getContactList: true,
   getConversation: true,
   getConversationMetadata: true,
@@ -208,6 +207,7 @@ const methods = {
   installRuntimePlugin: true,
   installSkills: true,
   listAutomationHistory: true,
+  listScheduleDefinitions: true,
   listAutomations: true,
   listBoboCollaborationOperations: true,
   listCatalogResults: true,
@@ -298,6 +298,7 @@ const methods = {
   resolveConversationSearchTarget: true,
   resolveWorkViewTarget: true,
   respondNativeAction: true,
+  reviewAutomation: true,
   resumeAutomation: true,
   resumeBoboCollaboration: true,
   resumeBoboCollaborationStart: true,
