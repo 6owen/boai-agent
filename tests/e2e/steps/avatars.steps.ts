@@ -1,9 +1,10 @@
 /*
+ * [OUTPUT]: 员工名单和头像选择项按行跟随，设置主头像使用整页跟随，上传图片无播放器。
  * [OUTPUT]: 四角色目录与透明素材检查，原上传/保存/跨页面/重启步骤保持。
  * [OUTPUT]: 员工 Popover 点选即用；从预览按钮进入 Dialog，上传可缓存、确认应用并跨重启复用。
  * [OUTPUT]: 未保存确认使用取消/退出；需保存时取消确认并操作原表单，不通过确认提交。
  * [INPUT]: 员工头像上传与跨页面持久化的中文场景、Electron fixture 与现有产品 API。
- * [OUTPUT]: 双角色顺序、离线加载及背景透明、主体保留/浅深色截图、新旧头像与上传图片跨页面持久化的真实桌面业务步骤与断言。
+ * [OUTPUT]: 四角色顺序、离线加载及背景透明、主体保留/浅深色截图、新旧头像与上传图片跨页面持久化的真实桌面业务步骤与断言。
  * [POS]: tests/e2e/steps/avatars.steps.ts；场景状态仅在本次测试内共享。
  * [PROTOCOL]: 一旦本文件变化，必须同步更新 Header，并上浮检查所属目录 .folder.md。
  */
@@ -50,13 +51,22 @@ async function rejectInvalidAvatar(previous: Awaited<ReturnType<typeof launchAva
   const dialog = page.getByRole('dialog', { name: '新建数字员工', exact: true })
   await expect(dialog.getByRole('heading', { name: '新建数字员工', exact: true })).toHaveCSS('font-size', '16px')
   await expect(dialog).not.toContainText('先介绍这位同事')
-  await dialog.getByRole('button', { name: '更换员工头像' }).click()
+  const portrait = dialog.getByRole('button', { name: '更换员工头像' })
+  await expect(portrait.locator('[data-avatar-mode="focus"]')).toHaveCount(1)
+  await portrait.click()
+  const quick = page.getByRole('group', { name: '快捷选择员工头像' })
+  await expect(quick.locator('[data-bot-zone] [data-avatar-mode="list"]')).toHaveCount(4)
+  if (!await page.evaluate(() => matchMedia('(prefers-reduced-motion: reduce)').matches)) {
+    await expect(quick.locator('bot-avatar[track="hover"]')).toHaveCount(4)
+    await expect(portrait.locator('bot-avatar[track="page"]')).toHaveCount(1)
+  }
   await page.getByRole('button', { name: '预览员工头像', exact: true }).click()
   const picker = page.getByRole('dialog', { name: '选择员工头像', exact: true })
   await expect(picker.getByRole('heading', { name: '选择员工头像', exact: true })).toBeVisible()
   await expect(picker.getByRole('button', { name: '上传本地图片', exact: true })).toBeVisible()
   const presets = picker.getByRole('group', { name: '员工头像列表' })
   await expect(presets.getByRole('button')).toHaveCount(4)
+  await expect(presets.locator('[data-bot-zone] [data-avatar-mode="list"]')).toHaveCount(4)
   expect(await presets.getByRole('button').evaluateAll(buttons => buttons.map(button => button.getAttribute('aria-label')))).toEqual([
     'Rin', 'Nadeshiko', '拉姆', '蕾姆',
   ])
@@ -89,7 +99,7 @@ async function rejectInvalidAvatar(previous: Awaited<ReturnType<typeof launchAva
     }, mode)
     if (mode === 'dark') await expect(page.locator('html')).toHaveClass(/dark/)
     else await expect(page.locator('html')).not.toHaveClass(/dark/)
-    await test.info().attach(`双角色透明头像-${mode}`, { body: await picker.screenshot({ animations: 'disabled' }), contentType: 'image/png' })
+    await test.info().attach(`四角色透明头像-${mode}`, { body: await picker.screenshot({ animations: 'disabled' }), contentType: 'image/png' })
   }
   await presets.getByRole('button', { name: 'Rin', exact: true }).focus()
   await page.keyboard.press('ArrowDown')
@@ -162,6 +172,7 @@ async function saveUploadedAvatar(previous: Awaited<ReturnType<typeof rejectInva
   await expect(dialog).toBeHidden()
   const row = page.locator('.conversation-item').filter({ hasText: '头像设计师' })
   await expect(row.locator('img')).toHaveAttribute('src', uploaded!)
+  await expect(row.locator('bot-avatar')).toHaveCount(0)
   await expect(page.locator('.chat-empty img')).toHaveAttribute('src', uploaded!)
   const employee = await page.evaluate(async () => (await window.boai.request('snapshot', undefined)).agents.find((a) => a.name === '头像设计师')!)
   expect(employee.avatar).toEqual({ kind: 'image', dataUrl: uploaded })
@@ -274,6 +285,8 @@ async function verifyPersistedAvatar(previous: Awaited<ReturnType<typeof verifyM
   await page!.getByRole('button', { name: '更换员工头像' }).click()
   await page!.getByRole('group', { name: '快捷选择员工头像' }).getByRole('button', { name: 'Rin', exact: true }).click()
   await expect(page!.locator('.contact-profile-heading img')).not.toHaveAttribute('src', oldSource!)
+  await expect(page!.locator('.contact-profile-heading [data-avatar-mode="focus"]')).toHaveAttribute('data-bot-avatar', 'rin')
+  await expect(page!.locator('.contacts-list [data-bot-zone][aria-label="头像设计师"] [data-avatar-mode="list"]')).toHaveAttribute('data-bot-avatar', 'rin')
   const newSource = await page!.locator('.contact-profile-heading img').getAttribute('src')
   expect((await page!.evaluate(() => window.boai.request('snapshot', undefined))).agents.find((a) => a.id === employee.id)?.avatar).toEqual({ kind: 'bot', id: 'rin' })
   await runtime.close(); await launch(); page = runtime.page

@@ -1,4 +1,5 @@
 /*
+ * [OUTPUT]: 执行历史头像由同一列表调度，当前悬停的记录标题跟随鼠标。
  * [OUTPUT]: 2026-11-27 删除定时日志只撤对应单次日志详情，原会话的执行历史依旧可读。
  * [OUTPUT]: 2026-11-26 执行历史所有记录默认收起，刷新不覆盖手动选择；明确打开的单次执行详情保持原默认。
  * [OUTPUT]: 群执行历史提供原协作工作树及停止入口，保留父子关系/依赖/状态，不另开任务页面。
@@ -117,7 +118,7 @@ export function TraceTab({ api, conversationId, messageId, agentId, active, snap
       })]} selectedAgentId={employee} revealRequest={messageId ? 1 : 0} active={active} onOpen={setEmployee} />
     </div>}
     <ScrollArea className="h-full min-h-0 min-w-0 flex-1 overflow-hidden" viewportProps={{ className: 'execution-history-body min-w-0', id: 'agent-execution-drawer', 'aria-label': '执行' }}>
-    <div className="flex min-w-0 flex-col gap-4 p-4">
+    <div data-bot-list="" className="flex min-w-0 flex-col gap-4 p-4">
       {error && <Banner>{error}</Banner>}{!loaded && !error && <Loading />}
       {!occurrenceId && !runId && <p className="m-0 text-sm text-muted-foreground">执行历史</p>}
       {!occurrenceId && !runId && conversation?.kind === 'group' && <details open={worksOpen} onToggle={event => setWorksOpen(event.currentTarget.open)}>
@@ -135,7 +136,7 @@ export function TraceTab({ api, conversationId, messageId, agentId, active, snap
             setOpen(previous => ({ ...previous, [run.id]: value }))
             setRetained(previous => [...previous.filter(id => id !== run.id), run.id].slice(-RETAINED_RUN_CONTENT_LIMIT))
           }}>
-          <CardHeader className="flex min-w-0 flex-row items-center gap-2 p-2">
+          <CardHeader data-bot-zone="" className="flex min-w-0 flex-row items-center gap-2 p-2">
           <Popover>
             <PopoverTrigger openOnHover render={<Button variant="ghost" size="content" className="shrink-0 p-1" aria-label={`查看 ${name} 的资料`} />}>
               <Avatar small name={name} seed={run.agentId} avatar={agent?.avatar} color={agent?.color} />

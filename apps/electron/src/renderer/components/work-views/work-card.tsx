@@ -1,4 +1,5 @@
 /*
+ * [OUTPUT]: 工作卡片的负责人行提供头像视线跟随。
  * [OUTPUT]: 操作/加载/校验错误统一Sonner，页面不插入报错DOM；重试/核对等操作保持独立可用。
  * [OUTPUT]: 工作标题显式标为目标，保留原deliverable字节与真实状态/交付入口；完成式目标不代表已经交付。
  * [OUTPUT]: 中断且无原原因的工作明确提示核对已有结果，不把缺少文案当未知工作状态或承诺自动续行。
@@ -51,7 +52,7 @@ export function WorkCard({ api, item, snapshot, active, compact, onNavigate, onI
   return <Card size="sm" className={selected ? 'shrink-0 gap-3 bg-muted/60' : 'shrink-0 gap-3'} data-work-id={work.id} data-selected={selected ? 'true' : undefined} aria-current={selected ? 'true' : undefined} onClick={event => { if (event.target instanceof Element && event.target.closest('[data-work-id]') === event.currentTarget) onSelect?.() }} onFocusCapture={event => { if (event.target instanceof Element && event.target.closest('[data-work-id]') === event.currentTarget) onSelect?.() }}>
     <CardHeader><div className="flex min-w-0 items-start justify-between gap-2"><CardTitle className="min-w-0 break-words"><span className="text-muted-foreground">目标：</span>{work.deliverable}</CardTitle><span className="shrink-0 text-xs text-muted-foreground">{workStateLabels[work.status]}</span></div></CardHeader>
     <CardContent className="flex flex-col gap-2">
-      <div className="flex items-center gap-2 text-sm"><Avatar name={owner?.name ?? item.ownerName ?? '负责人未知'} seed={work.ownerAgentId} avatar={owner?.avatar} color={owner?.color} small /><span className="truncate">{owner?.name ?? item.ownerName ?? '负责人未知'}</span>{work.parentWorkId && <span className="text-xs text-muted-foreground">子工作</span>}</div>
+      <div data-bot-zone="" className="flex items-center gap-2 text-sm"><Avatar name={owner?.name ?? item.ownerName ?? '负责人未知'} seed={work.ownerAgentId} avatar={owner?.avatar} color={owner?.color} small /><span className="truncate">{owner?.name ?? item.ownerName ?? '负责人未知'}</span>{work.parentWorkId && <span className="text-xs text-muted-foreground">子工作</span>}</div>
       {(!compact || origin) && <p className="m-0 break-words text-xs text-muted-foreground">{item.conversationTitle} · {source} · {new Date(work.createdAt).toLocaleString('zh-CN', { month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit' })}</p>}
       {(work.status === 'waiting' || work.status === 'blocked' || work.status === 'failed' || work.status === 'interrupted') && <p className="m-0 break-words text-sm text-muted-foreground">{work.nextStep || work.outcome?.summary || (work.status === 'interrupted' ? '处理已中断，未自动重新执行。请先核对已有结果。' : '原因未记录，请查看原聊天。')}</p>}
       {!!item.approvalTargets?.length && <p role="status" className="m-0 text-sm text-muted-foreground">待审批，请在原聊天查看请求并处理。</p>}

@@ -1,4 +1,5 @@
 /*
+ * [OUTPUT]: 单人发布目的地按当前面板激活状态显示跟随头像。
  * [OUTPUT]: 明确收件人/引用与可搜索原消息，编辑区和发送栏同容器；按内容保留草稿并优先核对旧未决发送。
  * [OUTPUT]: 2026-10-15渠道镜像/独立内部讨论与明确外发按16组03 §14；源码与实际检查归02 §7.21。
  * [INPUT]: 固定渠道来源、可选内部答复/固定文件与真实宿主回执。
@@ -115,7 +116,7 @@ export function ChannelPublishPanel({ api, snapshot, target, active, onBack }: {
   const chooseSource = (sourceMessageId: string) => { edit({ sourceMessageId }); setPickerOpen(false); editor.current?.focus() }
   return <form className="channel-publish-compose" aria-label="发送到渠道" onSubmit={event => { event.preventDefault(); if (canSend) void submit(false) }}>
     <div className="channel-publish-destination">
-      <Avatar name={employee?.name ?? '员工'} seed={employee?.id} avatar={employee?.avatar} color={employee?.color} small />
+      <Avatar mode="focus" playing={active} name={employee?.name ?? '员工'} seed={employee?.id} avatar={employee?.avatar} color={employee?.color} small />
       <div className="min-w-0 flex-1"><div className="truncate" title={room?.title}>发给 {room?.title ?? '原渠道'}</div><p className="m-0 text-xs text-muted-foreground">通过 {employee?.name ?? '该员工'} · {room?.channel ? CHANNEL_NAMES[room.channel.platform] : '机器人'}</p></div>
     </div>
     <div className="channel-publish-reply">

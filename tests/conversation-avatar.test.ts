@@ -1,5 +1,6 @@
 // @vitest-environment jsdom
 /*
+ * [OUTPUT]: 按头像位置选择原版整页或行内视线，显式暂停卸载播放器。
  * [OUTPUT]: 四个角色各自使用本地素材，扩充目录后旧员工头像映射保持稳定。
  * [OUTPUT]: Jaciezyt原生跟随/眨眼不被锁定、六态特效替换，以及停止/隐藏/减少动态时的完整卸载。
  * [INPUT]: 真实头像组件、全部预设素材、会话事件及窗口动态偏好。
@@ -9,7 +10,8 @@
  */
 import { act, createElement as h } from 'react'
 import { createRoot } from 'react-dom/client'
-import { afterEach, expect, it, vi } from 'vitest'
+import { visibleAvatarViewport } from './fixtures/avatar-viewport'
+import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { botAvatarPresets, resolveBotAvatarId } from '@boai/bot-avatar'
 import type { AgentRun, ConversationDetail, DigitalAgent, DiscussionTurn } from '@boai/shared/domain'
 import { avatarPresets } from '@boai/shared/domain/avatars'
@@ -17,7 +19,7 @@ import { avatarMotionStates, avatarSource } from '../apps/electron/src/renderer/
 import { Avatar } from '../apps/electron/src/renderer/components/common'
 import { ConversationIdentityTab } from '../apps/electron/src/renderer/components/app-shell/conversation-identity-tab'
 import { ChatHeaderAvatar } from '../apps/electron/src/renderer/pages/conversations/-components/chat-header-avatar'
-import { chatAvatarActivity, ConversationAvatar, employeeAvatarActivity, type AvatarActivity } from '../apps/electron/src/renderer/pages/conversations/-components/conversation-avatar'
+import { chatAvatarActivity, ConversationAvatar, employeeAvatarActivity, replyAvatarActivity, type AvatarActivity } from '../apps/electron/src/renderer/pages/conversations/-components/conversation-avatar'
 
 
 const employee: DigitalAgent = {
@@ -91,6 +93,7 @@ it('tracks live work, approvals and terminal results on their own employee and c
   expect(state()).toBe('working')
 })
 
+beforeEach(visibleAvatarViewport)
 afterEach(() => { vi.useRealTimers(); vi.unstubAllGlobals(); vi.restoreAllMocks() })
 
 it('delegates activity to the live renderer for an active state and a poster when paused', async () => {
@@ -113,9 +116,36 @@ it('delegates activity to the live renderer for an active state and a poster whe
       expect(renderer?.hasAttribute('blink')).toBe(false)
     }
     await act(async () => root.render(h(Avatar, { name: 'Rin', avatar: employee.avatar })))
+    expect(host.querySelector('bot-avatar')?.getAttribute('track')).toBe('hover')
+    expect(host.querySelector('.boai-bot-stage')).toBeNull()
+    expect(host.querySelector('[data-avatar-mode="list"]')).not.toBeNull()
+    await act(async () => root.render(h(Avatar, { name: 'Rin', avatar: employee.avatar, playing: false })))
     expect(host.querySelector('bot-avatar')).toBeNull()
     expect(host.querySelector('.boai-bot-stage')).toBeNull()
     expect(host.querySelector('img')?.getAttribute('src')).toMatch(/^data:image\/webp;base64,/)
+  } finally { await act(async () => root.unmount()) }
+})
+
+it('keeps active reply states and returns terminal replies to quiet message portraits', async () => {
+  vi.useFakeTimers()
+  vi.setSystemTime(new Date(time))
+  vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true)
+  vi.spyOn(document, 'hidden', 'get').mockReturnValue(false)
+  expect(replyAvatarActivity(run('queued'))?.state).toBe('thinking')
+  expect(replyAvatarActivity(run('running'), true)?.state).toBe('thinking')
+  expect(replyAvatarActivity(run('running'))?.state).toBe('working')
+  expect(replyAvatarActivity(run('waiting_approval'))?.state).toBe('waiting')
+  expect(replyAvatarActivity(run('failed'))?.state).toBe('blocked')
+  expect(replyAvatarActivity(run('completed', { disposition: 'waiting' }))).toBeUndefined()
+  const host = document.createElement('div'), root = createRoot(host)
+  try {
+    await act(async () => root.render(h(ConversationAvatar, { employee, message: true, activity: replyAvatarActivity(run('completed')) })))
+    expect(host.querySelector('[data-avatar-state="done"] bot-avatar[track="page"]')).not.toBeNull()
+    await act(async () => { vi.advanceTimersByTime(5400) })
+    expect(host.querySelector('[data-avatar-mode="message"] bot-avatar[track="hover"]')).not.toBeNull()
+    expect(host.querySelector('[data-avatar-effect]')).toBeNull()
+    expect(replyAvatarActivity(run('completed'))).toBeUndefined()
+    expect(replyAvatarActivity(run('failed'))).toBeUndefined()
   } finally { await act(async () => root.unmount()) }
 })
 
@@ -175,6 +205,7 @@ it('uses one completion interval for the group portrait and its label, even with
     await act(async () => root.render(null))
     await show()
     expect(src()[0]).toBe('idle')
+    expect(host.querySelector('.chat-header-avatar[data-bot-zone] [data-avatar-mode="mini"]')).not.toBeNull()
   } finally { await act(async () => root.unmount()) }
 })
 

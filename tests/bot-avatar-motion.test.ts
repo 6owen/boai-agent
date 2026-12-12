@@ -1,6 +1,6 @@
 /*
  * [INPUT]: All four avatar identities, the native animation bridge and a controllable frame scheduler.
- * [OUTPUT]: Native transitions, hair-family gradients, native work happy eyes/hops/nods and three-second ribbons and continuous happy playback.
+ * [OUTPUT]: Transitions and idle frame release, hair-family gradients, native gestures and three-second ribbons.
  * [POS]: Focused regression for the native six-state adapter, without WebGL or a model.
  * [PROTOCOL]: Update this header and tests/.folder.md when changed.
  */
@@ -27,6 +27,23 @@ test('unmount cancels the frame and a late callback cannot restart the animation
   expect(cancel).toHaveBeenCalledWith(1)
   expect(draw).toHaveBeenCalledTimes(2)
   expect(request).toHaveBeenCalledTimes(2)
+})
+
+test('idle lets the symbol transition finish and then stops scheduling effect frames', () => {
+  const frame = createAvatarMotion('rin')
+  const pending: FrameRequestCallback[] = []
+  vi.stubGlobal('requestAnimationFrame', (callback: FrameRequestCallback) => pending.push(callback))
+  vi.stubGlobal('cancelAnimationFrame', vi.fn())
+  frame(0, 'thinking')
+  expect(frame(800, 'thinking').scene.body).toBe(0)
+  let now = 840
+  const stop = startAvatarMotion(() => frame(now, 'idle').moving)
+  expect(pending).toHaveLength(1)
+  now = 1740
+  pending.shift()!(now)
+  expect(frame(now, 'idle').scene.body).toBe(1)
+  expect(pending).toHaveLength(0)
+  stop()
 })
 
 test('the original marks replace the character and transition back to the waiting face', () => {

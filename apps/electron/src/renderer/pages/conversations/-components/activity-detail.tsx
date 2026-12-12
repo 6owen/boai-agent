@@ -1,4 +1,5 @@
 /*
+ * [OUTPUT]: 协作工作详情的负责人行使用列表头像。
  * [OUTPUT]: 执行历史可复用群工作树而不重复文件入口，停止仍绑定原workId。
  * [INPUT]: 工作结果、会话产物领域类型与统一 UI 基础组件。
  * [OUTPUT]: 群聊按真实父子工作呈现目标、证据状态与产物；单群成果共用固定版本应用内预览/外开入口，保留单聊进度、依赖、停止和接续信息。
@@ -25,7 +26,7 @@ export function ActivityDetail({ detail, snapshot, busy, onOpenPath, onPreviewAr
         <section className="group-work" data-work-id={work.id}>
           {!depth && <p className="work-eyebrow">工作目标</p>}
           <div className="work-title"><strong>{work.deliverable}</strong><span className="work-state" data-tone={state.tone}>{state.label}</span></div>
-          <div className="work-owner"><Avatar name={owner?.name ?? '已移除员工'} seed={work.ownerAgentId} avatar={owner?.avatar} color={owner?.color} small /><span>{owner?.name ?? '已移除员工'}</span>{owner?.role && <small>{owner.role}</small>}</div>
+          <div data-bot-zone="" className="work-owner"><Avatar name={owner?.name ?? '已移除员工'} seed={work.ownerAgentId} avatar={owner?.avatar} color={owner?.color} small /><span>{owner?.name ?? '已移除员工'}</span>{owner?.role && <small>{owner.role}</small>}</div>
           <details className="work-context" open={work.status !== 'delivered'}><summary>工作详情</summary>
             {work.parentWorkId && <p>所属工作：{works.find(parent => parent.id === work.parentWorkId)?.deliverable ?? work.parentWorkId}</p>}
             {!!work.requiredResults.length && <p>等待结果：{work.requiredResults.map(result => `${works.find(item => item.id === result.workId)?.deliverable ?? result.workId}（第 ${result.resultVersion} 版起）`).join('、')}</p>}

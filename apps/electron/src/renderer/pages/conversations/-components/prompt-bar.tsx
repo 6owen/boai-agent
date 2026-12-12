@@ -1,4 +1,5 @@
 /*
+ * [OUTPUT]: 提及员工时，成员列表错开播放表情并跟随当前悬停行。
  * [OUTPUT]: 回复期间保留输入草稿，回车发送由当前会话状态决定。
  * [OUTPUT]: 首发和既有会话使用共享单行 Composer，按正文折行、附件及语音预览切换布局。
  * [OUTPUT]: 加号子菜单与键入候选共用技能、提示词、命令和原草稿插入动作。
@@ -214,8 +215,8 @@ export function PromptBar({ ref, api, resources = [], conversationId, draft, set
     </AdaptiveChatComposer>
     <PopoverContent anchor={anchor} side="top" align="start" sideOffset={8} initialFocus={false} finalFocus={false} className="prompt-bar-menu w-[320px] max-w-[calc(100vw-24px)] gap-1.5 p-2">
       <PopoverTitle>{displayedMenu === 'at' ? '提及员工' : displayedMenu === 'dollar' ? '引用技能、文件和提示词' : '命令'}</PopoverTitle>
-      <div ref={list} role="listbox" id={listId} aria-label={displayedMenu === 'at' ? group ? '群聊成员' : '会话员工' : displayedMenu === 'dollar' ? '技能、文件和提示词' : '快捷命令'} className="prompt-bar-options">
-        {rows.map((row, index) => <Button key={row.id} id={`${listId}-${index}`} role="option" aria-selected={index === selected} aria-label={row.member ? '@' + row.name : row.name} variant="ghost" size="content" className="flex items-center" tabIndex={-1} disabled={picking} onMouseDown={event => event.preventDefault()} onMouseEnter={() => setActive(index)} onClick={() => void pick(row.id)}>
+      <div ref={list} data-bot-list="" role="listbox" id={listId} aria-label={displayedMenu === 'at' ? group ? '群聊成员' : '会话员工' : displayedMenu === 'dollar' ? '技能、文件和提示词' : '快捷命令'} className="prompt-bar-options">
+        {rows.map((row, index) => <Button key={row.id} data-bot-zone={row.member ? '' : undefined} id={`${listId}-${index}`} role="option" aria-selected={index === selected} aria-label={row.member ? '@' + row.name : row.name} variant="ghost" size="content" className="flex items-center" tabIndex={-1} disabled={picking} onMouseDown={event => event.preventDefault()} onMouseEnter={() => setActive(index)} onClick={() => void pick(row.id)}>
           {row.member ? <Avatar name={row.name} seed={row.id} avatar={row.member.avatar} color={row.member.color} /> : row.resource?.kind === 'skill' ? <Zap /> : row.command ? <row.command.icon /> : <FileText />}
           <span className="prompt-bar-option-copy min-w-0"><strong className="truncate" title={row.name}>{row.name}</strong>{row.command && <small>{row.description}</small>}</span>
           {!row.command && <small className="shrink-0 text-muted-foreground">{row.description}</small>}
