@@ -1,4 +1,5 @@
 /*
+ * [OUTPUT]: 个人定时指令核对实际执行版本、凭据引用和目录授权。仅显示编辑不影响投递。
  * [INPUT]: 产品数据库、员工与工作区、原生与 API 执行引擎、宿主权限和共享 IPC 合同。
  * [OUTPUT]: 启动恢复、消息投递和调度、员工与群组、任务和渠道等产品操作及事件。
  *           启动先解析未决输入与中断消息，按需解析其他历史。消息、运行和成果按会话建索引，备份复用本地 SQLite 驱动。
@@ -104,7 +105,7 @@ import { recordNativeInput } from './adapters/native-sessions'
 import { createClient } from '@libsql/client/sqlite3'
 import { pathToFileURL } from 'node:url'
 import { AutomationService, automationInputSchema } from './modules/automations/automation-service'
-import { automationDispatchPrompt } from './modules/automations/automation-plan'
+import { automationDispatchPrompt, isEmployeeSchedule, scheduleApproval } from './modules/automations/automation-plan'
 import { automationPublicationIdentity, receiveConversationMessages } from './modules/conversations/message-reception'
 import { messageExecutionScope, projectMessageExecution } from './modules/conversations/message-execution'
 import { sessionOperation, sessionFingerprint, publicSessionReceipt, prepareSessionDeletion, type SessionOperationRecord } from './modules/conversations/session-operations'
@@ -213,8 +214,6 @@ import { chatModelForAgent, chatSelection } from '@boai/shared/domain'
 import { EmployeeService, agentSchema, chatModelChangeSchema } from './modules/employees/employee-service'
 import { CommandPermissions, canRememberCommands } from './modules/authorization/command-grants'
 import { memoryEvidenceMessages } from './modules/employees/memory-extraction'
-import { ScheduleListRepository } from './modules/automations/schedule-list'
-import { scheduleListChangeSchema } from '@boai/shared/domain/schedule-list'
 import { ContactListRepository, contactListChangeSchema } from './modules/employees/contact-list'
 import { ContactDeletionService } from './modules/cleanup/contact-deletion'
 import { MemoryRepository } from './modules/memory/memory-repository'
@@ -271,6 +270,7 @@ const externalTaskSchema = z.object({ conversationId: id, content: text(100_000)
 const sendSchema = z.object({ diagnosisTarget: taskDiagnosisTargetSchema.optional(), steer: z.object({ runId: id, turnId: id }).strict().optional(), expectedExecutionPermission: executionPermissionSchema.optional(), materialUploads: submittedMaterialsSchema.optional(), apiModel: apiModelOverrideSchema.optional(), expectedProjectRevision: z.number().int().nonnegative().optional(), workingDirectory: directoryGrantSchema.shape.path.optional(), composerReferences: composerReferencesSchema.optional(), channelReference: channelReferenceSchema.optional(), materialReference: materialReferenceSchema.optional(), conversationId: id, content: z.string().trim().max(100000), browserReference:z.object({instanceId:id,pageVersion:z.string().min(1).max(200)}).strict().optional(), artifactRevision: artifactRevisionSourceSchema.optional(), materialSelections: z.array(z.object({ id, revision: z.number().int().positive() }).strict()).max(MATERIAL_LIMITS.perMessage).optional(), mentionIds: ids, requestId: id, ...replyFields, stopPrevious: z.boolean().optional() }).strict().refine(validReplyExcerpt, '引用选文需要原消息，正文与选文合计最多 10 万字').refine(input => !!input.content || !!input.materialSelections?.length || !!input.materialUploads?.length, '请输入消息或添加就绪材料').refine(input => !(input.materialSelections?.length && input.materialUploads?.length), '材料选择和上传来源不能同时提供')
 type MessageReceipt = { id: string; fingerprint: string; conversationId: string; messageId?: string; cleared?: true }
 const lookupSchema = z.object({ id }).strict()
+const scheduleActionSchema = lookupSchema.extend({ expectedRevision: z.number().int().positive().optional(), approval: z.string().regex(/^[0-9a-f]{64}$/).optional() })
 const memoryQuerySchema = z.object({ agentId: id, scope: z.enum(['profile', 'conversation', 'employee']), conversationId: id.optional(), kind: z.enum(['long_term', 'experience', 'temporary']).optional(), status: z.enum(['active', 'history', 'all']).optional(), sourceConversationId: id.optional(), before: z.object({ createdAt: z.string().max(100), id }).strict().optional(), limit: z.number().int().min(1).max(40).optional(), search: z.string().max(200).optional() }).strict()
 type RequestRecord = { id: string; fingerprint: string; messageId?: string }
 type CoreConversationStart = { id: string; fingerprint: string; conversationId: string; messageId?: string; teamName?: string; cleared?: true }
@@ -355,7 +355,6 @@ export class AppService {
   private externalRuns=new Map<string,Promise<void>>()
   private readonly employees: EmployeeService
   private readonly commandPermissions: CommandPermissions
-  private readonly scheduleList: ScheduleListRepository
   private readonly contactList: ContactListRepository
   private readonly contactDeletion: ContactDeletionService
   private readonly connectionCredentials: ConnectionCredentials
@@ -583,7 +582,6 @@ export class AppService {
     this.teams = new TeamRepository(this.store)
     this.teamGeneration = new TeamGenerationService(this.teams, this.modelCapacity, options.teamPlanner ?? options.engine.planTeam?.bind(options.engine) ?? (async call => (await import('./adapters/mastra/team-planner')).planTeam(call)), { key: id => this.connectionCredentials.get(id), changed: () => this.changed() })
     this.userProfile = new ProfileRepository(this.store, options.engine.modelMetrics?.bind(options.engine))
-    this.scheduleList = new ScheduleListRepository(this.store)
     this.contactList = new ContactListRepository(this.store)
     this.contactDeletion = new ContactDeletionService(this.store, this.dataPath, { prepare: (tx, resource) => this.resourceCleanups.prepare(tx, resource), prepareBindingCopy: (tx, copy) => this.resourceCleanups.prepareBindingCopy(tx, copy), finish: id => this.resourceCleanups.finish(id) }, (filter, cleanupId) => this.canvas.cleanup(filter, cleanupId))
     this.notifications = new AutomationNotifications(this.store)
@@ -759,7 +757,7 @@ export class AppService {
     })
     this.automations=new AutomationService(this.store,this.dataPath,{
       behaviors: this.agentBehaviors,
-      critical:operation=>this.serialize(operation),validate:id=>this.automationFingerprint(id),busy:id=>this.closing||this.backingUp||this.conversationBusy(id),
+      critical:operation=>this.serialize(operation),validate:(id, legacy)=>this.automationFingerprint(id, legacy ? 'legacy' : undefined),busy:id=>this.closing||this.backingUp||this.conversationBusy(id),
       prepareConversation: (definition, occurrence) => this.prepareAutomationConversation(definition, occurrence),
       prepareInput: async input => {
         if (input.employeeTask?.message) input = { ...input, employeeTask: { ...input.employeeTask, message: sendSchema.parse(input.employeeTask.message) } }
@@ -793,7 +791,7 @@ export class AppService {
         this.conversations.set(conversation.id, conversation)
         let committed = false
         try {
-          if (await this.automationFingerprint(conversation.id) !== definition.authorizedFingerprint) fail('定时任务执行员工配置已变更')
+          if (await this.automationFingerprint(conversation.id, 'delivery') !== definition.authorizedFingerprint) fail('定时任务执行员工配置已变更')
           return await this.sendMessage(sendSchema.parse({
             conversationId: conversation.id, content: definition.prompt, mentionIds: [], requestId: 'automation-' + occurrence.id,
           }), undefined, async (message, records) => {
@@ -1483,8 +1481,6 @@ export class AppService {
     if (method === 'installSkills') return this.skills.install(installSkillsSchema.parse(input))
     if (method === 'getSkillOperation') return this.skillLibrary.operationStatus(this.skillUpdates.operationStatus(await this.skills.getOperation(lookupSchema.parse(input).id)))
     if (method === 'cancelSkillOperation') { const value = lookupSchema.parse(input); await this.skills.cancel(value.id); await this.skillUpdates.cancel(value.id); return this.skillLibrary.cancel(value.id) }
-    if (method === 'getScheduleList') { z.undefined().parse(input); return this.scheduleList.read() }
-    if (method === 'updateScheduleList') { const result = await this.scheduleList.update(scheduleListChangeSchema.parse(input)); this.emit({ type: 'schedule-list:changed' }); return result }
     if (method === 'sendEmployeeTaskMessage') {
       const value = sendSchema.parse(input), room = this.getConversation(value.conversationId)
       if (!room.employeeTaskId || room.agentIds.length !== 1) fail('当前不是员工任务会话')
@@ -1505,6 +1501,7 @@ export class AppService {
       return this.automations.actOnMessageQueue(value)
     }
     if (method === 'openEmployeeTaskSession' || method === 'createEmployeeTask' || method === 'listEmployeeTasks' || method === 'getEmployeeTask' || method === 'updateEmployeeTask' || method === 'deleteEmployeeTask' || method === 'clearEmployeeTasks' || method === 'runEmployeeTask' || method === 'runEmployeeTasks') return this.employeeTasks.handle(method, input)
+    if (method === 'listScheduleDefinitions') { z.undefined().parse(input); return this.automations.listDefinitions() }
     if(method==='listAutomations'){z.undefined().parse(input);return this.automations.view()}
     if(method==='getAutomation'){const {id}=z.object({id:z.string().min(1).max(200)}).strict().parse(input);const definition=await this.store.get<AutomationDefinition>('automations',id);return definition&&!definition.deletedAt?definition:null}
     if(method==='listOwnerAutomations')return this.automations.list(automationListSchema.parse(input))
@@ -1513,13 +1510,36 @@ export class AppService {
     if(method==='saveAutomation')return this.schedules.saveLegacy(automationInputSchema.parse(input))
     if(method==='generateAutomationDraft')return this.generateAutomationDraft(input)
     if(method==='getAutomationCreation')return this.automations.creation(z.object({requestId:id}).strict().parse(input).requestId)
-    if(method==='resumeAutomation')return this.automations.resumePlan(lookupSchema.parse(input).id)
+    if (method === 'reviewAutomation') {
+      const value = lookupSchema.extend({ revision: z.number().int().positive(), requestId: id.optional() }).parse(input)
+      return this.serialize(async () => {
+        const plan = await this.store.get<AutomationDefinition>('automations', value.id)
+        if (!plan || plan.deletedAt || plan.revision !== value.revision) throw new Error('定时任务已变更，请重新打开')
+        if (!isEmployeeSchedule(plan)) return null
+        const fingerprint = await this.automationFingerprint(plan)
+        if (fingerprint === plan.authorizedFingerprint) return null
+        const employee = this.getAgent(plan.employeeIds![0]), connection = this.connections.get(employee.connectionId)
+        const origin = connection?.baseUrl && URL.canParse(connection.baseUrl) ? new URL(connection.baseUrl).origin : undefined
+        return {
+          approval: scheduleApproval(plan, fingerprint), onceApproval: value.requestId && scheduleApproval(plan, fingerprint, value.requestId),
+          legacy: !plan.authorizedFingerprint.startsWith('v2:'),
+          employee: employee.name, connection: connection ? [connection.name, origin].filter(Boolean).join(' · ') : '本机登录',
+          model: employee.modelId || connection?.defaultModel || '本机默认模型', permission: employee.executionPermission,
+          skills: employee.skillIds.length, sources: employee.sourceIds?.length ?? 0,
+          knowledge: employee.knowledgeIds.length, directories: employee.directoryGrants?.length ?? 0,
+        }
+      })
+    }
+    if (method === 'resumeAutomation') {
+      const value = scheduleActionSchema.parse(input)
+      return this.automations.resumePlan(value.id, value)
+    }
     if(method==='previewAutomation')return this.automations.preview(input)
     if(method==='pauseAutomation'||method==='deleteAutomation')return this.automations.pause(lookupSchema.parse(input).id,method==='deleteAutomation')
     if(method==='stopAutomation')return this.automations.stop(lookupSchema.parse(input).id)
     if (method === 'runAutomation') {
-      const value = z.object({ id, requestId: id }).strict().parse(input)
-      const occurrence = await this.automations.run(value.id, value.requestId)
+      const value = scheduleActionSchema.extend({ requestId: id }).parse(input)
+      const occurrence = await this.automations.run(value.id, value.requestId, undefined, value)
       if (occurrence.status === 'queued') await this.serialize(async () => {
         if (this.conversations.has(occurrence.conversationId)) return
         const room = await this.store.get<Conversation>('conversations', occurrence.conversationId)
@@ -3947,7 +3967,7 @@ export class AppService {
     try { return await task } finally { this.externalTests.delete(controller); this.externalTasks.delete(settled); this.connectionCalls.delete(controller) }
   }
 
-  private async automationFingerprint(target: string | AutomationInput) {
+  private async automationFingerprint(target: string | AutomationInput, mode?: 'legacy' | 'delivery') {
     const c = typeof target === 'string' ? this.getConversation(target) : target.conversationPolicy !== 'new-conversation' ? this.getConversation(target.conversationId!) : undefined
     const agentIds = c?.agentIds ?? (typeof target !== 'string' ? target.employeeIds! : [])
     const plan = typeof target === 'string' ? c && (c.purpose === 'automation' || isScheduledEmployeeTopic(c)) && c.occurrenceId ? (await this.store.get<AutomationOccurrence>('automationOccurrences', c.occurrenceId))?.plan : undefined : target
@@ -3966,12 +3986,30 @@ export class AppService {
     }
     // Task chats use the reviewed member/profile scope; their freshly allocated ID cannot be part of a plan fingerprint.
     const scope = !c || c.purpose === 'automation' || isScheduledEmployeeTopic(c) ? { purpose: 'automation', version: c?.configVersion ?? 1, members: agentIds, shared: c?.sharedKnowledgeIds ?? [], ...(ownerGroup ? { ownerGroup: { id: ownerGroup.id, version: ownerGroup.configVersion } } : {}) } : { id: c.id, version: c.configVersion, members: c.agentIds, shared: c.sharedKnowledgeIds }
-    const runtimeAgents = await Promise.all(agents.map(async a => isNativeBackend(a.executionBackend)
-      ? { id: a.id, version: a.configVersion - (a.projectDefaultChanges ?? 0), runtime: (a.executionBackend.kind === 'runtime-plugin' ? resolvePluginRuntime(a, this.profiles.get(a.executionBackend.profileId), this.connections.get(a.connectionId)) : a.executionBackend.kind === 'claude-local'
-        ? resolveClaudeRuntime(a, this.profiles.get(a.executionBackend.profileId), this.connections.get(a.connectionId))
-        : await resolveCodexRuntime(a, this.profiles.get(a.executionBackend.profileId), this.connections.get(a.connectionId))).fingerprint }
-      : { id: a.id, version: a.configVersion - (a.projectDefaultChanges ?? 0), connection: this.getConnection(a.connectionId) }))
-    return createHash('sha256').update(JSON.stringify({ conversation: scope, agents: runtimeAgents })).digest('hex')
+    if (mode === 'delivery' && (!c || !isScheduledEmployeeTopic(c))) fail('定时消息与员工话题不匹配')
+    const personal = mode === 'delivery' || mode !== 'legacy' && typeof target !== 'string' && isEmployeeSchedule(target)
+    const runtimeAgents = await Promise.all(agents.map(async a => {
+      const version = a.configVersion - (a.projectDefaultChanges ?? 0)
+      const saved = this.connections.get(a.connectionId)
+      // Project a fixed field order. The credential slot rotates independently of the connection label.
+      const connection: Connection | undefined = personal && saved ? {
+        id: saved.id, provider: saved.provider, baseUrl: saved.baseUrl, api: saved.api, defaultModel: a.modelId || saved.defaultModel,
+        providerPreset: saved.providerPreset, localConfigId: saved.localConfigId, name: '', hasApiKey: saved.hasApiKey,
+        gateway: saved.gateway && { kind: saved.gateway.kind, protocol: saved.gateway.protocol, auth: saved.gateway.auth },
+      } : saved
+      const identity = personal ? {
+        id: a.id, version: version - (a.presentationChanges ?? 0),
+        // Directory policy edits advance configVersion. A user's explicit persistent grant already authorizes the employee.
+        credential: saved && this.connectionCredentials.key(saved.id),
+      } : { id: a.id, version }
+      if (!isNativeBackend(a.executionBackend)) return { ...identity, connection }
+      const profile = this.profiles.get(a.executionBackend.profileId)
+      const runtime = a.executionBackend.kind === 'runtime-plugin' ? resolvePluginRuntime(a, profile, connection)
+        : a.executionBackend.kind === 'claude-local' ? resolveClaudeRuntime(a, profile, connection)
+        : await resolveCodexRuntime(a, profile, connection)
+      return { ...identity, runtime: runtime.fingerprint }
+    }))
+    return (personal ? 'v2:' : '') + jsonSha256({ conversation: scope, agents: runtimeAgents })
   }
   private async prepareAutomationConversation(d: AutomationDefinition, o: AutomationOccurrence): Promise<StoredRecord[]> {
     const input = conversationSchema.parse({ kind: d.collaboration ? 'group' : 'direct', title: `${d.name} · ${new Intl.DateTimeFormat('zh-CN', { timeZone: d.timezone, dateStyle: 'short', timeStyle: 'short' }).format(new Date(o.scheduledFor))}`.slice(0, 100), agentIds: d.employeeIds, sharedKnowledgeIds: [] })

@@ -1,4 +1,5 @@
 /*
+ * [OUTPUT]: 标题栏直达执行记录，保留跨页检索与原消息定位。
  * [OUTPUT]: 定时记录列表使用员工和时间展示，检索仍按原记录身份定位。
  * [OUTPUT]: 2026-11-27 核对启用开关、标题操作、只读配置卡片和执行记录检索后会话定位。
  * [OUTPUT]: 记录行定位原消息，运行详情按钮独立核对检索、显示方式和本次执行隔离。
@@ -38,8 +39,7 @@ async function create(page: Page, mode = '手动创建') {
   }
 }
 async function history(page: Page) {
-  await page.getByRole('button', { name: '定时任务选项', exact: true }).click()
-  await page.getByRole('menuitem', { name: '执行记录', exact: true }).click()
+  await page.getByRole('button', { name: '执行记录', exact: true }).click()
 }
 async function fill(page: Page, title: string) {
   await editor(page).getByLabel('名称', { exact: true }).fill(title)
@@ -260,7 +260,6 @@ When('我搜索最近三百条之外的已结束执行', async ({ runtime, sched
   const page = runtime.page, dataPath = (await page.evaluate(() => window.boai.request('snapshot', undefined))).dataPath
   await seedAutomationHistory(dataPath, schedule.fixture!.pausedId, 340); await history(page)
   await page.getByRole('textbox', { name: '搜索执行记录', exact: true }).fill('过往记录 0')
-  await page.getByRole('dialog', { name: '执行记录' }).getByRole('button', { name: /^全部记录/ }).click()
   await expect(page.locator('[data-occurrence-id]:visible')).toHaveCount(1)
   await expect(page.locator('[data-occurrence-id]:visible time')).toHaveAttribute('datetime', '2025-01-01T00:00:00.000Z')
   await page.locator('.automation-record-row:visible').click()
@@ -275,7 +274,6 @@ Then('旧计划删除后仍能定位该次结果', async ({ runtime, schedule })
   await expect(page.locator('.schedule-content .illustrated-empty')).toBeVisible()
   await history(page)
   await page.getByRole('textbox', { name: '搜索执行记录', exact: true }).fill('过往记录 0')
-  await page.getByRole('dialog', { name: '执行记录' }).getByRole('button', { name: /^全部记录/ }).click()
   await expect(page.locator('[data-occurrence-id]:visible')).toHaveCount(1)
   await page.locator('.automation-record-row:visible').click()
   await expect(page.locator('[data-occurrence-id]:visible')).toHaveAttribute('data-occurrence-id', `${schedule.fixture!.pausedId}-0000`)

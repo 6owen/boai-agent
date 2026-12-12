@@ -1,4 +1,5 @@
 /*
+ * [OUTPUT]: 单独计数仅改名称、颜色、头像或未改动的保存，仍递增配置版本供编辑冲突与其他授权使用。
  * [OUTPUT]: 启动共用已验文件升级旧出厂值，仅回写变化的员工。追加技能在原事务内批量查重，不触碰员工提示词。
  * [OUTPUT]: 头像接受 Rin/Nadeshiko/Ram/Rem 四角色的 bot 标识，旧预设和上传图片继续兼容。
  * [OUTPUT]: 宿主执行与工具批准归 authorization；旧命令授权沿原事务与配置撤销。
@@ -67,7 +68,7 @@ const avatarSchema = z.discriminatedUnion('kind', [z.object({ kind: z.literal('b
   z.object({ kind: z.literal('preset'), id: z.enum(avatarPresets.map(preset => preset.id)) }).strict(),
   z.object({ kind: z.literal('image'), dataUrl: z.string().max(AVATAR_IMAGE_MAX_LENGTH).regex(/^data:image\/png;base64,iVBORw0KGgo[A-Za-z0-9+/]*={0,2}$/, '头像必须是本地 PNG 图片') }).strict(),
 ])
-export const agentSchema = z.object({ templateId: id.optional(), templateVersion: id.optional(), projectDefaultChanges: z.number().int().nonnegative().optional(), defaultProjectDirectoryRequested: z.string().optional(), defaultProjectDirectory: z.string().trim().max(4096).optional(), initialSoul: z.string().max(64000).optional(), webSearch: webSearchPreferenceSchema.optional(), directoryGrants: directoryGrantsSchema.optional(), expectedDirectoryRevision: z.number().int().nonnegative().optional(), executionPermission: z.enum(['read-only','ask','full-access']).optional(), nativeOptions: z.object({ useNativePermissions: z.boolean().optional(), effort: z.string().max(40).optional(), codexApprovalPolicy: z.enum(['untrusted','on-request','never']).optional(), codexSandbox: z.enum(['read-only','workspace-write','danger-full-access']).optional(), claudePermissionMode: z.enum(['default','acceptEdits','plan','dontAsk','bypassPermissions']).optional() }).strict().optional(), systemRole: z.literal('core').optional(), avatar: avatarSchema.optional(), thinkingLevel: z.string().regex(thinkingLevelPattern).optional(), executionBackend: backendSchema.optional(), id: id.optional(), expectedConfigVersion: z.number().int().positive().optional(), name: text(100), role: z.string().max(1000), instructions: z.string().max(40000), color: z.string().regex(/^#[0-9a-f]{6}$/i), connectionId: z.string().max(200), modelId: z.string().trim().max(MODEL_ID_MAX_LENGTH).refine(value => validModelId(value, true), '无效的模型 ID'), sourceIds: ids.optional(), skillIds: ids, knowledgeIds: ids, allowBrowser: z.boolean().optional(), allowCommands: z.boolean(), active: z.boolean() }).strict()
+export const agentSchema = z.object({ templateId: id.optional(), templateVersion: id.optional(), projectDefaultChanges: z.number().int().nonnegative().optional(), presentationChanges: z.number().int().nonnegative().optional(), defaultProjectDirectoryRequested: z.string().optional(), defaultProjectDirectory: z.string().trim().max(4096).optional(), initialSoul: z.string().max(64000).optional(), webSearch: webSearchPreferenceSchema.optional(), directoryGrants: directoryGrantsSchema.optional(), expectedDirectoryRevision: z.number().int().nonnegative().optional(), executionPermission: z.enum(['read-only','ask','full-access']).optional(), nativeOptions: z.object({ useNativePermissions: z.boolean().optional(), effort: z.string().max(40).optional(), codexApprovalPolicy: z.enum(['untrusted','on-request','never']).optional(), codexSandbox: z.enum(['read-only','workspace-write','danger-full-access']).optional(), claudePermissionMode: z.enum(['default','acceptEdits','plan','dontAsk','bypassPermissions']).optional() }).strict().optional(), systemRole: z.literal('core').optional(), avatar: avatarSchema.optional(), thinkingLevel: z.string().regex(thinkingLevelPattern).optional(), executionBackend: backendSchema.optional(), id: id.optional(), expectedConfigVersion: z.number().int().positive().optional(), name: text(100), role: z.string().max(1000), instructions: z.string().max(40000), color: z.string().regex(/^#[0-9a-f]{6}$/i), connectionId: z.string().max(200), modelId: z.string().trim().max(MODEL_ID_MAX_LENGTH).refine(value => validModelId(value, true), '无效的模型 ID'), sourceIds: ids.optional(), skillIds: ids, knowledgeIds: ids, allowBrowser: z.boolean().optional(), allowCommands: z.boolean(), active: z.boolean() }).strict()
 
 export const chatModelChangeSchema = z.object({
   id, expectedConfigVersion: z.number().int().positive(),
@@ -215,7 +216,7 @@ export class EmployeeService {
     return updated
   }
   commitDirectoryGrant(agent: DigitalAgent) { this.install(agent.id, agent); this.hooks.changed() }
-  async save(input: AgentInput & { systemRole?: 'core' }) {
+  async save(input: AgentInput & { systemRole?: 'core'; presentationChanges?: number }) {
     const previous = input.id ? this.get(input.id) : undefined
     if ((input.templateId === undefined) !== (input.templateVersion === undefined)) fail('助手模板ID和版本必须一起提供')
     if (previous && input.templateId !== undefined) fail('模板来源仅能在首次创建时选择')
@@ -251,12 +252,20 @@ export class EmployeeService {
     if (new Set(skillNames).size !== skillNames.length) fail('同一员工不能绑定名称相同的 Skills，请修改技能名称后重新导入')
     if (input.skillIds.some(id => this.hooks.resource(id)?.ownerAgentId && this.hooks.resource(id)?.ownerAgentId !== previous?.id)) fail('不能绑定其他员工的专属技能')
     if (input.knowledgeIds.some(id => this.hooks.resource(id)?.ownerAgentId && this.hooks.resource(id)?.ownerAgentId !== previous?.id)) fail('不能绑定其他员工的知识资料，请明确为该员工添加独立资料')
-    const { expectedConfigVersion: _, expectedDirectoryRevision: _directoryRevision, systemRole: _systemRole, initialSoul, templateId: _templateId, templateVersion: _templateVersion, ...definition } = input
+    const { expectedConfigVersion: _, expectedDirectoryRevision: _directoryRevision, systemRole: _systemRole, initialSoul, presentationChanges: _presentation, templateId: _templateId, templateVersion: _templateVersion, ...definition } = input
     const allowCommands = executionBackend.kind === 'acp-local' ? false : executionBackend.kind === 'mastra-model' ? input.allowCommands && executionPermission !== 'read-only' : executionPermission ? executionPermission !== 'read-only' : input.allowCommands
     const agent: DigitalAgent = { ...previous, ...definition, ...(defaultProjectDirectory ? { defaultProjectDirectory, defaultProjectDirectoryRequested } : {}), ...(templateOrigin ? { templateOrigin } : {}), ...(isCoreAgent(previous) ? { systemRole: 'core' as const } : {}), executionBackend, executionPermission, directoryGrants, ...(directoryRevision !== undefined ? { directoryRevision } : {}), nativeOptions: executionPermissionNativeOptions(executionBackend.kind, input.nativeOptions, executionPermission), allowCommands, allowBrowser, id: previous?.id ?? randomUUID(), configVersion: (previous?.configVersion ?? 0) + 1 }
     if (!defaultProjectDirectory) { delete agent.defaultProjectDirectory; delete agent.defaultProjectDirectoryRequested }
     const comparable = (value: DigitalAgent) => { const { defaultProjectDirectory: _project, defaultProjectDirectoryRequested: _requested, projectDefaultChanges: _changes, configVersion: _version, ...rest } = value; return JSON.parse(JSON.stringify(rest)) }
     const defaultsOnly = !!previous && projectChanged && isDeepStrictEqual(comparable(previous), comparable(agent))
+    // Keep invalidations for changes outside this editor (system files, skill content, source grants).
+    const withoutDisplay = (value: DigitalAgent) => {
+      const { name: _name, color: _color, avatar: _avatar, ...scope } = comparable(value)
+      return scope
+    }
+    if (previous && !defaultsOnly && isDeepStrictEqual(withoutDisplay(previous), withoutDisplay(agent))) {
+      agent.presentationChanges = (previous.presentationChanges ?? 0) + 1
+    }
     if (previous?.projectDefaultChanges || defaultsOnly) agent.projectDefaultChanges = (previous?.projectDefaultChanges ?? 0) + (defaultsOnly ? 1 : 0)
     else delete agent.projectDefaultChanges
     if (previous && previous.instructions !== input.instructions) { const source = await this.homes.read(previous, 'AGENTS.md'); await this.homes.save(previous, 'AGENTS.md', input.instructions, source.hash) }

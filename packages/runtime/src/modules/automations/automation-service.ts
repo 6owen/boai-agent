@@ -1,4 +1,5 @@
 /*
+ * [OUTPUT]: 时钟同步只读计划。启动和过期原生回调核对最近一期，补跑复用同一时刻认领和原消息事务。
  * [OUTPUT]: 已有计划启动时完成时钟核对。仅人格行为的时钟经同一队列后台启动，成功时不重复刷新聊天。
  * [OUTPUT]: 会话队列和调度准入使用同一持久顺序；执行器容量单独判断。
  * [OUTPUT]: 执行状态沿 shared/domain/automations 的完整状态或在途判断读取。
@@ -43,8 +44,8 @@ import type { NativeSchedules, NativeAutomationVersion } from './native-schedule
 import { monitorPolicySchema } from './automation-monitor'
 import { linkEmployeeTask, syncEmployeeTask, taskIdentity, hasEmployeeTaskResult } from './employee-task-records'
 import { AutomationRepository } from './automation-repository'
-import { automationCollaborationSchema, automationOwnerSchema } from './automation-plan'
-import { AUTOMATION_WORKFLOW, nativeScheduleCron, activeOccurrence, sharesTaskExecutor, MAX_ACTIVE_AUTOMATIONS, nextTimes, scheduleSchema, automationCron, normalizeSchedule } from './schedule-policy'
+import { automationCollaborationSchema, automationOwnerSchema, isEmployeeSchedule, scheduleApproval } from './automation-plan'
+import { AUTOMATION_WORKFLOW, AUTOMATION_MISFIRE_MS, nativeScheduleCron, recentScheduleTime, activeOccurrence, sharesTaskExecutor, MAX_ACTIVE_AUTOMATIONS, nextTimes, scheduleSchema, automationCron, normalizeSchedule } from './schedule-policy'
 export { calendarSlot, automationCron, nextTimes } from './schedule-policy'
 
 export const automationInputSchema = scheduleSchema.extend({ employeeTask: z.object({ id: z.string().min(1).max(200), expectedRevision: z.number().int().positive(), requirements: z.string().max(40000).optional(), message: z.custom<import('@boai/shared/ipc').Methods['sendMessage']['input']>().optional() }).strict().optional(), purpose: z.literal('employee-task').optional(), owner: automationOwnerSchema.optional(), collaboration: automationCollaborationSchema.optional(), requestId: z.string().min(1).max(200).optional(), id: z.string().max(200).optional(), expectedRevision: z.number().int().positive().optional(), name: z.string().trim().min(1).max(100), description: z.string().trim().max(1000).optional(), prompt: z.string().trim().min(1).max(40000), conversationPolicy: z.enum(['existing-conversation', 'new-conversation']).optional(), conversationId: z.string().min(1).max(200).optional(), employeeIds: z.array(z.string().min(1).max(200)).min(1).max(12).optional(), enabled: z.boolean(), notify: z.boolean(), notificationPolicy: z.enum(['all_results', 'important_only', 'muted']).optional(), taskKind: z.enum(['report', 'monitor']).optional(), monitor: monitorPolicySchema.optional() }).strict()
@@ -70,7 +71,7 @@ interface Hooks {
   dispatchSession?(definition: AutomationDefinition, occurrence: AutomationOccurrence, conversation: Conversation, commit: (message: Message, records: StoredRecord[]) => Promise<void>): Promise<Message>
   behaviors?: Pick<import('./agent-behaviors').AgentBehaviorService, 'dispatch' | 'synchronize' | 'hasSchedules'>
   critical<T>(operation: () => Promise<T>): Promise<T>
-  validate(target: string | AutomationInput): string | Promise<string>
+  validate(target: string | AutomationInput, legacy?: boolean): string | Promise<string>
   busy(conversationId: string, employeeIds?: string[]): boolean
   prepareInput?(input: AutomationInput): Promise<AutomationInput>
   executionDefinition?(definition: AutomationDefinition): Promise<AutomationDefinition>
@@ -111,6 +112,10 @@ export class AutomationService {
     }
   }
   private serialize<T>(fn: () => Promise<T>) { const next = this.tail.then(fn); this.tail = next.catch(() => {}); return next }
+  private async refreshDefinitions() {
+    const plans = await this.store.load<AutomationDefinition>('automations')
+    this.definitions = new Map(plans.map(d => [d.id, d]))
+  }
   private async refresh() {
     const view = await this.repository.view()
     this.definitions = new Map(view.definitions.map(d => [d.id, d])); this.occurrences = new Map(view.occurrences.map(o => [o.id, o]))
@@ -135,6 +140,17 @@ export class AutomationService {
         if (['blocked', 'waiting_input'].includes(task.status) || task.status === 'in_progress' && task.statusSource !== 'manual' && latest && !isOngoingOccurrence(latest.status)) await tx.put({ collection: 'agentTasks', id: task.id, value: { ...task, status: 'in_review', revision: task.revision + 1 } })
       }
       for (const d of await tx.list<AutomationDefinition>('automations')) {
+        if (!d.deletedAt && isEmployeeSchedule(d) && /^[a-f0-9]{64}$/.test(d.authorizedFingerprint)) {
+          // An old hash has no permission details. Only translate exact matches, never grant a changed scope.
+          const agent = await tx.get<import('@boai/shared/domain').DigitalAgent>('agents', d.employeeIds![0])
+          if (agent && (agent.directoryRevision ?? 0) <= 1) {
+            let upgraded: string | undefined
+            try {
+              if (await this.hooks.validate(d, true) === d.authorizedFingerprint) upgraded = await this.hooks.validate(d)
+            } catch { /* A removed or unavailable employee stays blocked until reviewed. */ }
+            if (upgraded && upgraded !== d.authorizedFingerprint) await tx.put({ collection: 'automations', id: d.id, value: { ...d, authorizedFingerprint: upgraded } })
+          }
+        }
         if (d.purpose !== 'employee-task' || d.employeeTask || d.deletedAt || d.owner?.kind !== 'employee') continue
         const id = taskIdentity(`definition:${d.id}`)
         if (!await tx.get('deletedEmployeeTasks', id) && !await tx.get('employeeTaskMigrations', id) && !await tx.get('agentTasks', id)) await tx.put({ collection: 'agentTasks', id, value: { id, agentId: d.owner.employeeId, kind: 'assignment', title: d.name, description: d.prompt, status: 'pending', steps: [], note: '', revision: 1, createdAt: d.createdAt, updatedAt: d.updatedAt } })
@@ -152,7 +168,7 @@ export class AutomationService {
     // loading the personality clock. Explicit changes and backup start it immediately.
     else if (await this.hooks.behaviors?.hasSchedules()) this.scheduleSync(300)
     this.initialized = true
-    await this.serialize(() => this.recoverDueOnce())
+    await this.serialize(() => this.recoverDue(true))
   }
   async assertExecutable(origin: AutomationOrigin, conversationId: string) {
     if (await this.hooks.validate(conversationId) !== origin.authorizedFingerprint) throw new Error('自动化授权的员工或会话配置已变更')
@@ -185,7 +201,7 @@ export class AutomationService {
     try {
       await native.init(); this.native = native
       const schedules = await native.mastra.schedules.list({ workflowId: AUTOMATION_WORKFLOW })
-      await this.refresh()
+      await this.refreshDefinitions()
       // Pause unknown ownership before starting any worker. Product tombstones remain authoritative.
       for (const schedule of schedules) {
         const d = [...this.definitions.values()].find(d => `schedule_boai-${d.id}` === schedule.id)
@@ -225,23 +241,23 @@ export class AutomationService {
       } catch (cause) { error = String(cause) }
       const applied = await this.repository.acknowledgeSync(d.id, d.revision, error)
       if (applied) { this.definitions.set(applied.id, applied); return }
-      const current = (await this.repository.view()).definitions.find(item => item.id === d.id)
-      if (!current) return
+      const current = await this.store.get<AutomationDefinition>('automations', d.id)
+      if (!current) { this.definitions.delete(d.id); return }
       d = current
     }
     throw new Error('自动化配置持续变化，日程同步尚未完成')
   }
   private async synchronize(id?: string) {
     try {
-      await this.ensureNative(); await this.refresh()
+      await this.ensureNative(); await this.refreshDefinitions()
       for (const d of this.definitions.values()) if (d.id === id || d.sync !== 'synced' || d.appliedRevision !== d.revision) await this.sync(d)
       this.error = undefined
     } catch (error) {
       this.error = String(error)
-      await this.refresh()
+      await this.refreshDefinitions()
       for (const d of this.definitions.values()) if (d.id === id || d.sync !== 'synced') await this.repository.acknowledgeSync(d.id, d.revision, this.error)
+      await this.refreshDefinitions()
     }
-    await this.refresh()
     if (this.error || [...this.definitions.values()].some(d => d.sync !== 'synced')) this.scheduleSync()
     this.hooks.notify()
   }
@@ -257,7 +273,7 @@ export class AutomationService {
     }, initialDelay ?? retryDelays[this.retryCount++])
     this.syncTimer.unref()
   }
-  save(input: AutomationInput, authorize?: () => Promise<void>, creationSource?: AutomationCreationSource, creationFingerprint?: string) {
+  save(input: AutomationInput, authorize?: () => Promise<void>, creationSource?: AutomationCreationSource, creationFingerprint?: string, approval?: string) {
     if (input.employeeTask && input.purpose !== 'employee-task') throw new ScheduleError('INVALID_INPUT', '任务执行必须归属员工任务', ['purpose'])
     if (input.purpose === 'employee-task' && (input.frequency !== 'manual' || input.owner?.kind !== 'employee')) throw new ScheduleError('INVALID_INPUT', '员工任务必须归属单个员工并手动执行', ['purpose', 'frequency'])
     return this.serialize(async () => {
@@ -270,7 +286,14 @@ export class AutomationService {
         const value = parseSchedule(automationSchema, normalizeSchedule(await this.hooks.prepareInput?.(submitted) ?? submitted))
         const previous = value.id ? await this.store.get<AutomationDefinition>('automations', value.id) : undefined
         if (value.frequency === 'once' && (!previous || previous.onceAt !== value.onceAt || !previous.enabled && value.enabled) && Date.parse(value.onceAt!) <= Date.now()) throw new ScheduleError('PAST_TRIGGER_TIME', '单次定时时间已过，请选择新的未来时间。', ['trigger'])
-        return this.repository.save(value, await this.hooks.validate(value), creationSource, fingerprint)
+        let scope = await this.hooks.validate(value)
+        if (approval && (!previous || !isEmployeeSchedule(previous) || approval !== scheduleApproval(previous, scope))) throw new Error('执行设置已变化，请重新确认')
+        if (!approval && previous && isEmployeeSchedule(previous) && isEmployeeSchedule(value) && previous.employeeIds![0] === value.employeeIds![0] && scope !== previous.authorizedFingerprint) {
+          if (!previous.enabled && value.enabled) throw new Error('执行设置已变化，请在定时任务页确认后启用')
+          // Renaming or rescheduling does not authorize a different execution environment.
+          scope = previous.authorizedFingerprint
+        }
+        return this.repository.save(value, scope, creationSource, fingerprint)
       })
       this.retryCount = 0; await this.synchronize(d.id); this.hooks.changed()
       const current = this.definitions.get(d.id)
@@ -279,11 +302,15 @@ export class AutomationService {
   }
   creation(requestId: string, fingerprint?: string, includeDeleted = false) { return this.repository.creation(requestId, fingerprint, includeDeleted) }
   mutationResult(requestId: string) { return this.repository.mutationResult(requestId) }
-  async resumePlan(id: string, request?: { requestId: string; expectedRevision: number }, authorize?: () => Promise<void>) {
-    if (request) { const prior = await this.hooks.critical(async () => { await authorize?.(); return this.repository.mutation(request.requestId, { id, expectedRevision: request.expectedRevision }) }); if (prior) return prior }
-    const d = (await this.repository.view()).definitions.find(d => d.id === id && !d.deletedAt)
-    if (!d) throw new ScheduleError('NOT_FOUND', '定时任务不存在')
-    return this.save({ id, purpose: d.purpose, expectedRevision: request?.expectedRevision ?? d.revision, requestId: request?.requestId, owner: d.owner, collaboration: d.collaboration, name: d.name, description: d.description, prompt: d.prompt, conversationPolicy: d.conversationPolicy, conversationId: d.conversationId, employeeIds: d.employeeIds, frequency: d.frequency, startsOn: d.startsOn, dayOfMonth: d.dayOfMonth, time: d.time, weekday: d.weekday, daysOfWeek: d.daysOfWeek, timezone: d.timezone, enabled: true, notify: d.notify, notificationPolicy: d.notificationPolicy, taskKind: d.taskKind, monitor: d.monitor }, authorize)
+  async resumePlan(id: string, request?: { requestId?: string; expectedRevision?: number; approval?: string }, authorize?: () => Promise<void>) {
+    const { requestId, expectedRevision, approval } = request ?? {}
+    if (requestId && expectedRevision !== undefined) {
+      const prior = await this.hooks.critical(async () => { await authorize?.(); return this.repository.mutation(requestId, { id, expectedRevision }) })
+      if (prior) return prior
+    }
+    const d = await this.store.get<AutomationDefinition>('automations', id)
+    if (!d || d.deletedAt) throw new ScheduleError('NOT_FOUND', '定时任务不存在')
+    return this.save({ id, purpose: d.purpose, expectedRevision: expectedRevision ?? d.revision, requestId, owner: d.owner, collaboration: d.collaboration, name: d.name, description: d.description, prompt: d.prompt, conversationPolicy: d.conversationPolicy, conversationId: d.conversationId, employeeIds: d.employeeIds, frequency: d.frequency, startsOn: d.startsOn, dayOfMonth: d.dayOfMonth, time: d.time, weekday: d.weekday, daysOfWeek: d.daysOfWeek, timezone: d.timezone, enabled: true, notify: d.notify, notificationPolicy: d.notificationPolicy, taskKind: d.taskKind, monitor: d.monitor }, authorize, undefined, undefined, approval)
   }
   pause(id: string, deleted = false, request?: { requestId: string; expectedRevision: number }, authorize?: () => Promise<void>) {
     return this.serialize(async () => {
@@ -312,6 +339,12 @@ export class AutomationService {
     await this.refresh()
     void this.serialize(async () => { await this.synchronize(); this.hooks.changed() }).catch(error => { this.error = String(error); this.hooks.changed() })
   }
+  /** The sidebar only needs the synchronized plans. History is paged separately. */
+  async listDefinitions() {
+    await this.tail
+    const definitions = [...this.definitions.values()].filter(d => !d.deletedAt && d.purpose !== 'employee-task')
+    return { definitions: structuredClone(definitions), error: this.error }
+  }
   async view(): Promise<AutomationsView> {
     await this.tail; const { definitions, occurrences } = await this.refresh()
     const sorted = occurrences.sort((a, b) => b.startedAt.localeCompare(a.startedAt) || b.id.localeCompare(a.id))
@@ -324,7 +357,9 @@ export class AutomationService {
     }
     return structuredClone({ definitions: definitions.filter(d => !d.deletedAt && d.purpose !== 'employee-task').map(d => ({ ...d, nextTimes: d.enabled && d.sync === 'synced' ? nextTimes(d) : [], latestOccurrence: latest.get(d.id), attentionCount: counts.get(d.id) ?? 0 })), occurrences: sorted.filter(o => o.purpose !== 'employee-task').slice(0, 300), attentionCount, available: !this.closing && !this.error, error: this.error })
   }
-  run(id: string, requestId: string, authorize?: () => Promise<void>) { return this.admit(id, undefined, 'manual', requestId, Date.now(), undefined, authorize) }
+  run(id: string, requestId: string, authorize?: () => Promise<void>, review?: { expectedRevision?: number; approval?: string }) {
+    return this.serialize(() => this.admitNow(id, review?.expectedRevision, 'manual', requestId, Date.now(), undefined, authorize, review?.approval))
+  }
   async list(query: AutomationListQuery) {
     const page = await this.store.queryAutomationDefinitions(query)
     return { ...page, definitions: page.definitions.map(d => ({ ...d, nextTimes: d.enabled && d.sync === 'synced' ? nextTimes(d) : [] })) }
@@ -336,16 +371,33 @@ export class AutomationService {
   }
   preview(input: unknown) { const value = normalizeSchedule(parseSchedule(scheduleSchema, input)); return { nextTimes: nextTimes({ ...value, cron: automationCron(value) }) } }
   admit(id: string, revision: number | undefined, source: 'manual' | 'schedule', key: string, time: number, version?: NativeAutomationVersion, authorize?: () => Promise<void>) {
-    return this.serialize(() => this.admitNow(id, revision, source, key, time, version, authorize))
+    return this.serialize(async () => {
+      const receipt = await this.admitNow(id, revision, source, key, time, version, authorize)
+      if (source === 'schedule' && Date.now() - time > AUTOMATION_MISFIRE_MS) {
+        const d = await this.store.get<AutomationDefinition>('automations', id)
+        if (d && (version ? version.scheduleGeneration === d.scheduleGeneration && version.executionRevision === d.executionRevision : revision === d.revision)) await this.recoverRecent(d)
+      }
+      return receipt
+    })
   }
-  private async admitNow(id: string, revision: number | undefined, source: 'manual' | 'schedule', key: string, time: number, version?: NativeAutomationVersion, authorize?: () => Promise<void>) {
+  private async admitNow(id: string, revision: number | undefined, source: 'manual' | 'schedule', key: string, time: number, version?: NativeAutomationVersion, authorize?: () => Promise<void>, approval?: string) {
     const dispatchSession = this.hooks.dispatchSession
     const result = await this.hooks.critical(async () => {
       await authorize?.()
+      let reviewed: AutomationDefinition | undefined
       const claimed = await this.repository.claim({ automationId: id, revision, source, key, scheduledAt: time, ...version }, async d => {
         if (this.closing || this.backingUp) return '应用正在退出或备份'
-        try { if (await this.hooks.validate(d) !== d.authorizedFingerprint) return { reason: '员工或会话权限已变更，请编辑保存任务后重新启用', attention: 'authorization' as const } } catch (error) { return { reason: String(error), attention: 'authorization' as const } }
-      }, this.hooks.prepareConversation, this.hooks.busy, this.hooks.executionDefinition, Boolean(dispatchSession))
+        if (source === 'manual' && revision !== undefined && revision !== d.revision) return '任务已修改，请核对后重新运行'
+        try {
+          const scope = await this.hooks.validate(d)
+          if (approval) {
+            if (source !== 'manual' || !dispatchSession || !isEmployeeSchedule(d) || approval !== scheduleApproval(d, scope, key)) throw new Error('任务或执行设置已变化，请重新确认')
+            reviewed = { ...d, authorizedFingerprint: scope }
+          } else if (scope !== d.authorizedFingerprint) {
+            throw new Error(isEmployeeSchedule(d) ? '执行配置或权限已变更，请点击「立即运行」核对' : '员工或会话权限已变更，请编辑保存任务后重新启用')
+          }
+        } catch (error) { return { reason: error instanceof Error ? error.message : String(error), attention: 'authorization' as const } }
+      }, this.hooks.prepareConversation, this.hooks.busy, async d => reviewed ?? this.hooks.executionDefinition?.(d) ?? d, Boolean(dispatchSession))
       if (!claimed.session || !dispatchSession) return claimed
       const { definition, conversation, commit } = claimed.session
       let receipt: AutomationOccurrence | undefined
@@ -374,10 +426,16 @@ export class AutomationService {
     if (result.dispatch) o = await this.dispatchOccurrence(o, result.dispatch)
     this.hooks.changed(); this.hooks.notify(); this.observe(); return structuredClone(o)
   }
-  /** Existing startup/observation events share admission with the native clock; no second timer or business replay. */
-  private async recoverDueOnce() {
+  private async recoverRecent(d: AutomationDefinition) {
+    if (this.closing || this.backingUp || !isEmployeeSchedule(d)) return
+    const at = recentScheduleTime(d, Date.now())
+    if (at !== undefined) await this.admitNow(d.id, d.revision, 'schedule', `reconcile:${d.id}:${d.scheduleGeneration}:${at}`, at, { executionRevision: d.executionRevision, scheduleGeneration: d.scheduleGeneration })
+  }
+  /** Only startup scans recurring schedules. Normal chat events check one-off appointments as before. */
+  private async recoverDue(includeRecurring = false) {
     for (const d of this.definitions.values()) {
       if (this.closing || this.backingUp) return
+      if (includeRecurring) await this.recoverRecent(d)
       const at = Date.parse(d.onceAt ?? '')
       if (d.frequency !== 'once' || !d.enabled || d.deletedAt || d.onceConsumedAt || !Number.isFinite(at) || at > Date.now()) continue
       await this.admitNow(d.id, d.revision, 'schedule', `once-reconcile:${d.id}:${d.scheduleGeneration}`, at, { executionRevision: d.executionRevision, scheduleGeneration: d.scheduleGeneration })
@@ -456,7 +514,7 @@ export class AutomationService {
     if (!this.initialized || this.closing) return
     if (this.observing) { this.observeAgain = true; return }
     this.observing = true
-    void this.serialize(async () => { await this.hooks.critical(() => this.reconcile()); await this.recoverDueOnce(); await this.drainQueue() }).catch(error => { this.error = String(error) }).finally(() => { this.observing = false; if (this.observeAgain) { this.observeAgain = false; this.observe() } })
+    void this.serialize(async () => { await this.hooks.critical(() => this.reconcile()); await this.recoverDue(); await this.drainQueue() }).catch(error => { this.error = String(error) }).finally(() => { this.observing = false; if (this.observeAgain) { this.observeAgain = false; this.observe() } })
   }
   private async reconcile(recovery = false) {
     await this.refresh()

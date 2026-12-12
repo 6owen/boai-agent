@@ -457,11 +457,6 @@
       "development": "./src/plugins/voice-input.ts",
       "default": "./src/plugins/voice-input.ts"
     },
-    "./domain/schedule-list": {
-      "types": "./src/domain/schedule-list.ts",
-      "development": "./src/domain/schedule-list.ts",
-      "default": "./src/domain/schedule-list.ts"
-    },
     "./ipc/notifications": "./src/ipc/notifications.ts",
     "./ipc/app-updates": {
       "types": "./src/ipc/app-updates.ts",

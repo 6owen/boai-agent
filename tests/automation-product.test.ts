@@ -1,4 +1,5 @@
 /*
+ * [OUTPUT]: 定时投递核对显示编辑、实际授权变化与跨日休眠后的最近有效时刻，复用真实 SQLite 回执。
  * [OUTPUT]: 清理后的调度通过真实串行队列及工作仓库核对，不依赖已移除的 workTimers。
  * [OUTPUT]: 手动和定点触发直接提交到独立话题，推理与输出的实时状态仅归当前话题。
  * [OUTPUT]: 2026-11-27 日志删除保留会话、执行和文件；UI或Session删除会话时关联日志同步消失。
@@ -37,6 +38,8 @@ import type { AgentEngine, EngineContext } from '../packages/runtime/src/contrac
 import type { AutomationDefinition, AutomationHistoryPage, AutomationInput, AutomationOccurrence, AutomationsView, Connection, Conversation, ConversationDetail, Snapshot } from '../packages/shared/src/domain'
 import { ProductStore } from '../packages/runtime/src/adapters/storage/product-store'
 import { AppService } from '../packages/runtime/src/service'
+import { AutomationRepository } from '../packages/runtime/src/modules/automations/automation-repository'
+import type { NativeSchedules } from '../packages/runtime/src/modules/automations/native-schedules'
 import type { AutomationService } from '../packages/runtime/src/modules/automations/automation-service'
 import { automationCron, matchesSchedule, nextTimes } from '../packages/runtime/src/modules/automations/schedule-policy'
 import { automationNeedsAttention } from '../packages/shared/src/domain/automations'
@@ -633,6 +636,120 @@ it.each([false, true])('uses the same approval for scheduled shell commands and 
   else await expect(readFile(proof, 'utf8')).rejects.toMatchObject({ code: 'ENOENT' })
   expect((await f.service.handle('snapshot', undefined) as Snapshot).approvals).toEqual([])
 }, 20_000)
+it('reads the sidebar from the current plans without scanning history or exposing mutable state', async () => {
+  const f = await setup(), plan = await f.service.handle('saveAutomation', f.input) as AutomationDefinition
+  const store = (f.service as unknown as { store: ProductStore }).store
+  const list = () => f.service.handle('listScheduleDefinitions', undefined) as Promise<{ definitions: AutomationDefinition[] }>
+  const reads = vi.spyOn(store, 'transaction')
+  const result = await list()
+  expect(result.definitions.map(d => d.id)).toEqual([plan.id])
+  expect(result).not.toHaveProperty('occurrences')
+  result.definitions[0].name = '外部修改'
+  expect((await list()).definitions[0].name).toBe(plan.name)
+  expect(reads).not.toHaveBeenCalled()
+  reads.mockRestore()
+  const scans = vi.spyOn(AutomationRepository.prototype, 'view')
+  try {
+    await f.service.handle('resumeAutomation', { id: plan.id, expectedRevision: plan.revision })
+    expect((await list()).definitions[0].enabled).toBe(true)
+    await f.service.handle('pauseAutomation', { id: plan.id })
+    expect((await list()).definitions[0].enabled).toBe(false)
+    await f.service.handle('deleteAutomation', { id: plan.id })
+    expect((await list()).definitions).toEqual([])
+    expect(scans).not.toHaveBeenCalled()
+  } finally { scans.mockRestore() }
+})
+
+it('sends once after display-only employee and connection edits, including after restart', async () => {
+  const f = await setup(), plan = await f.service.handle('saveAutomation', f.input) as AutomationDefinition
+  const before = await f.service.handle('snapshot', undefined) as Snapshot
+  const { configVersion, workspaceRef, memoryNamespace, policyVersion, ...agent } = before.agents.find(a => a.id === 'researcher')!
+  const { id, provider, baseUrl, defaultModel } = before.connections.find(c => c.id === agent.connectionId)!
+  await f.service.handle('saveConnection', { id, name: '本地模型', provider, baseUrl, defaultModel })
+  await f.service.handle('saveAgent', { ...agent, name: '研究助手', color: '#333333' })
+  await f.service.close()
+  const restarted = await f.make()
+  const request = { id: plan.id, requestId: 'after-rename' }
+  const receipt = await restarted.handle('runAutomation', request) as AutomationOccurrence
+  expect(receipt).toMatchObject({ status: 'completed', messageId: expect.any(String) })
+  expect(await restarted.handle('runAutomation', request)).toMatchObject({ id: receipt.id, messageId: receipt.messageId })
+  await until(async () => f.contexts.length > 0)
+  expect(f.contexts).toHaveLength(1)
+  expect(f.contexts[0].messages.map(m => m.content)).toEqual([f.input.prompt])
+})
+
+it('keeps permission and directory edits gated even after repeated display saves or forged display counters', async () => {
+  const f = await setup()
+  const plan = await f.service.handle('saveAutomation', f.input) as AutomationDefinition
+  const review = () => f.service.handle('reviewAutomation', { id: plan.id, revision: plan.revision })
+  const edit = async (changes: Record<string, unknown>) => {
+    const { configVersion, directoryRevision, workspaceRef, memoryNamespace, policyVersion, ...agent } = (await f.service.handle('snapshot', undefined) as Snapshot).agents.find(a => a.id === 'researcher')!
+    return f.service.handle('saveAgent', { ...agent, expectedDirectoryRevision: directoryRevision, ...changes })
+  }
+  await edit({ name: '研究助手' })
+  await edit({ color: '#112233', presentationChanges: 500 })
+  expect(await review()).toBeNull()
+  const directory = await mkdtemp(join(tmpdir(), 'schedule-grant-'))
+  disposers.push(() => rm(directory, { recursive: true, force: true }))
+  await edit({ directoryGrants: [{ path: directory, access: 'read-only' }], presentationChanges: 3 })
+  const first = await review() as { approval: string }
+  expect(first).toMatchObject({ directories: 1 })
+  await edit({ executionPermission: 'full-access', allowCommands: true })
+  expect(await review()).toMatchObject({ permission: 'full-access' })
+  await expect(f.service.handle('resumeAutomation', { id: plan.id, approval: first.approval })).rejects.toThrow('重新确认')
+  expect(f.contexts).toHaveLength(0)
+})
+
+it('never substitutes a newly edited instruction after the user chose to run or enable an earlier one', async () => {
+  const f = await setup(), plan = await f.service.handle('saveAutomation', f.input) as AutomationDefinition
+  const action = { id: plan.id, expectedRevision: plan.revision }
+  expect(await f.service.handle('reviewAutomation', { id: plan.id, revision: plan.revision })).toBeNull()
+  await f.service.handle('saveAutomation', { ...f.input, ...action, prompt: '一条新指令' })
+  await expect(f.service.handle('resumeAutomation', action)).rejects.toThrow('任务配置已变更')
+  const stale = { ...action, requestId: 'before-edit' }
+  const skipped = await f.service.handle('runAutomation', stale) as AutomationOccurrence
+  expect(skipped).toMatchObject({ status: 'skipped', reason: expect.stringContaining('已修改') })
+  expect(await f.service.handle('runAutomation', stale)).toMatchObject({ id: skipped.id })
+  expect(f.contexts).toHaveLength(0)
+})
+
+it.each(['wake', 'restart'])('delivers the recent bobo message only once on %s with the native cursor still on yesterday', async mode => {
+  const f = await setup()
+  const at = Math.floor(Date.now() / 60_000) * 60_000 - 4 * 60_000
+  const yesterday = at - 86400_000, effective = new Date(yesterday - 60_000).toISOString()
+  const plan = await f.service.handle('saveAutomation', { ...f.input, employeeIds: ['bobo'], enabled: true, timezone: 'UTC', time: new Date(at).toISOString().slice(11, 16) }) as AutomationDefinition
+  const { store, automations: { native } } = f.service as unknown as { store: ProductStore; automations: { native: NativeSchedules } }
+  await native.stop()
+  await store.write([{ collection: 'automations', id: plan.id, value: { ...plan, createdAt: effective, scheduleEffectiveAt: effective } }])
+  const schedules = (await native.storage.getStore('schedules'))!
+  await schedules.updateSchedule(plan.scheduleId!, { nextFireAt: yesterday })
+  if (mode === 'wake') await native.start()
+  else await f.service.close()
+  const service = mode === 'wake' ? f.service : await f.make()
+  const { automations } = service as unknown as { automations: AutomationService }
+  await vi.waitFor(async () => expect((await automations.view()).occurrences.filter(o => o.messageId)).toHaveLength(1), { timeout: 15_000, interval: 100 })
+  const { occurrences } = await automations.view()
+  const sent = occurrences.find(o => o.messageId)!
+  expect(sent).toMatchObject({ source: 'schedule', scheduledFor: new Date(at).toISOString(), status: 'completed' })
+  expect(sent.taskId).toBeUndefined()
+  if (mode === 'wake') {
+    expect(occurrences.filter(o => o.status === 'skipped')).toMatchObject([{ scheduledFor: new Date(yesterday).toISOString() }])
+    expect((await native.mastra.schedules.get(plan.scheduleId!))!.nextFireAt).toBeGreaterThan(Date.now())
+  }
+  const detail = () => service.handle('getConversation', { id: sent.conversationId }) as Promise<ConversationDetail>
+  await until(async () => (await detail()).turns?.[0]?.status === 'completed')
+  expect((await detail()).conversation).toMatchObject({ employeeChat: 'topic', agentIds: ['bobo'] })
+  expect((await detail()).messages.filter(m => m.senderType === 'user')).toMatchObject([{ id: sent.messageId, content: plan.prompt }])
+  const fire = (key: string, time: number) => automations.admit(plan.id, plan.revision, 'schedule', key, time, { executionRevision: plan.executionRevision, scheduleGeneration: plan.scheduleGeneration })
+  await fire('yesterday', yesterday)
+  expect(await fire('today', at)).toMatchObject({ id: sent.id, messageId: sent.messageId })
+  await service.close()
+  const restarted = await f.make()
+  const view = await restarted.handle('listAutomations', undefined) as AutomationsView
+  expect(view.occurrences.filter(o => o.messageId)).toMatchObject([{ id: sent.id, messageId: sent.messageId }])
+  expect(f.contexts).toHaveLength(1)
+}, 25_000)
+
 it.each(['address-changed', 'removed'] as const)('does not reuse saved automation authority when its connection is %s, including after restart', async change => {
   const f = await setup(), plan = await f.service.handle('saveAutomation', f.input) as AutomationDefinition
   const before = await f.service.handle('snapshot', undefined) as Snapshot
@@ -652,20 +769,104 @@ it.each(['address-changed', 'removed'] as const)('does not reuse saved automatio
   expect(f.contexts).toEqual([])
 })
 
-it('reauthorizes an existing task by explicitly saving it after its employee configuration changes without replaying the skipped request', async () => {
+it('requires explicit approval for future runs after a role change, without replaying the skipped request', async () => {
   const f = await setup(), plan = await f.service.handle('saveAutomation', f.input) as AutomationDefinition
   const { configVersion, workspaceRef, memoryNamespace, policyVersion, ...agent } = (await f.service.handle('snapshot', undefined) as Snapshot).agents.find(a => a.id === 'researcher')!
   await f.service.handle('saveAgent', { ...agent, role: `${agent.role}（已调整）` })
   const request = { id: plan.id, requestId: 'old-authority' }
   const skipped = await f.service.handle('runAutomation', request) as AutomationOccurrence
   expect(skipped).toMatchObject({ status: 'skipped', attentionReason: 'authorization', runIds: [] })
-  const saved = await f.service.handle('saveAutomation', { ...f.input, id: plan.id, expectedRevision: plan.revision }) as AutomationDefinition
+  const edit = await f.service.handle('saveAutomation', { ...f.input, id: plan.id, expectedRevision: plan.revision, name: '改名', time: '09:30' }) as AutomationDefinition
+  expect(edit.authorizedFingerprint).toBe(plan.authorizedFingerprint)
+  await expect(f.service.handle('resumeAutomation', { id: plan.id })).rejects.toThrow('确认')
+  const { approval } = await f.service.handle('reviewAutomation', { id: plan.id, revision: edit.revision }) as { approval: string }
+  const saved = await f.service.handle('resumeAutomation', { id: plan.id, approval }) as AutomationDefinition
   expect(saved.authorizedFingerprint).not.toBe(plan.authorizedFingerprint)
+  expect(saved.enabled).toBe(true)
+  expect((await f.view()).occurrences).toHaveLength(1)
+  expect(f.contexts).toEqual([])
   const executed = await f.service.handle('runAutomation', { id: plan.id, requestId: 'explicit-new-run' }) as AutomationOccurrence
   await waitForTopic(f, executed)
   expect(f.contexts).toHaveLength(1)
   expect(await f.service.handle('runAutomation', request)).toMatchObject({ id: skipped.id, status: 'skipped' })
   expect(f.contexts).toHaveLength(1)
+})
+
+it('sends a reviewed legacy bobo instruction once, keeps its switch paused and renews future schedules separately', async () => {
+  const f = await setup()
+  const plan = await f.service.handle('saveAutomation', { ...f.input, name: '天气提醒', prompt: '生成示例天气简报', time: '07:00', employeeIds: ['bobo'] }) as AutomationDefinition
+  const { store } = f.service as unknown as { store: ProductStore }
+  await store.write([{ collection: 'automations', id: plan.id, value: { ...plan, authorizedFingerprint: 'f'.repeat(64) } }])
+  await f.service.close()
+  const service = await f.make()
+  const request = { id: plan.id, requestId: 'weather-once' }
+  const review = await service.handle('reviewAutomation', { ...request, revision: plan.revision }) as { approval: string; onceApproval: string }
+  expect(review).toMatchObject({ legacy: true })
+  expect((await service.handle('listAutomationHistory', { automationId: plan.id }) as AutomationHistoryPage).occurrences).toEqual([])
+  const receipt = await service.handle('runAutomation', { ...request, approval: review.onceApproval }) as AutomationOccurrence
+  expect(receipt).toMatchObject({ status: 'completed', messageId: expect.any(String) })
+  expect(receipt.taskId).toBeUndefined()
+  const detail = () => service.handle('getConversation', { id: receipt.conversationId }) as Promise<ConversationDetail>
+  await until(async () => (await detail()).turns?.[0]?.status === 'completed')
+  const sent = await detail()
+  expect(sent.conversation).toMatchObject({ purpose: 'core', employeeChat: 'topic', agentIds: ['bobo'] })
+  expect(sent.messages.filter(m => m.senderType === 'user')).toMatchObject([{ id: receipt.messageId, content: plan.prompt }])
+  expect(await service.handle('getAutomation', { id: plan.id })).toMatchObject({ enabled: false, authorizedFingerprint: 'f'.repeat(64) })
+  const updated = await service.handle('resumeAutomation', { id: plan.id, approval: review.approval }) as AutomationDefinition
+  expect(updated.enabled).toBe(true)
+  expect(await service.handle('reviewAutomation', { id: plan.id, revision: updated.revision })).toBeNull()
+  expect(await service.handle('runAutomation', request)).toMatchObject({ id: receipt.id, messageId: receipt.messageId })
+  expect(f.contexts).toHaveLength(1)
+  expect((await service.handle('listAutomationHistory', { automationId: plan.id }) as AutomationHistoryPage).occurrences).toMatchObject([{ messageId: receipt.messageId, conversationId: receipt.conversationId }])
+})
+
+it('keeps a one-off approval local to one attempt and rejects a stale review after a credential change', async () => {
+  const f = await setup(), plan = await f.service.handle('saveAutomation', f.input) as AutomationDefinition
+  const before = await f.service.handle('snapshot', undefined) as Snapshot
+  const { id, name, provider, baseUrl, defaultModel } = before.connections.find(c => c.id === before.agents.find(a => a.id === 'researcher')!.connectionId)!
+  const change = (apiKey: string) => f.service.handle('saveConnection', { id, name, provider, baseUrl, defaultModel, apiKey })
+  const review = (requestId = 'confirm-once') => f.service.handle('reviewAutomation', { id: plan.id, revision: plan.revision, requestId }) as Promise<{ approval: string; onceApproval: string }>
+  expect(await review()).toBeNull()
+  await change('fixture-credential-one')
+  const first = await review('changed-while-open')
+  expect(first).toMatchObject({ legacy: false, model: defaultModel })
+  expect(JSON.stringify(first)).not.toContain('fixture-credential')
+  expect((await f.view()).occurrences).toEqual([])
+  await change('fixture-credential-two')
+  await expect(f.service.handle('resumeAutomation', { id: plan.id, approval: first.approval })).rejects.toThrow('重新确认')
+  expect(await f.service.handle('runAutomation', { id: plan.id, requestId: 'changed-while-open', approval: first.onceApproval })).toMatchObject({ status: 'skipped', attentionReason: 'authorization' })
+  expect(f.contexts).toEqual([])
+  const { onceApproval: approval } = await review()
+  const request = { id: plan.id, requestId: 'confirm-once', approval }
+  const sent = await f.service.handle('runAutomation', request) as AutomationOccurrence
+  await waitForTopic(f, sent)
+  expect(await f.service.handle('runAutomation', request)).toMatchObject({ id: sent.id, messageId: sent.messageId })
+  expect(await f.service.handle('getAutomation', { id: plan.id })).toMatchObject({ enabled: false, authorizedFingerprint: plan.authorizedFingerprint, revision: plan.revision })
+  expect(await f.service.handle('runAutomation', { ...request, requestId: 'reuse-approval' })).toMatchObject({ status: 'skipped' })
+  expect(await f.service.handle('runAutomation', { id: plan.id, requestId: 'without-confirmation' })).toMatchObject({ status: 'skipped' })
+  expect(f.contexts).toHaveLength(1)
+})
+
+it('upgrades only matching legacy employee hashes and never sends an old blocked attempt', async () => {
+  const f = await setup(), before = await f.service.handle('snapshot', undefined) as Snapshot
+  const agent = before.agents.find(a => a.id === 'researcher')!, connection = before.connections.find(c => c.id === agent.connectionId)!
+  const old = createHash('sha256').update(JSON.stringify({ conversation: { purpose: 'automation', version: 1, members: [agent.id], shared: [] },
+    agents: [{ id: agent.id, version: agent.configVersion - (agent.projectDefaultChanges ?? 0), connection }] })).digest('hex')
+  const one = await f.service.handle('saveAutomation', f.input) as AutomationDefinition
+  const two = await f.service.handle('saveAutomation', { ...f.input, name: '另一项' }) as AutomationDefinition
+  const { store } = f.service as unknown as { store: ProductStore }
+  await store.write([one, two].map(d => ({ collection: 'automations', id: d.id, value: { ...d, authorizedFingerprint: d === one ? old : 'a'.repeat(64) } })))
+  await f.service.close()
+  const service = await f.make()
+  expect(await service.handle('getAutomation', { id: one.id })).toMatchObject({ revision: one.revision, authorizedFingerprint: one.authorizedFingerprint, enabled: false })
+  expect(await service.handle('reviewAutomation', { id: one.id, revision: one.revision })).toBeNull()
+  const review = await service.handle('reviewAutomation', { id: two.id, revision: two.revision, requestId: 'stale-plan' }) as { onceApproval: string }
+  expect(review).toMatchObject({ legacy: true, employee: agent.name })
+  expect((await service.handle('listAutomations', undefined) as AutomationsView).occurrences).toEqual([])
+  const edit = await service.handle('saveAutomation', { ...f.input, id: two.id, expectedRevision: two.revision, prompt: '另一条指令' }) as AutomationDefinition
+  expect(edit.authorizedFingerprint).toBe('a'.repeat(64))
+  expect(await service.handle('runAutomation', { id: two.id, requestId: 'stale-plan', approval: review.onceApproval })).toMatchObject({ status: 'skipped' })
+  expect(f.contexts).toEqual([])
 })
 
 it('changes an existing task employee for future runs while preserving the previous execution assignment', async () => {

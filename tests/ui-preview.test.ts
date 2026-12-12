@@ -1,4 +1,5 @@
 /*
+ * [OUTPUT]: 定时记录默认目标直接点击按钮并核对弹窗内的搜索框。
  * [OUTPUT]: PR 预览夹具固定事件来源，手动全量发布测试通过时仍验证真实 PR 的行为。
  * [OUTPUT]: Automatic UI detection and same-head post-merge publication keep PR screenshots available.
  * [OUTPUT]: Changed resource library paths select a visible catalog or display menu, with explicit targets taking priority.
@@ -326,7 +327,7 @@ it('opens the changed dialog before taking the single PR screenshot, with an exp
   const { screenshotTarget } = await import('../.github/ui-preview/screenshot-target.mjs')
   const files = ['apps/electron/src/renderer/pages/schedules/automation-history-dialog.tsx']
   const target = screenshotTarget(files)
-  expect(target.clicks.at(-1)).toContain('menuitem')
+  expect(target.clicks).toEqual(['nav[aria-label="主导航"] button[aria-label="定时任务"]', 'role=button[name="执行记录"]'])
   expect(target.visible).toBe('role=dialog >> role=textbox[name="搜索执行记录"]')
   const custom = { clicks: ['#open'], hover: '#trigger', visible: '[role=dialog]' }
   expect(screenshotTarget(files, `<!-- boai-screenshot ${JSON.stringify(custom)} -->`)).toEqual(custom)

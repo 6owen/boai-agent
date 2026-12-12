@@ -1,11 +1,11 @@
 // @vitest-environment jsdom
 /*
+ * [OUTPUT]: 旧任务核对、一次发送与恢复计划使用不同确认，普通运行复用原请求。
  * [OUTPUT]: 立即运行提交、受理和回执核对共用原按钮文字和布局。
  * [OUTPUT]: 检查启停待决时操作栏保持可用，以及已有日程首次打开直接可保存。
  * [OUTPUT]: 2026-11-27 验证标题开关、图标顺序、主色运行提交及计划摘要只读。
  * [OUTPUT]: 2026-11-27 定时页夹具使用新会话定位回调。
  * [OUTPUT]: 手动运行收到排队或运行回执即恢复立即运行，工具栏无聊天定位，未知回执复用原请求。
- * [OUTPUT]: 对话创建允许独立读取列表偏好，仍不写入或执行计划。
  * [OUTPUT]: 本轮覆盖复制/员工入口、定时运行防连点、失败过程、严格私有判断及保留原预算的显式继续；实际范围以各用例为准。
  * [OUTPUT]: 对话创建仅委托普通会话导航、无弹窗/自动提交；手动创建编辑原Portal、草稿和关闭保护保持。
  * [INPUT]: 生产任务页面/Dialog/表单/草稿守卫、React Portal与可控保存回执。
@@ -39,13 +39,13 @@ const button = (text: string) => [...document.querySelectorAll<HTMLButtonElement
 test.each(['queued', 'running'] as const)('manual run resets as soon as a %s receipt arrives', async status => {
   let resolve!: (value: AutomationOccurrence) => void
   const occurrence = { id: 'once', automationId: plan.id, conversationId: 'task-chat', status, runIds: ['run'] } as AutomationOccurrence
-  const request = vi.fn((_method: string, _input: unknown) => new Promise<AutomationOccurrence>(done => { resolve = done }))
+  const request = vi.fn((method: string, _input: unknown) => method === 'reviewAutomation' ? Promise.resolve(null) : new Promise<AutomationOccurrence>(done => { resolve = done }))
   const api = { request } as unknown as DesktopApi
-  await act(async () => root.render(h(AutomationRunActions, { api, automationId: plan.id, active: true })))
+  await act(async () => root.render(h(AutomationRunActions, { api, definition: plan, active: true })))
 
   const run = button('立即运行')
   await act(async () => { run.click(); run.click() })
-  expect(request).toHaveBeenCalledOnce()
+  expect(request.mock.calls.map(([method]) => method)).toEqual(['reviewAutomation', 'runAutomation'])
   expect(button('立即运行')).toBe(run)
   expect(run.getAttribute('aria-busy')).toBe('true')
   expect(run.getAttribute('aria-label')).toBe('正在提交…')
@@ -56,22 +56,47 @@ test.each(['queued', 'running'] as const)('manual run resets as soon as a %s rec
   expect([...host.querySelectorAll('button')]).toEqual([run])
 
   await act(async () => run.click())
-  expect(request).toHaveBeenCalledTimes(2)
-  expect(request.mock.calls[1][1]).not.toEqual(request.mock.calls[0][1])
+  expect(request.mock.calls.map(([method]) => method)).toEqual(['reviewAutomation', 'runAutomation', 'reviewAutomation', 'runAutomation'])
+  expect(request.mock.calls[3][1]).not.toEqual(request.mock.calls[1][1])
   await act(async () => resolve({ ...occurrence, id: 'next' }))
 })
 
 test('a missing run receipt can be checked with the original request ID', async () => {
   const request = vi.fn((_method: string, _input: unknown) => Promise.resolve({ status: 'queued' }))
-    .mockRejectedValueOnce(new Error('回执未返回'))
+    .mockResolvedValueOnce(null as never).mockRejectedValueOnce(new Error('回执未返回'))
   const api = { request } as unknown as DesktopApi
-  await act(async () => root.render(h(AutomationRunActions, { api, automationId: plan.id, active: true })))
+  await act(async () => root.render(h(AutomationRunActions, { api, definition: plan, active: true })))
   await act(async () => button('立即运行').click())
   expect(button('立即运行').title).toBe('核对本次运行')
   await act(async () => button('立即运行').click())
-  expect(request).toHaveBeenCalledTimes(2)
-  expect(request.mock.calls[1]).toEqual(request.mock.calls[0])
+  expect(request.mock.calls.map(([method]) => method)).toEqual(['reviewAutomation', 'runAutomation', 'runAutomation'])
+  expect(request.mock.calls[2]).toEqual(request.mock.calls[1])
   expect(button('立即运行').disabled).toBe(false)
+})
+
+test('reviews changed settings before submitting and keeps explicit one-off and recurring approvals separate', async () => {
+  const request = vi.fn(async (method: string, _input?: unknown) => {
+    if (method === 'reviewAutomation') return { approval: 'future', onceApproval: 'once', legacy: true, employee: 'DS', connection: '我的连接', model: 'model', permission: 'ask', skills: 2, sources: 1, knowledge: 3, directories: 0 }
+    if (method === 'runAutomation') return { status: 'completed' }
+    if (method === 'resumeAutomation') return plan
+    throw new Error(method)
+  })
+  const api = { request } as unknown as DesktopApi
+  await act(async () => root.render(h(AutomationRunActions, { api, definition: { ...plan, frequency: 'daily', enabled: true }, active: true })))
+  await act(async () => button('立即运行').click())
+  expect(document.querySelector('[role=alertdialog]')?.textContent).toContain('旧任务没有保留授权明细')
+  expect(document.querySelector('[role=alertdialog]')?.textContent).toContain('我的连接')
+  await act(async () => button('取消').click())
+  expect(request.mock.calls.map(([method]) => method)).toEqual(['reviewAutomation'])
+  await act(async () => button('立即运行').click())
+  const { requestId } = request.mock.calls[1][1] as { requestId: string }
+  await act(async () => button('仅运行这次').click())
+  expect(request.mock.calls[2]).toEqual(['runAutomation', { id: plan.id, expectedRevision: plan.revision, requestId, approval: 'once' }])
+  expect(request).not.toHaveBeenCalledWith('resumeAutomation', expect.anything())
+  await act(async () => button('立即运行').click())
+  await act(async () => button('确认后续定时').click())
+  expect(request.mock.calls[4]).toEqual(['resumeAutomation', { id: plan.id, expectedRevision: plan.revision, approval: 'future' }])
+  expect(request.mock.calls.filter(([method]) => method === 'runAutomation')).toHaveLength(1)
 })
 
 async function change(element: HTMLInputElement | HTMLTextAreaElement, value: string) {
@@ -159,9 +184,9 @@ test('toggles the saved plan in the toolbar and runs from the primary button', a
   const savedPlan = { ...plan, frequency: 'daily' as const, nextTimes: [] }
   const listeners = new Set<Parameters<DesktopApi['subscribe']>[0]>()
   const request = vi.fn(async (method: string, _input?: unknown) => {
-    if (method === 'getScheduleList') return { revision: 0, tags: [], tagIdsByAutomationId: {}, order: [] }
-    if (method === 'listAutomations') return { definitions: [{ ...savedPlan, enabled }], occurrences: [], available: true }
+    if (method === 'listScheduleDefinitions') return { definitions: [{ ...savedPlan, enabled }], occurrences: [], available: true }
     if (method === 'listAutomationHistory') return { occurrences: [] }
+    if (method === 'reviewAutomation') return null
     if (method === 'resumeAutomation' || method === 'pauseAutomation') {
       if (method === 'pauseAutomation') await new Promise<void>(resolve => { finishPause = resolve })
       enabled = method === 'resumeAutomation'
@@ -194,7 +219,7 @@ test('toggles the saved plan in the toolbar and runs from the primary button', a
   const toggle = controls[0]
   expect(toggle.getAttribute('aria-checked')).toBe('false')
   await act(async () => toggle.click())
-  expect(request).toHaveBeenCalledWith('resumeAutomation', { id: plan.id })
+  expect(request).toHaveBeenCalledWith('resumeAutomation', { id: plan.id, expectedRevision: plan.revision })
   expect(toggle.getAttribute('aria-checked')).toBe('true')
   const edit = toolbar.querySelector<HTMLButtonElement>('[aria-label="编辑"]')!
   const remove = toolbar.querySelector<HTMLButtonElement>('[aria-label="删除"]')!
@@ -217,7 +242,7 @@ test('toggles the saved plan in the toolbar and runs from the primary button', a
   expect(request.mock.calls.some(([method]) => method === 'getAutomation' || method === 'previewAutomation')).toBe(false)
   await act(async () => button('关闭').click())
   await act(async () => run.click())
-  expect(request.mock.calls.filter(([method]) => method === 'runAutomation')).toEqual([['runAutomation', { id: plan.id, requestId: expect.any(String) }]])
+  expect(request.mock.calls.filter(([method]) => method === 'runAutomation')).toEqual([['runAutomation', { id: plan.id, expectedRevision: plan.revision, requestId: expect.any(String) }]])
 })
 
 test('an edited schedule waits for its own validation and ignores an outdated preview', async () => {
@@ -254,8 +279,7 @@ test('an edited schedule waits for its own validation and ignores an outdated pr
 
 test('conversation creation delegates to the ordinary chat without creating a dialog or submitting', async () => {
   const request = vi.fn(async (method: string) => {
-    if (method === 'getScheduleList') return { revision: 0, tags: [], tagIdsByAutomationId: {}, order: [] }
-    if (method === 'listAutomations') return { definitions: [], occurrences: [], available: true }
+    if (method === 'listScheduleDefinitions') return { definitions: [], occurrences: [], available: true }
     throw new Error(`Unexpected request: ${method}`)
   })
   const api = { request, subscribe: () => () => {} } as unknown as DesktopApi
@@ -270,7 +294,7 @@ test('conversation creation delegates to the ordinary chat without creating a di
   expect(openConversation).toHaveBeenCalledOnce()
   expect(document.querySelector('[role=dialog]')).toBeNull()
   expect(host.querySelector('.schedule-assistant-chat')).toBeNull()
-  expect(request.mock.calls.every(([method]) => ['listAutomations', 'getScheduleList'].includes(method))).toBe(true)
+  expect(request.mock.calls.every(([method]) => method === 'listScheduleDefinitions')).toBe(true)
 })
 
 
