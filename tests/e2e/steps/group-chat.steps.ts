@@ -1,4 +1,5 @@
 /*
+ * [OUTPUT]: 单聊最新员工回复和标题均启用整页视线，旧头像保留消息模式。
  * [OUTPUT]: 选文引用先写入可取消的回复草稿，手动发送后显示同一引用样式。
  * [OUTPUT]: 原生鼠标选区可展开快捷发送；用原 IPC 核对消息来源与草稿。
  * [OUTPUT]: 单聊标题与消息头像打开同一员工资料，群聊拼图展开成员后查看个人资料。
@@ -522,6 +523,12 @@ When('用户打开员工单聊并完成一轮真实回复', async ({ runtime, gr
   expect(reply.runId).toBeTruthy(); expect(detail.workItems).toHaveLength(0)
   await expect(page.locator(`#message-${reply.id} .message-card`)).toBeVisible()
   await expect.poll(() => page.locator('.messages').evaluate(element => element.scrollHeight - element.scrollTop - element.clientHeight)).toBeLessThan(80)
+  if (!await page.evaluate(() => matchMedia('(prefers-reduced-motion: reduce)').matches)) {
+    await expect(page.locator('.chat-header-avatar bot-avatar[track="page"]')).toHaveCount(1)
+    await expect(page.locator('.messages .message-avatar bot-avatar[track="page"]')).toHaveCount(1)
+    await expect(page.locator(`#message-${reply.id} .message-avatar [data-avatar-mode="focus"] bot-avatar[track="page"]`)).toBeVisible()
+    await expect(page.locator('#message-history-direct-12 .message-avatar [data-avatar-mode="message"]')).toHaveCount(1)
+  }
 })
 
 Then('单聊头像资料和消息卡片与群聊保持一致', async ({ runtime, groupDesign }) => {
