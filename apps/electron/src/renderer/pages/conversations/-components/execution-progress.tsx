@@ -12,8 +12,7 @@
  * [OUTPUT]: 顶部图标统一ghost样式；聊天内部思考/工具组默认收起，停止仅更新状态与计时，保留用户展开选择和展开入口。
  * [OUTPUT]: 补充指令回执区分宿主接受、原生当前轮次确认和未知，不以普通调度冒充生效。
  * [OUTPUT]: 2026-10-27按用户要求删除执行卡查看/继续与任务结果；卡片只展示原执行内容和状态。
- * [OUTPUT]: 终态卡片整行展开原始原因和公开步骤。中断与手动停止分开，未开始执行时不读取内部判断。
- * [OUTPUT]: 执行与失败卡片共用可用宽度；错误在完整过程内呈现，完成替换答案保持。
+ * [OUTPUT]: 任务仅在执行期间显示进度卡。中断、失败和停止统一使用员工回复气泡、时间、步骤和错误详情。
  * [OUTPUT]: 失败/取消/中断的执行过程及自动化镜像保留在聊天；支持原生复制和员工配置入口。
  * [OUTPUT]: 运行时插件复用原生执行进度/停止入口，不展示BOAI本机预算。
  * [OUTPUT]: 执行Soft消息卡随内容撑宽并受聊天区域约束；loading行固定对齐，真实过程向下追加。
@@ -32,8 +31,8 @@ import { Button } from '@/components/ui/button'
 import { useId, useState, type ReactNode } from 'react'
 import { motion, useReducedMotion } from 'motion/react'
 import type { DesktopApi } from '@boai/shared/ipc'
-import { failureSummary } from '../presentation'
-import { EmployeeReplyFeed } from '@/components/detail-panel/employee-reply-feed'
+import { timeText } from '@/components/common/index'
+import { EmployeeReplyFeed, UnstartedReply } from '@/components/detail-panel/employee-reply-feed'
 import { employeeReceivedMessage } from '@/components/detail-panel/message-timeline'
 import { ExecutionFeed } from '@/components/detail-panel/execution-feed'
 import { ExecutionContentCache } from '@/components/detail-panel/execution-content-cache'
@@ -50,10 +49,6 @@ export function MessageReceipt({ runs, steering }: { runs: AgentRun[]; steering?
 }
 
 function currentAction(run: AgentRun) {
-  if (run.status === 'cancelled') return '已停止'
-  if (run.status === 'interrupted') return '已中断'
-  if (run.status === 'failed') return '处理失败'
-  if (run.status === 'completed') return '已完成'
   if (run.status === 'waiting_approval') return '等待批准'
   if (run.status === 'queued') return '等待执行资源'
   const tool = run.toolEvents.slice().reverse().find(event => event.status === 'running')
@@ -86,56 +81,45 @@ export function EmployeeReplySteps({ api, run, active, thinking, publishedTexts,
     stop={<ExecutionStopButton api={api} run={run} active={active} compact />} />
 }
 
-/** The only expand control on a finished card opens both its reason and the recorded public steps. */
-type ExecutionCardProps = { api: DesktopApi; active: boolean } & (
-  | { run: AgentRun; turn?: DiscussionTurn }
-  | { run?: undefined; turn: DiscussionTurn }
-)
+type ExecutionCardProps = { api: DesktopApi; active: boolean; run: AgentRun | DiscussionTurn; publishedTexts?: string[] }
 
-export function ChatExecutionCard({ api, run, turn, active }: ExecutionCardProps) {
+export function ChatExecutionCard({ api, run, active, publishedTexts }: ExecutionCardProps) {
+  const execution = 'agentId' in run ? run : undefined
+  if (execution && ['queued', 'running', 'waiting_approval'].includes(execution.status)) {
+    return <LiveExecutionCard api={api} run={execution} active={active} />
+  }
+  const timestamp = <time dateTime={run.createdAt}>{timeText(run.createdAt)}</time>
+  return <div className="min-w-0" data-chat-execution-run={execution?.id} data-execution-run-id={execution?.id}>
+    {execution && execution.phase !== 'decision' && execution.phase !== 'coordination'
+      ? <EmployeeReplySteps api={api} run={execution} active={active} timestamp={timestamp} publishedTexts={publishedTexts} />
+      : <UnstartedReply api={api} run={run} timestamp={timestamp} />}
+  </div>
+}
+
+function LiveExecutionCard({ api, run, active }: { api: DesktopApi; run: AgentRun; active: boolean }) {
   const [cache] = useState(() => new ExecutionContentCache())
   const [expanded, setExpanded] = useState(false)
   const contentId = useId()
   const reducedMotion = useReducedMotion()
-  const live = run && ['queued', 'running', 'waiting_approval'].includes(run.status)
-  const processRun = run && run.phase !== 'decision' && run.phase !== 'coordination' ? run : undefined
-  const interrupted = run ? run.status === 'interrupted' : turn.status === 'interrupted'
-  const reason = run?.error?.trim() || turn?.reason?.trim()
   const toggle = {
     'aria-label': expanded ? '收起处理过程' : '展开处理过程',
     'aria-controls': contentId, 'aria-expanded': expanded, onClick: () => setExpanded(value => !value),
   }
   const arrow = <Icon name={expanded ? 'ChevronUp' : 'ChevronDown'} />
-  const finishedAt = run?.finishedAt ?? turn?.finishedAt
-  const elapsed = (live || finishedAt) && <ElapsedTime data-slot="execution-elapsed" className="mr-1 shrink-0 font-mono text-[length:var(--text-ui-caption)] text-muted-foreground/70 tabular-nums"
-    startedAt={run?.createdAt ?? turn?.createdAt} finishedAt={finishedAt} active={active && !!live} />
-  return <div className="message-card soft-card min-w-0 w-full max-w-full" data-chat-execution-run={run?.id} data-execution-run-id={run?.id}
-    data-interrupted-turn-id={interrupted ? run?.turnId ?? turn?.id : undefined} aria-label={run ? `${run.agentName}的执行过程` : '本轮处理过程'}>
+  return <div className="message-card soft-card min-w-0 w-full max-w-full" data-chat-execution-run={run.id} data-execution-run-id={run.id} aria-label={`${run.agentName}的执行过程`}>
     <div className="flex min-w-0 flex-col">
       <header className="relative z-10 flex min-h-6 min-w-0 items-center justify-between gap-2">
-        {live && run ? <>
-          <LoadingState label={currentAction(run)} active={active} working={run.status === 'running'} />
-          <div className="flex shrink-0 items-center gap-1" data-slot="execution-header-actions">
-            {elapsed}
-            <ExecutionStopButton key={run.id} api={api} run={run} active={active} compact />
-            <Button type="button" variant="ghost" size="icon-xs" title={toggle['aria-label']} {...toggle}>{arrow}</Button>
-          </div>
-        </> : <button type="button" {...toggle} className="flex min-h-6 w-full min-w-0 cursor-pointer items-center gap-2 rounded-md text-left text-sm">
-          <Icon name={run?.status === 'cancelled' ? 'Info' : 'TriangleAlert'} className="shrink-0 text-muted-foreground" />
-          <span role="status" className="shrink-0">{run ? currentAction(run) : '已中断'}</span>
-          <span className="min-w-0 flex-1 truncate text-muted-foreground">{!expanded && (reason ? failureSummary(reason) : '展开查看详情')}</span>
-          <span className="flex shrink-0 items-center gap-1" data-slot="execution-header-actions">{elapsed}{arrow}</span>
-        </button>}
+        <LoadingState label={currentAction(run)} active={active} working={run.status === 'running'} />
+        <div className="flex shrink-0 items-center gap-1" data-slot="execution-header-actions">
+          <ElapsedTime data-slot="execution-elapsed" className="mr-1 shrink-0 font-mono text-[length:var(--text-ui-caption)] text-muted-foreground/70 tabular-nums"
+            startedAt={run.createdAt} active={active} />
+          <ExecutionStopButton key={run.id} api={api} run={run} active={active} compact />
+          <Button type="button" variant="ghost" size="icon-xs" title={toggle['aria-label']} {...toggle}>{arrow}</Button>
+        </div>
       </header>
       <motion.div id={contentId} data-slot="chat-execution-viewport" data-collapsed={!expanded} initial={false} animate={{ height: 'auto' }} transition={{ duration: reducedMotion ? 0 : 0.24, ease: [0.25, 0.1, 0.25, 1] }} className="min-w-0 overflow-hidden text-[length:var(--text-ui-control)] leading-relaxed">
-        <div className={live || expanded ? 'pt-2' : undefined}>
-          {expanded && !live && <>
-            <p data-slot="execution-error" className="m-0 select-text whitespace-pre-wrap wrap-anywhere">{reason || '未记录具体原因。'}</p>
-            {interrupted && <p className="m-0 mt-1 text-xs text-muted-foreground">已保留原有回复和成果，未自动重新执行。</p>}
-          </>}
-          {processRun
-            ? (live || expanded) && <ExecutionFeed api={api} run={processRun} active={active} cache={cache} presentation="chat" defaultExpanded={false} compact={!expanded} />
-            : expanded && <p className="m-0 mt-2 text-xs text-muted-foreground">本轮没有执行步骤记录。</p>}
+        <div className="pt-2">
+          <ExecutionFeed api={api} run={run} active={active} cache={cache} presentation="chat" defaultExpanded={false} compact={!expanded} />
         </div>
       </motion.div>
     </div>

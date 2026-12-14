@@ -2,7 +2,7 @@
  * [OUTPUT]: 模型强度预览用隔离的 Pi 程序读取实际档位。
  * [OUTPUT]: 聊天回复预览截图从选文工具条点击引用。
  * [OUTPUT]: 聊天选文截图复用真实拖选操作。
- * [OUTPUT]: 聊天步骤与轨迹使用已完成的单聊，错误浮层使用已停止的单聊，中断卡使用仅有执行记录的任务。
+ * [OUTPUT]: 聊天步骤与轨迹使用已完成的单聊，错误浮层使用已停止的单聊，中断回复使用仅有执行记录的任务，核对气泡下的错误入口。
  * [INPUT]: 隔离桌面与 CI 选定的导航、悬停及可见元素。
  * [OUTPUT]: 会话置顶目标使用已有隔离员工和群聊，预置头像展示。
  * [OUTPUT]: 截取目标状态和独立主界面各一张 PNG。本机 Agent 列表行与详情使用隔离的 ACP 测试程序。
@@ -50,7 +50,7 @@ Then('打开本次 PR 的目标并保存一张截图', async ({ runtime }) => {
       await seedScheduleUi(store, setup.direct.id)
       if (['.message-row:has([data-slot="message-steps-toggle"])', '[data-slot="message-trace-dialog"]'].includes(target.visible)) await seedClaudeChatPreview(store, setup.direct.id)
       if (target.visible === '[data-slot="popover-content"][aria-label="错误详情"]') await seedClaudeChatPreview(store, setup.direct.id, 'cancelled')
-      if (target.visible === '[data-slot="execution-error"]') await seedClaudeChatPreview(store, setup.direct.id, 'interrupted')
+      if (target.visible === '[data-chat-execution-run="preview-claude-weather"] [data-slot="message-error-trigger"]') await seedClaudeChatPreview(store, setup.direct.id, 'interrupted')
     },
   })
   if (target.visible === 'nav[aria-label="本机 Agent 导航"]' || target.visible === 'role=button[name="管理 示例 Agent"]' || target.clicks.includes('role=button[name="管理 示例 Agent"]')) {

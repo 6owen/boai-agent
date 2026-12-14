@@ -1,6 +1,6 @@
 /*
  * [OUTPUT]: 首次认领故障按恢复记录区分两次处理尝试和一次真实本机请求，等原原因完整展开后截图。
- * [OUTPUT]: 重启后原消息只留回执，员工卡一次展开固定轮次的中断原因，零执行可辨，读取前后业务记录一致。
+ * [OUTPUT]: 重启后原消息只留回执，员工回复底部浮层显示固定轮次的中断原因，零执行可辨，读取前后业务记录一致。
  * [INPUT]: 原IM创建的本机员工、生产消息/Work事务和回环Inspector；离线协议与显式真实Codex分别运行。
  * [OUTPUT]: 提交前/后精确退出，原消息/请求/判断账本保持原子性；两次重启零重放，确无回执后仅用户显式重试原请求。
  * [POS]: 本机消息受理与工作认领的桌面故障验收；不替换事务、模型或存储内容。
@@ -109,14 +109,15 @@ Then('本机请求在{string}精确退出后两次重启不丢失已提交事实
         const sender = runtime.page.locator(`#message-${before.requests[0].messageId}`)
         await expect(sender.locator('[data-interrupted-turn-id]')).toHaveCount(0)
         await expect(sender).not.toContainText('未自动重新执行')
-        const notice = runtime.page.locator(`.message-row.agent [data-interrupted-turn-id="${before.turns[0].id}"]`)
+        const notice = runtime.page.locator(`.message-row.agent:has([data-interrupted-turn-id="${before.turns[0].id}"])`)
         await expect(notice).toHaveCount(1)
-        await expect(notice.getByRole('status')).toHaveText('已中断')
-        await notice.getByRole('button', { name: '展开处理过程', exact: true }).click()
-        const body = notice.locator('[data-slot="chat-execution-viewport"]')
-        const reason = body.locator('[data-slot="execution-error"]')
+        await expect(notice.locator('.message-bubble')).toHaveText('本次回复已中断。')
+        await expect(notice.locator('[data-slot="message-steps-status"]')).toContainText('已中断')
+        await expect(notice.locator('[data-slot="chat-execution-viewport"]')).toHaveCount(0)
+        await notice.locator('[data-slot="message-error-trigger"]').click()
+        const body = runtime.page.locator('[data-slot="popover-content"][aria-label="错误详情"]')
+        const reason = body.locator('p').first()
         await expect(reason).toBeVisible()
-        await expect(body).toContainText('未自动重新执行')
         await expect(body.locator('details')).toHaveCount(0)
         await expect(notice.getByRole('button', { name: /重试本轮/ })).toHaveCount(0)
         expect(recovered.runs).toHaveLength(claim ? 2 : 0)
@@ -125,14 +126,14 @@ Then('本机请求在{string}精确退出后两次重启不丢失已提交事实
           await expect(body).toContainText('没有执行步骤记录')
         } else {
           const execution = recovered.runs.find(run => run.phase === 'execution')!
-          await expect(notice).toHaveAttribute('data-chat-execution-run', execution.id)
+          await expect(notice.locator('[data-chat-execution-run]')).toHaveAttribute('data-chat-execution-run', execution.id)
           await expect(reason).toHaveText(execution.error!)
           expect(recovered.runs.reduce((sum, run) => sum + (run.backend?.externalInvocations ?? 0), 0)).toBe(1)
         }
-        await expect.poll(() => body.evaluate(node => node.clientHeight >= node.scrollHeight - 1)).toBe(true)
+        await expect.poll(() => body.evaluate(node => node.clientWidth >= node.scrollWidth - 1)).toBe(true)
         expect(await raw()).toEqual(recovered)
         await runtime.reviewCheckpoint(`第${restart}次重启员工侧中断原因与执行记录`)
-        await notice.getByRole('button', { name: '收起处理过程', exact: true }).click()
+        await runtime.page.keyboard.press('Escape')
         await expect(reason).toHaveCount(0)
       }
       if (claimed) {

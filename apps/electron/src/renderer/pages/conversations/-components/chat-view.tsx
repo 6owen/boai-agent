@@ -1,4 +1,5 @@
 /*
+ * [OUTPUT]: 聊天与定时任务共用员工回复行，已有消息直接显示原文和底部错误详情，尚无消息时按原轮次补位。
  * [OUTPUT]: 新问题进入处理后在原问题下方展示临时员工头像与状态，执行卡及正文优先，上一轮头像不承接本轮动作。
  * [OUTPUT]: 消息行按原触发、运行和员工身份查找回执与执行结果。标题头像暂时隐藏，最新员工消息或执行卡使用会话动效和整页视线，历史头像仅在悬停时互动。
  * [OUTPUT]: 工具条引用与整条回复共用草稿预览和已发送消息卡片。
@@ -319,6 +320,13 @@ function ChatHistory({ avatarMotion, onSendSelection, historyHeader, api, onTask
       renderedReplyRuns.set(message.id, run)
     }
   }
+  // A published task reply has a local message ID, but its evidence still belongs to the source run.
+  for (const { run, messageId } of mirrors) {
+    if (!messageId || !pageIds.has(messageId) || !isFailedExecution(run)) continue
+    const message = messagesById.get(messageId)
+    if (message?.senderType === 'agent' && message.automationPublication?.sourceConversationId === run.conversationId
+      && message.automationPublication.sourceMessageId === run.messageId) renderedReplyRuns.set(messageId, run)
+  }
   const hasReply = (run: AgentRun) => renderedReplyRuns.get(run.messageId)?.id === run.id
   const failedByMessage: Map<string, (AgentRun | DiscussionTurn)[]> = byMessageId(failedRuns.filter(run => !hasReply(run)), failedAnchor)
   // A decision or a restart can end the turn before the employee creates a reply.
@@ -348,12 +356,13 @@ function ChatHistory({ avatarMotion, onSendSelection, historyHeader, api, onTask
   )
   const executionRunIds = new Set(executionRuns.map(run => run.id))
   const processMirrors = mirrors.filter(mirror =>
-    (mirror.run.status !== 'running' && mirror.run.status !== 'queued') || !mirror.messageId || !visibleReplies.has(mirror.messageId),
+    !mirror.messageId || (renderedReplyRuns.get(mirror.messageId) !== mirror.run
+      && ((mirror.run.status !== 'running' && mirror.run.status !== 'queued') || !visibleReplies.has(mirror.messageId))),
   )
   const mirrorsByMessage = byMessageId(processMirrors, mirrorAnchor)
   const trailingMirrors = processMirrors.filter(mirror => { const id = mirrorAnchor(mirror); return id === undefined || !messagesById.has(id) })
   const messageContent = (message: Message) => {
-    if (message.status !== 'streaming' || message.content.trim()) return 'message'
+    if (message.status !== 'streaming' || message.content.trim() || renderedReplyRuns.has(message.id)) return 'message'
     if (mirroredMessageIds.has(message.id)) return 'mirrors'
     if (message.automationPublication && message.senderType === 'agent') return 'hidden'
     // An empty streaming event can precede its run or be drawn by its execution card.
@@ -415,30 +424,19 @@ function ChatHistory({ avatarMotion, onSendSelection, historyHeader, api, onTask
     ? <AgentInfoPopover agent={agent} playing={pageActive} motion={motion} resources={snapshot.resources} onConfigure={() => onConfigureAgent(agent)} />
     : <Avatar mode={motion ? 'focus' : 'message'} motion={motion} playing={pageActive} name={name} seed={id} />
   const executionCard = (run: AgentRun | DiscussionTurn) => {
-    if (!('agentId' in run)) {
-      const motion = latest === run ? avatarMotion : undefined
-      return <article key={run.id} className="message-row agent">
-        <div className="message-avatar" data-slot="message-avatar">
-          {group ? <GroupAvatar members={members} motion={motion} playing={pageActive} />
-            : employeeAvatar(members[0], conversation.agentIds[0], conversation.title, motion)}
-        </div>
-        <div className="message-main min-w-0"><ChatExecutionCard api={api} turn={run} active={pageActive} /></div>
-      </article>
-    }
-    const isFailedReply = employeeRunIds.has(run.id) && isFailedExecution(run)
-    const avatar = <div className="message-avatar" data-slot="message-avatar">
-      {employeeAvatar(agentsById.get(run.agentId), run.agentId, run.agentName, latest === run ? avatarMotion : undefined)}
-    </div>
-    return <article key={run.id} className="message-row agent">
-      {avatar}
-      <div className="message-main min-w-0">{group && <div className="message-meta"><strong>{run.agentName}</strong></div>}
-        {isFailedReply
-          ? <div className="min-w-0" data-chat-execution-run={run.id} data-execution-run-id={run.id} aria-label={`${run.agentName}的执行过程`}>
-            <EmployeeReplySteps api={api} run={withFailureReason(run)} active={pageActive} timestamp={<time dateTime={run.createdAt}>{timeText(run.createdAt)}</time>} publishedTexts={publishedByRun.get(run.id)} />
-          </div>
-          : <ChatExecutionCard api={api} run={withFailureReason(run)} active={pageActive} />}
-      </div>
-    </article>
+    const employee = 'agentId' in run ? run : undefined
+    const motion = latest === run ? avatarMotion : undefined
+    return <ChatMessage key={run.id} as="article" align="start" className="message-row agent gap-[var(--message-avatar-gap)]">
+      <MessageAvatar className="message-avatar self-start w-[32px] min-w-0 overflow-visible rounded-none bg-transparent">
+        {employee ? employeeAvatar(agentsById.get(employee.agentId), employee.agentId, employee.agentName, motion)
+          : group ? <GroupAvatar members={members} motion={motion} playing={pageActive} />
+          : employeeAvatar(members[0], conversation.agentIds[0], conversation.title, motion)}
+      </MessageAvatar>
+      <MessageContent className="message-main block w-auto">
+        {group && employee && <div className="message-meta"><strong>{employee.agentName}</strong></div>}
+        <ChatExecutionCard api={api} run={employee ? withFailureReason(employee) : run} active={pageActive} publishedTexts={publishedByRun.get(run.id)} />
+      </MessageContent>
+    </ChatMessage>
   }
   const mention = (id: string) => { if (!replyMode && !sendingLocked) composerRef.current?.mention(id) }
   const quote = (messageId: string, replyExcerpt?: string) => {
@@ -613,9 +611,7 @@ function ChatHistory({ avatarMotion, onSendSelection, historyHeader, api, onTask
         const hasFile = attachedMaterials.some(material => material.format !== 'image')
         const showBubble = !hasFile || message.content || message.browserReference || (group && mentioned.length > 0) || message.status === 'streaming'
         const attachments = attachedMaterials.length > 0 && <SentMaterialList api={api} pageActive={pageActive} materials={attachedMaterials} onPreview={onPreviewMaterial} />
-        const ownRun = renderedReplyRuns.get(message.id)
-        const replyRun = ownRun && employeeRunIds.has(ownRun.id) ? ownRun : undefined
-        const failedTask = replyRun ? undefined : ownRun
+        const replyRun = renderedReplyRuns.get(message.id)
         const thinking = replyRun?.status === 'running' && detail.thinkingRunIds?.includes(replyRun.id)
         const avatar = showUserAvatar ? <UserInfoPopover profile={snapshot.userProfile} onProfile={onProfile} />
           : message.channel ? <Avatar mode="message" playing={pageActive} name={message.senderName} seed={message.senderId} />
@@ -632,7 +628,6 @@ function ChatHistory({ avatarMotion, onSendSelection, historyHeader, api, onTask
             <MaterialMarkdown message={message} detail={detail} onPreview={onPreviewMaterial} onKnowledgePreview={onKnowledgePreview} />
           </div>}
         </> : undefined
-        const showMessage = !failedTask || replyContent || message.replyToMessageId || materialIds.length || files.get(message.id)?.length || message.channelPublication?.artifacts.length
         const timestamp = <time dateTime={message.createdAt}>{timeText(message.createdAt)}</time>
         const renderMessage = (replyBubbles?: ReactNode, openTrace?: (trigger: HTMLButtonElement) => void) => {
           const body = <>
@@ -644,14 +639,14 @@ function ChatHistory({ avatarMotion, onSendSelection, historyHeader, api, onTask
             {message.channelPublication?.artifacts.filter(ref => !files.get(message.id)?.some(artifact => artifact.id === ref.id)).map(ref => <Button key={ref.id} size="sm" variant="secondary" onClick={() => onPreviewArtifact({ ...ref, path: '', size: 0 })}>{ref.name}</Button>)}
             {artifactRequests.filter(value => files.get(message.id)?.some(artifact => artifact.id === pendingArtifactId(value))).map(value => <PendingArtifactActions key={JSON.stringify([value.scope, value.logicalArtifactId])} pending={value} artifacts={detail.artifacts} actions={artifactActions} active={pageActive} onRestoreRevision={restoreRevision} />)}
             {message.status === 'completed' && message.runId && runsById.get(message.runId)?.backend?.kind === 'acp-local' && <ExternalFiles runId={message.runId} />}
-            {!ownRun && message.status !== 'streaming' && message.status !== 'completed' && <small className={`message-status ${message.status}`}>{message.status === 'cancelled' ? '已取消 · 已有内容保留' : message.status === 'interrupted' ? '执行中断，可在执行过程中查看' : '回复失败，请查看执行过程'}</small>}
+            {!replyRun && message.status !== 'streaming' && message.status !== 'completed' && <small className={`message-status ${message.status}`}>{message.status === 'cancelled' ? '已取消 · 已有内容保留' : message.status === 'interrupted' ? '执行中断，可在执行过程中查看' : '回复失败，请查看执行过程'}</small>}
           </>
           return useCard ? <MessageCard message={message} provisional={preview} separateBubbles={Boolean(replyRun)} attachments={hasFile && attachments} separateAttachments={Boolean(showBubble || message.replyToMessageId)} profile={snapshot.userProfile} receipt={!group && isPersonalMessage(message) ? <MessageReceipt runs={sourceRuns} steering={message.nativeSteering} /> : undefined} onReply={() => quote(message.id)} onTrace={openTrace ?? (() => onTrace(message))} onCreateTask={onCreateTask && message.senderType === 'user' && !message.employeeTaskId && !message.automationPublication && !message.origin ? () => onCreateTask(message) : undefined} onTask={message.employeeTaskId && onEmployeeTask ? () => onEmployeeTask(message.employeeTaskId!) : onTasks && (message.automationPublication || message.origin?.kind === 'automation') ? () => onTasks(message.automationPublication?.occurrenceId ?? (message.origin?.kind === 'automation' ? message.origin.occurrenceId : undefined)) : undefined} onPublish={channel && !historicalChannel && message.senderType === 'agent' && message.status === 'completed' && onPublish ? () => onPublish(message) : undefined} publishDisabled={busy || receipts.some(delivery => ['sent', 'sending'].includes(delivery.status))} publishDescription={channelDeliveryDescription(receipts)}>{body}</MessageCard> : <>{body}{hasFile && attachments}</>
         }
         return <Fragment key={message.id}><ChatMessage as="article" align={message.senderType === 'user' ? 'end' : 'start'}
           className={`message-row gap-[var(--message-avatar-gap)] ${message.senderType}${continued ? ' message-continuation' : ''}${focusMessage?.id === message.id ? ' message-target' : ''}`} aria-label={`${sender} ${timeText(message.createdAt)}`} tabIndex={-1} key={message.id} id={preview ? undefined : `message-${message.id}`} data-reading-message-id={preview ? undefined : message.id}>
           {messageAvatar}
-          <MessageContent className="message-main block w-auto">
+          <MessageContent className="message-main block w-auto" data-chat-execution-run={replyRun && isFailedExecution(replyRun) ? replyRun.id : undefined}>
             {(group || !replyRun) && <div className={`message-meta${!group ? ' message-meta-direct' : ''}`}>
               {group && <>
               {canMention ? <Button variant="ghost" size="content" className="message-author" aria-label={`提及 ${sender}`} onClick={() => mention(agent!.id)}><span className="message-author-at" aria-hidden="true">@</span><strong>{sender}</strong></Button> : <strong>{sender}</strong>}
@@ -661,8 +656,7 @@ function ChatHistory({ avatarMotion, onSendSelection, historyHeader, api, onTask
             </div>}
             {replyRun ? <EmployeeReplySteps api={api} run={withFailureReason(replyRun)} active={pageActive} thinking={thinking} publishedTexts={publishedByRun.get(replyRun.id)}
               publishedReplyText={message.content} finalReply={replyContent} timestamp={timestamp} renderMessage={renderMessage} />
-              : showMessage ? renderMessage() : null}
-            {failedTask && <ChatExecutionCard api={api} run={withFailureReason(failedTask)} active={pageActive} />}
+              : renderMessage()}
 
             {attachedApprovals.map(approval => <ApprovalCard key={approval.id} approval={approval} busy={busy || !pageActive} onApprove={onApprove} />)}
           </MessageContent>

@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 /*
- * [OUTPUT]: 中断与参与失败在员工侧展示，点整行可查原始原因、已有步骤和无运行记录的情况。
+ * [OUTPUT]: 中断、失败和停止共用员工回复气泡与底部状态行。错误浮层核对原始原因，轨迹按原运行翻页汇总。
  * [OUTPUT]: 输入已提交和员工已接收分开显示，执行摘要与接收回执共用判断。
  * [OUTPUT]: 数字员工从思考到回复完成沿用同一消息行头像，运行中与完成后共用消息下方唯一的元信息行，时间在首位，步骤按原顺序展开。
  * [OUTPUT]: Claude 公开说明、原生思考和工具间隙均保留在途动作行，流式正文至完成沿用同一气泡，重开历史显示最终回复。
@@ -42,9 +42,9 @@ import { nativeActivity } from '../packages/runtime/src/adapters/native-events'
 vi.mock('../apps/electron/src/renderer/pages/conversations/-components/prompt-bar', () => ({ PromptBar: () => null }))
 vi.mock('../apps/electron/src/renderer/pages/conversations/-components/conversation-header', () => ({ ConversationHeader: () => null }))
 vi.mock('../apps/electron/src/renderer/pages/conversations/-components/use-conversation-reading', () => ({ useConversationReading: () => ({}) }))
-const fixture = vi.hoisted(() => ({ evidence: [] as ExecutionEvidence[], active: false, source: '', hasEarlier: false, move: vi.fn() }))
+const fixture = vi.hoisted(() => ({ evidence: [] as ExecutionEvidence[], active: false, source: '' }))
 vi.mock('../apps/electron/src/renderer/components/detail-panel/useExecutionWindow', () => ({
-  useExecutionWindow: (_client: unknown, active: boolean, source: string) => { fixture.active = active; fixture.source = source; return { root: useRef(null), evidence: fixture.evidence, loading: false, hasEarlier: fixture.hasEarlier, move: fixture.move } },
+  useExecutionWindow: (_client: unknown, active: boolean, source: string) => { fixture.active = active; fixture.source = source; return { root: useRef(null), evidence: fixture.evidence, loading: false } },
 }))
 
 vi.mock('../apps/electron/src/renderer/components/detail-panel/use-message-reply-evidence', () => ({
@@ -59,8 +59,7 @@ beforeEach(() => {
   vi.stubGlobal('scrollTo', vi.fn())
   vi.stubGlobal('ResizeObserver', class { observe() {} unobserve() {} disconnect() {} })
   fixture.evidence = []
-  fixture.hasEarlier = false
-  fixture.move.mockReset()
+  vi.mocked(useMessageReplyEvidence).mockClear()
   Element.prototype.getAnimations = () => []
   const noop = () => {}
   props = {
@@ -88,57 +87,73 @@ function interruptedConversation() {
   return { question, turn, interrupted }
 }
 
-test('keeps an interrupted scheduled run on the employee side and opens the exact reason and process in one click', async () => {
+const openReplyError = async (row: Element) => {
+  const trigger = row.querySelector<HTMLButtonElement>('.message-meta-bottom [data-slot="message-error-trigger"]')!
+  expect(trigger.textContent).toMatch(/错误详情$/)
+  await act(async () => trigger.click())
+  const details = document.querySelector<HTMLElement>('[data-slot="popover-content"][aria-label="错误详情"]')!
+  expect(details).not.toBeNull()
+  expect(row.contains(details)).toBe(false)
+  return details
+}
+
+test('uses the ordinary employee bubble, timestamp, steps and error popover for an interrupted schedule', async () => {
   const { interrupted } = interruptedConversation()
   const error = '执行连接关闭\n服务返回 502，完整信息保留。'
   props.detail.runs = [{ ...interrupted, error, origin: { kind: 'automation', name: '每日资讯', automationId: 'plan', occurrenceId: 'today', authorizedFingerprint: 'fixture' } }]
-  fixture.evidence = [textEvent('已经核对两份新闻来源', 1)]
+  fixture.evidence = Array.from({ length: 7 }, (_, i) => toolActivity('lookup-' + i, i === 3 ? 'failed' : 'completed', i + 1))
   const request = vi.spyOn(props.api, 'request')
   await render()
-  expect(request).not.toHaveBeenCalledWith('listNativeActions', expect.anything())
   const question = host.querySelector('.message-row.user')!
   expect(question.querySelector('.message-receipt.is-received')).not.toBeNull()
   expect(question.querySelector('[data-interrupted-turn-id]')).toBeNull()
   expect(question.textContent).not.toMatch(/中断|查看执行过程|502/)
   expect(host.querySelectorAll('.message-row.agent')).toHaveLength(1)
-  const card = host.querySelector<HTMLElement>('.message-row.agent [data-chat-execution-run="run"]')!
-  const status = card.querySelector<HTMLElement>('header [role="status"]')!
-  expect(status.textContent).toBe('已中断')
-  expect(card.querySelector('[data-slot="execution-elapsed"]')?.textContent).toBe('91m 8.5s')
-  const toggle = status.closest('button')!
-  expect(toggle.getAttribute('aria-expanded')).toBe('false')
-  expect(card.querySelector('details')).toBeNull()
-  await act(async () => status.click())
-  expect(toggle.getAttribute('aria-expanded')).toBe('true')
-  expect(request).toHaveBeenCalledWith('listNativeActions', { conversationId: run.conversationId, runId: run.id })
-  const body = document.getElementById(toggle.getAttribute('aria-controls')!)!
-  expect(body.querySelector('[data-slot="execution-error"]')?.textContent).toBe(error)
-  expect(body.textContent).toContain('已经核对两份新闻来源')
-  expect(body.textContent).not.toContain('员工已接收消息，正在处理')
-  expect(body.querySelector('details')).toBeNull()
-  await act(async () => toggle.click())
-  expect(body.textContent).not.toContain('502')
+  const row = host.querySelector<HTMLElement>('.message-row.agent [data-chat-execution-run="run"]')!
+  expect(row.querySelector('.message-card.soft-card.w-fit .message-bubble')?.textContent).toBe('本次回复已中断。')
+  expect(row.querySelector('header, details, [data-slot="chat-execution-viewport"], .message-card.w-full')).toBeNull()
+  expect(row.textContent).not.toMatch(/502|已保留原有回复|查看更早的步骤/)
+  const footer = row.querySelector('.message-steps[data-interrupted-turn-id="original"] .message-meta-bottom')!
+  expect(footer.closest('.message-card')).toBeNull()
+  expect(footer.firstElementChild?.getAttribute('datetime')).toBe(run.createdAt)
+  expect(footer.textContent).toMatch(/已中断.*7 个步骤.*1 个失败.*5469 秒.*错误详情/)
+  const detail = await openReplyError(row)
+  expect(detail.textContent).toBe(error)
+  await pressEscape(detail)
+  await toggleSteps()
+  expect(traceDialog()?.dataset.runId).toBe(run.id)
+  expect(traceDialog()?.querySelectorAll('[data-node-id^="lookup-"]')).toHaveLength(7)
+  expect(request).not.toHaveBeenCalledWith('listNativeActions', expect.anything())
   expect(host.querySelectorAll('[data-reading-message-id]')).toHaveLength(1)
 })
 
-test('loads older interrupted steps on demand without replaying the task or mislabeling an incomplete page as empty', async () => {
+test('loads all pages of interrupted steps into the standard trace without replaying the task', async () => {
   const { turn } = interruptedConversation()
-  fixture.hasEarlier = true
-  const request = vi.spyOn(props.api, 'request')
-  await render()
-  const row = host.querySelector('.message-row.agent')!
-  await act(async () => row.querySelector<HTMLButtonElement>('header [aria-expanded]')!.click())
-  expect(row.textContent).not.toContain('没有执行步骤记录')
-  const earlier = [...row.querySelectorAll('button')].find(button => button.textContent === '查看更早的步骤')!
-  await act(async () => earlier.click())
-  expect(fixture.move).toHaveBeenCalledWith('earlier')
-  fixture.hasEarlier = false
-  fixture.evidence = [textEvent('最初的检索记录', 1)]
-  await render()
-  expect(row.textContent).toContain('最初的检索记录')
-  expect(row.textContent).toContain(turn.reason)
-  expect(row.textContent).not.toContain('查看更早的步骤')
-  expect(request).not.toHaveBeenCalledWith('sendMessage', expect.anything())
+  const actual = await vi.importActual<typeof import('../apps/electron/src/renderer/components/detail-panel/use-message-reply-evidence')>('../apps/electron/src/renderer/components/detail-panel/use-message-reply-evidence')
+  const hook = vi.mocked(useMessageReplyEvidence)
+  const original = hook.getMockImplementation()!
+  hook.mockImplementation(actual.useMessageReplyEvidence)
+  const request = vi.fn(async (method: string, input: { afterRevision?: number }) => {
+    if (method !== 'listExecutionEvidence') return []
+    return input.afterRevision === undefined
+      ? { items: [toolActivity('first', 'completed', 1)], next: 1, revision: 2 }
+      : { items: [toolActivity('second', 'failed', 2)], revision: 2 }
+  })
+  props.api = { ...props.api, request: request as unknown as typeof props.api.request }
+  try {
+    await render()
+    const row = host.querySelector('.message-row.agent')!
+    expect(row.textContent).toMatch(/2 个步骤.*1 个失败/)
+    expect(row.textContent).not.toContain('查看更早的步骤')
+    expect(request).toHaveBeenCalledWith('listExecutionEvidence', { runId: run.id, conversationId: run.conversationId, projection: 'chat', afterRevision: 1 })
+    const details = await openReplyError(row)
+    expect(details.textContent).toBe(turn.reason)
+    await pressEscape(details)
+    await toggleSteps()
+    expect(traceDialog()?.querySelector('[data-node-id="first"]')).not.toBeNull()
+    expect(traceDialog()?.querySelector('[data-node-id="second"]')).not.toBeNull()
+    expect(request).not.toHaveBeenCalledWith('sendMessage', expect.anything())
+  } finally { hook.mockImplementation(original) }
 })
 
 test('keeps recorded progress and tools available when the interruption has no execution timeline', async () => {
@@ -147,8 +162,8 @@ test('keeps recorded progress and tools available when the interruption has no e
     progress: [...interrupted.progress, { ...interrupted.progress[0], id: 'summary', kind: 'summary', text: '已找到两份资料' }] }]
   await render()
   const row = host.querySelector('.message-row.agent')!
-  await act(async () => row.querySelector<HTMLButtonElement>('header [aria-expanded]')!.click())
-  const body = row.querySelector('[data-slot="chat-execution-viewport"]')!
+  expect(row.textContent).not.toContain('web_search')
+  const body = await openReplyError(row)
   expect(body.textContent).toContain(turn.reason)
   expect(body.textContent).toContain('已记录的进展')
   expect(body.textContent).toContain('已找到两份资料')
@@ -172,13 +187,10 @@ test.each([
   const row = host.querySelector('#message-answer')!
   expect(row.textContent).not.toMatch(/暂无公开内容|请查看执行过程|可在执行过程中查看/)
   if (content) expect(row.textContent?.split(content)).toHaveLength(2)
-  if (responseKind === 'chat') {
-    await act(async () => row.querySelector<HTMLElement>('[data-slot="message-error-trigger"] [role="status"]')!.click())
-    expect(document.querySelector('[data-slot="popover-content"][aria-label="错误详情"]')?.textContent).toBe(turn.reason)
-  } else {
-    await act(async () => row.querySelector<HTMLElement>('header [aria-expanded]')!.click())
-    expect(row.querySelector('[data-slot="execution-error"]')?.textContent).toBe(turn.reason)
-  }
+  expect(publicBubbles().map(el => el.textContent)).toEqual([content || '本次回复已中断。'])
+  expect(row.querySelectorAll('.message-meta-bottom')).toHaveLength(1)
+  expect(row.querySelector('header, [data-slot="chat-execution-viewport"]')).toBeNull()
+  expect((await openReplyError(row)).textContent).toBe(turn.reason)
 })
 
 test.each(['no-run', 'decision'] as const)('shows a %s interruption once below the question without exposing private processing', async kind => {
@@ -191,10 +203,13 @@ test.each(['no-run', 'decision'] as const)('shows a %s interruption once below t
   expect(host.querySelectorAll('.message-row.agent')).toHaveLength(1)
   const row = host.querySelector('#message-question + .message-row.agent')!
   expect(row.querySelector('.message-avatar')).not.toBeNull()
-  await act(async () => row.querySelector<HTMLButtonElement>('header [aria-expanded]')!.click())
-  expect(row.textContent).toContain(kind === 'decision' ? saved.error : turn.reason)
-  expect(row.textContent).toContain('没有执行步骤')
-  expect(row.textContent).not.toContain('内部决策正文不可展示')
+  expect(publicBubbles().map(el => el.textContent)).toEqual(['本次回复已中断。'])
+  expect(row.querySelector('[data-interrupted-turn-id="original"]')).not.toBeNull()
+  const details = await openReplyError(row)
+  expect(details.textContent).toContain(kind === 'decision' ? saved.error : turn.reason)
+  expect(details.textContent).toContain('没有执行步骤')
+  expect(document.body.textContent).not.toContain('内部决策正文不可展示')
+  expect(useMessageReplyEvidence).not.toHaveBeenCalled()
   expect(host.querySelectorAll('[data-reading-message-id]')).toHaveLength(1)
 })
 
@@ -205,9 +220,10 @@ test('keeps a failed decision and its details below the question, then clears th
   await render()
   expect(host.querySelector('#message-question')?.textContent).not.toContain('认证失败')
   const row = host.querySelector('#message-question + .message-row.agent')!
-  expect(row.textContent).toContain('认证失败')
-  await act(async () => row.querySelector<HTMLButtonElement>('header [aria-expanded]')!.click())
-  expect(row.textContent).toContain(failed.error)
+  expect(row.querySelector('.message-bubble')?.textContent).toBe('本次回复失败。')
+  expect(row.textContent).not.toContain(failed.error)
+  expect((await openReplyError(row)).textContent).toContain(failed.error)
+  expect(useMessageReplyEvidence).not.toHaveBeenCalled()
   props.detail = { ...props.detail, runs: [failed, { ...failed, id: 'retry', status: 'completed', createdAt: turn.finishedAt }] }
   await render()
   expect(host.querySelectorAll('.message-row.agent')).toHaveLength(0)
@@ -220,11 +236,14 @@ test.each(['failed', 'cancelled', 'interrupted'] as const)('retains %s execution
   fixture.evidence = [textEvent('已经整理第一部分周报', 1)]
   await render()
   expect(host.querySelectorAll('[data-chat-execution-run]')).toHaveLength(1)
-  await act(async () => host.querySelector<HTMLButtonElement>('[aria-label="展开处理过程"]')!.click())
-  expect(host.textContent).toContain('已经整理第一部分周报')
+  expect(host.textContent).not.toContain('已经整理第一部分周报')
+  const details = await openReplyError(host)
+  expect(details.textContent).toContain('网络断开')
+  expect(details.textContent).toContain('已经整理第一部分周报')
   expect(host.textContent).not.toContain('已有过程保留')
   expect(host.textContent).not.toContain('已取消 ·')
-  expect(host.querySelector('[data-chat-execution-run]')?.classList.contains('w-full')).toBe(true)
+  expect(publicBubbles().map(el => el.textContent)).toEqual([{ failed: '本次回复失败。', interrupted: '本次回复已中断。', cancelled: '本次回复已停止。' }[status]])
+  expect(host.querySelector('[data-chat-execution-run] .message-card.w-fit')).not.toBeNull()
   expect(host.querySelector('[data-chat-execution-run] .button-row')).toBeNull()
   for (const label of ['继续', '查看', '任务结果']) expect([...host.querySelectorAll('button')].map(button => button.textContent)).not.toContain(label)
   expect(request.mock.calls.filter(([method]) => method === 'sendMessage' || method === 'getTaskResult')).toHaveLength(0)
@@ -260,11 +279,28 @@ test('retains failed automation mirrors at a located public trigger', async () =
   fixture.evidence = [textEvent('已读取的周报统计过程', 1)]
   await render()
   expect(host.querySelector('[data-chat-execution-run]')).not.toBeNull()
-  await act(async () => host.querySelector<HTMLButtonElement>('[aria-label="展开处理过程"]')!.click())
-  expect(host.textContent).toContain('已读取的周报统计过程')
-  expect(fixture.source).toBe('task-chat')
+  expect((await openReplyError(host)).textContent).toContain('已读取的周报统计过程')
+  expect(useMessageReplyEvidence).toHaveBeenCalledWith(props.api, expect.objectContaining({ conversationId: 'task-chat', id: run.id }), true)
   for (const label of ['继续', '查看', '任务结果']) expect([...host.querySelectorAll('button')].map(button => button.textContent)).not.toContain(label)
   expect(request.mock.calls.filter(([method]) => method === 'sendMessage' || method === 'getTaskResult')).toHaveLength(0)
+})
+
+test.each(['已核对两条新闻。', ''])('attaches a stopped schedule to its mirrored reply just once (content=%s)', async content => {
+  const { question, interrupted } = interruptedConversation()
+  const publication = { automationId: 'plan', occurrenceId: 'today', sourceConversationId: 'task-chat' }
+  const trigger = { ...question, automationPublication: { ...publication, sourceMessageId: interrupted.triggerMessageId } }
+  const answer = { ...trigger, id: 'visible-answer', senderType: 'agent' as const, senderId: run.agentId, sequence: 2,
+    status: 'streaming' as const, content, automationPublication: { ...publication, sourceMessageId: interrupted.messageId } }
+  const mirror = { ...interrupted, conversationId: 'task-chat', error: '定时执行被中断' }
+  const messages = [trigger, answer]
+  props.detail = { ...props.detail, messages, runs: [], turns: [], executionMirrors: [{ run: mirror, triggerMessage: trigger }],
+    messagePage: { ...props.detail.messagePage, items: messages.map(message => ({ messageId: message.id, sequence: message.sequence, status: 'available', message })) } }
+  await render()
+  expect(host.querySelectorAll('.message-row.agent')).toHaveLength(1)
+  expect(publicBubbles().map(el => el.textContent)).toEqual([content || '本次回复已中断。'])
+  const row = host.querySelector('#message-visible-answer')!
+  expect((await openReplyError(row)).textContent).toBe(mirror.error)
+  expect(useMessageReplyEvidence).toHaveBeenCalledWith(props.api, mirror, true)
 })
 
 test.each([false, true])('mirrors scheduled reasoning and tools from the original run, including located messages (%s)', async located => {
@@ -484,15 +520,17 @@ test('pauses execution reads only while the chat page is hidden and resumes when
 })
 
 
-test('keeps the execution card width rule when its content collapses after failure', async () => {
+test('replaces the full-width live card with a single standard failure bubble', async () => {
   fixture.evidence = [textEvent('仍在处理的内容', 1)]
   await render()
   const before = host.querySelector('[data-chat-execution-run]')!.className
   props = { ...props, detail: { ...props.detail, runs: [{ ...run, status: 'failed', error: '网络断开' }] } }
   await render()
-  expect(host.querySelector('[data-chat-execution-run]')!.className).toBe(before)
   expect(before).toContain('w-full')
-  expect(before).not.toContain('w-fit')
+  expect(host.querySelector('[data-chat-execution-run] .message-card.w-fit')).not.toBeNull()
+  expect(host.querySelector('[data-slot="chat-execution-viewport"]')).toBeNull()
+  expect(publicBubbles().map(node => node.textContent)).toEqual(['本次回复失败。'])
+  expect((await openReplyError(host)).textContent).toContain('网络断开')
 })
 
 test('shows resource queue state instead of pretending the employee is generating', async () => {

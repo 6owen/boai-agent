@@ -1,5 +1,5 @@
 /*
- * [OUTPUT]: 聊天失败卡一次展开原因和最近步骤，更早记录按原运行分页，时间线缺失时使用公开进展和工具记录。
+ * [OUTPUT]: 执行流用于在途任务与详情。历史任务缺失步骤时可在错误详情查看公开进展和工具记录。
  * [OUTPUT]: 明细和聊天步骤共用单个工具行，轻量投影展开时读取工具完整参数和结果。
  * [OUTPUT]: 聊天收起过程仍展示最新思考两行预览，点击按原证据读取全文；完整工具过程沿展开视图。
  * [OUTPUT]: 内部思考/工具组接受调用方默认展开值；聊天传false，详情保留原默认值与用户手动展开缓存。
@@ -164,9 +164,9 @@ function NativeRequest({ action, api, run, view }: { action: NativeAction; api: 
 
 export type ExecutionView = 'rendered' | 'raw'
 
-function RecordedProgress({ run, empty }: { run: AgentRun; empty: boolean }) {
+export function RecordedProgress({ run }: { run: AgentRun }) {
   const notes = run.progress?.filter(event => event.kind !== 'stage' && event.text.trim()) ?? []
-  if (!notes.length && !run.toolEvents.length) return empty ? <p className="m-0 mt-2 text-xs text-muted-foreground">本次没有执行步骤记录。</p> : null
+  if (!notes.length && !run.toolEvents.length) return null
   return <section className="mt-2 grid min-w-0 gap-1.5 border-t border-border pt-2 text-sm wrap-anywhere">
     <p className="m-0 text-xs text-muted-foreground">已记录的进展</p>
     {notes.map(event => <p key={event.id} className="m-0 whitespace-pre-wrap">{event.text}</p>)}
@@ -223,19 +223,15 @@ export function ExecutionFeed({ api, run, active, cache, view = 'rendered', pres
   }
   const latestReasoning = [...processEvents].reverse().find(event => event.eventType === 'agent.reasoning.block')
   const visibleProgress = compact ? progress.filter(item => item.kind === 'evidence' && item.evidence.id === latestReasoning?.id) : progress
-  const history = presentation === 'chat' && !compact && ['failed', 'cancelled', 'interrupted'].includes(run.status)
   return <ExecutionContentContext value={cache}><div ref={window.root} className="flex min-w-0 flex-col gap-4" data-execution-view={view}>
-    {window.error && <><Banner>{window.error}</Banner><Button variant="link" size="sm" onClick={() => void window.move('retry')}>{history ? '重新加载步骤' : '重试'}</Button></>}
+    {window.error && <><Banner>{window.error}</Banner><Button variant="link" size="sm" onClick={() => void window.move('retry')}>重试</Button></>}
     {error && <Banner>{error}</Banner>}
-    {history && window.hasEarlier && !window.error && <Button variant="link" size="sm" className="self-start" disabled={window.loading} onClick={() => void window.move('earlier')}>查看更早的步骤</Button>}
     {presentation === 'detail' && actions.map(action => action.kind === 'input' && !action.questions?.some(question => question.isSecret) ? <p key={action.id} className="m-0 text-sm text-muted-foreground">等待你的回复，可直接在聊天中回答。</p> : <NativeRequest key={action.id} action={action} api={api} run={run} view={view} />)}
     {view === 'raw' ? <ExecutionVirtualList key="raw" items={rawRecords} enabled={active} gap={8}>{item => <div key={item.key} data-execution-item-key={item.key}><ExecutionRawRecord event={item.evidence} read={read} /></div>}</ExecutionVirtualList>
     : <ExecutionVirtualList key="rendered" items={visibleProgress} enabled={active} gap={8}>{item => <div key={item.key} data-execution-item-key={item.key}>{item.kind === 'evidence'
       ? <EvidenceRow api={api} event={item.evidence} events={events} run={run} active={active} working={run.status === 'running' && processEvents.at(-1)?.id === item.evidence.id} read={read} defaultExpanded={defaultExpanded} preview={presentation === 'chat'} />
       : <ExecutionItem item={item} evidence={events} run={run} defaultExpanded={defaultExpanded} />}</div>}</ExecutionVirtualList>}
     {presentation === 'detail' && !events.length && !error && !run.error && <p className="m-0 text-sm text-muted-foreground">{run.status === 'queued' ? '等待其他任务释放执行资源…' : run.status === 'running' ? '等待员工输出…' : '本次运行未记录工具或思考步骤。'}</p>}
-    {history && window.hasNewer && !window.error && <Button variant="link" size="sm" className="self-start" disabled={window.loading} onClick={() => void window.move('newer')}>查看后续步骤</Button>}
-    {history && !visibleProgress.length && !window.loading && <RecordedProgress run={run} empty={!window.hasEarlier && !window.hasNewer && !window.error && !error} />}
     {presentation === 'detail' && run.error && <details open={!events.length ? true : undefined} className="text-xs text-muted-foreground"><summary>错误详情</summary><pre className="whitespace-pre-wrap break-words">{run.error}</pre></details>}
   </div></ExecutionContentContext>
 }
