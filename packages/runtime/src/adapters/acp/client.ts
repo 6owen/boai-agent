@@ -50,9 +50,6 @@ export async function runAcp(input: ExternalRequest) {
     const { name, version, protocolVersion } = await probeAcp({
       launch: { executable: file.path, args: profile.args, runtime: profile.runtime, cwd, privateHome: home ?? cwd, config: {} },
       signal: AbortSignal.any([signal, AbortSignal.timeout(15000)]),
-      emit() {},
-      async tool() { throw new Error('连接核对期间无法调用工具') },
-      async action() { return {} },
     }, env)
     verified = { name, version, protocolVersion, checkedAt: new Date().toISOString() }
   }

@@ -1,22 +1,25 @@
 /*
  * [INPUT]: Verified provider launch configuration used by version and capability probes.
  * [OUTPUT]: A verified child process and read-only Pi RPC requests for state and model capabilities.
- * [POS]: Bundled SDK utility; parent runner is supervised by BOAI's process guard.
+ * [POS]: Bundled SDK utility; only probes use the raw process utility.
  * [PROTOCOL]: Update Header and plugins/.folder.md when changing transport.
  */
 import { spawn, type ChildProcessWithoutNullStreams } from 'node:child_process'
 import { ProviderLineReader } from './provider-line-reader'
 import { piThinkingLevels } from '@boai/shared/domain/plugin-model-source'
+import { join } from 'node:path'
 import { randomUUID } from 'node:crypto'
 import type { RuntimeLaunch } from '@boai/runtime-plugin-sdk'
-export function launchNative(launch: RuntimeLaunch, args: string[], env: NodeJS.ProcessEnv = process.env) {
-  return spawn(launch.runtime === 'node' ? process.execPath : launch.executable, [...(launch.runtime === 'node' ? [launch.executable] : []), ...args], { cwd: launch.cwd, env: { ...env, ...(launch.runtime === 'node' ? { ELECTRON_RUN_AS_NODE: '1' } : {}) }, shell: false, stdio: ['pipe', 'pipe', 'pipe'] })
+export function launchNative(launch: RuntimeLaunch, args: string[], env: NodeJS.ProcessEnv = process.env, guard?: string) {
+  const command = launch.runtime === 'node' ? process.execPath : launch.executable
+  const argv = launch.runtime === 'node' ? [launch.executable, ...args] : args
+  return spawn(guard ?? command, guard ? ['--ledger', join(launch.privateHome, 'owned-processes'), command, ...argv] : argv, { cwd: launch.cwd, env: { ...env, ...(launch.runtime === 'node' ? { ELECTRON_RUN_AS_NODE: '1' } : {}) }, shell: false, stdio: ['pipe', 'pipe', 'pipe'] })
 }
 type PiQuery = 'get_state' | 'get_available_models'
 
-async function readPiRpc(launch: RuntimeLaunch, signal: AbortSignal, commands: PiQuery[], env?: NodeJS.ProcessEnv) {
+async function readPiRpc(launch: RuntimeLaunch, signal: AbortSignal, commands: PiQuery[], env?: NodeJS.ProcessEnv, guard?: string) {
   signal.throwIfAborted()
-  const child = launchNative(launch, [...launch.args, '--mode', 'rpc', '--no-session'], env)
+  const child = launchNative(launch, [...launch.args, '--mode', 'rpc', '--no-session'], env, guard)
   const closed = new Promise<void>(resolve => child.once('close', () => resolve()))
   const deadline = AbortSignal.any([signal, AbortSignal.timeout(60_000)])
   const pending = new Map(commands.map(command => [randomUUID(), command]))
@@ -57,11 +60,11 @@ async function readPiRpc(launch: RuntimeLaunch, signal: AbortSignal, commands: P
   }
 }
 
-export async function probePiState(launch: RuntimeLaunch, signal: AbortSignal) {
-  await readPiRpc(launch, signal, ['get_state'])
+export async function probePiState(launch: RuntimeLaunch, signal: AbortSignal, env: NodeJS.ProcessEnv, guard?: string) {
+  await readPiRpc(launch, signal, ['get_state'], env, guard)
 }
 
-export async function readPiModelCatalog(launch: RuntimeLaunch, signal: AbortSignal, env: NodeJS.ProcessEnv) {
+export async function readPiModelCatalog(launch: RuntimeLaunch, signal: AbortSignal, env: NodeJS.ProcessEnv, guard?: string) {
   const result = await readPiRpc(launch, signal, ['get_state', 'get_available_models'], env)
   const state = result.get('get_state')
   const current = state?.model

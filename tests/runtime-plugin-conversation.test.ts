@@ -7,21 +7,33 @@
  * [PROTOCOL]: Update tests/.folder.md and fixture map with changes.
  */
 import { afterEach, describe, expect, test } from 'vitest'
-import { mkdtemp, realpath, copyFile, chmod, rm, readFile, cp, writeFile } from 'node:fs/promises'
+import { mkdtemp, realpath, copyFile, chmod, rm, readFile, mkdir, writeFile } from 'node:fs/promises'
 import { join, resolve } from 'node:path'
 import { tmpdir } from 'node:os'
 import { ProductStore } from '../packages/runtime/src/adapters/storage/product-store'
 import { AppService } from '../packages/runtime/src/service'
 import type { Conversation, ConversationDetail, DigitalAgent, LaunchProfile, Message } from '../packages/shared/src/domain'
-import type { RuntimePluginCatalog } from '../packages/shared/src/plugins/runtime-catalog'
+import { bundledRuntimePlugins, type RuntimePluginCatalog } from '../packages/shared/src/plugins/runtime-catalog'
 import { verifyCliEnvironment, verifyWorkingDirectory } from './fixtures/cli-environment'
 const cleanup: (()=>Promise<void>)[]=[]
 afterEach(async()=>{for(const close of cleanup.splice(0).reverse())await close()})
-async function setup(provider: 'pi'|'opencode', independentModule = false) {
- const root=await realpath(await mkdtemp(join(tmpdir(),'boai-plugin-chat-'))), options={dataPath:root,engine:{run:async()=>{throw new Error('Plugins must not call Mastra')},test:async()=>''},secrets:{get:async()=>undefined,set:async()=>{},delete:async()=>{}},emit:()=>{}}
+async function setup(provider: 'pi'|'opencode', external?: 'module' | 'acp') {
+ const root=await realpath(await mkdtemp(join(tmpdir(),'boai-plugin-chat-'))), options={dataPath:root,engine:{run:async()=>{throw new Error('ACP must not call the API employee engine')},test:async()=>''},secrets:{get:async()=>undefined,set:async()=>{},delete:async()=>{}},emit:()=>{}}
  let service=new AppService(options);cleanup.push(async()=>{await service.close();await rm(root,{recursive:true,force:true})});await service.init()
- const pluginId=independentModule?'example.runtime.pi':`boai.runtime.${provider}`
- if(independentModule){const pack=join(root,'independent-package');await cp(resolve('dist/runtime-plugin-packages/pi'),pack,{recursive:true});const manifest=JSON.parse(await readFile(join(pack,'manifest.json'),'utf8'));manifest.id=pluginId;await writeFile(join(pack,'manifest.json'),JSON.stringify(manifest));await service.installRuntimePlugin(pack,0)}
+ const pluginId=external?'example.runtime.fixture':`boai.runtime.${provider}`
+ if (external) {
+  const pack = join(root, 'independent-package')
+  await mkdir(pack)
+  const manifest = structuredClone(bundledRuntimePlugins[provider === 'pi' ? 0 : 1])
+  manifest.id = pluginId
+  delete manifest.contributions[0].nativeSourceIdentity
+  delete manifest.contributions[0].modelSource
+  if (external === 'module') manifest.contributions[0].driver = { kind: 'module', entry: 'pi.mjs' }
+  await writeFile(join(pack, 'manifest.json'), JSON.stringify(manifest))
+  await writeFile(join(pack, 'pi.mjs'), 'throw Error("untrusted module executed")')
+  await writeFile(join(pack, 'LICENSE'), 'Fixture')
+  await service.installRuntimePlugin(pack, 0)
+ }
  const catalog=await service.handle('listRuntimePlugins',undefined) as RuntimePluginCatalog, item=catalog.plugins.find(item=>item.manifest.id===pluginId)!
  expect(item).toBeDefined()
  const executable=join(root,provider+'.mjs');await copyFile(resolve('tests/fixtures/plugin-native.mjs'),executable);await chmod(executable,0o700);await copyFile(resolve('tests/fixtures/native-business.mjs'),join(root,'native-business.mjs'))
@@ -105,7 +117,15 @@ test('an existing Pi conversation with an accepted but unknown legacy receipt ca
 }, 60000)
 
 test('requires external provider packages to declare an ACP executable', async () => {
-  await expect(setup('pi', true)).rejects.toThrow('内置 ACP 驱动')
+  await expect(setup('pi', 'module')).rejects.toThrow('内置 ACP 驱动')
+})
+test('runs an installed ACP declaration without importing files from the package', async () => {
+  const f = await setup('opencode', 'acp')
+  const run = (await f.wait(await f.send('external program'))).runs.at(-1)!
+  expect(run.status, run.error).toBe('completed')
+  expect(run.backend).toMatchObject({ pluginId: 'example.runtime.fixture', inputAccepted: true })
+  const frames = (await readFile(join(f.work, 'plugin-submissions.jsonl'), 'utf8')).trim().split('\n')
+  expect(frames).toHaveLength(1)
 })
 describe.each(['pi','opencode'] as const)('%s runtime plugin',provider=>{
  test('stops and then completes a new message in the same conversation', async () => {

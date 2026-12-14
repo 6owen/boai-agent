@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 /*
  * [INPUT]: Isolated Pi RPC or ACP stdio requests; ACP separates instructions and JSON without relying on JSON key order.
- * [OUTPUT]: Native lifecycle and tool side effects, Pi session JSONL.
+ * [OUTPUT]: Optional isolated gateway redaction cases, native lifecycle and tool side effects, Pi session JSONL.
  * [POS]: Runtime plugin protocol fixture shared by module and Electron tests.
  * [PROTOCOL]: Update fixtures/.folder.md with behavior changes.
  */
@@ -12,6 +12,7 @@ import { pathToFileURL } from 'node:url'
 import { business } from './native-business.mjs'
 if (process.argv.includes('--version')) { process.stdout.write('0.85.1\n'); process.exit(0) }
 const args = process.argv.slice(2), arg = name => args[args.indexOf(name) + 1]
+const gatewayTest = args.includes('--gateway-test') ? arg('--gateway-test') : undefined
 const pi = args.includes('--mode'), send = value => process.stdout.write(JSON.stringify(value) + '\n')
 const freshId = randomUUID()
 const sessionPath = pi ? args.includes('--session') ? arg('--session') : join(args.includes('--session-dir') ? arg('--session-dir') : process.cwd(), `${new Date().toISOString().replaceAll(':', '-')}_${freshId}.jsonl`) : join(process.cwd(), 'acp-session.json')
@@ -29,7 +30,9 @@ async function saveSession() {
    ...session.messages.map((content, index) => ({ type: 'message', id: String(index + 1), parentId: index ? String(index) : null, message: { role: 'user', content } }))]
  await writeFile(sessionPath, pi ? rows.map(row => JSON.stringify(row)).join('\n') + '\n' : JSON.stringify(session))
 }
-if (pi && args.includes('--extension')) await (await import(pathToFileURL(arg('--extension')).href)).default({ registerTool: tool => handlers.set(tool.name, tool) })
+if (pi && args.includes('--extension')) await (await import(pathToFileURL(arg('--extension')).href)).default({ registerProvider(_id, config) {
+ if (JSON.stringify([config, args]).includes(process.env.BOAI_PI_GATEWAY_API_KEY)) throw Error('Secret leaked to launch')
+}, registerTool: tool => handlers.set(tool.name, tool) })
 async function tool(name, input, callId = randomUUID()) {
  if (pi) { const value = await handlers.get(name).execute(callId, input, new AbortController().signal); return JSON.parse(value.content[0].text) }
  const response = await fetch(bridge, { method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({jsonrpc:'2.0',id:callId,method:'tools/call',params:{name,arguments:input,callId}}) }),value = await response.json()
@@ -52,7 +55,7 @@ async function prompt(frame, input) {
   const id=randomUUID(), result=await new Promise(resolve=>{callbacks.set(id,resolve);if(pi)send({type:'extension_ui_request',id,method:'confirm',title:'原生权限核对',message:'允许夹具操作？'});else send({jsonrpc:'2.0',id,method:'session/request_permission',params:{sessionId:session.id,toolCall:{toolCallId:'permission',title:'原生权限核对'},options:[{optionId:'yes',kind:'allow_once',name:'允许'},{optionId:'no',kind:'reject_once',name:'拒绝'}]}})})
   if(pi?result.confirmed:result.result?.outcome.optionId==='yes')await writeFile('plugin-approved.txt','yes')
  }
- let text = await business(data,tool) ?? `插件回复 ${session.messages.length}`
+ let text = gatewayTest ? process.env.BOAI_PI_GATEWAY_API_KEY ?? 'Legacy native response' : await business(data,tool) ?? `插件回复 ${session.messages.length}`
  if(content.includes('PLUGIN_PUBLISH')){await writeFile('plugin.md','# 插件成果\n');await tool('publish_artifact',{path:'plugin.md'});text='插件文件已交付'}
  if(pi){
   send({type:'message_end',message:{role:'assistant',stopReason:'stop',content:[{type:'text',text:'正在处理\u2028完整行'}]}})
@@ -66,7 +69,8 @@ async function prompt(frame, input) {
 async function handle(frame){
  if(callbacks.has(frame.id)){callbacks.get(frame.id)(frame);callbacks.delete(frame.id);return}
  if(pi){
-  if(frame.type==='get_state')return send({type:'response',id:frame.id,command:frame.type,success:true,data:{thinkingLevel:'off',model:{provider:'test',id:'fixture'},sessionId:session.id,sessionFile:sessionPath,messageCount:session.messages.length,isStreaming:running,pendingMessageCount:0}})
+  if (frame.type === 'get_state' && gatewayTest === 'native-race') await writeFile('settings.json', JSON.stringify({ revision: randomUUID() }))
+  if(frame.type==='get_state')return send({type:'response',id:frame.id,command:frame.type,success:true,data:{thinkingLevel:'off',model:{provider:'test',id:gatewayTest === 'mismatch' ? 'wrong' : 'fixture'},sessionId:session.id,sessionFile:sessionPath,messageCount:session.messages.length,isStreaming:running,pendingMessageCount:0}})
   if(frame.type==='get_session_stats')return send({type:'response',id:frame.id,command:frame.type,success:true,data:{contextUsage:{tokens:110000,contextWindow:200000}}})
   if(frame.type==='compact'){
    await appendFile(join(process.cwd(),'compacted.jsonl'),JSON.stringify({id:session.id,retention:process.env.PI_CACHE_RETENTION})+'\n')
@@ -90,6 +94,7 @@ async function handle(frame){
  if(!frame.method)return
  const reply=result=>send({jsonrpc:'2.0',id:frame.id,result})
  if(frame.method==='initialize')return reply({protocolVersion:1,agentInfo:{name:'ACP fixture',version:'1.0.0'},agentCapabilities:{loadSession:true,promptCapabilities:{image:true},mcpCapabilities:{http:true}}})
+ if (frame.method === 'session/new' && gatewayTest === 'error') return send({jsonrpc:'2.0', id:frame.id, error:{code:-32000,message:'Private error '+process.env.BOAI_OPENCODE_GATEWAY_API_KEY}})
  if(frame.method==='session/new'||frame.method==='session/load'){if(frame.method==='session/load')session.id=frame.params.sessionId;else session={id:randomUUID(),messages:[]};bridge=frame.params.mcpServers[0]?.url;return reply({sessionId:session.id})}
  if(frame.method==='session/prompt')return prompt(frame,frame.params.prompt)
  if(frame.method==='session/cancel'){running=false;return}

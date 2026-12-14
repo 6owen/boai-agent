@@ -69,7 +69,9 @@ it.each(['acp', 'codex-app-server', 'claude-cli'] as const)('%s versions stay un
 
 it('reports disabled installed package versions without acquiring a lease and rejects changed package bytes', async () => {
   const f = await fixture(), source = join(f.root, 'source'); await mkdir(source)
-  const manifest = { ...bundledRuntimePlugins[0], id: 'test.versions', version: '3.2.1' }
+  const manifest = { ...structuredClone(bundledRuntimePlugins[0]), id: 'test.versions', version: '3.2.1' }
+  delete manifest.contributions[0].modelSource
+  delete manifest.contributions[0].nativeSourceIdentity
   await writeFile(join(source, 'manifest.json'), JSON.stringify(manifest))
   await writeFile(join(source, 'LICENSE'), 'Isolated test fixture')
   await writeFile(join(source, 'pi.mjs'), 'throw new Error("inventory must not import a driver")')
@@ -88,12 +90,12 @@ it('reports disabled installed package versions without acquiring a lease and re
 
 it('checks bundled driver bytes too, without changing the original package lease', async () => {
   const f = await fixture()
-  await writeFile(join(f.bundle, 'pi.mjs'), 'throw new Error("must not run")')
+  await writeFile(join(f.bundle, 'pi-employee-tools.mjs'), 'throw new Error("must not run")')
   await f.plugins.init()
   const row = f.plugins.snapshot().plugins[0], ref = { pluginId: row.manifest.id, providerId: 'pi', packageHash: row.packageHash }
   const lease = await f.plugins.acquire(ref); cleanup.push(() => lease.release())
   expect((await runtimeVersions(f.profiles, f.plugins, [])).plugins[0]).toMatchObject({ version: row.manifest.version, source: 'verified-package', inUse: 1 })
-  await writeFile(join(f.bundle, 'pi.mjs'), '// modified')
+  await writeFile(join(f.bundle, 'pi-employee-tools.mjs'), '// modified')
   expect((await runtimeVersions(f.profiles, f.plugins, [])).plugins[0]).toMatchObject({ version: null, source: 'unknown', inUse: 1 })
   await expect(f.plugins.acquire(ref)).rejects.toThrow('文件已变化')
   lease.release(); expect(f.plugins.snapshot().plugins[0].inUse).toBe(0)
