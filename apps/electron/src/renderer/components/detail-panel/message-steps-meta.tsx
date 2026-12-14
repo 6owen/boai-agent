@@ -1,6 +1,8 @@
 /*
- * [INPUT]: A chat turn and its observed reasoning and tool activity.
- * [OUTPUT]: A stable live activity summary and flat step list, with timing in the finished trace.
+ * [INPUT]: 聊天运行、接收回执、思考与工具活动。
+ * [OUTPUT]: 当前活动、步骤列表及完成耗时。员工已接收但尚未输出时显示正在处理。
+ * [POS]: 员工回复下方的实时摘要与轨迹入口。
+ * [PROTOCOL]: 一旦本文件变化，必须同步更新 Header，并上浮检查所属目录 .folder.md。
  */
 import { useId, type ReactNode } from 'react'
 import type { AgentRun } from '@boai/shared/domain'
@@ -10,7 +12,7 @@ import { buildLiveExecutionProgress, type ExecutionStep } from '@boai/shared/rov
 import { ChevronRight } from '@/components/icons'
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover'
 import { messageToolLabel, messageToolStatus } from './message-tool-label'
-import { isThinkingStep } from './message-timeline'
+import { employeeReceivedMessage, isThinkingStep } from './message-timeline'
 import { ReasoningRow, ToolRow } from './execution-feed'
 import { useExecutionRetainedState } from './ExecutionVirtualList'
 
@@ -55,7 +57,7 @@ export function MessageStepsMeta({ api, run, steps, live, active, thinking, repl
     else if (showingThought) activity = '思考中…'
     else if (replying) activity = '正在回复…'
     else if (last) activity = `${messageToolLabel(last)} · 等待继续`
-    else activity = '等待员工响应…'
+    else activity = employeeReceivedMessage(run) ? '正在处理…' : '等待员工响应…'
   }
   const duration = !live && seconds(startedAt, Date.parse(run.finishedAt ?? ''))
   const shimmer = active && live ? 'shimmer' : ''

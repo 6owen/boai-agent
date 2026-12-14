@@ -1,9 +1,18 @@
 /*
- * [INPUT]: Employee execution evidence in first-observed sequence order.
- * [OUTPUT]: Ordered employee text blocks and the steps for the message footer.
+ * [INPUT]: 员工运行、接收回执及按首次观察顺序排列的执行事件。
+ * [OUTPUT]: 消息回执和活动行共用的接收判断、有序正文与步骤。
+ * [POS]: 员工回复时间线的显示逻辑。
+ * [PROTOCOL]: 一旦本文件变化，必须同步更新 Header，并上浮检查所属目录 .folder.md。
  */
+import type { AgentRun } from '@boai/shared/domain'
 import type { ExecutionEvidence } from '@boai/shared/domain/execution'
 import { messageToolItem } from './message-tool-label'
+
+export function employeeReceivedMessage(run: AgentRun) {
+  return ['codex-local', 'claude-local', 'runtime-plugin'].includes(run.backend?.kind ?? '')
+    ? Boolean(run.backend?.inputAccepted || run.backend?.turnId)
+    : Boolean(run.progress?.some(event => event.id === 'stage:employee_start'))
+}
 
 export function isThinkingStep(event: ExecutionEvidence) {
   return event.eventType === 'agent.reasoning.block'

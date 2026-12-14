@@ -1,5 +1,6 @@
 // @vitest-environment jsdom
 /*
+ * [OUTPUT]: 已接收的新问题独立显示临时头像与思考状态，上一轮回复保持原样，正式执行接手后不留占位。
  * [OUTPUT]: 最新可见的员工头像与标题共用会话状态和整页视线，执行卡转为正文后仍跟随，历史头像保留悬停互动。
  * [OUTPUT]: 标题和消息头像打开同一员工资料，加载和暂停时保持同一角色封面。
  * [OUTPUT]: 渠道读尾页期间只接受本会话实时正文；迟到旧页和手动取消仍有独立保护。
@@ -152,6 +153,104 @@ it('keeps the newest employee portrait in sync with the header across a schedule
   await render()
   expect(header()).toBe('thinking')
   expect(host.querySelector('.chat-title')?.textContent).toBe('会话B')
+})
+
+function followUpQuestion() {
+  visibleAvatarViewport()
+  vi.spyOn(document, 'hidden', 'get').mockReturnValue(false)
+  const detail = props.detail!
+  const first = { ...detail.messages[0], turnId: 'first', content: 'hi' }
+  const previous = { ...first, id: 'previous', sequence: 2, senderType: 'agent' as const, senderId: 'employee', senderName: '同事', content: '我在呢' }
+  const question = { ...first, id: 'next', sequence: 3, turnId: 'second', content: '这周有什么科技新闻？' }
+  const messages = [first, previous, question]
+  const turn = { id: question.turnId, conversationId: 'A', triggerMessageId: question.id, status: 'evaluating' as const,
+    generation: 0, createdAt: question.createdAt, modelCalls: 1, publicMessages: 0 }
+  const decision = { id: 'decision', conversationId: 'A', agentId: previous.senderId, agentName: previous.senderName,
+    triggerMessageId: question.id, turnId: turn.id, messageId: '', phase: 'decision' as const, status: 'running' as const,
+    createdAt: question.createdAt, toolEvents: [], progress: [{ id: 'stage:employee_start', kind: 'stage' as const, text: '员工已接收消息，正在处理',
+      createdAt: question.createdAt, updatedAt: question.createdAt }] }
+  const view: ConversationView = { ...detail, messages, turns: [turn], runs: [decision], messagePage: { ...detail.messagePage,
+    items: messages.map(message => ({ messageId: message.id, sequence: message.sequence, status: 'available', message })) } }
+  props.detail = view
+  return { view, turn, decision, question, previous }
+}
+
+it('shows thinking below the newly received question without animating the previous answer or adding a real message', async () => {
+  const { view, turn, decision } = followUpQuestion()
+  const current = () => host.querySelector('.messages bot-avatar[track="page"]')?.closest('.message-row')
+  const last = () => host.querySelector('#message-next')?.nextElementSibling
+  await render()
+  expect(host.querySelector('#message-next [aria-label="员工已接收这条消息"]')).not.toBeNull()
+  expect(host.querySelector('.chat-header-avatar [data-avatar-state="thinking"]')).not.toBeNull()
+  expect(current()).toBe(last())
+  expect(current()?.querySelector('[role="status"]')?.textContent).toBe('思考中…')
+  expect(current()?.querySelector('[data-avatar-state="thinking"]')).not.toBeNull()
+  expect(current()?.querySelector('.message-card, [data-chat-execution-run], [role="toolbar"]')).toBeNull()
+  expect(host.querySelectorAll('.messages [data-reading-message-id]')).toHaveLength(3)
+  expect(host.querySelector('#message-previous bot-avatar[track="hover"]')).not.toBeNull()
+  expect(host.querySelector('#message-previous [data-avatar-effect]')).toBeNull()
+  expect(host.querySelectorAll('.messages bot-avatar[track="page"]')).toHaveLength(1)
+  const pending = current()
+  props.detail = { ...view, runs: [{ ...decision, status: 'completed' }] }
+  await render()
+  expect(current()).toBe(pending)
+  const execution = { ...decision, id: 'execution', phase: 'execution' as const, responseKind: 'chat' as const, messageId: 'answer' }
+  props.detail = { ...props.detail, turns: [{ ...turn, status: 'responding' }], runs: [...props.detail.runs, execution], thinkingRunIds: [execution.id] }
+  await render()
+  expect(current()).toBe(last())
+  expect(host.querySelectorAll('.messages .message-row.agent')).toHaveLength(2)
+  expect(host.querySelectorAll('.messages .message-steps[data-live]')).toHaveLength(1)
+  expect(current()?.querySelector('[data-avatar-state="thinking"]')).not.toBeNull()
+  props.detail = { ...props.detail, thinkingRunIds: [] }
+  await render()
+  expect(current()?.querySelector('[role="status"]')?.textContent).toBe('正在处理…')
+  const answer = { ...view.messages[1], id: execution.messageId, turnId: turn.id, runId: execution.id, sequence: 4, content: '本周新闻' }
+  props.detail = { ...view, runs: [{ ...execution, status: 'completed', finishedAt: new Date().toISOString() }],
+    turns: [{ ...turn, status: 'completed', finishedAt: new Date().toISOString() }], messages: [...view.messages, answer],
+    messagePage: { ...view.messagePage, items: [...view.messagePage.items, { messageId: answer.id, sequence: 4, status: 'available', message: answer }] } }
+  await render()
+  expect(current()?.id).toBe('message-answer')
+  expect(host.querySelectorAll('.messages .message-row.agent')).toHaveLength(2)
+  expect(host.querySelector('.messages .message-steps[data-live]')).toBeNull()
+  expect(host.querySelectorAll('.messages [data-reading-message-id]')).toHaveLength(4)
+})
+
+it('shows one pending reply for the current trigger only and removes it on cancellation or execution', async () => {
+  const { view, turn, decision } = followUpQuestion()
+  const pending = () => host.querySelector('#message-next + .message-row.agent')
+  props.detail = { ...view, turns: [] }
+  await render()
+  expect(pending()?.querySelector('[role="status"]')?.textContent).toBe('思考中…')
+  props.detail = { ...view, runs: [] }
+  await render()
+  expect(pending()?.querySelector('[role="status"]')?.textContent).toBe('思考中…')
+  props.detail = { ...view, runs: [{ ...decision, status: 'cancelled' }], turns: [{ ...turn, status: 'cancelled' }] }
+  await render()
+  expect(pending()).toBeNull()
+  props.detail = { ...view, turns: [], runs: [{ ...decision, turnId: 'other' }, { ...decision, id: 'memory', phase: 'memory' }] }
+  await render()
+  expect(pending()).toBeNull()
+  props.detail = { ...view, turns: [{ ...turn, status: 'executing' }], runs: [{ ...decision, phase: 'execution', responseKind: 'task', messageId: 'result' }] }
+  await render()
+  expect(pending()?.querySelector('[data-chat-execution-run]')).not.toBeNull()
+  expect(host.querySelectorAll('.messages .message-row.agent')).toHaveLength(2)
+})
+
+it('shows a restored pending turn only in the window containing its question', async () => {
+  const { view, turn, previous, question } = followUpQuestion()
+  props.restoreAnchor = { messageId: previous.id, offset: 0 }
+  props.pageEdges = { before: false, after: true }
+  props.detail = { ...view, runs: [], messages: view.messages.slice(0, 2),
+    messagePage: { ...view.messagePage, items: view.messagePage.items.slice(0, 2) } }
+  await render()
+  expect(host.querySelector('.messages [data-avatar-mode="focus"]')).toBeNull()
+  props.detail = { ...view, runs: [] }
+  await render()
+  const pending = () => host.querySelector(`#message-${question.id} + [data-slot="pending-reply"]`)
+  expect(pending()?.querySelector('[role="status"]')?.textContent).toBe('思考中…')
+  props.detail = { ...view, turns: [{ ...turn, status: 'queued', queueRemoved: true }], runs: [] }
+  await render()
+  expect(pending()).toBeNull()
 })
 
 it.each(['direct', 'group'] as const)('keeps only the displayed portrait of a continued %s reply tracking the page', async kind => {
@@ -737,9 +836,12 @@ it('can stop group scheduling before an employee run exists and restores Send af
   const turn = { id: 'group-turn', conversationId: 'A', triggerMessageId: 'A-1', status: 'evaluating' as const, generation: 0, createdAt: conversation.createdAt, modelCalls: 0, publicMessages: 0 }
   props = { ...props, conversation, detail: { ...detail, turns: [turn] } }
   await render()
+  expect(host.querySelectorAll('#message-A-1 + [data-slot="pending-reply"] .group-avatar')).toHaveLength(1)
+  expect(host.querySelector('[data-slot="pending-reply"] [role="status"]')?.textContent).toBe('思考中…')
   await act(async () => host.querySelector<HTMLButtonElement>('[aria-label="停止全部回复"]')!.click())
   expect(props.api.request).toHaveBeenCalledWith('cancelRun', { conversationId: 'A' })
   props.detail = { ...detail, turns: [{ ...turn, status: 'cancelled' }] }
   await render()
+  expect(host.querySelector('[data-slot="pending-reply"]')).toBeNull()
   expect(host.querySelector('[aria-label="发送消息"]')).not.toBeNull()
 })

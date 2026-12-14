@@ -1,4 +1,5 @@
 /*
+ * [OUTPUT]: 新问题进入处理后在原问题下方展示临时员工头像与状态，执行卡及正文优先，上一轮头像不承接本轮动作。
  * [OUTPUT]: 消息行按原触发、运行和员工身份查找回执与执行结果。标题与最新员工消息或执行卡共用一份动效和整页视线，历史头像仅在悬停时互动。
  * [OUTPUT]: 工具条引用与整条回复共用草稿预览和已发送消息卡片。
  * [OUTPUT]: 已发布聊天正文可选择片段并直接发送到本会话。
@@ -99,6 +100,7 @@ import { useStickToBottom } from 'use-stick-to-bottom'
 import { useReducedMotion } from 'motion/react'
 import { Message as ChatMessage, MessageAvatar, MessageContent } from '@/components/ui/message'
 import { channelDeliveryDescription, useChannelDeliveries } from './channel-message-status'
+import { GroupAvatar } from '@/components/common/group-avatar'
 import { IllustratedEmpty } from '@/components/common/illustrated-empty'
 import { UserInfoPopover } from './user-info-popover'
 import { isPersonalMessage, messageDisplayName } from '@boai/shared/domain/profile'
@@ -247,7 +249,7 @@ function ChatHistory({ avatarMotion, onSendSelection, historyHeader, api, onTask
   const catalogByMessage = catalogResultsByMessage(catalogItems, detail)
   const files = artifactsByMessage(detail)
   const approvalGroups = approvalsByMessage(detail, snapshot.approvals)
-  const members = snapshot.agents.filter(agent => conversation.agentIds.includes(agent.id))
+  const members = conversation.agentIds.map(id => agentsById.get(id)).filter((agent): agent is DigitalAgent => Boolean(agent))
   const scrollRef = useRef<HTMLDivElement>(null), following = useRef(!restoreAnchor), focusedRequest = useRef<string | undefined>(undefined), focusedApprovalRequest = useRef<string | undefined>(undefined), localAnchor = useRef<{ messageId: string; offset?: number } | undefined>(restoreAnchor)
   const latestPage = useRef(!restoreAnchor && !focusMessage), beforeLatestPage = useRef(false), lastScrollTop = useRef(0), pageRequests = useRef({ before: '', after: '' }), touchY = useRef<number | undefined>(undefined)
   const followRequest = useRef(0), pendingLatest = useRef(false), activeRef = useRef(pageActive)
@@ -338,6 +340,21 @@ function ChatHistory({ avatarMotion, onSendSelection, historyHeader, api, onTask
     const previous = messageRows[index - 1]?.message
     return continuesMessage(previous, message, approvalGroups.byMessage.has(message.id) || Boolean(previous && approvalGroups.byMessage.has(previous.id)))
   }
+  // Decision runs have a receipt but no reply message ID. Keep this row out of message history and reading anchors.
+  const pendingReply = (message: Message) => {
+    if (channel || message.channel || message.nativeSteering || message.senderType !== 'user') return
+    const turn = turnsByTrigger.get(message.id)?.filter(item =>
+      item.conversationId === conversation.id && (!message.turnId || item.id === message.turnId)).at(-1)
+    if (turn && (turn.queueRemoved || !liveTurn(turn.status))) return
+    const turnId = message.turnId ?? turn?.id
+    const decision = runsByTrigger.get(message.id)?.find(run => run.conversationId === conversation.id && (!turnId || run.turnId === turnId)
+      && (run.phase === 'decision' || run.phase === 'coordination') && isLiveRun(run))
+    if (!turn && !decision) return
+    const status = decision?.status ?? turn?.status
+    const label = status === 'queued' ? '等待员工响应…' : status === 'waiting_approval' ? '等待批准'
+      : status === 'executing' || status === 'responding' ? '正在处理…' : '思考中…'
+    return { pendingFor: message, label }
+  }
   // Follow the rendered order, including cards that have no public message yet.
   const latestEmployeeRow = () => {
     const tail = approvalGroups.pending.at(-1) ?? trailingMirrors.at(-1)?.run ?? executionRuns.at(-1)
@@ -346,7 +363,9 @@ function ChatHistory({ avatarMotion, onSendSelection, historyHeader, api, onTask
     if (!atLatest && !activeRuns.some(inWindow) && !processMirrors.some(({ run }) => isLiveRun(run))) {
       const hasLatestReply = detail.messagePage.items.some(({ completion }) =>
         completion && completion.epoch === detail.reading.epoch && completion.ordinal === detail.reading.completionCount)
-      if (!hasLatestReply) return
+      const hasLiveQuestion = detail.turns?.some(turn => turn.conversationId === conversation.id && !turn.queueRemoved
+        && liveTurn(turn.status) && pageIds.has(turn.triggerMessageId))
+      if (!hasLatestReply && !hasLiveQuestion) return
     }
     for (let index = messageRows.length - 1; index >= 0; index--) {
       const { message } = messageRows[index]
@@ -358,11 +377,14 @@ function ChatHistory({ avatarMotion, onSendSelection, historyHeader, api, onTask
       if (content === 'mirrors') continue
       const failed = failedByMessage.get(message.id)?.at(-1)
       if (failed) return failed
+      const pending = pendingReply(message)
+      if (pending) return pending
       // Grouped messages show the first portrait in a group and the last in a direct chat.
       if (message.senderType === 'agent' && !message.channel && !(group && isContinuation(message, index))) return message
     }
   }
   const latest = latestEmployeeRow()
+  const pending = latest && 'pendingFor' in latest ? latest : undefined
   const employeeAvatar = (agent: DigitalAgent | undefined, id: string, name: string, motion: ChatAvatarStatus['motion']) => agent
     ? <AgentInfoPopover agent={agent} playing={pageActive} motion={motion} resources={snapshot.resources} onConfigure={() => onConfigureAgent(agent)} />
     : <Avatar mode={motion ? 'focus' : 'message'} motion={motion} playing={pageActive} name={name} seed={id} />
@@ -609,6 +631,19 @@ function ChatHistory({ avatarMotion, onSendSelection, historyHeader, api, onTask
             {attachedApprovals.map(approval => <ApprovalCard key={approval.id} approval={approval} busy={busy || !pageActive} onApprove={onApprove} />)}
           </MessageContent>
         </ChatMessage>
+        {pending?.pendingFor === message && <ChatMessage as="article" align="start" className="message-row agent gap-[var(--message-avatar-gap)]" data-slot="pending-reply">
+          <MessageAvatar className="message-avatar self-start w-[32px] min-w-0 overflow-visible rounded-none bg-transparent">
+            {group ? <GroupAvatar members={members} motion={avatarMotion} playing={pageActive} />
+              : employeeAvatar(members[0], conversation.agentIds[0], conversation.title, avatarMotion)}
+          </MessageAvatar>
+          <MessageContent className="message-main block w-auto">
+            <div className="message-steps" data-live>
+              <div className="message-meta message-meta-bottom" data-slot="message-steps-status">
+                <span role="status" className={`message-step-activity truncate${pageActive ? ' shimmer' : ''}`}>{pending.label}</span>
+              </div>
+            </div>
+          </MessageContent>
+        </ChatMessage>}
         {failedByMessage.get(message.id)?.map(executionCard)}
         {attachedMirrors.map(mirror => executionCard(mirror.run))}
         {onOpenCatalog && catalogByMessage.has(message.id) && <CatalogResults items={catalogByMessage.get(message.id)!} agent={snapshot.agents.find(isCoreAgent)} onOpen={onOpenCatalog} />}

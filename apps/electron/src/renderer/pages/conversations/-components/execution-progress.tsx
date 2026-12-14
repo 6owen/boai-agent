@@ -1,4 +1,5 @@
 /*
+ * [OUTPUT]: 发送回执与回复活动行共用员工接收判断，单独保留 Claude 提交状态。
  * [OUTPUT]: 回执提示显示在图标下方，执行过程由当前消息共用的步骤组件显示。
  * [OUTPUT]: 聊天步骤沿当前轮思考状态显示动作，并在完成时打开本轮执行轨迹。
  * [OUTPUT]: 普通数字员工聊天共用底部时间、活动状态与轨迹入口，头像由消息行渲染。
@@ -34,12 +35,13 @@ import { motion, useReducedMotion } from 'motion/react'
 import type { DesktopApi } from '@boai/shared/ipc'
 import { failureSummary } from '../presentation'
 import { EmployeeReplyFeed } from '@/components/detail-panel/employee-reply-feed'
+import { employeeReceivedMessage } from '@/components/detail-panel/message-timeline'
 import { ExecutionFeed } from '@/components/detail-panel/execution-feed'
 import { ExecutionContentCache } from '@/components/detail-panel/execution-content-cache'
 import { ExecutionStopButton } from '@/components/detail-panel/execution-stop-button'
 
 export function MessageReceipt({ runs, steering }: { runs: AgentRun[]; steering?: import('@boai/shared/domain/execution').NativeSteeringReceipt }) {
-  const received = steering ? steering.delivery === 'submitted' : runs.some(run => ['codex-local', 'claude-local', 'runtime-plugin'].includes(run.backend?.kind ?? '') ? run.backend?.inputAccepted || run.backend?.turnId : run.progress?.some(event => event.id === 'stage:employee_start'))
+  const received = steering ? steering.delivery === 'submitted' : runs.some(employeeReceivedMessage)
   const submittedToClaude = !steering && runs.some(run => run.backend?.kind === 'claude-local' && run.backend.sessionInputSubmitted)
   const delivered = received || submittedToClaude
   const label = steering ? steering.delivery === 'submitted' ? '原生当前轮次已接收补充' : steering.delivery === 'unknown' ? '补充接收结果未确认，没有自动重发' : '补充已保存，等待原生接收确认' : received ? '员工已接收这条消息' : submittedToClaude ? '已提交到 Claude 会话' : runs.length && runs.every(run => !['queued', 'running', 'waiting_approval'].includes(run.status)) ? '已发送，接收回执未记录' : '已发送，等待员工处理'
