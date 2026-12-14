@@ -1,5 +1,5 @@
 /*
- * [OUTPUT]: 移除定时标签管理表格样式。
+ * [OUTPUT]: 定时记录行的删除与打开会话共用悬停、键盘和触屏显示规则，弹窗分组内使用紧凑时间行。
  * [OUTPUT]: 移除旧联系人配置卡、任务列表和技能选择控件专用规则，保留实际使用的管理弹窗和轨迹样式。
  * [OUTPUT]: 轨迹弹窗保留节点详情样式，清理旧时轴、筛选条和独立创建助手专属规则。
  * [OUTPUT]: Contact and detail-field layout rules come from shared profile-layout.css.
@@ -301,11 +301,16 @@
 .automation-record-list { display:flex;flex-direction:column;min-width:0 }
 .automation-record-row { width:100%;font-weight:400 }
 .automation-record-row:not([data-slot=button]) { cursor:default }
+.automation-history-row>.automation-record-row { padding-right:40px }
+.automation-history-row:has(.automation-record-open)>.automation-record-row { padding-right:68px }
+.automation-record-tools { position:absolute;inset-block:0 3px;right:8px;display:flex;align-items:center;gap:4px;pointer-events:none }
+.contact-manager-submenu .automation-record-row { min-height:32px;padding-block:6px }
+.contact-manager-submenu .automation-record-row time { white-space:normal;font-size:var(--text-ui-secondary);color:var(--foreground);font-variant-numeric:tabular-nums }
 .automation-history-row:is(:hover,:focus-within)>.automation-record-row.conversation-item:not(.selected) { background:var(--accent) }
-.automation-history-row :is(.automation-record-delete,.automation-record-detail) { opacity:0;pointer-events:none;transition:opacity .15s }
-.automation-history-row:is(:hover,:focus-within) :is(.automation-record-delete,.automation-record-detail),.automation-history-row :is(.automation-record-delete,.automation-record-detail)[aria-expanded=true] { opacity:1;pointer-events:auto }
+.automation-history-row :is(.automation-record-delete,.automation-record-detail,.automation-record-open) { opacity:0;pointer-events:none;transition:opacity .15s }
+.automation-history-row:is(:hover,:focus-within) :is(.automation-record-delete,.automation-record-detail,.automation-record-open),.automation-history-row :is(.automation-record-delete,.automation-record-detail,.automation-record-open)[aria-expanded=true] { opacity:1;pointer-events:auto }
 @media (hover:none) {
-  .automation-history-row :is(.automation-record-delete,.automation-record-detail) { opacity:1;pointer-events:auto }
+  .automation-history-row :is(.automation-record-delete,.automation-record-detail,.automation-record-open) { opacity:1;pointer-events:auto }
 }
 .automation-occurrence-panel { display:flex;flex:1;flex-direction:column;height:100%;min-height:0;min-width:0 }
 /* Base UI hides native scrollbars; reserve its 10px overlay track independently of overflow. */

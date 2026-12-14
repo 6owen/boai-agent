@@ -1,5 +1,5 @@
 /*
- * [OUTPUT]: 定时记录默认目标直接点击按钮并核对弹窗内的搜索框。
+ * [OUTPUT]: 定时记录默认目标经标题栏菜单进入，选中示例任务的一条记录并核对详情卡片。
  * [OUTPUT]: PR 预览夹具固定事件来源，手动全量发布测试通过时仍验证真实 PR 的行为。
  * [OUTPUT]: Automatic UI detection and same-head post-merge publication keep PR screenshots available.
  * [OUTPUT]: Changed resource library paths select a visible catalog or display menu, with explicit targets taking priority.
@@ -327,8 +327,8 @@ it('opens the changed dialog before taking the single PR screenshot, with an exp
   const { screenshotTarget } = await import('../.github/ui-preview/screenshot-target.mjs')
   const files = ['apps/electron/src/renderer/pages/schedules/automation-history-dialog.tsx']
   const target = screenshotTarget(files)
-  expect(target.clicks).toEqual(['nav[aria-label="主导航"] button[aria-label="定时任务"]', 'role=button[name="执行记录"]'])
-  expect(target.visible).toBe('role=dialog >> role=textbox[name="搜索执行记录"]')
+  expect(target.clicks).toEqual(['nav[aria-label="主导航"] button[aria-label="定时任务"]', 'role=button[name="定时任务选项"]', 'role=menuitem[name="执行记录"]', '[role="dialog"] button[data-occurrence-id="ui-occurrence-0"]'])
+  expect(target.visible).toBe('[data-occurrence-detail-id="ui-occurrence-0"] [aria-label="执行记录详情"]')
   const custom = { clicks: ['#open'], hover: '#trigger', visible: '[role=dialog]' }
   expect(screenshotTarget(files, `<!-- boai-screenshot ${JSON.stringify(custom)} -->`)).toEqual(custom)
   expect(() => screenshotTarget(files, '<!-- boai-screenshot {"clicks":[]} -->')).toThrow()

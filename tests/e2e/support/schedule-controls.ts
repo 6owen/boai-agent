@@ -1,4 +1,5 @@
 /*
+ * [OUTPUT]: 定时任务选项仅保留「执行记录」，从该菜单进入历史弹窗。
  * [OUTPUT]: 计划启停通过共享开关，立即运行沿新按钮文案。
  * [OUTPUT]: 新员工计划通过明确归属选择；已有聊天/监控沿原目标设置。
  * [INPUT]: 定时任务生产页面与 Base UI 选择/浮层控件。
@@ -7,6 +8,13 @@
  * [PROTOCOL]: 一旦本文件变化，必须同步更新 Header，并上浮检查所属目录 .folder.md。
  */
 import { expect, type Page } from '@playwright/test'
+export async function openScheduleHistory(page: Page) {
+  await page.getByRole('button', { name: '定时任务选项', exact: true }).click()
+  const menu = page.getByRole('menu')
+  await expect(menu.getByRole('menuitem')).toHaveCount(1)
+  await menu.getByRole('menuitem', { name: '执行记录', exact: true }).click()
+  return page.getByRole('dialog', { name: '执行记录', exact: true })
+}
 export async function selectScheduleOption(page: Page, label: string, option: string) {
   await page.getByRole('combobox', { name: label, exact: true }).click()
   await page.getByRole('option', { name: option, exact: true }).click()

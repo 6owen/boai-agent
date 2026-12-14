@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 /*
- * [OUTPUT]: 发送记录定位精确消息，旧授权失败不再引导立即运行。全局查询直接展示任务名和时间。
+ * [OUTPUT]: 行和右箭头定位同一消息，未发送时无箭头。弹窗按任务 ID 折叠，卡片、检索和分页沿用原记录。
  * [OUTPUT]: 执行记录回归仅显示本次员工和时间，覆盖原执行员工和旧会话补足的两种来源。
  * [OUTPUT]: 左上角双栏弹窗恢复默认折叠、选择详情及删除后清空右侧。
  * [OUTPUT]: 2026-11-27 验证列表只做会话定位，跳过记录静态展示原因。
@@ -28,7 +28,7 @@ let host: HTMLDivElement, root: Root
 let pending: Array<(page: AutomationHistoryPage) => void>
 let listeners: Set<Parameters<DesktopApi['subscribe']>[0]>
 let api: DesktopApi
-const record = { id: 'occurrence', name: '每日天气预报', startedAt: '2026-10-17T05:29:06Z', scheduledFor: '2026-10-17T05:28:00Z', source: 'manual', status: 'running', deliveryStatus: 'pending', conversationId: 'task-chat' } as AutomationHistoryPage['occurrences'][number]
+const record = { id: 'occurrence', automationId: 'weather', name: '每日天气预报', startedAt: '2026-10-17T05:29:06Z', scheduledFor: '2026-10-17T05:28:00Z', source: 'manual', status: 'running', deliveryStatus: 'pending', conversationId: 'task-chat' } as AutomationHistoryPage['occurrences'][number]
 
 const historySnapshot = {
   agents: [{ id: 'researcher', name: '研究员' }, { id: 'prior-employee', name: '原执行员工' }],
@@ -123,6 +123,12 @@ test('opens the exact message on delivery and shows a reason for skipped records
   expect(host.querySelector('.automation-record-detail')).toBeNull()
   await act(async () => linked.click())
   expect(onConversation).toHaveBeenCalledExactlyOnceWith('task-chat', 'original-trigger')
+  const arrow = linked.parentElement!.querySelector<HTMLButtonElement>('.automation-record-open')!
+  expect(host.querySelectorAll('.automation-record-open')).toHaveLength(1)
+  expect(arrow.previousElementSibling?.classList.contains('automation-record-delete')).toBe(true)
+  expect(arrow.querySelector('.i-carbon-arrow-right')).not.toBeNull()
+  await act(async () => arrow.click())
+  expect(onConversation.mock.calls).toEqual([['task-chat', 'original-trigger'], ['task-chat', 'original-trigger']])
 })
 
 test('requires confirmation, sends the frozen record version and removes a deleted row', async () => {
@@ -243,12 +249,12 @@ test('hiding the task during a clear stops unsent deletion requests', async () =
   expect(vi.mocked(api.request).mock.calls.filter(([method]) => method === 'deleteAutomationOccurrence')).toHaveLength(0)
 })
 
-test('the history dialog lists tasks immediately and opens the linked session', async () => {
+test('the history dialog groups times by task, keeps selection on collapse and opens the original message from its card', async () => {
   const done = { ...record, id: 'done', status: 'completed' as const, runIds: [], conversationId: 'task-chat', messageId: 'trigger' }
-  const failed = { ...done, id: 'failed', status: 'failed' as const }
+  const failed = { ...done, id: 'failed', automationId: 'news', name: '每日新闻', status: 'failed' as const, messageId: undefined, reason: '未配置模型' }
   const request = vi.mocked(api.request)
   const list = request.getMockImplementation()!
-  request.mockImplementation(async (method, input) => method === 'getAutomationOccurrence' ? done as never : list(method, input))
+  request.mockImplementation(async (method, input) => method === 'getAutomationOccurrence' ? ((input as { id: string }).id === failed.id ? failed : done) as never : list(method, input))
   const navigateMessage = vi.fn()
   await act(async () => root.render(createElement(AutomationHistoryDialog, {
     api, active: true, snapshot: historySnapshot as Snapshot, onClose() {}, onConversation: navigateMessage,
@@ -268,10 +274,14 @@ test('the history dialog lists tasks immediately and opens the linked session', 
   expect(details.textContent).toContain('选择一条执行记录')
   expect(request.mock.calls.every(([method]) => method === 'listAutomationHistory')).toBe(true)
 
-  expect(sidebar.querySelector('.contact-manager-filter-heading')).toBeNull()
+  const headings = sidebar.querySelectorAll<HTMLButtonElement>('.contact-manager-filter-heading')
+  expect([...headings].map(b => b.textContent)).toEqual([record.name, failed.name])
+  expect(headings[0].getAttribute('aria-expanded')).toBe('true')
+  expect(sidebar.querySelectorAll('[role=group][aria-label="每日天气预报"] [data-occurrence-id]')).toHaveLength(2)
+  expect(sidebar.querySelector('.automation-record-open')).toBeNull()
   const row = sidebar.querySelector<HTMLButtonElement>('button[data-occurrence-id=done]')!
   expect(row.querySelector('.skill-list-icon')).toBeNull()
-  expect(row.querySelector('.conversation-title')?.textContent).toBe(done.name)
+  expect(row.textContent).not.toContain(done.name)
   expect(row.querySelector('.conversation-preview')?.textContent).toBe(new Date(record.scheduledFor).toLocaleString('zh-CN', { hour12: false }))
   expect(row.querySelector('time')?.getAttribute('datetime')).toBe(record.scheduledFor)
   expect(sidebar.querySelector('button[data-occurrence-id=failed]')).not.toBeNull()
@@ -280,7 +290,17 @@ test('the history dialog lists tasks immediately and opens the linked session', 
   expect(row.getAttribute('aria-pressed')).toBe('true')
   expect(request).toHaveBeenCalledWith('getAutomationOccurrence', { id: done.id })
   expect(details.querySelector('[data-occurrence-detail-id="done"]')?.textContent).toContain('研究员')
+  const fields = () => [...details.querySelectorAll('.automation-details .automation-detail-row dt')].map(el => el.textContent)
+  expect(fields()).toEqual(['定时任务', '触发时间', '执行员工'])
+  expect(details.querySelector('time')?.dateTime).toBe(done.scheduledFor)
   expect(details.textContent).not.toMatch(/尚待交付|运行结果|停止本次执行/)
+  await act(async () => headings[0].click())
+  expect(headings[0].getAttribute('aria-expanded')).toBe('false')
+  expect(headings[1].getAttribute('aria-expanded')).toBe('true')
+  expect(details.querySelector('[data-occurrence-detail-id="done"]')).not.toBeNull()
+  await act(async () => headings[0].click())
+  expect(sidebar.querySelector('[data-occurrence-id="done"]')?.getAttribute('aria-pressed')).toBe('true')
+  expect(request.mock.calls.filter(([method]) => method === 'listAutomationHistory')).toHaveLength(1)
   await act(async () => [...details.querySelectorAll('button')].find(button => button.textContent === '打开会话')!.click())
   expect(navigateMessage).toHaveBeenCalledWith('task-chat', 'trigger', expect.any(Function))
   await act(async () => {
@@ -288,6 +308,27 @@ test('the history dialog lists tasks immediately and opens the linked session', 
   })
   expect(sidebar.querySelector('[data-occurrence-id="done"]')).toBeNull()
   expect(details.textContent).toContain('选择一条执行记录')
+  await act(async () => sidebar.querySelector<HTMLButtonElement>('[data-occurrence-id=failed]')!.click())
+  expect(fields()).toEqual(['定时任务', '触发时间', '执行员工', '执行情况'])
+  expect(details.textContent).toContain('失败 · 未配置模型')
+  expect(details.textContent).not.toContain('打开会话')
+})
+
+test('paging keeps distinct same-name tasks and merges older names under the original task ID', async () => {
+  await act(async () => root.render(createElement(AutomationHistory, { api, snapshot: historySnapshot, active: true, onOccurrence: vi.fn() })))
+  const sameName = { ...record, id: 'another', automationId: 'other-weather' }
+  const page = { occurrences: [record, sameName], nextCursor: { startedAt: sameName.startedAt, id: sameName.id } }
+  await resolve(page)
+  const groups = () => [...host.querySelectorAll<HTMLButtonElement>('.contact-manager-filter-heading')]
+  expect(groups().map(b => b.textContent)).toEqual([record.name, record.name])
+  await act(async () => groups()[1].click())
+  await act(async () => button('加载更早记录').click())
+  await resolve(page)
+  await resolve({ occurrences: [{ ...record, id: 'older', name: '改名前的任务名' }] })
+  expect(groups()).toHaveLength(2)
+  expect(groups()[1].getAttribute('aria-expanded')).toBe('false')
+  const firstGroup = host.querySelector('.automation-record-list [role=group]')!
+  expect([...firstGroup.querySelectorAll('[data-occurrence-id]')].map(row => row.getAttribute('data-occurrence-id'))).toEqual(['occurrence', 'older'])
 })
 
 test('Dialog search remains server-backed and clear freezes all history pages independently of the visible search', async () => {

@@ -1,5 +1,5 @@
 /*
- * [OUTPUT]: 标题栏直达执行记录，保留跨页检索与原消息定位。
+ * [OUTPUT]: 标题栏菜单打开执行记录，保留跨页检索，分别核对整行和悬停箭头定位原消息。
  * [OUTPUT]: 定时记录列表使用员工和时间展示，检索仍按原记录身份定位。
  * [OUTPUT]: 2026-11-27 核对启用开关、标题操作、只读配置卡片和执行记录检索后会话定位。
  * [OUTPUT]: 记录行定位原消息，运行详情按钮独立核对检索、显示方式和本次执行隔离。
@@ -17,6 +17,7 @@
 import { expect, type Page } from '@playwright/test'
 import { createBdd } from 'playwright-bdd'
 import { test as base } from '../support/test'
+import { openScheduleHistory } from '../support/schedule-controls'
 import { scheduleAssistant, loseCreationReceipt, rejectFirstScheduleSave } from '../support/schedule-assistant'
 type State = { fixture?: Awaited<ReturnType<typeof scheduleAssistant>>; planId?: string }
 export const test = base.extend<{ schedule: State }>({ schedule: async ({}, use) => use({}) })
@@ -37,9 +38,6 @@ async function create(page: Page, mode = '手动创建') {
     await expect(page.locator('.core-chat-start .composer-mention-node')).toContainText('$管理定时任务')
     await expect(page.getByRole('dialog')).toHaveCount(0)
   }
-}
-async function history(page: Page) {
-  await page.getByRole('button', { name: '执行记录', exact: true }).click()
 }
 async function fill(page: Page, title: string) {
   await editor(page).getByLabel('名称', { exact: true }).fill(title)
@@ -258,7 +256,8 @@ Then('重新打开原草稿可核对同一个计划', async ({ runtime, schedule
 When('我搜索最近三百条之外的已结束执行', async ({ runtime, schedule }) => {
   const { seedAutomationHistory } = await import('../support/automation-history')
   const page = runtime.page, dataPath = (await page.evaluate(() => window.boai.request('snapshot', undefined))).dataPath
-  await seedAutomationHistory(dataPath, schedule.fixture!.pausedId, 340); await history(page)
+  await seedAutomationHistory(dataPath, schedule.fixture!.pausedId, 340)
+  await openScheduleHistory(page)
   await page.getByRole('textbox', { name: '搜索执行记录', exact: true }).fill('过往记录 0')
   await expect(page.locator('[data-occurrence-id]:visible')).toHaveCount(1)
   await expect(page.locator('[data-occurrence-id]:visible time')).toHaveAttribute('datetime', '2025-01-01T00:00:00.000Z')
@@ -272,7 +271,7 @@ Then('旧计划删除后仍能定位该次结果', async ({ runtime, schedule })
   await page.getByRole('group', { name: '定时任务操作', exact: true }).getByRole('button', { name: '删除', exact: true }).click()
   await page.getByRole('button', { name: '确认删除', exact: true }).click()
   await expect(page.locator('.schedule-content .illustrated-empty')).toBeVisible()
-  await history(page)
+  await openScheduleHistory(page)
   await page.getByRole('textbox', { name: '搜索执行记录', exact: true }).fill('过往记录 0')
   await expect(page.locator('[data-occurrence-id]:visible')).toHaveCount(1)
   await page.locator('.automation-record-row:visible').click()
@@ -379,7 +378,11 @@ Then('执行记录检索后只定位对应的聊天消息', async ({ runtime, sc
   await expect(main.getByRole('heading', { name: '暂停的旧日报', exact: true })).toBeVisible()
   await main.getByRole('textbox', { name: '搜索执行记录', exact: true }).fill('天气记录')
   await expect(rows).toHaveCount(3)
-  await main.locator(`[data-occurrence-id="${schedule.fixture!.pausedId}-process-1"]`).click()
+  const second = main.locator(`[data-occurrence-id="${schedule.fixture!.pausedId}-process-1"]`)
+  await second.hover()
+  const arrow = second.locator('..').getByRole('button', { name: /^打开会话 / })
+  await expect(arrow).toHaveCSS('opacity', '1')
+  await arrow.click()
   await expect(page.locator(`[id="message-${schedule.fixture!.pausedId}-process-1-request"]`)).toHaveClass(/message-target/)
   await expect(page.getByRole('dialog', { name: '执行记录', exact: true })).toHaveCount(0)
   await runtime.reviewNativeCheckpoint('另一条执行记录定位对应消息')
