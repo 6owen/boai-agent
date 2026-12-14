@@ -1,6 +1,13 @@
+/*
+ * [INPUT]: Verified employee launch profile and filtered environment.
+ * [OUTPUT]: Read-only model catalog via native probes or a temporary Mastra ACP connection.
+ * [POS]: Local provider settings.
+ * [PROTOCOL]: Update backends/.folder.md with catalog changes.
+ */
+import { standardAcpOptions } from '@boai/runtime-plugins/acp'
 import { mkdir } from 'node:fs/promises'
 import { join } from 'node:path'
-import { createMastraAcpDriver } from '@boai/runtime-plugins/mastra-acp'
+import { openAcpSession } from '@boai/runtime-plugins/mastra-acp'
 import { readPiModelCatalog } from '@boai/runtime-plugins/pi'
 import type { RuntimeServices } from '@boai/runtime-plugin-sdk'
 import type { LaunchProfile } from '@boai/shared/domain/backends'
@@ -23,16 +30,9 @@ export async function localAgentModels(profile: LaunchProfile, cwd: string, sign
   const launch = { executable: file.path, runtime: profile.runtime, args: pluginArgs ?? profile.args, cwd, privateHome, config: {} }
   if (provider === 'pi') return readPiModelCatalog(launch, signal, env)
   const services: RuntimeServices = { launch, signal, emit() {}, async action() { return {} }, async tool() { throw new Error('读取模型目录不提供工具') } }
-  const driver = createMastraAcpDriver(services, provider === 'claude' ? claudeAcpOptions({ env }) : {
-    async configure() {
-      const args = pluginArgs ?? profile.args
-      return { command: profile.runtime === 'node' ? process.execPath : file.path,
-        args: [...(profile.runtime === 'node' ? [file.path] : []), ...args],
-        env: { ...env, ...(profile.runtime === 'node' ? { ELECTRON_RUN_AS_NODE: '1' } : {}) } }
-    },
-  })
+  const session = await openAcpSession(services, provider === 'claude' ? claudeAcpOptions({ env }) : standardAcpOptions(launch, env),
+    { instructions: '', tools: [], ephemeral: true })
   try {
-    await driver.openSession({ instructions: '', tools: [], ephemeral: true })
-    return driver.models().map(model => ({ value: model.modelId, displayName: model.name, description: model.description ?? undefined }))
-  } finally { await driver.closeSession() }
+    return session.models.map(model => ({ value: model.modelId, displayName: model.name, description: model.description ?? undefined }))
+  } finally { await session.closeSession() }
 }

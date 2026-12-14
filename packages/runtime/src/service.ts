@@ -1,4 +1,5 @@
 /*
+ * [OUTPUT]: 所有本机员工直连 Mastra ACP，按话题管理连接，产品回执沿原会话。
  * [OUTPUT]: 个人定时指令核对实际执行版本、凭据引用和目录授权。仅显示编辑不影响投递。
  * [INPUT]: 产品数据库、员工与工作区、原生与 API 执行引擎、宿主权限和共享 IPC 合同。
  * [OUTPUT]: 启动恢复、消息投递和调度、员工与群组、任务和渠道等产品操作及事件。
@@ -65,7 +66,11 @@ import { managementSkills } from '@boai/shared/domain/management-skills'
 import { managementSkillInstructions } from './modules/resources/management-skills'
 import { RuntimePlugins } from './modules/backends/runtime-plugins'
 import { runtimeVersions } from './modules/backends/versions'
-import { PluginEmployeeEngine, runPlugin } from './adapters/plugins/host'
+import { probePlugin } from './adapters/plugins/host'
+import { runNativeBehavior, runNativeConversation, type NativeConversationInput } from './adapters/native-conversation'
+import { runEmployeeAcp } from './adapters/mastra/employee-acp'
+import { AcpLiveTopics } from './adapters/mastra/live-topics'
+import { recoverNativeProcesses } from './adapters/native-process-guard'
 import { nativeRuntimeNamespace } from '@boai/shared/domain/backends'
 import { resolvePluginRuntime } from './modules/backends/runtime-config'
 import { validateGroupInterpretation } from './modules/collaboration/group-coordination'
@@ -101,7 +106,7 @@ import { publishArtifact, restrictedPath } from './modules/workspaces/file-acces
 import { createHash } from 'node:crypto'
 import { listConversationQueue, queueActionSchema } from './modules/conversations/message-queue'
 import { NativeSteering } from './modules/conversations/native-steering'
-import { recordNativeInput } from './adapters/native-sessions'
+import { NativeSessions, recordNativeInput } from './adapters/native-sessions'
 import { createClient } from '@libsql/client/sqlite3'
 import { pathToFileURL } from 'node:url'
 import { AutomationService, automationInputSchema } from './modules/automations/automation-service'
@@ -124,8 +129,6 @@ import type { LaunchProfile } from '@boai/shared/domain/backends'
 import type { AgentUpdate, AgentUpdateRequest } from '@boai/shared/ipc/notifications'
 import { persistentObservation, publicNativeRecord } from './modules/conversations/observation-payload'
 import { nativeActivity } from './adapters/native-events'
-import { CodexEmployeeEngine } from './adapters/codex/engine'
-import { ClaudeEmployeeEngine } from './adapters/claude/engine'
 import { quotaProfiles, readPlanUsage } from './modules/backends/plan-usage'
 import { testClaudeProgram } from './adapters/claude/turn'
 import { backendProtocol, isNativeBackend } from '@boai/shared/domain/backends'
@@ -338,9 +341,7 @@ export class AppService {
   private readonly automations: AutomationService
   private readonly schedules: ScheduleApi
   readonly runtimePlugins: RuntimePlugins
-  private readonly pluginEngines = new Map<string, PluginEmployeeEngine>()
-  private readonly codexEngine: CodexEmployeeEngine
-  private readonly claudeEngine: ClaudeEmployeeEngine
+  private readonly acpTopics = new AcpLiveTopics()
   private readonly idleCompaction = new IdleCompaction(async () => {
     const cache = await this.localSettings.cache()
     return cache.promptCacheTtl === '1h' && cache.compactBeforeExpiry
@@ -681,8 +682,6 @@ export class AppService {
     this.works = new WorkRepository(this.store)
     this.browser = new BrowserRepository(this.store,this.works)
     this.runtimePlugins = new RuntimePlugins(join(this.dataPath, 'runtime-plugins'))
-    this.codexEngine = new CodexEmployeeEngine(this.store)
-    this.claudeEngine = new ClaudeEmployeeEngine(this.store)
     this.profiles=new LaunchProfiles(this.store, this.runtimePlugins)
     this.homes = new WorkspaceService(this.dataPath)
     this.teamCreation = new TeamCreationService(this.teams, this.dataPath, this.homes, {
@@ -962,7 +961,7 @@ export class AppService {
       next.verified = profile.provider === 'codex'
         ? await testCodexConnection({ ...context, profile: { ...next, useExistingLogin: false, codexHome: undefined } })
         : profile.provider === 'claude' ? await testClaudeProgram(context)
-        : (await runPlugin(this.runtimePlugins, { ...next, useExistingLogin: false }, context, controller.signal)).verified
+        : (await probePlugin(this.runtimePlugins, { ...next, useExistingLogin: false }, context, controller.signal)).verified
       if (next.verified.version.replace(/^v/, '') !== input.version) fail('新程序返回的版本与目标不一致')
       const verified = await this.serialize(async () => {
         controller.signal.throwIfAborted()
@@ -1022,8 +1021,7 @@ export class AppService {
     await this.dataSources.init()
     await this.capabilities.init()
     await this.executions.recover()
-    await this.codexEngine.recover(this.dataPath)
-    await this.claudeEngine.recover(this.dataPath)
+    for (const runtime of ['codex', 'claude', 'plugin']) await new NativeSessions(this.store, runtime).recover(this.dataPath)
     await this.preserveLegacyRuntimeFacts()
     await this.teams.recover()
     await this.teamCreation.recover()
@@ -1043,9 +1041,12 @@ export class AppService {
     }
     await this.connectionCredentials.init()
     await this.runtimePlugins.init()
-    await new PluginEmployeeEngine(this.store, 'plugin-initial', this.runtimePlugins).recover(this.dataPath)
     await this.profiles.init()
-    for (const profile of this.profiles.list()) if (profile.runtimePlugin) await this.pluginEngine({ kind: 'runtime-plugin', profileId: profile.id, ...profile.runtimePlugin }).recover(this.dataPath)
+    const namespaces = new Set(['codex', 'claude'])
+    for (const profile of this.profiles.list()) if (profile.runtimePlugin) {
+      namespaces.add(nativeRuntimeNamespace({ kind: 'runtime-plugin', profileId: profile.id, ...profile.runtimePlugin }))
+    }
+    for (const runtime of namespaces) await recoverNativeProcesses(this.dataPath, runtime)
     const collections = ['connections', 'conversations', 'resources', 'runs', 'requests', 'snapshots', 'approvals', 'artifacts'] as const
     await this.gatewayCatalogs.init()
     for (const name of collections) {
@@ -1567,7 +1568,7 @@ export class AppService {
         if (selected.revision !== expectedRevision) fail('配置已变化，请返回后重新打开')
         this.assertAgentUpdateIdle(profileId)
         for (const agent of this.employeesUsingProfile(profileId)) await Promise.all([
-          this.idleCompaction.cancel(agent.id), this.claudeEngine.closeEmployee(agent.id), this.codexEngine.closeEmployee(agent.id),
+          this.idleCompaction.cancel(agent.id), this.acpTopics.closeEmployee(agent.id),
         ])
         return selected
       })
@@ -1608,7 +1609,7 @@ export class AppService {
       try {
         const profile=await this.serialize(async()=>{const prepared=await this.profiles.prepare(profileSchema.parse(input));this.profiles.forgetDraftVerification(prepared);if(prepared.id)this.externalProfileTests.set(controller,prepared.id);return prepared})
         const result=profile.protocol==='runtime-plugin'
-          ? await runPlugin(this.runtimePlugins,profile,{cwd:directory,privateHome:join(directory,'home')},controller.signal)
+          ? await probePlugin(this.runtimePlugins,profile,{cwd:directory,privateHome:join(directory,'home')},controller.signal)
           : profile.protocol==='codex-app-server'
           ? {verified:await testCodexConnection({profile,cwd:directory,privateHome:join(directory,'home'),signal:controller.signal})}
           : profile.protocol==='claude-cli' ? {verified:await testClaudeProgram({profile,cwd:directory,privateHome:join(directory,'home'),signal:controller.signal})}
@@ -1627,7 +1628,7 @@ export class AppService {
         tested=profile
         const probeDirectory=join(this.dataPath,'external-probes',profile.id)
         const result=profile.protocol==='runtime-plugin'
-          ? await runPlugin(this.runtimePlugins,profile,{cwd:probeDirectory,privateHome:join(probeDirectory,'home')},controller.signal)
+          ? await probePlugin(this.runtimePlugins,profile,{cwd:probeDirectory,privateHome:join(probeDirectory,'home')},controller.signal)
           : profile.protocol==='codex-app-server'
           ? {verified:await testCodexConnection({profile,cwd:probeDirectory,privateHome:join(probeDirectory,'home'),signal:controller.signal})}
           : profile.protocol==='claude-cli' ? {verified:await testClaudeProgram({profile,cwd:probeDirectory,privateHome:join(probeDirectory,'home'),signal:controller.signal})}
@@ -2954,8 +2955,7 @@ export class AppService {
     await this.previews.clearConversation(id)
     await this.terminals.clearConversation(id)
     await this.idleCompaction.cancel(undefined, id)
-    await this.claudeEngine.closeConversation(id)
-    await this.codexEngine.closeConversation(id)
+    await this.acpTopics.closeConversation(id)
     const discussions = [...this.conversations.values()].filter(room => room.channelDiscussion?.conversationId === id)
     for (const room of discussions) this.assertConversationIdle(room.id)
     if (sessionReceipt) {
@@ -6302,17 +6302,18 @@ export class AppService {
     return run
   }
 
-  private pluginEngine(backend: import('@boai/shared/domain/backends').ExecutionBackend) {
-    const namespace = nativeRuntimeNamespace(backend)
-    let engine = this.pluginEngines.get(namespace)
-    if (!engine) { engine = new PluginEmployeeEngine(this.store, namespace, this.runtimePlugins); this.pluginEngines.set(namespace, engine) }
-    return engine
-  }
   async installRuntimePlugin(directory: string, expectedRevision: number) { return this.serialize(() => this.runtimePlugins.install(directory, expectedRevision)) }
   private engineFor(context: EngineContext): AgentEngine {
-    const backend = context.agent.executionBackend
-    const engine = backend?.kind === 'runtime-plugin' ? this.pluginEngine(backend) : backend?.kind === 'claude-local' ? this.claudeEngine : this.codexEngine
-    return context.runtimeProfile ? { runBehavior: (c, input) => engine.runBehavior(c, input), run: c => engine.run(c), test: async () => { throw new Error('请通过本机连接测试') } } : this.options.engine
+    if (!context.runtimeProfile) return this.options.engine
+    const runtime = nativeRuntimeNamespace(context.agent.executionBackend)
+    const send = (ctx: EngineContext, input: NativeConversationInput) =>
+      runEmployeeAcp(ctx, input, this.acpTopics, runtime, this.runtimePlugins)
+    return {
+      runBehavior: (ctx, input) => runNativeBehavior(ctx, input, send),
+      run: ctx => runNativeConversation(this.store, runtime, ctx, send,
+        runtime === 'codex' ? ref => this.acpTopics.hasReference(ctx.agent.id, ctx.conversation.id, ref) : undefined),
+      test: async () => { throw new Error('请通过本机连接测试') },
+    }
   }
 
   private invokeModel<T>(run: AgentRun, context: EngineContext, operation: (context: EngineContext) => Promise<T>, timeoutMs?: number): Promise<T> {
@@ -6612,8 +6613,7 @@ export class AppService {
     }
     await Promise.all([...this.browserSessions.values()].filter(({session}) => session.lease.agentId===agentId && (!conversationId || session.lease.conversationId===conversationId)).map(({session}) => session.drain()))
     await this.idleCompaction.cancel(agentId, conversationId)
-    await this.claudeEngine.closeEmployee(agentId, conversationId)
-    await this.codexEngine.closeEmployee(agentId, conversationId)
+    await this.acpTopics.closeEmployee(agentId, conversationId)
     // A completed decision may still hold a speaking candidate after its Run ended.
     for (const conversation of this.conversations.values()) if (conversation.agentIds.includes(agentId) && (!conversationId || conversation.id === conversationId)) await this.scheduler.cancel(conversation.id, reason, this.closing)
   }
@@ -6880,8 +6880,7 @@ export class AppService {
     await Promise.allSettled([...this.externalTasks])
     await Promise.allSettled([...this.adapterExits])
     await this.idleCompaction.cancel()
-    await this.claudeEngine.close()
-    await this.codexEngine.close()
+    await this.acpTopics.close()
     await Promise.all([...this.browserSessions.values()].map(({session})=>session.drain()))
     await this.options.browserHost?.request('disconnect',{})
     this.requestModelSecrets.clear()

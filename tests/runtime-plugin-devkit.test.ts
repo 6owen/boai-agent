@@ -10,12 +10,11 @@ import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { checkPlugin, createPlugin } from '../scripts/runtime-plugin-devkit.mjs'
 import { bundledRuntimePlugins } from '../packages/shared/src/plugins/runtime-catalog'
-import { z } from 'zod'
 import { RuntimePlugins } from '../packages/runtime/src/modules/backends/runtime-plugins'
 
 const roots: string[] = []
 afterEach(async () => { for (const root of roots.splice(0)) await rm(root, { recursive: true, force: true }) })
-async function fixture(source = 'export const runtimeApiVersion = 2; export const createRuntime = () => ({})') {
+async function fixture(source = 'throw Error("must not run")') {
   const root = await mkdtemp(join(tmpdir(), 'boai-plugin-devkit-')); roots.push(root)
   const directory = join(root, 'package'); await mkdir(directory)
   const manifest = JSON.parse(await readFile(resolve('examples/runtime-plugins/text-inspector/manifest.json'), 'utf8'))
@@ -28,7 +27,7 @@ async function fixture(source = 'export const runtimeApiVersion = 2; export cons
 test('preflight returns the original install hash without executing a module, and install remains CAS/lease protected', async () => {
   const f = await fixture()
   const marker = join(f.root, 'must-not-exist')
-  await writeFile(join(f.directory, 'plugin.mjs'), `import { writeFileSync } from 'node:fs'; writeFileSync(${JSON.stringify(marker)}, 'executed'); export const runtimeApiVersion = 2; export const createRuntime = () => ({})`)
+  await writeFile(join(f.directory, 'plugin.mjs'), `import { writeFileSync } from 'node:fs'; writeFileSync(${JSON.stringify(marker)}, 'executed'); throw Error("must not run")`)
   const checked = await checkPlugin(f.directory)
   expect(checked).toMatchObject({ id: 'example.text-inspector', runtimeApiVersion: 2, runtimeLoaded: false, files: 3 })
   await expect(readFile(marker)).rejects.toThrow()
@@ -48,56 +47,31 @@ test('preflight returns the original install hash without executing a module, an
   await expect(readFile(marker)).rejects.toThrow()
 })
 
-test('exported native modules work with the standard module driver', async () => {
-  // The previous module-driver reader accepted only kind and entry, and rejected unknown fields.
-  const previousDriver = z.object({ kind: z.literal('module'), entry: z.string() }).strict()
+test('only declarative ACP is accepted and copied manifests cannot request bundled model credentials', async () => {
   const f = await fixture()
-  expect(previousDriver.safeParse(f.manifest.contributions[0].driver).success).toBe(true)
-  expect(await checkPlugin(f.directory)).not.toHaveProperty('requiresHost')
-  const bundle = join(f.root, 'runtime', 'plugins')
-  const manager = new RuntimePlugins(join(f.root, 'registry'), bundle)
-  await manager.init()
+  expect(f.manifest.contributions[0].driver).toEqual({ kind: 'builtin', id: 'acp' })
   for (const original of bundledRuntimePlugins) {
-    const manifest = structuredClone(original)
-    manifest.id = 'example.repackaged.' + original.id
-    const driver = manifest.contributions[0].driver
-    if (driver.kind !== 'module') throw new Error('Expected a packaged module')
-    expect(previousDriver.safeParse(driver).success).toBe(true)
-    await copyFile(join(f.directory, 'plugin.mjs'), join(f.directory, driver.entry))
+    const manifest = { ...original, id: 'example.repackaged.' + original.id }
     await writeFile(join(f.directory, 'manifest.json'), JSON.stringify(manifest))
-    expect(await checkPlugin(f.directory)).toMatchObject({ id: manifest.id, runtimeApiVersion: 2 })
-    const revision = manager.snapshot().revision
-    const installed = await manager.install(f.directory, revision)
-    const item = installed.plugins.find(plugin => plugin.manifest.id === manifest.id)!
-    const ref = { pluginId: manifest.id, providerId: manifest.contributions[0].providerId, packageHash: item.packageHash }
-    const lease = await manager.acquire(ref)
-    lease.release()
+    await expect(checkPlugin(f.directory)).rejects.toThrow('凭据')
   }
 })
-
-test.each([
-  ['unsupported manifest API', 'api', ''],
-  ['missing license', 'license', ''],
-  ['missing entry', 'entry', ''],
-  ['missing provider export', 'module', 'export const runtimeApiVersion = 2'],
-  ['unbundled dependency', 'module', "import x from 'not-a-bundled-provider'; export const runtimeApiVersion = 2; export const createRuntime = () => x"],
-] as const)('preflight rejects %s', async (_name, kind, source) => {
+test.each(['api', 'license', 'module', 'driver', 'launch'])('preflight rejects invalid %s', async kind => {
   const f = await fixture()
-  if (kind === 'api') { f.manifest.apiVersion = 3; await writeFile(join(f.directory, 'manifest.json'), JSON.stringify(f.manifest)) }
+  const declaration = f.manifest.contributions[0]
+  if (kind === 'api') f.manifest.apiVersion = 3
   if (kind === 'license') await rm(join(f.directory, 'LICENSE.txt'))
-  if (kind === 'entry') await rm(join(f.directory, 'plugin.mjs'))
-  if (kind === 'module') await writeFile(join(f.directory, 'plugin.mjs'), source)
+  if (kind === 'module') declaration.driver = { kind: 'module', entry: 'plugin.mjs' }
+  if (kind === 'driver') declaration.driver.id = 'other'
+  if (kind === 'launch') declaration.launch.args = Array(17).fill('arg')
+  await writeFile(join(f.directory, 'manifest.json'), JSON.stringify(f.manifest))
   await expect(checkPlugin(f.directory)).rejects.toThrow()
 })
-
-test('preflight rejects symlinks and relative module dependencies outside the package', async () => {
+test('preflight rejects symlinks outside the package', async () => {
   const f = await fixture()
   await writeFile(join(f.root, 'outside.mjs'), 'export default 1')
   await symlink(join(f.root, 'outside.mjs'), join(f.directory, 'linked.mjs'))
   await expect(checkPlugin(f.directory)).rejects.toThrow('符号链接')
-  await rm(join(f.directory, 'linked.mjs'))
-  await writeFile(join(f.directory, 'plugin.mjs'), "import x from '../outside.mjs'; export const runtimeApiVersion = 2; export const createRuntime = () => x")
-  await expect(checkPlugin(f.directory)).rejects.toThrow('必须在插件包内')
 })
 
 test('generator refuses an existing directory and copies a supplied SDK artifact into a new standalone project', async () => {

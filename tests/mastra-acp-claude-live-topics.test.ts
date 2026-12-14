@@ -5,22 +5,22 @@
  */
 import { expect, it, vi } from 'vitest'
 import type { RuntimeServices } from '@boai/runtime-plugin-sdk'
-import { createMastraAcpDriver } from '@boai/runtime-plugins/mastra-acp'
+import { openAcpSession } from '@boai/runtime-plugins/mastra-acp'
 import { AcpLiveTopics } from '../packages/runtime/src/adapters/mastra/live-topics'
 
-vi.mock('@boai/runtime-plugins/mastra-acp', () => ({ createMastraAcpDriver: vi.fn() }))
+vi.mock('@boai/runtime-plugins/mastra-acp', () => ({ openAcpSession: vi.fn() }))
 
 function setup() {
   const topics = new AcpLiveTopics()
-  const request = { employeeId: 'employee', conversationId: 'topic', signature: 'verified', options: { configure: () => ({ command: 'claude' }) },
+  const request = { runtime: 'claude', employeeId: 'employee', conversationId: 'topic', signature: 'verified', options: { configure: () => ({ command: 'claude' }) },
     input: { instructions: 'answer', tools: [], resumeRef: 'durable-ref' }, retain: true }
-  const drivers = vi.mocked(createMastraAcpDriver)
+  const drivers = vi.mocked(openAcpSession)
   drivers.mockReset()
-  drivers.mockImplementation(() => ({
-    openSession: vi.fn(async () => ({ sessionId: 'agent', resumeRef: 'durable-ref' })), closeSession: vi.fn(async () => {}),
-    compactableUsage: () => 0, compact: vi.fn(), models: () => [],
-    readyToReuse: vi.fn(() => true), finishTurn: async () => {}, updateCliEnvironment: vi.fn(async () => {}),
-    submit: vi.fn(async () => ({ text: 'done' })), inspect: vi.fn(), interrupt: vi.fn(), sendInput: vi.fn(),
+  drivers.mockImplementation(async () => ({
+    connected: true, sessionId: 'agent', resumeRef: 'durable-ref', closeSession: vi.fn(async () => {}),
+    compactableUsage: () => 0, compact: vi.fn(), models: [],
+    finishTurn: async () => {},
+    submit: vi.fn(async () => ({ text: 'done' })),
   }))
   const turn = () => {
     const controller = new AbortController()
@@ -48,7 +48,7 @@ it('reuses the open driver, routes work only to its active turn and rejects an o
   expect(b.tool).toHaveBeenCalledTimes(1)
   expect(c.tool).not.toHaveBeenCalled()
   await topics.closeConversation('topic')
-  expect(drivers.mock.results[0].value.closeSession).toHaveBeenCalledTimes(1)
+  expect((await drivers.mock.results[0].value).closeSession).toHaveBeenCalledTimes(1)
 })
 
 it('closes stale configuration before opening, and drops the failed handle without repeating its work', async () => {
@@ -59,7 +59,7 @@ it('closes stale configuration before opening, and drops the failed handle witho
   await expect(topics.use(changed, turn(), fail)).rejects.toThrow('unknown delivery')
   expect(drivers).toHaveBeenCalledTimes(2)
   expect(fail).toHaveBeenCalledOnce()
-  for (const built of drivers.mock.results) expect(built.value.closeSession).toHaveBeenCalledOnce()
+  for (const built of drivers.mock.results) expect((await built.value).closeSession).toHaveBeenCalledOnce()
   await topics.use(changed, turn(), async () => ({ text: 'new request' }))
   expect(drivers).toHaveBeenCalledTimes(3)
   await topics.close()
@@ -69,13 +69,17 @@ it('closes stale configuration before opening, and drops the failed handle witho
 it('recovers a lost idle Query before sending the new message exactly once', async () => {
   const { topics, request, drivers, turn } = setup()
   await topics.use(request, turn(), async () => ({ text: 'first' }))
-  const stale = drivers.mock.results[0].value
-  stale.readyToReuse.mockReturnValue(false)
+  const stale = (await drivers.mock.results[0].value)
+  expect(topics.hasReference('employee', 'topic', 'durable-ref')).toBe(true)
+  expect(topics.hasReference('another', 'topic', 'durable-ref')).toBe(false)
+  expect(topics.hasReference('employee', 'another', 'durable-ref')).toBe(false)
+  Object.assign(stale, { connected: false })
+  expect(topics.hasReference('employee', 'topic', 'durable-ref')).toBe(false)
   const submit = vi.fn(async () => ({ text: 'second' }))
   await topics.use(request, turn(), submit)
   expect(drivers).toHaveBeenCalledTimes(2)
   expect(stale.closeSession).toHaveBeenCalledOnce()
-  expect(drivers.mock.results[1].value.openSession).toHaveBeenCalledWith(request.input)
+  expect(drivers.mock.calls[1][2]).toEqual(request.input)
   expect(submit).toHaveBeenCalledOnce()
   await topics.close()
 })
@@ -95,5 +99,5 @@ it('closing an employee topic aborts its active turn and releases its process', 
   await started
   await topics.closeEmployee('employee', 'topic')
   await cancelled
-  expect(drivers.mock.results[0].value.closeSession).toHaveBeenCalledOnce()
+  expect((await drivers.mock.results[0].value).closeSession).toHaveBeenCalledOnce()
 })

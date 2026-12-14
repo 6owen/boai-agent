@@ -1,4 +1,5 @@
 /*
+ * [OUTPUT]: ACP 投递前登记 submitted，受理时一起保存本轮和原生会话身份。复用已查出的动作记录。
  * [OUTPUT]: 新消息独立投递，旧运行状态仅用于选择原生会话与防止自动重投同一输入。
  * [OUTPUT]: 原生恢复键沿用原数据，受理的执行会话身份单独核对，续聊和补充输入共享存储键。
  * [OUTPUT]: 持久标识的 JSON 字节摘要使用共用编码，字段及顺序由本业务传入。
@@ -175,8 +176,7 @@ export class NativeSessions {
       // Record its product identity without injecting its text as new user input.
       const knownIds = valid ? new Set([...previous.sources.map(source => source.id), ...(previousReply ? [previousReply.id] : [])]) : new Set<string>()
       if (valid && context.nativeSourceIds) {
-        const actions = await tx.list<import('@boai/shared/domain/execution').NativeAction>('nativeActions')
-        for (const action of actions) if (action.runId === previous.runId && action.status === 'answered' && action.responseMessageId) knownIds.add(action.responseMessageId)
+        for (const action of runActions) if (action.status === 'answered' && action.responseMessageId) knownIds.add(action.responseMessageId)
         for (const message of messages) if (message.runId === previous.runId && message.senderId === context.agent.id) knownIds.add(message.id)
       }
       const added = newTrigger ? [newTrigger] : messages.filter(message => !knownIds.has(message.id))

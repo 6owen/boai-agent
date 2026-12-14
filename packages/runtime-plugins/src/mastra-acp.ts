@@ -1,14 +1,20 @@
-/* One stock Mastra connection per live ACP session. The active BOAI turn owns its tools and approvals. */
+/*
+ * [INPUT]: Selected program, ACP options and current employee tool authority.
+ * [OUTPUT]: A connected Mastra AcpAgent, per-turn callbacks and cleanup.
+ * [POS]: The only native chat transport. No BOAI module loader or request protocol.
+ * [PROTOCOL]: Keep Header and .folder.md in sync with the pinned public ACP API.
+ */
+import { channel } from 'node:diagnostics_channel'
+import type { ChildProcess } from 'node:child_process'
 import { createRequire } from 'node:module'
-import { dirname, join, resolve } from 'node:path'
+import { dirname, join } from 'node:path'
 import { mkdtemp, rm, writeFile } from 'node:fs/promises'
 import type { AcpAgent, CreateACPToolOptions } from '@mastra/acp'
 import type { RuntimeServices, RuntimeSessionInput, RuntimeSubmission } from '@boai/runtime-plugin-sdk'
 import { requestAcpPermission, streamAcpTurn } from './acp-turn'
 import { toolServer } from './tool-server'
 
-// Installed provider modules can live outside the application. Resolve host dependencies next to its runner.
-const host = createRequire(process.env.BOAI_RUNTIME_PLUGIN_BUNDLE ? resolve(process.env.BOAI_RUNTIME_PLUGIN_BUNDLE, 'runner.mjs') : import.meta.url)
+const host = createRequire(import.meta.url)
 export function adapterEntry(name: string) {
   const manifest = host.resolve(name + '/package.json')
   return join(dirname(manifest), 'dist/index.js')
@@ -24,15 +30,18 @@ export function acpChildEnvironment(env: NodeJS.ProcessEnv): Record<string, stri
 type LaunchOptions = Pick<CreateACPToolOptions, 'command' | 'args' | 'session' | 'model'> & {
   env?: NodeJS.ProcessEnv; prefixInstructions?: boolean; reference?: string; expectedSession?: string
 }
-export type AcpDriverOptions = {
+export type AcpOptions = {
+  guard?: string
+  pi?: boolean
   requireClaudeToolId?: boolean
   nativeToolName?: Parameters<typeof streamAcpTurn>[5]
   configure(input: RuntimeSessionInput, toolUrl: string | undefined,
     executable: (extra?: string[]) => Promise<string>): Promise<LaunchOptions> | LaunchOptions
 }
-export function createMastraAcpDriver(services: RuntimeServices, options: AcpDriverOptions) {
+export type EmployeeAcp = Awaited<ReturnType<typeof openAcpSession>>
+export async function openAcpSession(services: RuntimeServices, options: AcpOptions, input: RuntimeSessionInput & { ephemeral?: boolean }) {
   const { launch, signal } = services
-  let models: Awaited<ReturnType<AcpAgent['getAvailableModels']>> = []
+  let exited: Promise<void> | undefined
   let agent: AcpAgent | undefined, bridge: Awaited<ReturnType<typeof toolServer>> | undefined
   let acceptTurn: (() => Promise<void>) | undefined
   let timer: NodeJS.Timeout | undefined, wrapper: string | undefined
@@ -43,18 +52,17 @@ export function createMastraAcpDriver(services: RuntimeServices, options: AcpDri
   let resolveCommands!: () => void
   const commandUpdate = new Promise<void>(resolve => { resolveCommands = resolve })
   function disconnect() { agent?.connection.disconnect() }
-  async function interrupt() { await agent?.connection.cancel() }
   function abort() {
     if (!acceptTurn) return disconnect()
-    void interrupt().catch(disconnect)
-    timer = setTimeout(disconnect, 1000).unref()
+    void agent?.connection.cancel().catch(disconnect)
+    timer = setTimeout(disconnect, options.guard ? 100 : 1000).unref()
   }
   async function closeSession() {
     closed = true
     signal.removeEventListener('abort', abort)
     clearTimeout(timer)
     disconnect()
-    try { await bridge?.close() } finally { if (wrapper) await rm(wrapper, { recursive: true, force: true }) }
+    try { await Promise.all([bridge?.close(), exited]) } finally { if (wrapper) await rm(wrapper, { recursive: true, force: true }) }
   }
   // Upstream bridges accept one executable path. Preserve the verified program's full argv without shell interpolation.
   async function executable(extra: string[] = []) {
@@ -67,51 +75,70 @@ export function createMastraAcpDriver(services: RuntimeServices, options: AcpDri
     await writeFile(file, '#!/bin/sh\n' + (launch.runtime === 'node' ? 'export ELECTRON_RUN_AS_NODE=1\n' : '') + 'exec ' + quoted + ' "$@"\n', { mode: 0o700 })
     return file
   }
-  async function openSession(input: RuntimeSessionInput & { ephemeral?: boolean }) {
+  signal.throwIfAborted()
+  try {
+    if (input.tools.length) bridge = await toolServer(services, input.tools, options.requireClaudeToolId)
+    const config = await options.configure(input, bridge?.url, executable)
+    prefix = config.prefixInstructions && input.instructions ? input.instructions + '\n\n' : ''
+    const env = acpChildEnvironment(config.env ?? process.env)
+    const { AcpAgent } = await import('@mastra/acp')
+    const command = options.guard ?? config.command
+    const args = options.guard ? ['--ledger', join(launch.privateHome, 'owned-processes'), config.command, ...config.args ?? []] : config.args
     signal.throwIfAborted()
-    try {
-      if (input.tools.length) bridge = await toolServer(services, input.tools, options.requireClaudeToolId)
-      const config = await options.configure(input, bridge?.url, executable)
-      prefix = config.prefixInstructions && input.instructions ? input.instructions + '\n\n' : ''
-      const env = acpChildEnvironment(config.env ?? process.env)
-      const { AcpAgent } = host('@mastra/acp') as typeof import('@mastra/acp')
-      signal.throwIfAborted()
-      agent = new AcpAgent({
-        id: 'boai-employee', description: 'BOAI employee', command: config.command, args: config.args,
-        cwd: launch.cwd, env, model: config.model, initialize: { clientCapabilities: {} },
-        session: { mcpServers: bridge ? [{ type: 'http', name: 'boai', url: bridge.url, headers: [] }] : [], ...config.session },
-        createClient: client => ({
-          sessionUpdate: notification => {
-            const { update, sessionId } = notification
-            if (!agent?.connection.sessionId || sessionId === agent.connection.sessionId) {
-              notifiedSession = sessionId
-              if (update.sessionUpdate === 'usage_update') used = update.used
-              if (update.sessionUpdate === 'available_commands_update') {
-                compactCommand = update.availableCommands.some(command => command.name === 'compact')
-                commandsReceived = true
-                resolveCommands()
-              }
+    agent = new AcpAgent({
+      id: 'boai-employee', description: 'BOAI employee', command, args,
+      cwd: launch.cwd, env, model: config.model, initialize: { clientCapabilities: {} },
+      session: { mcpServers: bridge ? [{ type: 'http', name: 'boai', url: bridge.url, headers: [] }] : [], ...config.session },
+      createClient: client => ({
+        sessionUpdate: notification => {
+          const { update, sessionId } = notification
+          if (!agent?.connection.sessionId || sessionId === agent.connection.sessionId) {
+            notifiedSession = sessionId
+            if (update.sessionUpdate === 'usage_update') used = update.used
+            if (update.sessionUpdate === 'available_commands_update') {
+              compactCommand = update.availableCommands.some(command => command.name === 'compact')
+              commandsReceived = true
+              resolveCommands()
             }
-            return client.sessionUpdate(notification)
-          },
-          requestPermission: request => client.requestPermission(request),
-          async extNotification() { /* The UI consumes standard ACP session updates. */ },
-        }),
-        async onPermissionRequest(request) {
-          if (!acceptTurn || signal.aborted || request.sessionId !== agent?.connection.sessionId) return { outcome: { outcome: 'cancelled' } }
-          await acceptTurn()
-          return requestAcpPermission(services, request)
+          }
+          return client.sessionUpdate(notification)
         },
-      })
-      signal.addEventListener('abort', abort, { once: true })
-      models = await agent.getAvailableModels()
-      signal.throwIfAborted()
-      const sessionId = agent.connection.sessionId
-      if (!sessionId || (config.expectedSession && config.expectedSession !== sessionId)) throw new Error('ACP 未确认所请求的会话')
-      return { sessionId, ...(!input.ephemeral && config.reference ? { resumeRef: config.reference + sessionId } : {}) }
-    } catch (error) { await closeSession(); throw error }
-  }
-  async function submit(input: RuntimeSubmission, onSubmitted?: () => Promise<void>): Promise<{ text: string; reportedModelId?: string }> {
+        requestPermission: request => client.requestPermission(request),
+        async extNotification() { /* The UI consumes standard ACP session updates. */ },
+      }),
+      async onPermissionRequest(request) {
+        if (!acceptTurn || signal.aborted || request.sessionId !== agent?.connection.sessionId) return { outcome: { outcome: 'cancelled' } }
+        await acceptTurn()
+        return requestAcpPermission(services, request)
+      },
+    })
+    signal.addEventListener('abort', abort, { once: true })
+    // In Mastra 0.4.5 an idle child exit leaves sessionId populated and
+    // disconnect() does not wait for exit. Observe only this synchronous spawn.
+    const children: ChildProcess[] = []
+    const observe = (event: unknown) => children.push((event as { process: ChildProcess }).process)
+    const spawns = channel('child_process')
+    spawns.subscribe(observe)
+    let ready
+    try { ready = agent.getAvailableModels() }
+    finally { spawns.unsubscribe(observe) }
+    const child = children.find(item => item.spawnfile === command && item.spawnargs[2] === args?.[1])
+    if (options.guard) {
+      if (!child) {
+        void ready.catch(() => {})
+        throw new Error('无法核对 ACP 进程监督句柄')
+      }
+      exited = new Promise<void>(resolve => child.once('close', () => resolve()))
+    }
+    const models = await ready
+    signal.throwIfAborted()
+    const sessionId = agent.connection.sessionId
+    if (!sessionId || (config.expectedSession && config.expectedSession !== sessionId)) throw new Error('ACP 未确认所请求的会话')
+    return { sessionId, models, submit, closeSession, compactableUsage, compact,
+      get connected() { return !!agent?.connection.sessionId && (!child || child.exitCode === null && child.signalCode === null) },
+      finishTurn: () => bridge?.drain(), ...(!input.ephemeral && config.reference ? { resumeRef: config.reference + sessionId } : {}) }
+  } catch (error) { await closeSession(); throw error }
+  async function submit(input: RuntimeSubmission, onSubmitted?: () => Promise<void>): Promise<{ text: string }> {
     if (!agent || closed || maintenance || acceptTurn) throw new Error('ACP 话题尚未就绪')
     signal.throwIfAborted()
     let receipt: Promise<void> | undefined
@@ -120,7 +147,7 @@ export function createMastraAcpDriver(services: RuntimeServices, options: AcpDri
     try {
       await onSubmitted?.()
       signal.throwIfAborted()
-      return await streamAcpTurn(agent, services, input.requestId, prefix + input.text, acceptTurn, options.nativeToolName)
+      return await streamAcpTurn(agent, services, input.requestId, prefix + input.text, acceptTurn, options.nativeToolName, options.pi)
     } finally { acceptTurn = undefined; bridge?.endTurn() }
   }
   function compactableUsage() { return compactCommand && notifiedSession === agent?.connection.sessionId ? used : 0 }
@@ -136,6 +163,4 @@ export function createMastraAcpDriver(services: RuntimeServices, options: AcpDri
     maintenance = true
     try { await agent.connection.prompt('/compact', signal) } finally { maintenance = false }
   }
-  return { openSession, submit, closeSession, interrupt, compactableUsage, compact, models: () => models, inspect: async () => ({ state: acceptTurn ? 'running' as const : 'idle' as const }),
-    readyToReuse: () => !closed && !!agent?.connection.sessionId && !acceptTurn, finishTurn: () => bridge?.drain() }
 }

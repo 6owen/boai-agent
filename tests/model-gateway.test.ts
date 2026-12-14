@@ -19,7 +19,7 @@ import { Agent } from '@mastra/core/agent'
 import { teamEditableSchema } from '../packages/shared/src/domain/team-creation'
 import { claudeProvider } from '../packages/shared/src/domain/claude-provider'
 import { claudeProviderEnvironment } from '../packages/runtime/src/adapters/claude/policy'
-import { hostFrameSchema } from '../packages/runtime/src/adapters/plugins/validation'
+import { launchSchema } from '../packages/runtime/src/adapters/plugins/validation'
 import { decisionProviderOptions, modelConfig, thinkingProviderOptions } from '../packages/runtime/src/adapters/mastra/model-config'
 import { gatewayRouteEvidence, gatewayRouteObserver } from '../packages/runtime/src/adapters/mastra/gateway-route'
 import { assertThinkingPreference } from '../packages/shared/src/domain/model-preferences'
@@ -367,15 +367,15 @@ test('one long model identity survives catalog and saved API/employee/team/nativ
   const native = { ...connection, gateway: undefined, provider: 'anthropic' as const, baseUrl: 'https://api.anthropic.com', hasApiKey: true }
   expect(claudeProvider(native, modelId).model).toBe(modelId)
   expect(claudeProviderEnvironment({ configDirectory: '/isolated', baseUrl: native.baseUrl, apiKey: 'fixture-key', model: modelId }).ANTHROPIC_MODEL).toBe(modelId)
-  const frame = { type: 'request', id: 'frame', method: 'initialize', input: { entry: '/entry', launch: { executable: '/program', args: [], cwd: '/work', privateHome: '/home', modelId, config: {} } } }
-  expect(hostFrameSchema.parse(frame)).toEqual(frame)
+  const launch = { executable: '/program', args: [], cwd: '/work', privateHome: '/home', modelId, config: {} }
+  expect(launchSchema.parse(launch)).toEqual(launch)
   const before = await service.handle('snapshot', undefined) as Snapshot
   for (const invalid of [`${modelId}x`, 'bad\u0000model']) {
     await expect(service.handle('saveConnection', { ...input, defaultModel: invalid })).rejects.toThrow()
     await expect(service.handle('saveAgent', { ...employee, modelId: invalid })).rejects.toThrow()
     expect(() => teamEditableSchema.parse({ ...team, selectedModelId: invalid })).toThrow()
     expect(() => claudeProvider(native, invalid)).toThrow()
-    expect(() => hostFrameSchema.parse({ ...frame, input: { ...frame.input, launch: { ...frame.input.launch, modelId: invalid } } })).toThrow()
+    expect(() => launchSchema.parse({ ...launch, modelId: invalid })).toThrow()
   }
   const after = await service.handle('snapshot', undefined) as Snapshot
   expect(after.connections).toEqual(before.connections); expect(after.agents).toEqual(before.agents)

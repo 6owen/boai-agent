@@ -1,7 +1,7 @@
 /* Claude-specific launch and resume options for the published ACP bridge. */
-import { adapterEntry, type AcpDriverOptions } from '@boai/runtime-plugins/mastra-acp'
+import { adapterEntry, type AcpOptions } from '@boai/runtime-plugins/mastra-acp'
 const prefix = 'boai-mastra-acp:1:'
-export function claudeAcpOptions(options: { env: NodeJS.ProcessEnv; modeId?: string; modelId?: string; thinkingOptionId?: string }): AcpDriverOptions {
+export function claudeAcpOptions(options: { env: NodeJS.ProcessEnv; modeId?: string; modelId?: string; thinkingOptionId?: string }): AcpOptions {
   return { requireClaudeToolId: true,
     nativeToolName(meta) {
       const name = (meta?.claudeCode as { toolName?: unknown } | undefined)?.toolName

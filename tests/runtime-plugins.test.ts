@@ -15,7 +15,7 @@ import { bundledRuntimePlugins, validateRuntimeConfig, runtimeContribution } fro
 import { definePluginCatalog } from '../packages/shared/src/plugins/catalog'
 import { pluginAvailability } from '../packages/shared/src/plugins/types'
 import { LocalConfigDiscovery } from '../apps/electron/src/main/local-configs/discovery'
-import { pluginFrameSchema, hostFrameSchema } from '../packages/runtime/src/adapters/plugins/validation'
+import { eventSchema } from '../packages/runtime/src/adapters/plugins/validation'
 import { nativeRuntimeNamespace } from '../packages/shared/src/domain/backends'
 const roots: string[] = []
 afterEach(async () => { for (const path of roots.splice(0)) await rm(path, {recursive:true,force:true}) })
@@ -70,11 +70,10 @@ test('uninstalling an independent override immediately restores the disabled bun
  expect(removed.plugins.find(p=>p.manifest.id===item.manifest.id)).toMatchObject({bundled:true,enabled:false,manifest:{version:bundledRuntimePlugins[1].version}})
  const restarted=new RuntimePlugins(join(root,'registry'));await restarted.init();expect(restarted.snapshot()).toEqual(removed)
 })
-test('wire validation rejects malformed events and unsupported host methods before dispatch', () => {
- expect(hostFrameSchema.parse({type:'request',id:'probe',method:'probe'})).toEqual({type:'request',id:'probe',method:'probe'})
- expect(()=>pluginFrameSchema.parse({type:'event',event:{type:'input.accepted',requestId:23}})).toThrow()
- expect(()=>pluginFrameSchema.parse({type:'tool',id:'callback',value:{name:'publish_artifact',input:{}}})).toThrow()
- expect(()=>hostFrameSchema.parse({type:'request',id:'request',method:'handle',input:{method:'deleteAgent'}})).toThrow()
- expect(pluginFrameSchema.parse({type:'event',event:{type:'message.delta',id:'block',delta:'一\u2028二'}})).toBeDefined()
+test('ACP projection rejects malformed events and unsupported host methods before dispatch', () => {
+ expect(()=>eventSchema.parse({type:'input.accepted',requestId:23})).toThrow()
+ expect(()=>eventSchema.parse({type:'tool',id:'callback',value:{name:'publish_artifact',input:{}}})).toThrow()
+ expect(()=>eventSchema.parse({type:'request',id:'request',method:'handle',input:{method:'deleteAgent'}})).toThrow()
+ expect(eventSchema.parse({type:'message.delta',id:'block',delta:'一\u2028二'})).toBeDefined()
  expect(nativeRuntimeNamespace({kind:'runtime-plugin',profileId:'p',pluginId:'a-b',providerId:'c'})).not.toBe(nativeRuntimeNamespace({kind:'runtime-plugin',profileId:'p',pluginId:'a',providerId:'b-c'}))
 })

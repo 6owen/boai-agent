@@ -1,3 +1,9 @@
+/*
+ * [INPUT]: Cache settings and a Pi RPC fixture behind the published ACP adapter.
+ * [OUTPUT]: Native compaction and cancellation on the original Pi file.
+ * [POS]: Local cache integration checks.
+ * [PROTOCOL]: Update tests/.folder.md with behavior changes.
+ */
 import { afterEach, expect, it, vi } from 'vitest'
 import { mkdtemp, rm, readFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
@@ -5,7 +11,8 @@ import { resolve, join } from 'node:path'
 import { IdleCompaction } from '../packages/runtime/src/adapters/mastra/idle-compaction'
 import { LocalAgentSettings } from '../packages/runtime/src/modules/backends/local-agent-preferences'
 import { ProductStore } from '../packages/runtime/src/adapters/storage/product-store'
-import { createRuntime } from '../packages/runtime-plugins/src/pi'
+import { openAcpSession, type EmployeeAcp } from '../packages/runtime-plugins/src/mastra-acp'
+import { piAcpOptions } from '../packages/runtime-plugins/src/pi'
 import type { RuntimeServices } from '@boai/runtime-plugin-sdk'
 
 afterEach(() => { vi.useRealTimers(); vi.unstubAllEnvs() })
@@ -46,15 +53,16 @@ it('reopens the same Pi file and uses its native compact command over the publis
   vi.stubEnv('BOAI_RUNTIME_PLUGIN_BUNDLE', resolve('packages/runtime-plugins/src'))
   const services: RuntimeServices = { launch: { cwd: root, privateHome: root, config: {}, args: [], runtime: 'node', executable: resolve('tests/fixtures/plugin-native.mjs') },
     signal: AbortSignal.timeout(20000), emit() {}, async action() { return {} }, async tool() { throw new Error('unexpected tool') } }
-  const first = createRuntime(services), second = createRuntime(services)
+  const options = piAcpOptions(services.launch, process.env)
+  let first: EmployeeAcp | undefined, second: EmployeeAcp | undefined
   try {
-    const session = await first.openSession({ instructions: '', tools: [] })
-    const result = await first.submit({ requestId: 'first', text: JSON.stringify({ messages: [{ content: 'hello' }] }), images: [] })
-    expect(result.compactableUsage).toBe(110000)
+    first = await openAcpSession(services, options, { instructions: '', tools: [] })
+    await first.submit({ requestId: 'first', text: JSON.stringify({ messages: [{ content: 'hello' }] }), images: [] })
+    expect(first.compactableUsage()).toBe(110000)
     await first.closeSession()
-    const resumed = await second.openSession({ instructions: '', tools: [], resumeRef: session.resumeRef })
-    expect(resumed.sessionId).toBe(session.sessionId)
-    await second.compactSession!()
-    expect(JSON.parse(await readFile(join(root, 'compacted.jsonl'), 'utf8'))).toEqual({ id: session.sessionId, retention: 'long' })
-  } finally { await first.closeSession(); await second.closeSession(); await rm(root, { recursive: true, force: true }) }
+    second = await openAcpSession(services, options, { instructions: '', tools: [], resumeRef: first.resumeRef })
+    expect(second.sessionId).toBe(first.sessionId)
+    await second.compact(services.signal)
+    expect(JSON.parse(await readFile(join(root, 'compacted.jsonl'), 'utf8'))).toEqual({ id: first.sessionId, retention: 'long' })
+  } finally { await first?.closeSession(); await second?.closeSession(); await rm(root, { recursive: true, force: true }) }
 }, 30000)

@@ -1,19 +1,19 @@
 /*
 [OUTPUT]: 已关闭SQLite sidecar在目录快照后消失时重核对应主库；持久化缺失/实际私密字节仍失败。
  * [OUTPUT]: 显式模型连接按修订切换会话，本机来源不设提交前置检查；不重放旧输入或改变本机预算。
- * [INPUT]: Versioned Runtime API packages, isolated host records and synthetic gateway credentials.
+ * [INPUT]: Versioned ACP declarations, isolated host records and synthetic gateway credentials.
  * [OUTPUT]: Private v2 source, legacy compatibility, before-submit rejection, redaction and source revision isolation.
  * [POS]: Offline production-host integration; native protocol/source effects have separate actual-binary gates.
  * [PROTOCOL]: Update Header and tests/.folder.md when this boundary changes.
  */
 import { afterEach, expect, test, vi } from 'vitest'
-import { mkdtemp, mkdir, realpath, writeFile, readFile, readdir, rm, copyFile, chmod, symlink } from 'node:fs/promises'
+import { mkdtemp, realpath, writeFile, readFile, readdir, rm, copyFile, chmod } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { basename, join, resolve } from 'node:path'
 import { randomUUID } from 'node:crypto'
 import { AppService } from '../packages/runtime/src/service'
 import { bundledRuntimePlugins, runtimeManifestSchema, type RuntimePluginCatalog } from '../packages/shared/src/plugins/runtime-catalog'
-import { hostFrameSchema } from '../packages/runtime/src/adapters/plugins/validation'
+import { launchSchema, runtimeModelSourceSchema } from '../packages/runtime/src/adapters/plugins/validation'
 import { piGatewaySource, opencodeGatewaySource } from '../packages/runtime-plugins/src/gateway-source'
 import type { Connection, Conversation, ConversationDetail, DigitalAgent, LaunchProfile, Message } from '../packages/shared/src/domain'
 
@@ -47,28 +47,21 @@ test('stored-secret scan rechecks the main DB when a closed SQLite sidecar disap
 async function setup(mode: 'normal' | 'mismatch' | 'error' | 'native-race' = 'normal', apiVersion: 1 | 2 = 2) {
   const root = await realpath(await mkdtemp(join(tmpdir(), 'boai-plugin-source-'))), secret = `synthetic-${randomUUID()}`, credentials = new Map<string, string>()
   const options = { dataPath: join(root, 'data'), engine: { run: async () => { throw Error('No API parent') }, test: async () => '' }, secrets: { get: async (key: string) => credentials.get(key), set: async (key: string, value: string) => { credentials.set(key, value) }, delete: async (key: string) => { credentials.delete(key) } }, emit: () => {} }
-  const pack = join(root, 'package'); await mkdir(pack)
-  const manifest = structuredClone(bundledRuntimePlugins[0]); manifest.id = 'example.model-source'; manifest.contributions[0].driver = { kind: 'module', entry: 'runtime.mjs' }; manifest.contributions[0].runtimeApiVersion = apiVersion
-  delete manifest.contributions[0].nativeSourceIdentity
-  if (mode === 'native-race') manifest.contributions[0].nativeSourceIdentity = true
-  if (apiVersion === 1) delete manifest.contributions[0].modelSource
-  await writeFile(join(pack, 'manifest.json'), JSON.stringify(manifest))
-  await writeFile(join(pack, 'LICENSE'), 'Test fixture')
-  await writeFile(join(pack, 'runtime.mjs'), `import {randomUUID} from 'node:crypto';
-export const runtimeApiVersion=${apiVersion}; export function createRuntime(s) { let source=s.modelSource, opened=false; return {
-async inspectSource(){return {fingerprint:(opened?'b':'a').repeat(64)}},
-async probe(){return {name:'Test provider',version:'1.0.0',protocolVersion:1,capabilities:{chat:'supported',resume:'supported',images:'unsupported',tools:'unsupported',actions:'unsupported',steer:'unsupported',followUp:'unsupported'},${apiVersion === 2 ? "modelSource:{protocols:['chat','responses','messages']}" : ''}}},
-async openSession(input){ opened=true; if(source && JSON.stringify(s.launch).includes(source.apiKey)) throw Error('Secret leaked to launch'); ${mode === 'error' ? "throw Error('Private error '+source.apiKey)" : ''}; const id=input.resumeRef||randomUUID(); return {sessionId:id,resumeRef:id,...(source?{modelSource:{protocol:source.protocol,modelId:${mode === 'mismatch' ? "'wrong'" : 'source.modelId'}}}:{})}},
-async submit(input){s.emit({type:'input.accepted',requestId:input.requestId}); if(source)s.emit({type:'message.completed',id:'answer',text:source.apiKey});s.emit({type:'session.idle'});return {text:source?'Private value '+source.apiKey:'Legacy native response'}},
-async interrupt(){},async inspect(){return {state:'idle'}},async closeSession(){} } }`)
-  // The employee runtime loads module drivers from the application bundle.
-  await symlink(resolve('dist/runtime/plugins/runner.mjs'), join(pack, 'runner.mjs'))
-  vi.stubEnv('BOAI_RUNTIME_PLUGIN_BUNDLE', pack)
-  bundledRuntimePlugins.push(manifest)
+  const index = mode === 'error' ? 1 : 0
+  const original = bundledRuntimePlugins[index], manifest = structuredClone(original)
+  const contribution = manifest.contributions[0], providerId = contribution.providerId
+  if (apiVersion === 1) {
+    contribution.runtimeApiVersion = 1
+    delete contribution.modelSource
+    delete contribution.nativeSourceIdentity
+  }
+  contribution.launch = { args: [...contribution.launch?.args ?? [], '--gateway-test', mode] }
+  bundledRuntimePlugins[index] = manifest
+  vi.stubEnv('PI_CACHE_RETENTION', 'long')
   let service = new AppService(options)
   cleanup.push(async () => {
     try { await service.close() } finally {
-      bundledRuntimePlugins.splice(bundledRuntimePlugins.indexOf(manifest), 1)
+      bundledRuntimePlugins[index] = original
       vi.unstubAllEnvs()
       await rm(root, { recursive: true, force: true })
     }
@@ -76,12 +69,15 @@ async interrupt(){},async inspect(){return {state:'idle'}},async closeSession(){
   await service.init()
   const catalog = await service.handle('listRuntimePlugins', undefined) as RuntimePluginCatalog
   const plugin = catalog.plugins.find(p => p.manifest.id === manifest.id)!
-  const executable = join(root, 'program.mjs'); await copyFile(resolve('tests/fixtures/plugin-native.mjs'), executable); await chmod(executable, 0o700)
-  const draft = { name: 'Private source test', executable, args: [], protocol: 'runtime-plugin', runtimePlugin: { pluginId: manifest.id, providerId: 'pi', packageHash: plugin.packageHash }, useExistingLogin: false, hostAccessAcknowledged: true }
+  const executable = join(root, 'program.mjs')
+  await copyFile(resolve('tests/fixtures/plugin-native.mjs'), executable)
+  await copyFile(resolve('tests/fixtures/native-business.mjs'), join(root, 'native-business.mjs'))
+  await chmod(executable, 0o700)
+  const draft = { name: 'Private source test', executable, args: [], protocol: 'runtime-plugin', runtimePlugin: { pluginId: manifest.id, providerId, packageHash: plugin.packageHash }, useExistingLogin: false, hostAccessAcknowledged: true }
   await service.handle('testLaunchProfileDraft', draft)
   const profile = await service.handle('saveLaunchProfile', draft) as LaunchProfile
   const connection = await service.handle('saveConnection', { name: 'Synthetic gateway', provider: 'openai-compatible', baseUrl: 'http://127.0.0.1:1', defaultModel: 'vendor/group/model', apiKey: secret, gateway: { kind: 'magpie', protocol: 'chat', auth: 'key' } }) as Connection
-  const employee = { name: '插件来源验证', role: '测试', instructions: '按消息回答', color: '#00AABB', connectionId: apiVersion === 2 && mode !== 'native-race' ? connection.id : '', modelId: '', executionBackend: { kind: 'runtime-plugin', profileId: profile.id, pluginId: manifest.id, providerId: 'pi' }, skillIds: [], knowledgeIds: [], allowCommands: false, active: true }
+  const employee = { name: '插件来源验证', role: '测试', instructions: '按消息回答', color: '#00AABB', connectionId: apiVersion === 2 && mode !== 'native-race' ? connection.id : '', modelId: '', executionBackend: { kind: 'runtime-plugin', profileId: profile.id, pluginId: manifest.id, providerId }, skillIds: [], knowledgeIds: [], allowCommands: false, active: true }
   const agent = await service.handle('saveAgent', employee) as DigitalAgent, chat = await service.handle('createConversation', { kind: 'direct', title: 'Source', agentIds: [agent.id] }) as Conversation
   const send = async () => {
     const message = await service.handle('sendMessage', { conversationId: chat.id, content: '回答一次', mentionIds: [], requestId: randomUUID() }) as Message
@@ -116,7 +112,7 @@ test('an actual gateway error before input acceptance is reported without the ke
   expect(run.error).toContain('[redacted]')
   expect(JSON.stringify(detail)).not.toContain(f.secret)
 }, 30000)
-test('v1 modules retain native operation and cannot receive an explicit gateway source', async () => {
+test('v1 declarations retain native operation and cannot receive an explicit gateway source', async () => {
   const f = await setup('normal', 1), detail = await f.send()
   expect(detail.runs.at(-1)?.status).toBe('completed')
   await f.service.handle('saveAgent', { ...f.employee, id: f.agent.id, connectionId: f.connection.id })
@@ -127,9 +123,9 @@ test('v1 modules retain native operation and cannot receive an explicit gateway 
 }, 30000)
 test('only explicit v2 negotiation accepts a private source; manifest v1 cannot claim it', () => {
   const input = { entry: '/runtime.mjs', launch: { executable: '/pi', args: [], cwd: '/work', privateHome: '/private', config: {} } }, modelSource = { protocol: 'chat', baseUrl: 'http://127.0.0.1:3425/v1', modelId: 'vendor/model', apiKey: 'synthetic-private' }
-  expect(hostFrameSchema.safeParse({ type: 'request', id: 'init', method: 'initialize', input }).success).toBe(true)
-  expect(hostFrameSchema.safeParse({ type: 'request', id: 'init', method: 'initialize', input: { ...input, modelSource } }).success).toBe(false)
-  expect(hostFrameSchema.safeParse({ type: 'request', id: 'init', method: 'initialize', input: { ...input, runtimeApiVersion: 2, modelSource } }).success).toBe(true)
+  expect(launchSchema.safeParse(input.launch).success).toBe(true)
+  expect(launchSchema.safeParse({ ...input.launch, modelSource }).success).toBe(false)
+  expect(runtimeModelSourceSchema.safeParse(modelSource).success).toBe(true)
   const manifest = structuredClone(bundledRuntimePlugins[0]); manifest.contributions[0].runtimeApiVersion = 1
   expect(runtimeManifestSchema.safeParse(manifest).success).toBe(false)
 })
