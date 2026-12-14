@@ -1,5 +1,6 @@
 // @vitest-environment jsdom
 /*
+ * [OUTPUT]: 输入已提交和员工已接收分开显示，执行摘要与接收回执共用判断。
  * [OUTPUT]: 数字员工从思考到回复完成沿用同一消息行头像，运行中与完成后共用消息下方唯一的元信息行，时间在首位，步骤按原顺序展开。
  * [OUTPUT]: Claude 公开说明、原生思考和工具间隙均保留在途动作行，流式正文至完成沿用同一气泡，重开历史显示最终回复。
  * [OUTPUT]: 时间排在步骤左侧，同一条流式消息在终稿先到或切换分页时保留气泡节点。
@@ -439,15 +440,19 @@ test('shows the Claude session delivery receipt before native output and upgrade
     items: [{ messageId: question.id, sequence: 1, status: 'available', message: question }] } } }
   await render()
   const receipt = () => host.querySelector('.message-receipt')?.getAttribute('aria-label')
+  const activity = () => host.querySelector('[data-slot="message-steps-status"] [role="status"]')?.textContent
   expect(receipt()).toBe('已发送，等待员工处理')
+  expect(activity()).toBe('等待员工响应…')
   const backend = { ...claude.backend!, sessionInputSubmitted: true as const }
   props = { ...props, detail: { ...props.detail, runs: [{ ...claude, backend }] } }
   await render()
   expect(receipt()).toBe('已提交到 Claude 会话')
+  expect(activity()).toBe('等待员工响应…')
   expect(host.querySelector('.message-receipt.is-received')).not.toBeNull()
   props = { ...props, detail: { ...props.detail, runs: [{ ...claude, backend: { ...backend, inputAccepted: true } }] } }
   await render()
   expect(receipt()).toBe('员工已接收这条消息')
+  expect(activity()).toBe('正在处理…')
 })
 
 const publicBubbles = () => Array.from(host.querySelectorAll<HTMLElement>('.message-row.agent .message-bubble'))

@@ -1,4 +1,5 @@
 /*
+ * [OUTPUT]: 等待群成员响应时，群头像沿用标题尺寸，内部成员按拼图格子缩放。
  * [OUTPUT]: 执行步骤与提及选择沿现行控件，清除已无元素的旧时间轴、卡片和选择列表规则。
  * [OUTPUT]: 阅读回执独立响应悬停和键盘焦点，短消息的操作栏避开回执图标。
  * [OUTPUT]: 消息操作按正文或附件的实际宽度触发，鼠标可跨过气泡与工具栏的间距。
@@ -42,7 +43,7 @@
 .chat-panel .message-row { max-width:var(--content-width);--message-avatar-gap:12px;gap:var(--message-avatar-gap);margin-bottom:24px;justify-content:flex-start }
 .chat-panel .message-row .message-avatar { display:block;flex:none;margin-top:auto;padding-top:0 }
 .chat-panel .message-row > [data-slot="message-avatar"] { margin-top:calc(var(--spacing) * 1.5) }
-.chat-panel .message-row .avatar { width:32px;height:32px;border-radius:var(--radius-md);box-shadow:none }
+.chat-panel .message-row :is(.avatar,.group-avatar):not(.group-avatar *) { width:32px;height:32px;border-radius:var(--radius-md);box-shadow:none }
 .chat-panel .system-avatar { background:var(--muted);color:var(--muted-foreground) }
 .chat-panel .user-avatar { background:var(--muted);color:var(--muted-foreground) }
 .chat-panel .message-row .message-main { flex:1;max-width:100%;min-width:0 }
