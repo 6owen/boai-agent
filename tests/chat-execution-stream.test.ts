@@ -1,5 +1,6 @@
 // @vitest-environment jsdom
 /*
+ * [OUTPUT]: 中断与参与失败在员工侧展示，点整行可查原始原因、已有步骤和无运行记录的情况。
  * [OUTPUT]: 输入已提交和员工已接收分开显示，执行摘要与接收回执共用判断。
  * [OUTPUT]: 数字员工从思考到回复完成沿用同一消息行头像，运行中与完成后共用消息下方唯一的元信息行，时间在首位，步骤按原顺序展开。
  * [OUTPUT]: Claude 公开说明、原生思考和工具间隙均保留在途动作行，流式正文至完成沿用同一气泡，重开历史显示最终回复。
@@ -41,9 +42,9 @@ import { nativeActivity } from '../packages/runtime/src/adapters/native-events'
 vi.mock('../apps/electron/src/renderer/pages/conversations/-components/prompt-bar', () => ({ PromptBar: () => null }))
 vi.mock('../apps/electron/src/renderer/pages/conversations/-components/conversation-header', () => ({ ConversationHeader: () => null }))
 vi.mock('../apps/electron/src/renderer/pages/conversations/-components/use-conversation-reading', () => ({ useConversationReading: () => ({}) }))
-const fixture = vi.hoisted(() => ({ evidence: [] as ExecutionEvidence[], active: false, source: '' }))
+const fixture = vi.hoisted(() => ({ evidence: [] as ExecutionEvidence[], active: false, source: '', hasEarlier: false, move: vi.fn() }))
 vi.mock('../apps/electron/src/renderer/components/detail-panel/useExecutionWindow', () => ({
-  useExecutionWindow: (_client: unknown, active: boolean, source: string) => { fixture.active = active; fixture.source = source; return { root: useRef(null), evidence: fixture.evidence, loading: false } },
+  useExecutionWindow: (_client: unknown, active: boolean, source: string) => { fixture.active = active; fixture.source = source; return { root: useRef(null), evidence: fixture.evidence, loading: false, hasEarlier: fixture.hasEarlier, move: fixture.move } },
 }))
 
 vi.mock('../apps/electron/src/renderer/components/detail-panel/use-message-reply-evidence', () => ({
@@ -58,6 +59,8 @@ beforeEach(() => {
   vi.stubGlobal('scrollTo', vi.fn())
   vi.stubGlobal('ResizeObserver', class { observe() {} unobserve() {} disconnect() {} })
   fixture.evidence = []
+  fixture.hasEarlier = false
+  fixture.move.mockReset()
   Element.prototype.getAnimations = () => []
   const noop = () => {}
   props = {
@@ -72,6 +75,143 @@ beforeEach(() => {
 afterEach(async () => { await act(async () => root.unmount()); host.remove(); vi.unstubAllGlobals() })
 const render = async () => { await act(async () => root.render(createElement(ChatView, props))) }
 const textEvent = (text: string, revision: number): ExecutionEvidence => ({ id: 'text', eventType: 'agent.text.block', payload: { text, itemId: 'text' }, agentRunId: run.id, runId: run.id, conversationId: run.conversationId, agentId: run.agentId, createdAt: run.createdAt, updatedAt: run.createdAt, sequence: 1, revision, contentLength: text.length, deferred: false })
+
+function interruptedConversation() {
+  const question = { id: run.triggerMessageId, conversationId: run.conversationId, turnId: 'original', senderType: 'user' as const, senderId: 'user',
+    senderName: '我', content: '今天的 AI 新闻', status: 'completed' as const, sequence: 1, createdAt: run.createdAt }
+  const turn = { id: question.turnId, conversationId: question.conversationId, triggerMessageId: question.id, status: 'interrupted' as const,
+    createdAt: run.createdAt, finishedAt: '2026-10-16T01:31:08.500Z', generation: 0, publicMessages: 0, modelCalls: 1, reason: '应用重启，当前轮次中断' }
+  const interrupted = { ...run, turnId: turn.id, status: 'interrupted' as const, finishedAt: turn.finishedAt,
+    progress: [{ id: 'stage:employee_start', kind: 'stage' as const, text: '员工已接收消息，正在处理', createdAt: run.createdAt, updatedAt: run.createdAt }] }
+  props.detail = { ...props.detail, messages: [question], turns: [turn], runs: [interrupted],
+    messagePage: { ...props.detail.messagePage, items: [{ messageId: question.id, sequence: 1, status: 'available', message: question }] } }
+  return { question, turn, interrupted }
+}
+
+test('keeps an interrupted scheduled run on the employee side and opens the exact reason and process in one click', async () => {
+  const { interrupted } = interruptedConversation()
+  const error = '执行连接关闭\n服务返回 502，完整信息保留。'
+  props.detail.runs = [{ ...interrupted, error, origin: { kind: 'automation', name: '每日资讯', automationId: 'plan', occurrenceId: 'today', authorizedFingerprint: 'fixture' } }]
+  fixture.evidence = [textEvent('已经核对两份新闻来源', 1)]
+  const request = vi.spyOn(props.api, 'request')
+  await render()
+  expect(request).not.toHaveBeenCalledWith('listNativeActions', expect.anything())
+  const question = host.querySelector('.message-row.user')!
+  expect(question.querySelector('.message-receipt.is-received')).not.toBeNull()
+  expect(question.querySelector('[data-interrupted-turn-id]')).toBeNull()
+  expect(question.textContent).not.toMatch(/中断|查看执行过程|502/)
+  expect(host.querySelectorAll('.message-row.agent')).toHaveLength(1)
+  const card = host.querySelector<HTMLElement>('.message-row.agent [data-chat-execution-run="run"]')!
+  const status = card.querySelector<HTMLElement>('header [role="status"]')!
+  expect(status.textContent).toBe('已中断')
+  expect(card.querySelector('[data-slot="execution-elapsed"]')?.textContent).toBe('91m 8.5s')
+  const toggle = status.closest('button')!
+  expect(toggle.getAttribute('aria-expanded')).toBe('false')
+  expect(card.querySelector('details')).toBeNull()
+  await act(async () => status.click())
+  expect(toggle.getAttribute('aria-expanded')).toBe('true')
+  expect(request).toHaveBeenCalledWith('listNativeActions', { conversationId: run.conversationId, runId: run.id })
+  const body = document.getElementById(toggle.getAttribute('aria-controls')!)!
+  expect(body.querySelector('[data-slot="execution-error"]')?.textContent).toBe(error)
+  expect(body.textContent).toContain('已经核对两份新闻来源')
+  expect(body.textContent).not.toContain('员工已接收消息，正在处理')
+  expect(body.querySelector('details')).toBeNull()
+  await act(async () => toggle.click())
+  expect(body.textContent).not.toContain('502')
+  expect(host.querySelectorAll('[data-reading-message-id]')).toHaveLength(1)
+})
+
+test('loads older interrupted steps on demand without replaying the task or mislabeling an incomplete page as empty', async () => {
+  const { turn } = interruptedConversation()
+  fixture.hasEarlier = true
+  const request = vi.spyOn(props.api, 'request')
+  await render()
+  const row = host.querySelector('.message-row.agent')!
+  await act(async () => row.querySelector<HTMLButtonElement>('header [aria-expanded]')!.click())
+  expect(row.textContent).not.toContain('没有执行步骤记录')
+  const earlier = [...row.querySelectorAll('button')].find(button => button.textContent === '查看更早的步骤')!
+  await act(async () => earlier.click())
+  expect(fixture.move).toHaveBeenCalledWith('earlier')
+  fixture.hasEarlier = false
+  fixture.evidence = [textEvent('最初的检索记录', 1)]
+  await render()
+  expect(row.textContent).toContain('最初的检索记录')
+  expect(row.textContent).toContain(turn.reason)
+  expect(row.textContent).not.toContain('查看更早的步骤')
+  expect(request).not.toHaveBeenCalledWith('sendMessage', expect.anything())
+})
+
+test('keeps recorded progress and tools available when the interruption has no execution timeline', async () => {
+  const { turn, interrupted } = interruptedConversation()
+  props.detail.runs = [{ ...interrupted, toolEvents: [{ id: 'lookup', status: 'completed', name: 'web_search', detail: '核对新闻来源', createdAt: run.createdAt }],
+    progress: [...interrupted.progress, { ...interrupted.progress[0], id: 'summary', kind: 'summary', text: '已找到两份资料' }] }]
+  await render()
+  const row = host.querySelector('.message-row.agent')!
+  await act(async () => row.querySelector<HTMLButtonElement>('header [aria-expanded]')!.click())
+  const body = row.querySelector('[data-slot="chat-execution-viewport"]')!
+  expect(body.textContent).toContain(turn.reason)
+  expect(body.textContent).toContain('已记录的进展')
+  expect(body.textContent).toContain('已找到两份资料')
+  expect(body.textContent).toContain('web_search')
+  expect(body.textContent).not.toContain('员工已接收消息，正在处理')
+})
+
+test.each([
+  ['chat', '已找到第一篇论文。'],
+  ['task', '已找到第一篇论文。'],
+  ['task', ''],
+] as const)('keeps a %s interruption with the original employee message (content=%s)', async (responseKind, content) => {
+  const { question, interrupted, turn } = interruptedConversation()
+  const answer = { ...question, id: interrupted.messageId, runId: interrupted.id, senderType: 'agent' as const,
+    senderId: run.agentId, senderName: run.agentName, sequence: 2, status: 'interrupted' as const, content }
+  props.detail = { ...props.detail, runs: [{ ...interrupted, responseKind }], messages: [question, answer],
+    messagePage: { ...props.detail.messagePage, items: [...props.detail.messagePage.items, { messageId: answer.id, sequence: 2, status: 'available', message: answer }] } }
+  await render()
+  expect(host.querySelectorAll('.message-row.agent')).toHaveLength(1)
+  expect(host.querySelector('#message-question')?.textContent).not.toContain('中断')
+  const row = host.querySelector('#message-answer')!
+  expect(row.textContent).not.toMatch(/暂无公开内容|请查看执行过程|可在执行过程中查看/)
+  if (content) expect(row.textContent?.split(content)).toHaveLength(2)
+  if (responseKind === 'chat') {
+    await act(async () => row.querySelector<HTMLElement>('[data-slot="message-error-trigger"] [role="status"]')!.click())
+    expect(document.querySelector('[data-slot="popover-content"][aria-label="错误详情"]')?.textContent).toBe(turn.reason)
+  } else {
+    await act(async () => row.querySelector<HTMLElement>('header [aria-expanded]')!.click())
+    expect(row.querySelector('[data-slot="execution-error"]')?.textContent).toBe(turn.reason)
+  }
+})
+
+test.each(['no-run', 'decision'] as const)('shows a %s interruption once below the question without exposing private processing', async kind => {
+  const { turn, interrupted } = interruptedConversation()
+  const saved = { ...interrupted, phase: 'decision' as const, messageId: '', error: '连接不可用' }
+  props.detail.runs = kind === 'decision' ? [saved] : []
+  fixture.evidence = [textEvent('内部决策正文不可展示', 1)]
+  await render()
+  expect(host.querySelector('#message-question [data-interrupted-turn-id]')).toBeNull()
+  expect(host.querySelectorAll('.message-row.agent')).toHaveLength(1)
+  const row = host.querySelector('#message-question + .message-row.agent')!
+  expect(row.querySelector('.message-avatar')).not.toBeNull()
+  await act(async () => row.querySelector<HTMLButtonElement>('header [aria-expanded]')!.click())
+  expect(row.textContent).toContain(kind === 'decision' ? saved.error : turn.reason)
+  expect(row.textContent).toContain('没有执行步骤')
+  expect(row.textContent).not.toContain('内部决策正文不可展示')
+  expect(host.querySelectorAll('[data-reading-message-id]')).toHaveLength(1)
+})
+
+test('keeps a failed decision and its details below the question, then clears them when the same employee retries', async () => {
+  const { interrupted, turn } = interruptedConversation()
+  const failed = { ...interrupted, phase: 'decision' as const, messageId: '', status: 'failed' as const, error: 'HTTP 401: invalid key' }
+  props.detail = { ...props.detail, runs: [failed], turns: [{ ...turn, status: 'failed' }] }
+  await render()
+  expect(host.querySelector('#message-question')?.textContent).not.toContain('认证失败')
+  const row = host.querySelector('#message-question + .message-row.agent')!
+  expect(row.textContent).toContain('认证失败')
+  await act(async () => row.querySelector<HTMLButtonElement>('header [aria-expanded]')!.click())
+  expect(row.textContent).toContain(failed.error)
+  props.detail = { ...props.detail, runs: [failed, { ...failed, id: 'retry', status: 'completed', createdAt: turn.finishedAt }] }
+  await render()
+  expect(host.querySelectorAll('.message-row.agent')).toHaveLength(0)
+})
 
 test.each(['failed', 'cancelled', 'interrupted'] as const)('retains %s execution content at its original message without persistent action buttons', async status => {
   const trigger = { id: 'question', conversationId: 'chat', senderType: 'user' as const, senderId: 'user', senderName: '我', content: '统计周报', status: 'completed' as const, sequence: 1, createdAt: run.createdAt }
@@ -855,9 +995,10 @@ test.each([
   expect(meta.textContent).toContain(expectedStatus)
   const toggle = meta.querySelector<HTMLButtonElement>('[data-slot="message-error-trigger"]')!
   const detail = () => document.querySelector('[data-slot="popover-content"][aria-label="错误详情"]')
-  expect(toggle.textContent).toBe('错误详情')
+  expect(toggle.textContent).toContain(expectedStatus)
+  expect(toggle.textContent).toMatch(/错误详情$/)
   expect(detail()).toBeNull()
-  await act(async () => toggle.click())
+  await act(async () => toggle.querySelector<HTMLElement>('[role="status"]')!.click())
   expect(toggle.getAttribute('aria-expanded')).toBe('true')
   expect(detail()?.textContent).toBe(error)
   expect(host.contains(detail())).toBe(false)

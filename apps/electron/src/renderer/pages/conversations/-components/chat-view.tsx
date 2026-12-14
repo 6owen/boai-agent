@@ -1,6 +1,6 @@
 /*
  * [OUTPUT]: 新问题进入处理后在原问题下方展示临时员工头像与状态，执行卡及正文优先，上一轮头像不承接本轮动作。
- * [OUTPUT]: 消息行按原触发、运行和员工身份查找回执与执行结果。标题与最新员工消息或执行卡共用一份动效和整页视线，历史头像仅在悬停时互动。
+ * [OUTPUT]: 消息行按原触发、运行和员工身份查找回执与执行结果。标题头像暂时隐藏，最新员工消息或执行卡使用会话动效和整页视线，历史头像仅在悬停时互动。
  * [OUTPUT]: 工具条引用与整条回复共用草稿预览和已发送消息卡片。
  * [OUTPUT]: 已发布聊天正文可选择片段并直接发送到本会话。
  * [OUTPUT]: 输入框跟随本会话的运行与调度状态，支持停止当前员工或全群；任务排队、补充与人工答复沿用各自入口。
@@ -20,7 +20,7 @@
  * [OUTPUT]: 任务Dialog可传入同一消息滚动区的任务标题/要求，顶部沿全局ScrollArea与Scroll Fade；普通聊天不变。
  * [OUTPUT]: 员工主聊天用户消息可显式设为任务，原自动化消息及任务消息直接定位关联。
  * [OUTPUT]: 聊天中的自动化消息可打开员工关联任务，执行过程及主聊天输入保持。
- * [OUTPUT]: 主聊天标题头像与消息共用员工配置入口，任务详情不重复渲染私有上下文聊天标题。
+ * [OUTPUT]: 主聊天保留消息头像的员工配置入口，任务详情不重复渲染私有上下文聊天标题。
  * [OUTPUT]: 任务上下文仅在回复原问题/修订原成果时打开输入框，普通新指令从任务入口创建。
  * [OUTPUT]: 明确补充入口固定唯一活动Codex轮次；普通发送及停止保持，消息回执显示真实投递。
  * [OUTPUT]: 执行卡头像复用正常消息AgentInfoPopover，移除执行卡及失败决策的常驻查看/继续动作。
@@ -48,7 +48,7 @@
  * [OUTPUT]: 普通核心会话投影真实技能/数据源操作结果卡，点击定位全局目录；单员工输入框可明确指定已获准数据源，隐藏/未决发送停用选择。
  * [OUTPUT]: 可记住的宿主命令审批显示“始终允许此类操作”，明确授权只提交当前员工。
  * [OUTPUT]: 操作/加载/校验错误统一Sonner，页面不插入报错DOM；重试/核对等操作保持独立可用。
- * [OUTPUT]: Composer管理模型、消息与群标题头像配置统一使用通讯录导航回调，定位实际员工。
+ * [OUTPUT]: Composer管理模型、消息头像配置统一使用通讯录导航回调，定位实际员工。
  * [OUTPUT]: Composer提及读取当前员工绑定技能/当前会话文件，模型菜单沿当前连接。
  * [OUTPUT]: 聊天正文与输入框始终挂载可见，任务/文件改为右侧面板回调，打开后不暂停主聊天执行流和阅读。
  * [OUTPUT]: 移除旧任务与产物回调；输入区文件入口打开当前文件视图或渠道文件。
@@ -73,7 +73,7 @@
  * [OUTPUT]: 2026-10-10 单聊仅头像/消息及绝对定位悬停时间，原消息接收标记与员工执行卡按真实Run投影；原引用和旧固定版本未决请求保持。
  * [OUTPUT]: 现有聊天传递宿主API供统一两级模型配置读取实际本机连接，保存结果区分已保存、未提交和未确认，未知结果只读核对。
  * [OUTPUT]: 本机来源菜单复用当前员工设置与准确本机连接导航，原聊天/首发草稿和发送语义保持。
- * [OUTPUT]: 原用户消息按持久轮次显示中断与执行记录入口，零run亦可核对；不伪造回复/Work、不自动续跑，原结果保留。
+ * [OUTPUT]: 中断和参与失败只在员工侧呈现，优先复用实际回复和执行卡；无执行记录时按原问题与轮次补一张状态卡，不写入历史。
  * [OUTPUT]: 阅读核对错误归消息滚动区，避开悬浮标题和切页控件；原材料/工作状态独立保留。
  * [OUTPUT]: 重启恢复的未决普通发送显示固定材料引用数量；只沿原请求核对/重试，不虚构材料预览。
  * [OUTPUT]: 原生Codex复用同一composer文本/图片附件入口，旧ACP仍按显式任务范围。
@@ -122,12 +122,12 @@ import { ComposerToolbar, type ComposerAgentPatch, type ComposerAgentSaveResult 
 import { ConversationHeader } from './conversation-header'
 import { Fragment, useCallback, useEffect, useImperativeHandle, useLayoutEffect, useRef, useState, type ReactNode, type RefObject } from 'react'
 import { LoaderCircle, Reply, ShieldCheck, X } from '@/components/icons/index'
-import type { AgentRun, Approval, Artifact, Conversation, ConversationDetail, DigitalAgent, Message, Snapshot } from '@boai/shared/domain'
+import type { AgentRun, Approval, Artifact, Conversation, ConversationDetail, DigitalAgent, DiscussionTurn, Message, Snapshot } from '@boai/shared/domain'
 import { MATERIAL_LIMITS, type ConversationMaterial } from '@boai/shared/domain/materials'
 import { isChannelConversation } from '@boai/shared/domain/conversation-list'
 import { Avatar, timeText } from '@/components/common/index'
 
-import { failureSummary, liveTurn, type ChatDraft } from '../presentation'
+import { liveTurn, type ChatDraft } from '../presentation'
 import { interruptedTriggerTurn } from '../activity'
 import { artifactsByMessage, approvalsByMessage, byMessageId, continuesMessage, failedDecisionsForTrigger, groupMessages } from '../group-chat'
 import { ChatArtifactCard, PendingArtifactActions } from './chat-artifact-card'
@@ -154,6 +154,7 @@ import { type ChatQuestionReplies } from '../question-reply'
 export type ChatViewProps = { onSendSelection?(message: SelectionMessage, onDispatch: () => void): void; hideHeader?: boolean; historyHeader?: ReactNode; onEmployeeTask?(taskId: string): void; onCreateTask?(message: ConversationDetail['messages'][number]): void; onTasks?(occurrenceId?: string): void; headerActions?: ReactNode; onPublish?(message?: ConversationDetail['messages'][number]): void; onFiles?(): void; onKnowledge?(): void; api: DesktopApi; pageActive: boolean; questionReplies: ChatQuestionReplies; artifactActions: ChatArtifacts; onTeamGroup(id: string): void; onOpenCatalog?(kind: 'skill' | 'source', id: string, name?: string): void; detail: ConversationView | null; conversation?: Conversation; loading?: boolean; onRetry?(): void; snapshot: Snapshot; draft: ChatDraft; setDraft: (value: ChatDraft) => void; busy: boolean; onSend: (onDispatch?: () => void, steer?: import('@boai/shared/domain/execution').NativeSteeringTarget) => void; onDetails: () => void; onChannels?: () => void; onConfigureAgent: (agent: DigitalAgent) => void; onManageModels: (agent: DigitalAgent) => void; onEditTitle: (conversation: Conversation) => void; onClear: (id: string, hide: boolean) => Promise<void>; onTrace: (message?: ConversationDetail['messages'][number]) => void; onSettings: (agent?: DigitalAgent) => void; onProfile: () => void; onChangeAgent: (agent: DigitalAgent, patch: ComposerAgentPatch) => Promise<ComposerAgentSaveResult>; configurationLocked: boolean; onApprove: (id: string, approved: boolean, always?: boolean, allowSameKind?: boolean) => void; onOpenPath: (path: string) => void; onPreviewArtifact(artifact: Artifact): void; onAddMaterial(): void; onDropMaterials(files: File[]): void; onPasteMaterials(files?: File[]): void; onRemoveMaterial(item: MaterialDraftItem): void; onRetryMaterial(item: MaterialDraftItem): void; onPreviewMaterial(material: ConversationMaterial, line?: number): void; onKnowledgePreview?(target: import('@boai/shared/domain/knowledge').KnowledgeCitationInput, reference: import('@boai/shared/domain/knowledge').KnowledgeReadRef, agentId: string): void; focusMessage?: { id: string; requestId: string }; focusApproval?: { id: string; requestId: string }; scrollPosition?: number; onScrollPosition: (position: number) => void; onReading(state: ConversationReadingState): void; onLocation(messageId: string | undefined, following: boolean, offset?: number): void; onPage(direction: 'before' | 'after'): void; onLatest(isCurrent: () => boolean): Promise<boolean>; paging: boolean; pageEdges: { before: boolean; after: boolean }; restoreAnchor?: { messageId: string; offset?: number } }
 
 const isLiveRun = (run: AgentRun) => ['queued', 'running', 'waiting_approval'].includes(run.status)
+const isFailedExecution = (run: AgentRun) => run.phase === 'execution' && ['failed', 'cancelled', 'interrupted'].includes(run.status)
 
 export function ChatView(props: ChatViewProps) {
   const { detail, conversation: selectedConversation } = props
@@ -243,6 +244,15 @@ function ChatHistory({ avatarMotion, onSendSelection, historyHeader, api, onTask
   const pageIds = new Set(detail.messagePage.items.map(item => item.messageId))
   const runsByTrigger = byMessageId(detail.runs, run => run.triggerMessageId)
   const turnsByTrigger = byMessageId(detail.turns ?? [], turn => turn.triggerMessageId)
+  const sourceRunsFor = (message: Message) => {
+    const triggered = message.senderType === 'user' ? runsByTrigger.get(message.id) ?? [] : []
+    return message.turnId ? triggered.filter(run => run.turnId === message.turnId) : triggered
+  }
+  const withFailureReason = (run: AgentRun) => {
+    if (run.error?.trim() || (run.status !== 'interrupted' && run.status !== 'failed') || !run.turnId) return run
+    const turn = turnsByTrigger.get(run.triggerMessageId)?.find(item => item.id === run.turnId && item.conversationId === run.conversationId)
+    return turn?.status === run.status && turn.reason ? { ...run, error: turn.reason } : run
+  }
   const receiptsByMessage = byMessageId(deliveries, delivery => delivery.messageId)
   const queuedIds = new Set((detail.turns ?? []).filter(turn => turn.queueRemoved || conversation.employeeTaskId && turn.status === 'queued' && !turn.origin && !turn.wakeId).map(turn => turn.triggerMessageId))
   const catalogItems = useCatalogResults(api, conversation.id, pageActive && isCoreConversation(conversation) && !!onOpenCatalog)
@@ -269,7 +279,7 @@ function ChatHistory({ avatarMotion, onSendSelection, historyHeader, api, onTask
   const reading = useConversationReading({ api, active: pageActive, view: detail, root: scrollRef, following, onReading, onLocation })
   const displayedLiveRuns = useRef(new Set<string>())
   for (const run of activeRuns) displayedLiveRuns.current.add(run.id)
-  const failedRuns = detail.runs.filter(run => run.phase === 'execution' && ['failed', 'cancelled', 'interrupted'].includes(run.status))
+  const failedRuns = detail.runs.filter(isFailedExecution)
   const failedAnchor = (run: AgentRun) => messagesById.has(run.triggerMessageId) ? run.triggerMessageId : run.messageId
   const inWindow = (run: AgentRun) => pageIds.has(run.triggerMessageId) || pageIds.has(run.messageId)
   const atLatest = latestPage.current || !pageEdges.after
@@ -299,14 +309,30 @@ function ChatHistory({ avatarMotion, onSendSelection, historyHeader, api, onTask
     const message: Message = { id: messageId, conversationId: run.conversationId, runId: run.id, turnId: run.turnId, senderType: 'agent', senderId: run.agentId, senderName: run.agentName, content: text, status: 'streaming', sequence, createdAt: run.createdAt, origin: run.origin }
     messageRows.push({ item: { messageId, sequence, status: 'available' }, message, preview: true })
   }
-  const employeeChatRuns = detail.runs.filter(run => isEmployeeChatReply(run, conversation))
-  const employeeReplies = new Map(employeeChatRuns.map(run => [run.messageId, run]))
-  const renderedReplyRuns = new Set(messageRows.flatMap(({ message }) => {
-    const run = message?.senderType === 'agent' && employeeReplies.get(message.id)
-    return run && run.id === message.runId ? [run.id] : []
-  }))
-  const failedByMessage = byMessageId(failedRuns.filter(run => !renderedReplyRuns.has(run.id)), failedAnchor)
-  const employeeRunIds = new Set(employeeChatRuns.map(run => run.id))
+  const employeeRunIds = new Set(detail.runs.filter(run => isEmployeeChatReply(run, conversation)).map(run => run.id))
+  // A stopped task may already have a partial (or still empty) employee message.
+  const renderedReplyRuns = new Map<string, AgentRun>()
+  for (const { message } of messageRows) {
+    if (message?.senderType !== 'agent' || !message.runId) continue
+    const run = runsById.get(message.runId)
+    if (run?.messageId === message.id && run.conversationId === message.conversationId && (employeeRunIds.has(run.id) || isFailedExecution(run))) {
+      renderedReplyRuns.set(message.id, run)
+    }
+  }
+  const hasReply = (run: AgentRun) => renderedReplyRuns.get(run.messageId)?.id === run.id
+  const failedByMessage: Map<string, (AgentRun | DiscussionTurn)[]> = byMessageId(failedRuns.filter(run => !hasReply(run)), failedAnchor)
+  // A decision or a restart can end the turn before the employee creates a reply.
+  for (const { message } of messageRows) {
+    if (message?.senderType !== 'user') continue
+    const runs = sourceRunsFor(message)
+    const interrupted = interruptedTriggerTurn({ conversation, turns: turnsByTrigger.get(message.id) }, message)
+    const decisionFailures = failedDecisionsForTrigger(runs)
+    if (!interrupted && !decisionFailures.length) continue
+    const executions = runs.filter(isFailedExecution)
+    const missing: (AgentRun | DiscussionTurn)[] = decisionFailures.filter(run => !executions.some(item => item.agentId === run.agentId && item.turnId === run.turnId))
+    if (interrupted && !missing.length && !executions.some(run => run.turnId === interrupted.id)) missing.push(interrupted)
+    if (missing.length) failedByMessage.set(message.id, [...(failedByMessage.get(message.id) ?? []), ...missing])
+  }
   const publishedByRun = new Map<string, string[]>()
   for (const message of detail.messages) {
     if (!message.runId || !employeeRunIds.has(message.runId) || message.senderType !== 'agent' || !message.content.trim()) continue
@@ -318,7 +344,7 @@ function ChatHistory({ avatarMotion, onSendSelection, historyHeader, api, onTask
     message?.senderType === 'agent' && message.content.trim() && (message.status === 'streaming' || message.status === 'completed') ? [message.id] : [],
   ))
   const executionRuns = visibleRuns.filter(run =>
-    !renderedReplyRuns.has(run.id) && ((run.status !== 'running' && run.status !== 'queued') || !visibleReplies.has(run.messageId)),
+    !hasReply(run) && ((run.status !== 'running' && run.status !== 'queued') || !visibleReplies.has(run.messageId)),
   )
   const executionRunIds = new Set(executionRuns.map(run => run.id))
   const processMirrors = mirrors.filter(mirror =>
@@ -388,8 +414,18 @@ function ChatHistory({ avatarMotion, onSendSelection, historyHeader, api, onTask
   const employeeAvatar = (agent: DigitalAgent | undefined, id: string, name: string, motion: ChatAvatarStatus['motion']) => agent
     ? <AgentInfoPopover agent={agent} playing={pageActive} motion={motion} resources={snapshot.resources} onConfigure={() => onConfigureAgent(agent)} />
     : <Avatar mode={motion ? 'focus' : 'message'} motion={motion} playing={pageActive} name={name} seed={id} />
-  const executionCard = (run: AgentRun) => {
-    const isFailedReply = employeeRunIds.has(run.id) && ['failed', 'cancelled', 'interrupted'].includes(run.status)
+  const executionCard = (run: AgentRun | DiscussionTurn) => {
+    if (!('agentId' in run)) {
+      const motion = latest === run ? avatarMotion : undefined
+      return <article key={run.id} className="message-row agent">
+        <div className="message-avatar" data-slot="message-avatar">
+          {group ? <GroupAvatar members={members} motion={motion} playing={pageActive} />
+            : employeeAvatar(members[0], conversation.agentIds[0], conversation.title, motion)}
+        </div>
+        <div className="message-main min-w-0"><ChatExecutionCard api={api} turn={run} active={pageActive} /></div>
+      </article>
+    }
+    const isFailedReply = employeeRunIds.has(run.id) && isFailedExecution(run)
     const avatar = <div className="message-avatar" data-slot="message-avatar">
       {employeeAvatar(agentsById.get(run.agentId), run.agentId, run.agentName, latest === run ? avatarMotion : undefined)}
     </div>
@@ -398,9 +434,9 @@ function ChatHistory({ avatarMotion, onSendSelection, historyHeader, api, onTask
       <div className="message-main min-w-0">{group && <div className="message-meta"><strong>{run.agentName}</strong></div>}
         {isFailedReply
           ? <div className="min-w-0" data-chat-execution-run={run.id} data-execution-run-id={run.id} aria-label={`${run.agentName}的执行过程`}>
-            <EmployeeReplySteps api={api} run={run} active={pageActive} timestamp={<time dateTime={run.createdAt}>{timeText(run.createdAt)}</time>} publishedTexts={publishedByRun.get(run.id)} />
+            <EmployeeReplySteps api={api} run={withFailureReason(run)} active={pageActive} timestamp={<time dateTime={run.createdAt}>{timeText(run.createdAt)}</time>} publishedTexts={publishedByRun.get(run.id)} />
           </div>
-          : <ChatExecutionCard api={api} run={run} active={pageActive} />}
+          : <ChatExecutionCard api={api} run={withFailureReason(run)} active={pageActive} />}
       </div>
     </article>
   }
@@ -570,16 +606,16 @@ function ChatHistory({ avatarMotion, onSendSelection, historyHeader, api, onTask
         const useCard = message.senderType !== 'system'
         const canMention = !replyMode && !sendingLocked && group && message.senderType === 'agent' && agent?.active && members.some(member => member.id === agent.id)
         const mentioned = members.filter(member => message.mentionIds?.includes(member.id))
-        const interruptedTurn = interruptedTriggerTurn({ conversation, turns: turnsByTrigger.get(message.id) }, message)
-        const triggered = message.senderType === 'user' ? runsByTrigger.get(message.id) ?? [] : []
-        const sourceRuns = message.turnId ? triggered.filter(run => run.turnId === message.turnId) : triggered
+        const sourceRuns = sourceRunsFor(message)
         const receipts = receiptsByMessage.get(message.id) ?? []
         const materialIds = message.materialIds ?? []
         const attachedMaterials = materialIds.length ? (detail.materials ?? []).filter(material => materialIds.includes(material.id)) : []
         const hasFile = attachedMaterials.some(material => material.format !== 'image')
         const showBubble = !hasFile || message.content || message.browserReference || (group && mentioned.length > 0) || message.status === 'streaming'
         const attachments = attachedMaterials.length > 0 && <SentMaterialList api={api} pageActive={pageActive} materials={attachedMaterials} onPreview={onPreviewMaterial} />
-        const replyRun = message.runId && renderedReplyRuns.has(message.runId) ? employeeReplies.get(message.id) : undefined
+        const ownRun = renderedReplyRuns.get(message.id)
+        const replyRun = ownRun && employeeRunIds.has(ownRun.id) ? ownRun : undefined
+        const failedTask = replyRun ? undefined : ownRun
         const thinking = replyRun?.status === 'running' && detail.thinkingRunIds?.includes(replyRun.id)
         const avatar = showUserAvatar ? <UserInfoPopover profile={snapshot.userProfile} onProfile={onProfile} />
           : message.channel ? <Avatar mode="message" playing={pageActive} name={message.senderName} seed={message.senderId} />
@@ -596,6 +632,7 @@ function ChatHistory({ avatarMotion, onSendSelection, historyHeader, api, onTask
             <MaterialMarkdown message={message} detail={detail} onPreview={onPreviewMaterial} onKnowledgePreview={onKnowledgePreview} />
           </div>}
         </> : undefined
+        const showMessage = !failedTask || replyContent || message.replyToMessageId || materialIds.length || files.get(message.id)?.length || message.channelPublication?.artifacts.length
         const timestamp = <time dateTime={message.createdAt}>{timeText(message.createdAt)}</time>
         const renderMessage = (replyBubbles?: ReactNode, openTrace?: (trigger: HTMLButtonElement) => void) => {
           const body = <>
@@ -607,7 +644,7 @@ function ChatHistory({ avatarMotion, onSendSelection, historyHeader, api, onTask
             {message.channelPublication?.artifacts.filter(ref => !files.get(message.id)?.some(artifact => artifact.id === ref.id)).map(ref => <Button key={ref.id} size="sm" variant="secondary" onClick={() => onPreviewArtifact({ ...ref, path: '', size: 0 })}>{ref.name}</Button>)}
             {artifactRequests.filter(value => files.get(message.id)?.some(artifact => artifact.id === pendingArtifactId(value))).map(value => <PendingArtifactActions key={JSON.stringify([value.scope, value.logicalArtifactId])} pending={value} artifacts={detail.artifacts} actions={artifactActions} active={pageActive} onRestoreRevision={restoreRevision} />)}
             {message.status === 'completed' && message.runId && runsById.get(message.runId)?.backend?.kind === 'acp-local' && <ExternalFiles runId={message.runId} />}
-            {!replyRun && message.status !== 'streaming' && message.status !== 'completed' && <small className={`message-status ${message.status}`}>{message.status === 'cancelled' ? '已取消 · 已有内容保留' : message.status === 'interrupted' ? '执行中断，可在执行过程中查看' : '回复失败，请查看执行过程'}</small>}
+            {!ownRun && message.status !== 'streaming' && message.status !== 'completed' && <small className={`message-status ${message.status}`}>{message.status === 'cancelled' ? '已取消 · 已有内容保留' : message.status === 'interrupted' ? '执行中断，可在执行过程中查看' : '回复失败，请查看执行过程'}</small>}
           </>
           return useCard ? <MessageCard message={message} provisional={preview} separateBubbles={Boolean(replyRun)} attachments={hasFile && attachments} separateAttachments={Boolean(showBubble || message.replyToMessageId)} profile={snapshot.userProfile} receipt={!group && isPersonalMessage(message) ? <MessageReceipt runs={sourceRuns} steering={message.nativeSteering} /> : undefined} onReply={() => quote(message.id)} onTrace={openTrace ?? (() => onTrace(message))} onCreateTask={onCreateTask && message.senderType === 'user' && !message.employeeTaskId && !message.automationPublication && !message.origin ? () => onCreateTask(message) : undefined} onTask={message.employeeTaskId && onEmployeeTask ? () => onEmployeeTask(message.employeeTaskId!) : onTasks && (message.automationPublication || message.origin?.kind === 'automation') ? () => onTasks(message.automationPublication?.occurrenceId ?? (message.origin?.kind === 'automation' ? message.origin.occurrenceId : undefined)) : undefined} onPublish={channel && !historicalChannel && message.senderType === 'agent' && message.status === 'completed' && onPublish ? () => onPublish(message) : undefined} publishDisabled={busy || receipts.some(delivery => ['sent', 'sending'].includes(delivery.status))} publishDescription={channelDeliveryDescription(receipts)}>{body}</MessageCard> : <>{body}{hasFile && attachments}</>
         }
@@ -622,12 +659,11 @@ function ChatHistory({ avatarMotion, onSendSelection, historyHeader, api, onTask
               {!replyRun && timestamp}
               {!useCard && <Button variant="ghost" size="icon-sm" className="reply-action" aria-label={`引用 ${messageDisplayName(message, snapshot.userProfile)} 的消息`} disabled={sendingLocked} onClick={() => quote(message.id)}><Reply size={14} /></Button>}
             </div>}
-            {replyRun ? <EmployeeReplySteps api={api} run={replyRun} active={pageActive} thinking={thinking} publishedTexts={publishedByRun.get(replyRun.id)}
+            {replyRun ? <EmployeeReplySteps api={api} run={withFailureReason(replyRun)} active={pageActive} thinking={thinking} publishedTexts={publishedByRun.get(replyRun.id)}
               publishedReplyText={message.content} finalReply={replyContent} timestamp={timestamp} renderMessage={renderMessage} />
-              : renderMessage()}
+              : showMessage ? renderMessage() : null}
+            {failedTask && <ChatExecutionCard api={api} run={withFailureReason(failedTask)} active={pageActive} />}
 
-            {interruptedTurn && <div role="status" className="field-hint" data-interrupted-turn-id={interruptedTurn.id}><span>该轮处理已中断，已有回复和成果保留；未自动重新执行。</span><Button variant="link" size="sm" onClick={() => onTrace(message)}>查看执行过程</Button></div>}
-            {!interruptedTurn && message.senderType === 'user' && failedDecisionsForTrigger(triggered).map(run => <div key={run.id} role="status" className="field-hint"><span>{run.agentName}：{run.error ? failureSummary(run.error) : '处理已中断，请查看执行过程。'}</span></div>)}
             {attachedApprovals.map(approval => <ApprovalCard key={approval.id} approval={approval} busy={busy || !pageActive} onApprove={onApprove} />)}
           </MessageContent>
         </ChatMessage>

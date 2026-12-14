@@ -1,4 +1,5 @@
 /*
+ * [OUTPUT]: 失败摘要保留常见原因，长文本和技术错误从当前员工卡片展开查看。
  * [OUTPUT]: 保留实际使用的执行状态、工作结果和草稿展示，清理退役轮次卡片专属的投影。
  * [OUTPUT]: 员工主聊天显示通讯录当前姓名，群聊和独立话题使用自身标题。
  * [OUTPUT]: 回复草稿与冻结请求保留选文。
@@ -59,5 +60,5 @@ export function failureSummary(error: string) {
   if (/JSON|schema|structured|parse|NoObjectGenerated|Type validation/i.test(error)) return '模型返回的内容不符合要求，可以重新尝试。'
   if (/ECONN|ENOTFOUND|fetch failed|network/i.test(error)) return '暂时无法连接模型服务，请检查连接后重试。'
   if (error.length < 160 && /[\u3400-\u9fff]/.test(error) && !/[{}\n]/.test(error)) return error
-  return '处理过程中出现问题，请在运行记录中查看详情或重试。'
+  return '展开查看详情'
 }

@@ -1,5 +1,6 @@
 // @vitest-environment jsdom
 /*
+ * [OUTPUT]: 中断与主动停止分开显示，展开状态和原来的计时保持。
  * [INPUT]: 生产聊天执行卡片、原Run/occurrence身份及受控IPC。
  * [OUTPUT]: 顶部图标停止定时/普通/原生运行，防连点、错误恢复和隐藏禁用；停止保留外层收起/展开选择及固定耗时。
  * [POS]: 执行停止入口组件验证；不调用模型或个人数据。
@@ -67,7 +68,7 @@ it.each([
   expect(button()).toBeNull()
   expect(toggle().getAttribute('aria-expanded')).toBe(String(expanded))
   expect(host.querySelector<HTMLElement>('[data-slot="chat-execution-viewport"]')?.dataset.collapsed).toBe(String(!expanded))
-  expect(host.querySelector('header [role="status"]')?.textContent).toBe('已停止')
+  expect(host.querySelector('header [role="status"]')?.textContent).toBe(status === 'interrupted' ? '已中断' : '已停止')
   expect(host.querySelector('[data-slot="execution-elapsed"]')?.textContent?.trim()).toBe('3.0s')
   await act(async () => toggle().click())
   expect(toggle().getAttribute('aria-expanded')).toBe(String(!expanded))
