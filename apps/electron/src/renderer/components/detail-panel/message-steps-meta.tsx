@@ -1,6 +1,6 @@
 /*
  * [INPUT]: 聊天运行、接收回执、思考与工具活动。
- * [OUTPUT]: 当前活动、步骤列表及完成耗时。员工已接收但尚未输出时显示正在处理。
+ * [OUTPUT]: 当前活动、步骤列表及完成耗时。无步骤时点失败状态即可直接查看错误详情。
  * [POS]: 员工回复下方的实时摘要与轨迹入口。
  * [PROTOCOL]: 一旦本文件变化，必须同步更新 Header，并上浮检查所属目录 .folder.md。
  */
@@ -49,6 +49,7 @@ export function MessageStepsMeta({ api, run, steps, live, active, thinking, repl
   const searches = tools.filter(event => messageToolLabel(event).startsWith('搜索网页')).length
   const showingThought = thinking || Boolean(last && isThinkingStep(last) && !replying)
   const hasSteps = steps.length > 0
+  const error = !live && (run.error?.trim() || (run.status === 'failed' || run.status === 'interrupted' ? '未记录具体原因。' : undefined))
   const startedAt = Date.parse(run.createdAt)
   const showList = live && expanded && hasSteps
   let activity = state
@@ -69,7 +70,8 @@ export function MessageStepsMeta({ api, run, steps, live, active, thinking, repl
     {live && searches > 1 && <span className={`message-step-searches ${shimmer}`}>搜索 {searches} 次</span>}
     {(steps.length > 0 || !live && state) && duration && <span className="tabular-nums">{duration}</span>}
   </>
-  return <div className="message-steps" data-live={live || undefined} data-unsuccessful={!live && state ? true : undefined}>
+  return <div className="message-steps" data-live={live || undefined} data-unsuccessful={!live && state ? true : undefined}
+    data-interrupted-turn-id={run.status === 'interrupted' ? run.turnId : undefined}>
     <div className="message-meta message-meta-bottom" data-slot="message-steps-status">
       {!live && timestamp}
       {steps.length > 0 ? <button type="button" data-slot="message-steps-toggle" className="message-step-toggle"
@@ -77,14 +79,15 @@ export function MessageStepsMeta({ api, run, steps, live, active, thinking, repl
         aria-expanded={live ? expanded : undefined} aria-controls={showList ? listId : undefined} aria-haspopup={live ? undefined : 'dialog'}
         onClick={event => live ? setExpanded(!expanded) : openTrace(event.currentTarget)}>
         {summary}<ChevronRight aria-hidden="true" className={`message-step-chevron size-3 shrink-0 ${showList ? 'rotate-90' : ''}`} />
-      </button> : activityLabel}
-      {!live && run.error && <Popover>
+      </button> : !error && activityLabel}
+      {error && <Popover>
         <PopoverTrigger data-slot="message-error-trigger" className="message-step-toggle group shrink-0">
+          {!hasSteps && activityLabel}
           错误详情<ChevronRight aria-hidden="true" className="size-3 group-aria-expanded:rotate-90" />
         </PopoverTrigger>
         <PopoverContent align="start" aria-label="错误详情"
           className="w-fit max-w-[min(24rem,var(--available-width))] max-h-[min(18rem,var(--available-height))] overflow-y-auto">
-          <p className="m-0 select-text whitespace-pre-wrap wrap-anywhere">{run.error}</p>
+          <p className="m-0 select-text whitespace-pre-wrap wrap-anywhere">{error}</p>
         </PopoverContent>
       </Popover>}
       {live && <span className="message-step-stop">{stop}</span>}

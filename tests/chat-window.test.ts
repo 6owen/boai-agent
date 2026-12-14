@@ -1,8 +1,8 @@
 // @vitest-environment jsdom
 /*
  * [OUTPUT]: 已接收的新问题独立显示临时头像与思考状态，上一轮回复保持原样，正式执行接手后不留占位。
- * [OUTPUT]: 最新可见的员工头像与标题共用会话状态和整页视线，执行卡转为正文后仍跟随，历史头像保留悬停互动。
- * [OUTPUT]: 标题和消息头像打开同一员工资料，加载和暂停时保持同一角色封面。
+ * [OUTPUT]: 隐藏标题头像后最新可见的员工头像仍使用会话状态和整页视线，执行卡转为正文后仍跟随，历史头像保留悬停互动。
+ * [OUTPUT]: 消息头像继续打开员工资料，标题加载和暂停时不挂载头像。
  * [OUTPUT]: 渠道读尾页期间只接受本会话实时正文；迟到旧页和手动取消仍有独立保护。
  * [OUTPUT]: 恢复已挂载的同一会话时跳过消息入场，新会话就绪仍有过渡。
  * [OUTPUT]: 切换会话立即更换标题状态，隐藏或减少动态时显示静态封面。
@@ -74,7 +74,7 @@ beforeEach(() => {
 afterEach(async () => { await act(async () => root.unmount()); host.remove(); vi.clearAllTimers(); vi.useRealTimers(); vi.unstubAllGlobals(); vi.restoreAllMocks() })
 const render = () => act(async () => root.render(h(ChatView, props)))
 
-it('keeps the newest employee portrait in sync with the header across a scheduled run and its answer', async () => {
+it('keeps the latest scheduled reply active without mounting a portrait in the header', async () => {
   visibleAvatarViewport()
   vi.spyOn(document, 'hidden', 'get').mockReturnValue(false)
   props.snapshot.agents[0].avatar = { kind: 'preset', id: 'fox' }
@@ -86,11 +86,11 @@ it('keeps the newest employee portrait in sync with the header across a schedule
   expect(host.querySelector('.chat-header [aria-label="会话操作"]')).not.toBeNull()
   expect(host.querySelector('[aria-label="预览角色动画"]')).toBeNull()
   expect(host.querySelector('canvas[aria-label="角色动画"]')).toBeNull()
-  const header = () => host.querySelector('.chat-header-avatar [data-avatar-state]')?.getAttribute('data-avatar-state')
+  const headerAvatar = () => host.querySelector('.chat-header-avatar, .chat-header [data-avatar-mode]')
   const messageAvatars = () => [...host.querySelectorAll('.messages .message-avatar img')].map(img => img.getAttribute('src'))
   const portraits = () => host.querySelectorAll('.messages [data-avatar-mode="message"] bot-avatar[track="hover"]')
   const expectLatest = (state: string) => {
-    expect(header()).toBe(state)
+    expect(headerAvatar()).toBeNull()
     const focused = host.querySelectorAll('.messages .message-avatar [data-avatar-mode="focus"]')
     expect(focused).toHaveLength(1)
     expect(focused[0].getAttribute('data-avatar-state')).toBe(state)
@@ -100,7 +100,7 @@ it('keeps the newest employee portrait in sync with the header across a schedule
     return focused[0]
   }
   const poster = avatarPoster('nadeshiko')
-  expect(host.querySelector('.chat-header-avatar + .chat-heading .chat-title')?.textContent).toBe('同事')
+  expect(host.querySelector('.chat-header-main > .chat-heading:first-child .chat-title')?.textContent).toBe('同事')
   expect(host.querySelector('.chat-header-actions img')).toBeNull()
   expectLatest('idle')
   expect(messageAvatars()).toEqual([poster])
@@ -108,8 +108,6 @@ it('keeps the newest employee portrait in sync with the header across a schedule
   const run = { id: 'run', origin, agentId: props.snapshot.agents[0].id, agentName: '同事', conversationId: 'A', triggerMessageId: message.id, messageId: 'reply', phase: 'execution' as const, createdAt: message.createdAt, toolEvents: [], status: 'running' as const }
   props.detail = { ...detail, runs: [run], thinkingRunIds: [run.id], messages: [message] }
   await render()
-  expect(header()).toBe('thinking')
-  expect(host.querySelector('.chat-header-avatar [data-avatar-effect]')?.getAttribute('data-avatar-effect')).toBe('thinking')
   expect(host.querySelector('[data-chat-execution-run="run"]')).not.toBeNull()
   expect(messageAvatars()).toEqual([poster, poster])
   expect(portraits()).toHaveLength(1)
@@ -141,17 +139,16 @@ it('keeps the newest employee portrait in sync with the header across a schedule
   expect(host.querySelectorAll('.messages .boai-bot-stage')).toHaveLength(1)
   props.pageActive = false
   await render()
-  expect(header()).toBe('still')
+  expect(headerAvatar()).toBeNull()
   expect(portraits()).toHaveLength(0)
   expect(host.querySelector('.messages bot-avatar')).toBeNull()
-  expect(host.querySelector('.chat-header-avatar img')?.getAttribute('src')).toBe(poster)
-  expect(host.querySelector('.chat-header-avatar .boai-bot-stage')).toBeNull()
+  expect(host.querySelector('.messages [data-avatar-state="still"]')).not.toBeNull()
   expect(messageAvatars()).toEqual([poster])
   props.pageActive = true
   props.conversation = room('B')
   props.snapshot.conversations[1].activity = 'queued'
   await render()
-  expect(header()).toBe('thinking')
+  expect(headerAvatar()).toBeNull()
   expect(host.querySelector('.chat-title')?.textContent).toBe('会话B')
 })
 
@@ -181,7 +178,7 @@ it('shows thinking below the newly received question without animating the previ
   const last = () => host.querySelector('#message-next')?.nextElementSibling
   await render()
   expect(host.querySelector('#message-next [aria-label="员工已接收这条消息"]')).not.toBeNull()
-  expect(host.querySelector('.chat-header-avatar [data-avatar-state="thinking"]')).not.toBeNull()
+  expect(host.querySelector('.chat-header-avatar')).toBeNull()
   expect(current()).toBe(last())
   expect(current()?.querySelector('[role="status"]')?.textContent).toBe('思考中…')
   expect(current()?.querySelector('[data-avatar-state="thinking"]')).not.toBeNull()
@@ -324,30 +321,34 @@ it('distinguishes a restored historical window from one containing the latest re
   }
 })
 
-it('opens the same employee profile from the conversation header and messages, and dismisses it on a room switch', async () => {
+it('opens the employee profile from the message with no header portrait and dismisses it on a room switch', async () => {
+  visibleAvatarViewport()
+  vi.spyOn(document, 'hidden', 'get').mockReturnValue(false)
   const agent = props.snapshot.agents[0]
+  agent.avatar = { kind: 'bot', id: 'rin' }
   agent.role = '资料研究员'
   props.onConfigureAgent = vi.fn()
   const detail = props.detail!
   props.detail = { ...detail, messages: [{ ...detail.messages[0], senderType: 'agent', senderId: agent.id }] }
   await render()
-  const header = () => host.querySelector<HTMLButtonElement>('button.chat-header-avatar')!
+  const portrait = () => host.querySelector<HTMLButtonElement>('.messages .message-avatar-trigger')!
   const card = () => document.querySelector<HTMLElement>('.agent-info-popover[data-open]')!
-  await act(async () => host.querySelector<HTMLButtonElement>('.messages .message-avatar-trigger')!.click())
+  await act(async () => portrait().click())
   expect(card().querySelector('[data-avatar-mode="focus"]')).not.toBeNull()
   const messageProfile = card().textContent
   await act(async () => card().querySelector('button')!.click())
-  await act(async () => header().click())
+  await act(async () => portrait().click())
   expect(card().textContent).toBe(messageProfile)
   expect(card().textContent).toContain('资料研究员')
   props.detail = { ...props.detail!, messages: [{ ...props.detail!.messages[0], status: 'streaming' }] }
   await render()
-  expect(header().getAttribute('aria-description')).toBe('会话状态：工作中')
+  expect(host.querySelector('.chat-header-avatar')).toBeNull()
+  expect(portrait().querySelector('[data-avatar-state="working"]')).not.toBeNull()
   expect(card().textContent).toBe(messageProfile)
   await act(async () => card().querySelector('button')!.click())
   expect(props.onConfigureAgent).toHaveBeenCalledTimes(2)
   expect(props.onConfigureAgent).toHaveBeenLastCalledWith(agent)
-  await act(async () => header().click())
+  await act(async () => portrait().click())
   props.conversation = room('B')
   await render()
   expect(card()).toBeNull()

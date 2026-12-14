@@ -1,4 +1,5 @@
 /*
+ * [OUTPUT]: 暂时隐藏已有会话和新话题标题左侧的头像，保留头像插槽供恢复。
  * [INPUT]: 标题头像接收聊天页统一计算的会话动效与状态说明。
  * [OUTPUT]: 核心主聊标题显示员工名，只有话题等实际使用生成标题的聊天显示生成状态。
  * [OUTPUT]: 长话题标题可换至两行，弹层适应窗口宽度并仅纵向滚动。
@@ -54,10 +55,13 @@ interface Props {
   headerActions?: ReactNode
 }
 
+// 暂时只在消息区播放员工头像。保留标题插槽，关闭时不挂载播放器和资料浮层。
+const showHeaderAvatar = false
+
 export function ConversationHeaderLayout({ title, titleGenerating, description, avatar, children }: { title: string; titleGenerating?: boolean; description?: string; avatar?: ReactNode; children?: ReactNode }) {
   return <header className="chat-header">
     <div className="chat-header-main">
-      {avatar}
+      {showHeaderAvatar && avatar}
       <div className="chat-heading"><h2 className={cn('chat-title', titleGenerating && 'w-fit shimmer')} aria-busy={titleGenerating || undefined}>{title}</h2>{description && <span className="field-hint">{description}</span>}</div>
     </div>
     <div className="chat-header-actions">{children}</div>
