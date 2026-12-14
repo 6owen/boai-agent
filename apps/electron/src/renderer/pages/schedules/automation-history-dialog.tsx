@@ -1,5 +1,5 @@
 /*
- * [OUTPUT]: 执行记录为弹窗标题，运行详情为所选条目标题。未发送原因和原消息定位与任务详情一致。
+ * [OUTPUT]: 左侧按任务展开记录，右侧用计划摘要同款卡片展示本次触发、员工、原消息入口和未发送原因。
  * [INPUT]: 左栏执行记录读取当前员工与会话快照。
  * [OUTPUT]: 左上角执行记录沿用可调整宽度的双栏 Dialog，左侧选记录，右侧展示时间、员工及会话入口。
  * [INPUT]: Fixed occurrence identity, current snapshot and existing history/detail readers.
@@ -10,7 +10,8 @@
 import { useEffect, useState } from 'react'
 import type { AutomationOccurrence, Snapshot } from '@boai/shared/domain'
 import type { DesktopApi } from '@boai/shared/ipc'
-import { Clock, X } from '@/components/icons'
+import { ContactProfileCard as DetailCard, ContactProfileRow as DetailRow } from '@boai/ui/contact-profile'
+import { ArrowRight, CalendarClock, Clock, Contact, InfoIcon, X } from '@/components/icons'
 import { Button } from '@/components/ui/button'
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from '@/components/ui/dialog'
 import { ResizableHandle, ResizablePanel, ResizablePanelGroup } from '@/components/ui/resizable'
@@ -50,7 +51,6 @@ export function AutomationHistoryDialog({ api, snapshot, active, initialId, onCl
   </Dialog>
 }
 
-
 function RecordDetail({ api, id, snapshot, onOpen }: { api: DesktopApi; id: string; snapshot: Snapshot; onOpen(id: string, messageId?: string): void }) {
   const [record, setRecord] = useState<AutomationOccurrence>()
   const [error, setError] = useState('')
@@ -65,13 +65,19 @@ function RecordDetail({ api, id, snapshot, onOpen }: { api: DesktopApi; id: stri
   if (!record) return <Loading>正在读取执行记录…</Loading>
   const room = automationRecordConversation(record, snapshot.conversations)
   const issue = automationRecordIssue(record)
-  return <div className="flex flex-col items-start gap-3 p-4" data-occurrence-detail-id={id}>
-    <dl className="m-0 flex min-w-0 max-w-full flex-col gap-2 break-words text-sm">
-      <div><dt className="text-muted-foreground">定时任务</dt><dd className="m-0">{record.name}</dd></div>
-      <div><dt className="text-muted-foreground">触发时间</dt><dd className="m-0"><time dateTime={record.scheduledFor}>{new Date(record.scheduledFor).toLocaleString('zh-CN', { hour12: false })}</time></dd></div>
-      <div><dt className="text-muted-foreground">执行员工</dt><dd className="m-0">{automationRecordEmployees(record, snapshot)}</dd></div>
-      {issue && <div><dt className="text-muted-foreground">执行情况</dt><dd className="m-0 text-destructive">{issue}</dd></div>}
-    </dl>
-    {room && <Button variant="secondary" size="sm" onClick={() => onOpen(room.id, record.messageId)}>打开会话</Button>}
+  return <div className="min-w-0 px-6 pb-6" data-occurrence-detail-id={id}>
+    <DetailCard label="执行记录详情">
+      <DetailRow icon={<CalendarClock />} title="定时任务">{record.name}</DetailRow>
+      <DetailRow icon={<Clock />} title="触发时间">
+        <time dateTime={record.scheduledFor}>{new Date(record.scheduledFor).toLocaleString('zh-CN', { hour12: false })}</time>
+      </DetailRow>
+      <DetailRow icon={<Contact />} title="执行员工">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <span>{automationRecordEmployees(record, snapshot)}</span>
+          {room && <Button variant="secondary" size="sm" className="-my-1" onClick={() => onOpen(room.id, record.messageId)}>打开会话<ArrowRight /></Button>}
+        </div>
+      </DetailRow>
+      {issue && <DetailRow icon={<InfoIcon />} title="执行情况"><span className="text-destructive">{issue}</span></DetailRow>}
+    </DetailCard>
   </div>
 }

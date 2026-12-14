@@ -1,6 +1,6 @@
 /*
  * [OUTPUT]: 定时页核对立即运行只有单次确认、取消不新增记录、原消息定位及全局查询。
- * [OUTPUT]: 定时执行记录截图场景核对左右双栏、默认折叠及左侧选择后在右侧加载详情。
+ * [OUTPUT]: 执行记录核对按任务分组展开、收起及键盘选中后的运行详情卡片。
  * [OUTPUT]: 设置入口沿本人菜单的其他配置二级菜单选择模型连接，原业务断言保持。
  * [OUTPUT]: 语音页核对独立本地模型Card、三项真实目录和空安装Select；原默认关闭/控件/自动保存/快捷键断言保持。
  * [OUTPUT]: 菜单单行高度按同次DOM读取的布局尺寸比较，避免跨动画帧的缩放包围盒误判；等高及无溢出要求保持。
@@ -29,6 +29,7 @@ import { prepareGroupChat } from '../support/group-chat'
 import { messageDraft } from '../support/editor-controls'
 import { compareUiBaseline } from '../support/ui-baseline'
 import { seedScheduleUi } from '../support/schedule-ui'
+import { openScheduleHistory } from '../support/schedule-controls'
 import contract from '../baselines/contract.json' with { type: 'json' }
 
 type Case = typeof contract.cases[number]
@@ -331,19 +332,25 @@ async function checkScheduleUi(runtime: import('../support/desktop').Desktop, sh
   await list.getByRole('button', { name: '每周五工作周报', exact: true }).click()
   await expect(content.locator('[data-occurrence-id="ui-occurrence-2"]')).toContainText('已跳过 · 超过 10 分钟补跑窗口')
   await expect(content.locator('button[data-occurrence-id="ui-occurrence-2"]')).toHaveCount(0)
-  await list.getByRole('button', { name: '执行记录', exact: true }).click()
-  const history = page.getByRole('dialog', { name: '执行记录', exact: true })
+  const history = await openScheduleHistory(page)
   const records = history.getByRole('complementary', { name: '执行记录列表', exact: true })
   await expect(history.getByRole('separator', { name: '调整执行记录列表宽度' })).toBeVisible()
   await expect(history.getByRole('heading', { name: '运行详情', exact: true })).toBeVisible()
   await expect(records.getByRole('button', { name: /^全部记录/ })).toHaveCount(0)
   await expect(records.locator('[data-occurrence-id]')).toHaveCount(3)
-  const skipped = records.locator('button[data-occurrence-id="ui-occurrence-2"]')
-  await expect(skipped).toContainText('每周五工作周报')
+  const weekly = { name: '每周五工作周报', exact: true }
+  const toggle = records.getByRole('button', weekly)
+  const skipped = records.getByRole('group', weekly).locator('button[data-occurrence-id="ui-occurrence-2"]')
+  await expect(toggle).toHaveAttribute('aria-expanded', 'true')
+  await toggle.click()
+  await expect(skipped).toBeHidden()
+  await toggle.click()
+  await expect(skipped.locator('time')).toBeVisible()
   await skipped.focus()
   await page.keyboard.press('Enter')
   await expect(skipped).toHaveAttribute('aria-pressed', 'true')
-  const detail = history.locator('[data-occurrence-detail-id="ui-occurrence-2"]')
+  const detail = history.locator('[data-occurrence-detail-id="ui-occurrence-2"]').getByRole('region', { name: '执行记录详情' })
+  await expect(detail.locator('dt')).toHaveText(['定时任务', '触发时间', '执行员工', '执行情况'])
   await expect(detail).toContainText('每周五工作周报')
   await expect(detail).toContainText('已跳过 · 超过 10 分钟补跑窗口')
   await expect(detail.getByRole('button', { name: '打开会话' })).toHaveCount(0)
@@ -383,8 +390,9 @@ async function checkScheduleDelete(runtime: import('../support/desktop').Desktop
   expect(remaining.definitions).toEqual(before.definitions.filter(task => task.id !== 'ui-schedule-0'))
   expect(remaining.occurrences).toEqual(before.occurrences)
   await expect(page.locator('.schedule-content').getByRole('heading', { name: 'AI 新闻早报', exact: true })).toHaveCount(0)
-  await list.getByRole('button', { name: '执行记录', exact: true }).click()
-  const records = page.getByRole('dialog', { name: '执行记录', exact: true }).getByRole('complementary', { name: '执行记录列表', exact: true })
+  const history = await openScheduleHistory(page)
+  const records = history.getByRole('complementary', { name: '执行记录列表', exact: true })
+  await expect(records.getByRole('group', { name: 'AI 新闻早报', exact: true })).toBeVisible()
   await expect(records.locator('[data-occurrence-id]')).toHaveCount(3)
   expect(runtime.errors).toEqual([])
 }

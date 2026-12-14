@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 /*
- * [OUTPUT]: 计划开关两种状态下，立即运行只确认本次，只有启用开关能授权后续定时。
+ * [OUTPUT]: 定时任务的更多菜单仅打开执行记录，立即运行只确认本次，只有开关能授权后续定时。
  * [OUTPUT]: 立即运行提交、受理和回执核对共用原按钮文字和布局。
  * [OUTPUT]: 检查启停待决时操作栏保持可用，以及已有日程首次打开直接可保存。
  * [OUTPUT]: 2026-11-27 验证标题开关、图标顺序、主色运行提交及计划摘要只读。
@@ -29,6 +29,7 @@ let host: HTMLDivElement, root: Root
 beforeEach(() => {
   vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true)
   vi.stubGlobal('PointerEvent', MouseEvent)
+  Element.prototype.getAnimations = () => []
   vi.stubGlobal('ResizeObserver', class { observe() {} unobserve() {} disconnect() {} })
   vi.stubGlobal('matchMedia', () => ({ matches: false, addEventListener() {}, removeEventListener() {} }))
   localStorage.clear(); host = document.createElement('div'); document.body.append(host); root = createRoot(host)
@@ -303,6 +304,25 @@ test('an edited schedule waits for its own validation and ignores an outdated pr
   await act(async () => { await new Promise(resolve => setTimeout(resolve, 180)) })
   await act(async () => finishPreview({ nextTimes: ['2026-11-27T11:00:00Z'] }))
   expect(button('保存修改').disabled).toBe(false)
+})
+
+test('the schedule options menu has only the history entry and loads records on selection', async () => {
+  const request = vi.fn(async (method: string) => {
+    if (method === 'listScheduleDefinitions') return { definitions: [] }
+    if (method === 'listAutomationHistory') return { occurrences: [] }
+    throw new Error(method)
+  })
+  const api = { request, subscribe: () => () => {} } as unknown as DesktopApi
+  await act(async () => root.render(h(SchedulePage, { api, snapshot, active: true, sidebarShown: true, divider: null,
+    location: { kind: 'overview' }, onLocation() {}, onCreateConversation() {}, onConversation() {} })))
+  const options = host.querySelector<HTMLButtonElement>('button[aria-label="定时任务选项"]')!
+  await act(async () => options.click())
+  const items = [...document.querySelectorAll<HTMLElement>('[role=menuitem]')]
+  expect(items.map(item => item.textContent)).toEqual(['执行记录'])
+  expect(request.mock.calls.map(([method]) => method)).toEqual(['listScheduleDefinitions'])
+  await act(async () => items[0].click())
+  expect(document.querySelector('[role=dialog][aria-label="执行记录"]')).not.toBeNull()
+  expect(request.mock.calls.map(([method]) => method)).toEqual(['listScheduleDefinitions', 'listAutomationHistory'])
 })
 
 test('conversation creation delegates to the ordinary chat without creating a dialog or submitting', async () => {
