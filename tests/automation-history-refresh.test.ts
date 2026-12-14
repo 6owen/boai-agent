@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 /*
- * [OUTPUT]: 发送记录定位精确消息，跳过及未发送项只展示原因。全局查询直接展示任务名和时间。
+ * [OUTPUT]: 发送记录定位精确消息，旧授权失败不再引导立即运行。全局查询直接展示任务名和时间。
  * [OUTPUT]: 执行记录回归仅显示本次员工和时间，覆盖原执行员工和旧会话补足的两种来源。
  * [OUTPUT]: 左上角双栏弹窗恢复默认折叠、选择详情及删除后清空右侧。
  * [OUTPUT]: 2026-11-27 验证列表只做会话定位，跳过记录静态展示原因。
@@ -109,6 +109,9 @@ test('opens the exact message on delivery and shows a reason for skipped records
     { ...record, conversationId: 'task-chat', messageId: 'original-trigger', status: 'queued',
       plan: { owner: { kind: 'employee', employeeId: 'prior-employee' }, employeeIds: ['prior-employee'] } },
     { ...record, id: 'skipped', conversationId: 'task-chat', status: 'skipped', reason: '任务已暂停' },
+    { ...record, id: 'changed', source: 'schedule', status: 'skipped', attentionReason: 'authorization',
+      plan: { owner: { kind: 'employee', employeeId: 'prior-employee' }, employeeIds: ['prior-employee'] },
+      reason: '执行配置或权限已变更，请点击「立即运行」核对' },
   ] })
   const date = new Date(record.scheduledFor).toLocaleString('zh-CN', { hour12: false })
   const linked = host.querySelector<HTMLButtonElement>(`button[data-occurrence-id="${record.id}"]`)!
@@ -116,6 +119,7 @@ test('opens the exact message on delivery and shows a reason for skipped records
   expect(linked.querySelector('time')?.dateTime).toBe(record.scheduledFor)
   expect(host.querySelector('[data-occurrence-id="skipped"]')?.textContent).toBe(`研究员${date}已跳过 · 任务已暂停`)
   expect(host.querySelector('button[data-occurrence-id="skipped"]')).toBeNull()
+  expect(host.querySelector('[data-occurrence-id="changed"]')?.textContent).toContain('已跳过 · 当时的执行设置未通过核对')
   expect(host.querySelector('.automation-record-detail')).toBeNull()
   await act(async () => linked.click())
   expect(onConversation).toHaveBeenCalledExactlyOnceWith('task-chat', 'original-trigger')
