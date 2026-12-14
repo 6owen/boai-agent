@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 /*
- * [OUTPUT]: 按头像位置选择原版整页或行内视线，显式暂停卸载播放器。
+ * [OUTPUT]: 按头像位置选择原版整页或行内视线。会话动效到期保留整页跟随，显式暂停卸载播放器。
  * [OUTPUT]: 四个角色各自使用本地素材，扩充目录后旧员工头像映射保持稳定。
  * [OUTPUT]: Jaciezyt原生跟随/眨眼不被锁定、六态特效替换，以及停止/隐藏/减少动态时的完整卸载。
  * [INPUT]: 真实头像组件、全部预设素材、会话事件及窗口动态偏好。
@@ -19,7 +19,7 @@ import { avatarMotionStates, avatarSource } from '../apps/electron/src/renderer/
 import { Avatar } from '../apps/electron/src/renderer/components/common'
 import { ConversationIdentityTab } from '../apps/electron/src/renderer/components/app-shell/conversation-identity-tab'
 import { ChatHeaderAvatar } from '../apps/electron/src/renderer/pages/conversations/-components/chat-header-avatar'
-import { chatAvatarActivity, ConversationAvatar, employeeAvatarActivity, replyAvatarActivity, type AvatarActivity } from '../apps/electron/src/renderer/pages/conversations/-components/conversation-avatar'
+import { chatAvatarActivity, ConversationAvatar, employeeAvatarActivity, runAvatarActivity, useChatAvatarStatus, type AvatarActivity } from '../apps/electron/src/renderer/pages/conversations/-components/conversation-avatar'
 
 
 const employee: DigitalAgent = {
@@ -126,27 +126,17 @@ it('delegates activity to the live renderer for an active state and a poster whe
   } finally { await act(async () => root.unmount()) }
 })
 
-it('keeps active reply states and returns terminal replies to quiet message portraits', async () => {
-  vi.useFakeTimers()
-  vi.setSystemTime(new Date(time))
-  vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true)
-  vi.spyOn(document, 'hidden', 'get').mockReturnValue(false)
-  expect(replyAvatarActivity(run('queued'))?.state).toBe('thinking')
-  expect(replyAvatarActivity(run('running'), true)?.state).toBe('thinking')
-  expect(replyAvatarActivity(run('running'))?.state).toBe('working')
-  expect(replyAvatarActivity(run('waiting_approval'))?.state).toBe('waiting')
-  expect(replyAvatarActivity(run('failed'))?.state).toBe('blocked')
-  expect(replyAvatarActivity(run('completed', { disposition: 'waiting' }))).toBeUndefined()
-  const host = document.createElement('div'), root = createRoot(host)
-  try {
-    await act(async () => root.render(h(ConversationAvatar, { employee, message: true, activity: replyAvatarActivity(run('completed')) })))
-    expect(host.querySelector('[data-avatar-state="done"] bot-avatar[track="page"]')).not.toBeNull()
-    await act(async () => { vi.advanceTimersByTime(5400) })
-    expect(host.querySelector('[data-avatar-mode="message"] bot-avatar[track="hover"]')).not.toBeNull()
-    expect(host.querySelector('[data-avatar-effect]')).toBeNull()
-    expect(replyAvatarActivity(run('completed'))).toBeUndefined()
-    expect(replyAvatarActivity(run('failed'))).toBeUndefined()
-  } finally { await act(async () => root.unmount()) }
+it('keeps the title mapping distinct from the employee activity shown outside the chat', () => {
+  expect(runAvatarActivity(run('queued')).state).toBe('thinking')
+  expect(runAvatarActivity(run('running')).state).toBe('working')
+  expect(chatAvatarActivity({ ...detail([run('running')]), thinkingRunIds: ['r'] }).state).toBe('thinking')
+  expect(runAvatarActivity(run('waiting_approval')).state).toBe('waiting')
+  expect(runAvatarActivity(run('failed')).state).toBe('blocked')
+  for (const current of [run('waiting_approval'), run('failed'), run('completed', { disposition: 'waiting' })]) {
+    expect(chatAvatarActivity(detail([current])).state).toBe('idle')
+  }
+  expect(runAvatarActivity(run('failed')).until).toBe(Date.parse(time) + 3600)
+  expect(chatAvatarActivity(detail([run('completed')])).until).toBe(Date.parse(time) + 5400)
 })
 
 it('combines current room activity across participants, ignoring memory, removed turns and other rooms', () => {
@@ -190,7 +180,9 @@ it('uses one completion interval for the group portrait and its label, even with
   const host = document.createElement('div'), root = createRoot(host)
   const room = detail([run('completed')])
   const members = [employee, { ...employee, id: 'custom', avatar: { kind: 'image' as const, dataUrl: 'data:image/png;base64,original' } }]
-  const show = () => act(async () => root.render(h(ChatHeaderAvatar, { group: true, resources: [], onConfigureAgent: vi.fn(), members, detail: room, title: '设计组', active: true })))
+  const Header = () => h(ChatHeaderAvatar, { group: true, resources: [], onConfigureAgent: vi.fn(), members,
+    status: useChatAvatarStatus(room, undefined, true), title: '设计组', active: true })
+  const show = () => act(async () => root.render(h(Header)))
   const src = () => [...host.querySelectorAll('.group-avatar .avatar')].map(item => item.querySelector('[data-avatar-state]')?.getAttribute('data-avatar-state') ?? item.querySelector('img')?.getAttribute('src'))
   const label = () => host.querySelector('button.chat-header-avatar')?.getAttribute('aria-description')
   try {

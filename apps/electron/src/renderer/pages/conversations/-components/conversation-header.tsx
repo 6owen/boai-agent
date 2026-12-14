@@ -1,4 +1,5 @@
 /*
+ * [INPUT]: 标题头像接收聊天页统一计算的会话动效与状态说明。
  * [OUTPUT]: 核心主聊标题显示员工名，只有话题等实际使用生成标题的聊天显示生成状态。
  * [OUTPUT]: 长话题标题可换至两行，弹层适应窗口宽度并仅纵向滚动。
  * [OUTPUT]: 标题栏话题 Popover 只显示当前员工可见的话题，沿正常会话导航。
@@ -29,7 +30,7 @@
 import { useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { cn } from 'cn'
 import type { Conversation, DigitalAgent, Resource } from '@boai/shared/domain'
-import type { ConversationView } from '@boai/shared/domain/reading'
+import type { ChatAvatarStatus } from './conversation-avatar'
 import { conversationSection, isChannelConversation, sortedConversations } from '@boai/shared/domain/conversation-list'
 import { conversationDisplayTitle } from '@/pages/conversations/presentation'
 import { isCoreConversation } from '@boai/shared/domain/core-agent'
@@ -41,7 +42,7 @@ import { ConversationHistoryDialog } from './conversation-history-dialog'
 import { ChatHeaderAvatar } from './chat-header-avatar'
 
 interface Props {
-  conversation: Conversation; members: DigitalAgent[]; detail?: ConversationView | null; active: boolean; busy: boolean
+  conversation: Conversation; members: DigitalAgent[]; avatarStatus?: ChatAvatarStatus; active: boolean; busy: boolean
   resources: Resource[]; onConfigureAgent(agent: DigitalAgent): void
   onDetails(): void
   onEditTitle(conversation: Conversation): void
@@ -86,7 +87,7 @@ export function ConversationTopics({ conversation, conversations, messageTimes, 
   </Popover>
 }
 
-export function ConversationHeader({ conversation, members, resources, onConfigureAgent, detail, active, busy, onDetails, onEditTitle, onClear, onChannels, headerActions, onFiles, onKnowledge, onTasks }: Props) {
+export function ConversationHeader({ conversation, members, resources, onConfigureAgent, avatarStatus, active, busy, onDetails, onEditTitle, onClear, onChannels, headerActions, onFiles, onKnowledge, onTasks }: Props) {
   const [clearing, setClearing] = useState(false)
   const [menuOpen, setMenuOpen] = useState(false)
   const pendingAction = useRef<(() => void) | null>(null)
@@ -106,7 +107,7 @@ export function ConversationHeader({ conversation, members, resources, onConfigu
   const title = conversationDisplayTitle(conversation, members)
   return <>
     <ConversationHeaderLayout title={title} titleGenerating={!coreMain && conversation.titleGenerating}
-      avatar={<ChatHeaderAvatar key={conversation.id} resources={resources} onConfigureAgent={onConfigureAgent} members={members} group={conversation.kind === 'group' && !channel} title={title} detail={detail} overview={conversation.activity} active={active} />}>
+      avatar={<ChatHeaderAvatar key={conversation.id} resources={resources} onConfigureAgent={onConfigureAgent} members={members} group={conversation.kind === 'group' && !channel} title={title} status={avatarStatus} active={active} />}>
         {headerActions}
         <DropdownMenu open={menuOpen} onOpenChange={open => { if (open) pendingAction.current = null; setMenuOpen(open) }} onOpenChangeComplete={completeMenuClose}>
           <DropdownMenuTrigger render={<Button ref={trigger} variant="ghost" size="icon-sm" aria-label="会话操作" />}><MoreHorizontal /></DropdownMenuTrigger>

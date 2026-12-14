@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 /*
- * [OUTPUT]: 标题使用会话状态，历史消息和执行卡使用轻量头像，员工资料卡使用全页跟随。
+ * [OUTPUT]: 最新可见的员工头像与标题共用会话状态和整页视线，执行卡转为正文后仍跟随，历史头像保留悬停互动。
  * [OUTPUT]: 标题和消息头像打开同一员工资料，加载和暂停时保持同一角色封面。
  * [OUTPUT]: 渠道读尾页期间只接受本会话实时正文；迟到旧页和手动取消仍有独立保护。
  * [OUTPUT]: 恢复已挂载的同一会话时跳过消息入场，新会话就绪仍有过渡。
@@ -73,7 +73,7 @@ beforeEach(() => {
 afterEach(async () => { await act(async () => root.unmount()); host.remove(); vi.clearAllTimers(); vi.useRealTimers(); vi.unstubAllGlobals(); vi.restoreAllMocks() })
 const render = () => act(async () => root.render(h(ChatView, props)))
 
-it('plays room status in the title and uses lightweight native players on message and execution rows', async () => {
+it('keeps the newest employee portrait in sync with the header across a scheduled run and its answer', async () => {
   visibleAvatarViewport()
   vi.spyOn(document, 'hidden', 'get').mockReturnValue(false)
   props.snapshot.agents[0].avatar = { kind: 'preset', id: 'fox' }
@@ -88,29 +88,61 @@ it('plays room status in the title and uses lightweight native players on messag
   const header = () => host.querySelector('.chat-header-avatar [data-avatar-state]')?.getAttribute('data-avatar-state')
   const messageAvatars = () => [...host.querySelectorAll('.messages .message-avatar img')].map(img => img.getAttribute('src'))
   const portraits = () => host.querySelectorAll('.messages [data-avatar-mode="message"] bot-avatar[track="hover"]')
+  const expectLatest = (state: string) => {
+    expect(header()).toBe(state)
+    const focused = host.querySelectorAll('.messages .message-avatar [data-avatar-mode="focus"]')
+    expect(focused).toHaveLength(1)
+    expect(focused[0].getAttribute('data-avatar-state')).toBe(state)
+    expect(focused[0].getAttribute('data-bot-avatar')).toBe('nadeshiko')
+    expect(focused[0].querySelector('bot-avatar[track="page"]')).not.toBeNull()
+    expect(focused[0].querySelector('[data-avatar-effect]')?.getAttribute('data-avatar-effect')).toBe(state === 'idle' ? undefined : state)
+    return focused[0]
+  }
   const poster = avatarPoster('nadeshiko')
   expect(host.querySelector('.chat-header-avatar + .chat-heading .chat-title')?.textContent).toBe('同事')
   expect(host.querySelector('.chat-header-actions img')).toBeNull()
-  expect(header()).toBe('idle')
+  expectLatest('idle')
   expect(messageAvatars()).toEqual([poster])
-  const run = { id: 'run', agentId: props.snapshot.agents[0].id, agentName: '同事', conversationId: 'A', triggerMessageId: message.id, messageId: 'reply', phase: 'execution' as const, createdAt: message.createdAt, toolEvents: [], status: 'running' as const }
+  const origin = { kind: 'automation' as const, automationId: 'plan', occurrenceId: 'daily', name: '每日资讯', authorizedFingerprint: 'fixture' }
+  const run = { id: 'run', origin, agentId: props.snapshot.agents[0].id, agentName: '同事', conversationId: 'A', triggerMessageId: message.id, messageId: 'reply', phase: 'execution' as const, createdAt: message.createdAt, toolEvents: [], status: 'running' as const }
   props.detail = { ...detail, runs: [run], thinkingRunIds: [run.id], messages: [message] }
   await render()
   expect(header()).toBe('thinking')
   expect(host.querySelector('.chat-header-avatar [data-avatar-effect]')?.getAttribute('data-avatar-effect')).toBe('thinking')
   expect(host.querySelector('[data-chat-execution-run="run"]')).not.toBeNull()
   expect(messageAvatars()).toEqual([poster, poster])
-  expect(portraits()).toHaveLength(2)
-  expect(host.querySelector('.messages [data-avatar-effect]')).toBeNull()
+  expect(portraits()).toHaveLength(1)
+  expect(portraits()[0].closest('article')?.id).toBe('message-A-1')
+  const execution = expectLatest('thinking')
+  expect(execution.closest('article')?.querySelector('[data-chat-execution-run="run"]')).not.toBeNull()
+  props.detail = { ...props.detail!, thinkingRunIds: [] }
+  await render()
+  expect(expectLatest('working')).toBe(execution)
+  const answer = { ...message, id: run.messageId, sequence: 2, runId: run.id, content: '今天的资讯', status: 'streaming' as const }
+  const items = [...detail.messagePage.items, { messageId: answer.id, sequence: 2, status: 'available' as const, message: answer }]
+  props.detail = { ...props.detail!, messages: [message, answer], messagePage: { ...detail.messagePage, items } }
+  await render()
+  expect(host.querySelector('[data-chat-execution-run="run"]')).toBeNull()
+  const latest = expectLatest('working')
+  expect(latest.closest('article')?.id).toBe('message-reply')
+  expect(portraits()).toHaveLength(1)
+  props.detail = { ...props.detail!, messages: [message, { ...answer, status: 'completed' }],
+    runs: [{ ...run, status: 'completed', finishedAt: new Date().toISOString() }] }
+  await render()
+  expect(expectLatest('done')).toBe(latest)
+  await act(async () => { vi.advanceTimersByTime(5400) })
+  expect(expectLatest('idle')).toBe(latest)
+  expect(portraits()).toHaveLength(1)
   props.detail = { ...detail, messages: [{ ...message, status: 'streaming' }] }
   await render()
-  expect(header()).toBe('working')
+  expectLatest('working')
   expect(messageAvatars()).toEqual([poster])
-  expect(host.querySelector('.messages .boai-bot-stage')).toBeNull()
+  expect(host.querySelectorAll('.messages .boai-bot-stage')).toHaveLength(1)
   props.pageActive = false
   await render()
   expect(header()).toBe('still')
   expect(portraits()).toHaveLength(0)
+  expect(host.querySelector('.messages bot-avatar')).toBeNull()
   expect(host.querySelector('.chat-header-avatar img')?.getAttribute('src')).toBe(poster)
   expect(host.querySelector('.chat-header-avatar .boai-bot-stage')).toBeNull()
   expect(messageAvatars()).toEqual([poster])
@@ -120,6 +152,77 @@ it('plays room status in the title and uses lightweight native players on messag
   await render()
   expect(header()).toBe('thinking')
   expect(host.querySelector('.chat-title')?.textContent).toBe('会话B')
+})
+
+it.each(['direct', 'group'] as const)('keeps only the displayed portrait of a continued %s reply tracking the page', async kind => {
+  visibleAvatarViewport()
+  vi.spyOn(document, 'hidden', 'get').mockReturnValue(false)
+  const detail = props.detail!
+  const first = { ...detail.messages[0], senderType: 'agent' as const, senderId: 'employee', turnId: 'turn' }
+  const second = { ...first, id: 'second', sequence: 2 }
+  const question = { ...detail.messages[0], id: 'question', sequence: 3 }
+  const messages = [first, second, question]
+  const conversation = { ...detail.conversation, kind }
+  props.conversation = conversation
+  props.snapshot.conversations[0] = conversation
+  props.detail = { ...detail, conversation, messages, messagePage: { ...detail.messagePage,
+    items: messages.map(message => ({ messageId: message.id, sequence: message.sequence, status: 'available', message })) } }
+  await render()
+  const tracking = () => host.querySelectorAll('.messages bot-avatar[track="page"]')
+  expect(host.querySelector('#message-second')?.classList.contains('message-continuation')).toBe(true)
+  expect(tracking()).toHaveLength(1)
+  expect(tracking()[0].closest('article')?.id).toBe(kind === 'direct' ? 'message-second' : 'message-A-1')
+  expect(host.querySelector('#message-question bot-avatar')).toBeNull()
+
+  const run = { id: 'next', conversationId: 'A', agentId: first.senderId, agentName: '同事', triggerMessageId: question.id,
+    messageId: 'incoming', createdAt: question.createdAt, phase: 'execution' as const, responseKind: 'chat' as const, status: 'running' as const, toolEvents: [] }
+  props.detail = { ...props.detail, runs: [run] }
+  await render()
+  expect(tracking()).toHaveLength(1)
+  const preview = tracking()[0]
+  expect(preview.closest('article')).toBe(host.querySelector('.messages .message-row.agent:last-child'))
+  expect(tracking()[0].closest('[data-avatar-state]')?.getAttribute('data-avatar-state')).toBe('working')
+  expect(host.querySelectorAll('.messages bot-avatar[track="hover"]')).toHaveLength(2)
+
+  const incoming = { ...first, id: run.messageId, sequence: 4, runId: run.id, turnId: 'next' }
+  props.detail = { ...props.detail, messages: [...messages, incoming], runs: [{ ...run, status: 'completed', finishedAt: new Date().toISOString() }],
+    messagePage: { ...detail.messagePage, items: [...props.detail.messagePage.items, { messageId: incoming.id, sequence: 4, status: 'available', message: incoming }] } }
+  await render()
+  expect(tracking()).toHaveLength(1)
+  expect(host.querySelector('#message-incoming bot-avatar[track="page"]')).toBe(preview)
+})
+
+it('distinguishes a restored historical window from one containing the latest reply or a live execution', async () => {
+  visibleAvatarViewport()
+  vi.spyOn(document, 'hidden', 'get').mockReturnValue(false)
+  const detail = props.detail!
+  const message = { ...detail.messages[0], senderType: 'agent' as const, senderId: 'employee' }
+  const completion = { messageId: message.id, ordinal: 5, epoch: detail.reading.epoch, contentHash: 'fixture' }
+  props.restoreAnchor = { messageId: message.id, offset: 0 }
+  props.detail = { ...detail, messages: [message], reading: { ...detail.reading, completionCount: 6 },
+    messagePage: { ...detail.messagePage, items: [{ ...detail.messagePage.items[0], message, completion }] } }
+  const tracking = () => host.querySelectorAll('.messages bot-avatar[track="page"]')
+  await render()
+  expect(tracking()).toHaveLength(0)
+  expect(host.querySelector('#message-A-1 bot-avatar[track="hover"]')).not.toBeNull()
+
+  const latest = { ...message, id: 'latest', sequence: 2 }
+  props.detail = { ...props.detail, messages: [message, latest], messagePage: { ...detail.messagePage, items: [
+    ...props.detail.messagePage.items, { messageId: latest.id, sequence: 2, status: 'available', message: latest,
+      completion: { ...completion, ordinal: 6, messageId: latest.id } },
+  ] } }
+  await render()
+  expect(tracking()).toHaveLength(1)
+  expect(tracking()[0].closest('article')?.id).toBe('message-latest')
+
+  const run = { id: 'task', conversationId: 'A', agentId: message.senderId, agentName: '同事', triggerMessageId: message.id,
+    messageId: 'incoming', createdAt: message.createdAt, phase: 'execution' as const, status: 'running' as const, toolEvents: [] }
+  for (const source of [{ runs: [run] }, { executionMirrors: [{ run: { ...run, conversationId: 'source' }, triggerMessage: detail.messages[0] }] }]) {
+    props.detail = { ...detail, ...source }
+    await render()
+    expect(tracking()).toHaveLength(1)
+    expect(tracking()[0].closest('article')?.querySelector('[data-chat-execution-run="task"]')).not.toBeNull()
+  }
 })
 
 it('opens the same employee profile from the conversation header and messages, and dismisses it on a room switch', async () => {
