@@ -1,6 +1,6 @@
 <!--
 [INPUT]: 工作流、本地选测与隔离截图场景。
-[OUTPUT]: 聊天步骤和轨迹共用完成态数据，中断任务预览核对员工卡内的原因和步骤。
+[OUTPUT]: 聊天步骤和轨迹共用完成态数据，中断任务预览核对员工回复气泡与底部错误详情入口。
 [POS]: BOAI 开发交付、预览和验证入口。
 [PROTOCOL]: 变化时同步本文件 Header 和所属目录 .folder.md。
 -->
@@ -44,10 +44,10 @@ CI 从 PR 获取改动文件。资源库目录自动打开资源库，已识别�
 <!-- boai-screenshot {"clicks":["role=button[name=\"研究员\"]",".message-row:has([data-slot=\"message-steps-toggle\"]) [data-published-reply]","[data-slot=\"message-steps-toggle\"]"],"visible":"[data-slot=\"message-trace-dialog\"]"} -->
 ```
 
-查看中断任务时，研究员已经收到问题并执行了工具，还没有发出最终回复。点击员工卡的状态行即可核对中断原因和记录。
+查看中断任务时，研究员已经收到问题并执行了工具，还没有发出最终回复。员工回复下方的「错误详情」显示原始原因，点击步骤数打开同一轮执行轨迹。
 
 ```html
-<!-- boai-screenshot {"clicks":["role=button[name=\"研究员\"]","[data-chat-execution-run=\"preview-claude-weather\"] header button[aria-expanded]"],"visible":"[data-slot=\"execution-error\"]"} -->
+<!-- boai-screenshot {"clicks":["role=button[name=\"研究员\"]"],"visible":"[data-chat-execution-run=\"preview-claude-weather\"] [data-slot=\"message-error-trigger\"]"} -->
 ```
 
 `clicks` 是打开目标的点击序列，`hover` 可指定点击之后需要悬停的元素，`visible` 指定截图时必须出现在窗口里的元素。截图覆盖应用窗口，每个 UI PR 各拍一张目标状态和全局主界面。目标无法打开或没有出现在窗口内时，预览报告失败。Agent 递交截图时核对实际图片。仅编辑 PR 正文不会触发截图，需要补拍时由 Agent 运行 `gh workflow run ui-preview.yml --ref main -f pr=<编号>`。保存正文时保留自动预览区块。

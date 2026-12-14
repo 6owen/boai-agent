@@ -1,8 +1,8 @@
 // @vitest-environment jsdom
 /*
- * [OUTPUT]: 中断与主动停止分开显示，展开状态和原来的计时保持。
+ * [OUTPUT]: 中断与主动停止分开显示，沿用消息底部耗时。
  * [INPUT]: 生产聊天执行卡片、原Run/occurrence身份及受控IPC。
- * [OUTPUT]: 顶部图标停止定时/普通/原生运行，防连点、错误恢复和隐藏禁用；停止保留外层收起/展开选择及固定耗时。
+ * [OUTPUT]: 顶部图标停止定时/普通/原生运行，防连点、错误恢复和隐藏禁用；停止后无论原卡是否展开均回到标准回复。
  * [POS]: 执行停止入口组件验证；不调用模型或个人数据。
  * [PROTOCOL]: 变化同步Header与tests/.folder.md。
  */
@@ -15,7 +15,7 @@ import type { DesktopApi } from '../packages/shared/src/ipc'
 import { TooltipProvider } from '../apps/electron/src/renderer/components/ui/tooltip'
 import { ChatExecutionCard } from '../apps/electron/src/renderer/pages/conversations/-components/execution-progress'
 
-vi.mock('../apps/electron/src/renderer/components/detail-panel/execution-feed', () => ({ ExecutionFeed: () => null }))
+vi.mock('../apps/electron/src/renderer/components/detail-panel/execution-feed', () => ({ ExecutionFeed: () => null, RecordedProgress: () => null }))
 let host: HTMLDivElement, root: Root
 beforeEach(() => { vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true); vi.stubGlobal('scrollTo', vi.fn()); host = document.createElement('div'); document.body.append(host); root = createRoot(host) })
 afterEach(async () => { await act(async () => root.unmount()); host.remove(); toast.dismiss(); vi.restoreAllMocks(); vi.unstubAllGlobals() })
@@ -57,8 +57,8 @@ it('removes the stop button when the original run becomes terminal and never sto
 
 it.each([
   ['cancelled', false], ['cancelled', true], ['interrupted', false], ['interrupted', true],
-] as const)('preserves expansion when stopping becomes %s (expanded=%s)', async (status, expanded) => {
-  const request = vi.fn(async () => undefined)
+] as const)('uses the same reply style when stopping becomes %s (expanded=%s)', async (status, expanded) => {
+  const request = vi.fn(async (_method: string) => ({ items: [], revision: 0 }))
   await render(request)
   const toggle = () => host.querySelector<HTMLButtonElement>('header [aria-expanded]')!
   if (expanded) await act(async () => toggle().click())
@@ -66,10 +66,10 @@ it.each([
   expect(request).toHaveBeenCalledExactlyOnceWith('cancelRunExecution', { conversationId: run.conversationId, runId: run.id })
   await render(request, { ...run, status, error: '用户停止执行', finishedAt: '2026-10-29T12:00:03.000Z' })
   expect(button()).toBeNull()
-  expect(toggle().getAttribute('aria-expanded')).toBe(String(expanded))
-  expect(host.querySelector<HTMLElement>('[data-slot="chat-execution-viewport"]')?.dataset.collapsed).toBe(String(!expanded))
-  expect(host.querySelector('header [role="status"]')?.textContent).toBe(status === 'interrupted' ? '已中断' : '已停止')
-  expect(host.querySelector('[data-slot="execution-elapsed"]')?.textContent?.trim()).toBe('3.0s')
-  await act(async () => toggle().click())
-  expect(toggle().getAttribute('aria-expanded')).toBe(String(!expanded))
+  expect(toggle()).toBeNull()
+  expect(host.querySelector('[data-slot="chat-execution-viewport"]')).toBeNull()
+  expect(host.querySelector('.message-bubble')?.textContent).toBe(status === 'interrupted' ? '本次回复已中断。' : '本次回复已停止。')
+  expect(host.querySelector('.message-meta-bottom [role="status"]')?.textContent).toBe(status === 'interrupted' ? '已中断 · 3 秒' : '已停止 · 3 秒')
+  expect(host.querySelector('[data-slot="message-error-trigger"]')).not.toBeNull()
+  expect(request.mock.calls.filter(([method]) => method === 'cancelRunExecution')).toHaveLength(1)
 })

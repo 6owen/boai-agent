@@ -1,5 +1,5 @@
 /*
- * [OUTPUT]: 失败摘要保留常见原因，长文本和技术错误从当前员工卡片展开查看。
+ * [OUTPUT]: 聊天失败原因由员工回复的错误详情统一展示。
  * [OUTPUT]: 保留实际使用的执行状态、工作结果和草稿展示，清理退役轮次卡片专属的投影。
  * [OUTPUT]: 员工主聊天显示通讯录当前姓名，群聊和独立话题使用自身标题。
  * [OUTPUT]: 回复草稿与冻结请求保留选文。
@@ -51,14 +51,4 @@ export interface ChatDraft {
     requestId: string; status: 'pending' | 'unknown' | 'not_accepted'; fingerprint?: string
     input: { expectedProjectRevision?: number; workingDirectory?: string; steer?: import('@boai/shared/domain/execution').NativeSteeringTarget; composerReferences?: import('@boai/shared/domain/composer-references').ComposerReference[]; channelReference?: import('@boai/shared/domain/channels').ChannelMessageReference; materialReference?: import('@boai/shared/domain/materials').MaterialReadRef; browserReference?: Pick<import('@boai/shared/ipc/browser').BrowserPageReference,'instanceId'|'pageVersion'>; content: string; mentionIds: string[]; materialSelections?: MaterialSelection[]; replyToMessageId?: string; replyExcerpt?: string; stopPrevious?: boolean }
   }
-}
-
-export function failureSummary(error: string) {
-  if (/api.?key|unauthorized|authentication|401|403/i.test(error)) return '模型连接认证失败，请检查连接设置。'
-  if (/rate.?limit|quota|429|insufficient/i.test(error)) return '模型服务暂时受限，请稍后重试或检查额度。'
-  if (/timeout|timed.?out|超时/i.test(error)) return '模型响应超时，可以重新尝试。'
-  if (/JSON|schema|structured|parse|NoObjectGenerated|Type validation/i.test(error)) return '模型返回的内容不符合要求，可以重新尝试。'
-  if (/ECONN|ENOTFOUND|fetch failed|network/i.test(error)) return '暂时无法连接模型服务，请检查连接后重试。'
-  if (error.length < 160 && /[\u3400-\u9fff]/.test(error) && !/[{}\n]/.test(error)) return error
-  return '展开查看详情'
 }
