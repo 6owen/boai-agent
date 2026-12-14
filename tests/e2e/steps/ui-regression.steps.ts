@@ -1,5 +1,5 @@
 /*
- * [OUTPUT]: 定时页逐项核对原消息、跳过原因和标题栏历史，旧管理截图编号对应全局历史。
+ * [OUTPUT]: 定时页核对立即运行只有单次确认、取消不新增记录、原消息定位及全局查询。
  * [OUTPUT]: 定时执行记录截图场景核对左右双栏、默认折叠及左侧选择后在右侧加载详情。
  * [OUTPUT]: 设置入口沿本人菜单的其他配置二级菜单选择模型连接，原业务断言保持。
  * [OUTPUT]: 语音页核对独立本地模型Card、三项真实目录和空安装Select；原默认关闭/控件/自动保存/快捷键断言保持。
@@ -322,6 +322,12 @@ async function checkScheduleUi(runtime: import('../support/desktop').Desktop, sh
   const content = page.locator('.schedule-content')
   await list.getByRole('button', { name: 'AI 新闻早报', exact: true }).click()
   await expect(content.locator('button[data-occurrence-id="ui-occurrence-0"]')).toHaveAttribute('title', '定位聊天记录')
+  await list.getByRole('button', { name: '每日复盘日报', exact: true }).click()
+  await content.getByRole('button', { name: '立即运行', exact: true }).click()
+  const review = page.getByRole('alertdialog', { name: '核对“每日复盘日报”的执行设置', exact: true })
+  await expect(review.getByRole('button')).toHaveText(['取消', '仅运行这次'])
+  await review.getByRole('button', { name: '取消' }).click()
+  await expect(content.getByRole('switch')).toHaveAttribute('aria-checked', 'false')
   await list.getByRole('button', { name: '每周五工作周报', exact: true }).click()
   await expect(content.locator('[data-occurrence-id="ui-occurrence-2"]')).toContainText('已跳过 · 超过 10 分钟补跑窗口')
   await expect(content.locator('button[data-occurrence-id="ui-occurrence-2"]')).toHaveCount(0)

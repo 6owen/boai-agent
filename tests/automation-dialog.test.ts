@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 /*
- * [OUTPUT]: 旧任务核对、一次发送与恢复计划使用不同确认，普通运行复用原请求。
+ * [OUTPUT]: 计划开关两种状态下，立即运行只确认本次，只有启用开关能授权后续定时。
  * [OUTPUT]: 立即运行提交、受理和回执核对共用原按钮文字和布局。
  * [OUTPUT]: 检查启停待决时操作栏保持可用，以及已有日程首次打开直接可保存。
  * [OUTPUT]: 2026-11-27 验证标题开关、图标顺序、主色运行提交及计划摘要只读。
@@ -21,7 +21,7 @@ import type { AutomationDefinition, AutomationOccurrence, Snapshot } from '../pa
 import type { DesktopApi } from '../packages/shared/src/ipc'
 import { AutomationDialog, type AutomationDialogTarget } from '../apps/electron/src/renderer/pages/schedules/automation-dialog'
 import { SchedulePage, type ScheduleLocation } from '../apps/electron/src/renderer/pages/schedules'
-import { AutomationRunActions } from '../apps/electron/src/renderer/pages/schedules/automation-run-actions'
+import { AutomationRunActions, ScheduleEnabledSwitch } from '../apps/electron/src/renderer/pages/schedules/automation-run-actions'
 
 const snapshot = { agents: [{ id: 'employee', name: 'DS', active: true, connectionId: 'connection', modelId: 'model' }], connections: [{ id: 'connection', defaultModel: 'model' }], conversations: [] } as unknown as Snapshot
 const plan = { id: 'plan', name: '每日天气预报', prompt: '查询南京天气', frequency: 'manual', time: '09:00', weekday: 1, timezone: Intl.DateTimeFormat().resolvedOptions().timeZone, enabled: false, notify: true, notificationPolicy: 'important_only', conversationPolicy: 'new-conversation', employeeIds: ['employee'], owner: { kind: 'employee', employeeId: 'employee' }, revision: 1 } as AutomationDefinition
@@ -61,42 +61,70 @@ test.each(['queued', 'running'] as const)('manual run resets as soon as a %s rec
   await act(async () => resolve({ ...occurrence, id: 'next' }))
 })
 
-test('a missing run receipt can be checked with the original request ID', async () => {
-  const request = vi.fn((_method: string, _input: unknown) => Promise.resolve({ status: 'queued' }))
-    .mockResolvedValueOnce(null as never).mockRejectedValueOnce(new Error('回执未返回'))
+const changedSettings = { approval: 'future', onceApproval: 'once', legacy: true, employee: 'DS', connection: '我的连接', model: 'model', permission: 'ask', skills: 2, sources: 1, knowledge: 3, directories: 0 }
+
+test.each([false, true])('a missing run receipt reuses the original request and approval (reviewed=%s)', async reviewed => {
+  const request = vi.fn(async (_method: string, _input: unknown): Promise<unknown> => ({ status: 'queued' }))
+    .mockResolvedValueOnce(reviewed ? changedSettings : null).mockRejectedValueOnce(new Error('回执未返回'))
   const api = { request } as unknown as DesktopApi
   await act(async () => root.render(h(AutomationRunActions, { api, definition: plan, active: true })))
   await act(async () => button('立即运行').click())
+  if (reviewed) await act(async () => button('仅运行这次').click())
   expect(button('立即运行').title).toBe('核对本次运行')
   await act(async () => button('立即运行').click())
   expect(request.mock.calls.map(([method]) => method)).toEqual(['reviewAutomation', 'runAutomation', 'runAutomation'])
+  if (reviewed) expect(request.mock.calls[1][1]).toMatchObject({ approval: 'once' })
   expect(request.mock.calls[2]).toEqual(request.mock.calls[1])
   expect(button('立即运行').disabled).toBe(false)
 })
 
-test('reviews changed settings before submitting and keeps explicit one-off and recurring approvals separate', async () => {
-  const request = vi.fn(async (method: string, _input?: unknown) => {
-    if (method === 'reviewAutomation') return { approval: 'future', onceApproval: 'once', legacy: true, employee: 'DS', connection: '我的连接', model: 'model', permission: 'ask', skills: 2, sources: 1, knowledge: 3, directories: 0 }
-    if (method === 'runAutomation') return { status: 'completed' }
-    if (method === 'resumeAutomation') return plan
-    throw new Error(method)
-  })
+test('Run now cannot substitute future approval for a missing one-off approval', async () => {
+  const request = vi.fn(async () => ({ ...changedSettings, onceApproval: undefined }))
   const api = { request } as unknown as DesktopApi
   await act(async () => root.render(h(AutomationRunActions, { api, definition: { ...plan, frequency: 'daily', enabled: true }, active: true })))
   await act(async () => button('立即运行').click())
+  expect(request).toHaveBeenCalledExactlyOnceWith('reviewAutomation', { id: plan.id, revision: plan.revision, requestId: expect.any(String) })
+  expect(document.querySelector('[role=alertdialog]')).toBeNull()
+  expect(button('立即运行').disabled).toBe(false)
+})
+
+test.each([true, false])('Run now only confirms this send when the schedule is enabled=%s', async enabled => {
+  const request = vi.fn(async (method: string, _input?: unknown) => {
+    if (method === 'reviewAutomation') return changedSettings
+    if (method === 'runAutomation') return { status: 'completed' }
+    throw new Error(method)
+  })
+  const api = { request } as unknown as DesktopApi
+  await act(async () => root.render(h(AutomationRunActions, { api, definition: { ...plan, frequency: 'daily', enabled }, active: true })))
+  await act(async () => button('立即运行').click())
   expect(document.querySelector('[role=alertdialog]')?.textContent).toContain('旧任务没有保留授权明细')
   expect(document.querySelector('[role=alertdialog]')?.textContent).toContain('我的连接')
+  expect([...document.querySelectorAll('[role=alertdialog] button')].map(b => b.textContent)).toEqual(['取消', '仅运行这次'])
   await act(async () => button('取消').click())
   expect(request.mock.calls.map(([method]) => method)).toEqual(['reviewAutomation'])
   await act(async () => button('立即运行').click())
   const { requestId } = request.mock.calls[1][1] as { requestId: string }
-  await act(async () => button('仅运行这次').click())
+  expect(requestId).toEqual(expect.any(String))
+  const confirm = button('仅运行这次')
+  await act(async () => { confirm.click(); confirm.click() })
   expect(request.mock.calls[2]).toEqual(['runAutomation', { id: plan.id, expectedRevision: plan.revision, requestId, approval: 'once' }])
-  expect(request).not.toHaveBeenCalledWith('resumeAutomation', expect.anything())
-  await act(async () => button('立即运行').click())
-  await act(async () => button('确认后续定时').click())
-  expect(request.mock.calls[4]).toEqual(['resumeAutomation', { id: plan.id, expectedRevision: plan.revision, approval: 'future' }])
-  expect(request.mock.calls.filter(([method]) => method === 'runAutomation')).toHaveLength(1)
+  expect(request.mock.calls.map(([method]) => method)).toEqual(['reviewAutomation', 'reviewAutomation', 'runAutomation'])
+})
+
+test('only the schedule switch confirms future runs without sending an instruction', async () => {
+  const request = vi.fn(async (method: string, _input: unknown) => method === 'reviewAutomation' ? changedSettings : plan)
+  const api = { request } as unknown as DesktopApi
+  await act(async () => root.render(h(ScheduleEnabledSwitch, { api, definition: { ...plan, frequency: 'daily' }, active: true })))
+  const toggle = host.querySelector<HTMLButtonElement>('[role=switch]')!
+  await act(async () => toggle.click())
+  expect([...document.querySelectorAll('[role=alertdialog] button')].map(b => b.textContent)).toEqual(['取消', '确认并启用'])
+  await act(async () => button('取消').click())
+  expect(request.mock.calls).toEqual([['reviewAutomation', { id: plan.id, revision: plan.revision }]])
+  await act(async () => toggle.click())
+  const confirm = button('确认并启用')
+  await act(async () => { confirm.click(); confirm.click() })
+  expect(request.mock.calls[2]).toEqual(['resumeAutomation', { id: plan.id, expectedRevision: plan.revision, approval: 'future' }])
+  expect(request.mock.calls.map(([method]) => method)).toEqual(['reviewAutomation', 'reviewAutomation', 'resumeAutomation'])
 })
 
 async function change(element: HTMLInputElement | HTMLTextAreaElement, value: string) {

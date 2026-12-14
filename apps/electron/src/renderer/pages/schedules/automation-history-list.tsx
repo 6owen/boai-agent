@@ -1,5 +1,5 @@
 /*
- * [OUTPUT]: 任务内显示员工和未发送原因，已投递记录直达原消息。全局按任务名和时间直接列出记录。
+ * [OUTPUT]: 记录显示当时未发出的原因，不引导用户为修复后续计划而立即运行。已投递记录直达原消息。
  * [OUTPUT]: 执行状态沿 shared/domain/automations 的完整状态或在途判断读取。
  * [OUTPUT]: 定时记录只读时间、员工及会话，双栏列表默认整体收起。
  * [OUTPUT]: 执行记录行仅显示执行员工和运行时间，优先按本次记录保存的员工归属。
@@ -40,7 +40,8 @@ const issueLabels: Partial<Record<AutomationOccurrence['status'], string>> = {
 export function automationRecordIssue(record: AutomationOccurrence) {
   const label = issueLabels[record.status]
   if (!label) return
-  const reason = record.attentionReason === 'authorization' && record.plan?.owner.kind === 'employee' && record.reason?.includes('请编辑保存任务')
+  const outdatedAdvice = record.reason?.includes('请编辑保存任务') || record.reason?.includes('请点击「立即运行」核对')
+  const reason = record.attentionReason === 'authorization' && record.plan?.owner.kind === 'employee' && outdatedAdvice
     ? '当时的执行设置未通过核对' : record.reason && errorText(record.reason)
   return reason ? `${label} · ${reason}` : label
 }
