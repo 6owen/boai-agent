@@ -1,4 +1,5 @@
 /*
+ * [OUTPUT]: 覆盖分组搜索、独立浏览器配置及应用浏览器授权。
  * [OUTPUT]: 设置入口沿本人菜单的其他配置二级菜单选择模型连接，原业务断言保持。
  * [OUTPUT]: 2026-11-06覆盖浏览器模式优先级、保存兼容、会话保留或配置重启；本批实际结果归19组19第5节。
  * [OUTPUT]: 独立浏览器插件设置实际启停、CAS保存与跨重启保持；不调用模型。
@@ -36,6 +37,7 @@ async function start(runtime: Desktop) {
 const settings = (page: Page) => page.evaluate(() => window.boai.request('getPluginSettings', undefined))
 Given('独立浏览器插件设置在隔离桌面打开', async ({ runtime }) => {
   await start(runtime)
+  await runtime.page.getByRole('button', { name: '网页检索与浏览器', exact: true }).click()
   await expect(runtime.page.getByRole('switch', { name: 'AgentBrowser', exact: true })).not.toBeChecked()
   await expect(runtime.page.getByRole('switch', { name: 'BrowserViewer', exact: true })).not.toBeChecked()
   await runtime.reviewCheckpoint('两种独立浏览器默认关闭')
@@ -59,12 +61,14 @@ When('用户启用AgentBrowser并保存后台启动配置', async ({ runtime }) 
   await expect(dialog).toHaveCount(0)
   await expect.poll(() => page.evaluate(() => window.boai.request('getBrowserPluginSettings', { provider: 'agent-browser' }))).toEqual({ provider: 'agent-browser', revision: 2, config: { headless: true, executablePath: '' } })
   await expect(page.getByRole('switch', { name: 'BrowserViewer', exact: true })).not.toBeChecked()
-  await page.getByRole('combobox', { name: '插件类型', exact: true }).click()
-  await page.getByRole('option', { name: '浏览器工具', exact: true }).click()
-  await expect(page.locator('[data-application-plugin]')).toHaveCount(2)
+  await expect(page.locator('[data-application-plugin]')).toHaveCount(3)
+  await toggle(page, 'BOAI 浏览器', false)
+  await expect.poll(() => settings(page)).toMatchObject({ disabledIds: ['boai.browser.embedded'], enabledIds: ['boai.browser.agent-browser'] })
+  await toggle(page, 'BOAI 浏览器', true)
 })
 Then('重启后两个浏览器插件保持独立设置', async ({ runtime }) => {
   await runtime.close(); await start(runtime)
+  await runtime.page.getByRole('button', { name: '网页检索与浏览器', exact: true }).click()
   await expect(runtime.page.getByRole('switch', { name: 'AgentBrowser', exact: true })).toBeChecked()
   await expect(runtime.page.getByRole('switch', { name: 'BrowserViewer', exact: true })).not.toBeChecked()
   await expect.poll(() => runtime.page.evaluate(() => window.boai.request('getBrowserPluginSettings', { provider: 'browser-viewer' }))).toEqual({ provider: 'browser-viewer', revision: 0, config: { headless: true, executablePath: '' } })
@@ -81,26 +85,21 @@ async function toggle(page: Page, name: string, checked: boolean) {
 }
 Given('内置插件管理在独立桌面打开', async ({ runtime }) => {
   await start(runtime)
-  await expect.poll(() => runtime.page.locator('[data-application-plugin]').evaluateAll(elements => elements.map(element => element.getAttribute('data-application-plugin')).sort())).toEqual(['boai.preview.text', 'boai.preview.image', 'boai.preview.pdf', 'boai.preview.office', 'boai.theme.vscode-plus', 'boai.theme.base46', 'boai.search.deepseek', 'boai.runtime.pi', 'boai.runtime.opencode', 'boai.voice-input', 'boai.browser.agent-browser', 'boai.browser.browser-viewer'].sort())
+  await expect.poll(() => runtime.page.locator('[data-application-plugin]').evaluateAll(elements => elements.map(element => element.getAttribute('data-application-plugin')).sort())).toEqual(['boai.preview.text', 'boai.preview.image', 'boai.preview.pdf', 'boai.preview.office', 'boai.theme.vscode-plus', 'boai.theme.base46', 'boai.canvas.tldraw', 'boai.desktop.agent-desktop', 'boai.file-explorer'].sort())
   await expect.poll(() => settings(runtime.page)).toEqual({ revision: 0, disabledIds: [], enabledIds: [] })
-  const filters = runtime.page.locator('[data-plugin-filters]')
-  expect(await filters.evaluate(element => {
-    const input = element.querySelector('input')!.getBoundingClientRect(), select = element.querySelector('[role="combobox"]')!.getBoundingClientRect()
-    return Math.abs(input.top - select.top) < 2 && input.right <= select.left
-  })).toBe(true)
+  await expect(runtime.page.getByRole('textbox', { name: '搜索插件', exact: true })).toBeVisible()
+  await expect(runtime.page.getByRole('button', { name: '本机 Agent 扩展', exact: true })).toHaveAttribute('aria-expanded', 'false')
 })
 When('用户筛选并停用PDF预览插件', async ({ runtime }) => {
   const page = runtime.page
-  await page.getByRole('combobox', { name: '插件类型', exact: true }).click()
-  await page.getByRole('option', { name: '主题', exact: true }).click()
+  const search = page.getByRole('textbox', { name: '搜索插件', exact: true })
+  await search.fill('主题')
   await expect(page.locator('[data-application-plugin]')).toHaveCount(2)
-  await page.getByRole('combobox', { name: '插件类型', exact: true }).click()
-  await page.getByRole('option', { name: '文件预览', exact: true }).click()
+  await search.fill('文件预览')
   await expect(page.locator('[data-application-plugin]')).toHaveCount(4)
   await page.getByRole('textbox', { name: '搜索插件', exact: true }).fill('PDF')
   await expect(page.locator('[data-application-plugin]')).toHaveCount(1)
   await toggle(page, 'PDF 预览', false)
-  await expect(page.locator('[data-application-plugin="boai.preview.pdf"]')).toContainText('已停用')
   await page.getByRole('textbox', { name: '搜索插件', exact: true }).fill('no-such-plugin')
   await expect(page.getByText('没有匹配的插件。', { exact: true })).toBeVisible()
   await page.getByRole('textbox', { name: '搜索插件', exact: true }).fill('')
@@ -120,11 +119,10 @@ Then('插件设置实际落盘且重启后保持停用', async ({ runtime }) => 
   await runtime.app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].setContentSize(900, 700))
   await expect.poll(() => runtime.page.evaluate(() => innerWidth)).toBe(900)
   await expect.poll(() => runtime.page.evaluate(() => {
-    const filters = document.querySelector('[data-plugin-filters]')!, select = filters.querySelector('[role="combobox"]')!.getBoundingClientRect()
-    return select.right <= innerWidth && filters.scrollWidth <= filters.clientWidth
+    const heading = document.querySelector('.settings-document-heading')!
+    return heading.querySelector('input')!.getBoundingClientRect().right <= innerWidth && heading.scrollWidth <= heading.clientWidth
   })).toBe(true)
-  await runtime.page.getByRole('combobox', { name: '插件类型', exact: true }).click()
-  await runtime.page.getByRole('option', { name: '主题', exact: true }).click()
+  await runtime.page.getByRole('textbox', { name: '搜索插件', exact: true }).fill('主题')
   await expect(runtime.page.getByRole('switch', { name: 'Base46 配色', exact: true })).toBeVisible()
   await runtime.reviewNativeCheckpoint('窄窗口筛选和插件操作可达')
 })
@@ -140,7 +138,6 @@ When('用户选择Nord并在插件页停用Base46', async ({ runtime }) => {
   await expect(page.locator('[data-application-plugin="boai.theme.base46"]')).toContainText('正在使用 · 1 个视图')
   await toggle(page, 'Base46 配色', false)
   await expect(page.locator('html')).toHaveAttribute('data-theme-id', 'boai-dark')
-  await expect(page.locator('[data-application-plugin="boai.theme.base46"]')).toContainText('已停用')
 })
 Then('默认配色生效且重启重新启用恢复Nord', async ({ runtime }) => {
   await runtime.page.getByRole('button', { name: '外观', exact: true }).click()
@@ -171,6 +168,7 @@ Then('插件页显示只读诊断且重启没有覆盖配置', async ({ runtime 
     await expect(runtime.page.getByText(/插件配置无法读取或来自更新版本/)).toBeVisible()
     const controls = runtime.page.locator('[data-application-plugin^="boai.preview."], [data-application-plugin^="boai.theme."]').getByRole('switch'); await expect(controls).toHaveCount(6)
     for (const control of await controls.all()) { await expect(control).toBeDisabled(); await expect(control).not.toBeChecked() }
+    await runtime.page.getByRole('button', { name: '本机 Agent 扩展', exact: true }).click()
     await expect(runtime.page.locator('[data-application-plugin="boai.runtime.pi"]').getByRole('switch')).toBeEnabled()
     expect(await readFile(join(runtime.root, 'application-plugins.json'), 'utf8')).toBe(futureBytes)
     await runtime.reviewNativeCheckpoint(`未来配置只读保护-${restart}`)

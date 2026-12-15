@@ -1,4 +1,5 @@
 /*
+ * [OUTPUT]: 暂停桌面采集，员工浏览器接入、显式选择与每次操作遵守插件启停。
  * [OUTPUT]: 群组接入前核对本机员工的可执行文件。
  * [OUTPUT]: 本轮消息、材料和可复用来源共享一次授权与遗忘检查，交给 turn-messages 投影。
  * [OUTPUT]: 所有本机员工直连 Mastra ACP，按话题管理连接，产品回执沿原会话。
@@ -56,6 +57,7 @@ import type { StorageReport } from '@boai/shared/ipc'
 import { TerminalService } from './modules/workspace-tools/terminal-service'
 import { PreviewService } from './modules/workspace-tools/preview-service'
 import { workspaceOperations } from './modules/workspace-tools/operations'
+import { DESKTOP_ACTIVITY_ENABLED } from '@boai/shared/domain/desktop-activity'
 import { DesktopActivityService } from './modules/desktop-activity/activity-service'
 import { UserMemoryProvider } from './modules/memory/user-memory-provider'
 import { PresentationService } from './modules/presentations/presentation-service'
@@ -490,7 +492,8 @@ export class AppService {
     this.terminals = new TerminalService(this.dataPath)
     this.previews = new PreviewService(this.terminals)
     this.desktopActivity = new DesktopActivityService(this.store, {
-      capture: async (action, excludedApps, captureOptions) => options.applicationHost?.available ? options.applicationHost.request('captureDesktopActivity', { action, excludedApps, options: captureOptions }) : { supported: false, permission: false },
+      suspended: !DESKTOP_ACTIVITY_ENABLED,
+      capture: async (action, excludedApps, captureOptions) => DESKTOP_ACTIVITY_ENABLED && options.applicationHost?.available ? options.applicationHost.request('captureDesktopActivity', { action, excludedApps, options: captureOptions }) : { supported: false, permission: false },
       available: () => !this.backingUp && !this.closing && !!options.applicationHost?.available,
       changed: () => this.changed(),
     }, this.dataPath)
@@ -4624,7 +4627,7 @@ export class AppService {
           snapshot.webSearchRefs = [...(snapshot.webSearchRefs ?? []), ref!]
           await this.store.write([record('snapshots', snapshot)])
         }
-      } else if (!this.options.browserHost || this.options.browserHost.available === false || !isBrowserCapableAgent(current)) fail('当前员工的BOAI浏览器不可用，不能静默替换检索路径')
+      } else if (!this.options.browserHost || this.options.browserHost.available === false || !isBrowserCapableAgent(current) || !await this.webSearch.browserEnabled()) fail('当前员工的BOAI浏览器不可用，不能静默替换检索路径')
       context.webSearchSelection!.choice = input
       return searchSelection(context)
     })
@@ -4816,6 +4819,7 @@ export class AppService {
       }
       if (delta !== undefined) await this.scheduler.recordOutputUsage(turn.id, delta, isNativeBackend(run.backend) ? 'native' : 'api')
     })
+    const web = await this.webSearch.capabilities(agent)
     const context: EngineContext = { permissionExpectation, modelSource,
       assertNativeCapabilities: this.capabilities.nativeGuard(agent, () => this.serialize(async () => { await this.assertExecutionAccess(context) })),
       capabilityPackageFingerprint: this.capabilities.nativeFingerprint(agent),
@@ -4867,13 +4871,13 @@ export class AppService {
       browserPluginProviders: await this.browserPlugins.enabled(),
       inspectBrowserPlugin: async provider => { await this.serialize(async () => { await this.assertExecutionAccess(context) }); return this.browserPlugins.inspect(provider, context) },
       callBrowserPlugin: async input => { await this.serialize(async () => { await this.assertExecutionAccess(context) }); const result = await this.browserPlugins.call(input, context); await this.serialize(async () => { await this.assertExecutionAccess(context) }); return result },
-      webSearchServices: await this.webSearch.summaries(agent), webSearchPreference: this.webSearch.effectivePreference(agent),
+      webSearchServices: web.services, webSearchPreference: this.webSearch.effectivePreference(agent),
       inspectWebSearch: serviceId => this.useWebSearch(context, serviceId),
       callWebSearch: input => this.useWebSearch(context, input.sourceId, sourceCallSchema.parse(input)),
       webSearchSelection: {}, selectWebSearch: input => this.selectWebSearch(context, input),
       inspectDataSource: sourceId => this.useDataSource(context, sourceId),
       callDataSource: input => this.useDataSource(context, input.sourceId, sourceCallSchema.parse(input)),
-      closeDataSources: async () => { await Promise.all([this.dataSources.closeRun(run.id), this.webSearch.connections.closeRun(run.id), this.desktopPlugin.closeRun(run.id), this.canvas.closeRun(run.id)]) }, groupCoordination, browserAvailable: !!this.options.browserHost && this.options.browserHost.available !== false && isBrowserCapableAgent(agent), artifactRevision: artifactRevision?.request, agent: clone(agent), connection: clone(connection), modelCatalog: connection ? this.gatewayCatalogs.get(connection) : undefined, runtimeProfile: clone(runtimeProfile), idleCompaction: this.idleCompaction, localAgentCache: runtimeProfile ? await this.localSettings.cache() : undefined, apiKey, conversation: clone(conversation), messages, materialRefs: materialContext.refs, materialImages: materialContext.images.filter(image => visibleMessageIds.has(image.messageId)), continuation, resources: clone(snapshot.resources), runId: run.id, signal, ...loaded, memory: combined, memoryContexts: this.memoryContexts(conversation, run.workId), members: conversation.agentIds.map(id => clone(this.getAgent(id))), contributions: await this.authorizedContributions(conversation, agent.id, turn.id, visibleMessageIds), triggerMessageId: turn.triggerMessageId, turnId: turn.id, onDelta: async () => {}, onTool: async () => {}, approveCommand: async () => false,
+      closeDataSources: async () => { await Promise.all([this.dataSources.closeRun(run.id), this.webSearch.connections.closeRun(run.id), this.desktopPlugin.closeRun(run.id), this.canvas.closeRun(run.id)]) }, groupCoordination, browserAvailable: !!this.options.browserHost && this.options.browserHost.available !== false && isBrowserCapableAgent(agent) && web.browserEnabled, artifactRevision: artifactRevision?.request, agent: clone(agent), connection: clone(connection), modelCatalog: connection ? this.gatewayCatalogs.get(connection) : undefined, runtimeProfile: clone(runtimeProfile), idleCompaction: this.idleCompaction, localAgentCache: runtimeProfile ? await this.localSettings.cache() : undefined, apiKey, conversation: clone(conversation), messages, materialRefs: materialContext.refs, materialImages: materialContext.images.filter(image => visibleMessageIds.has(image.messageId)), continuation, resources: clone(snapshot.resources), runId: run.id, signal, ...loaded, memory: combined, memoryContexts: this.memoryContexts(conversation, run.workId), members: conversation.agentIds.map(id => clone(this.getAgent(id))), contributions: await this.authorizedContributions(conversation, agent.id, turn.id, visibleMessageIds), triggerMessageId: turn.triggerMessageId, turnId: turn.id, onDelta: async () => {}, onTool: async () => {}, approveCommand: async () => false,
       assertSkillAccess: ids => this.serialize(async () => {
         this.capabilities.assertResourceAccess(ids, context.agent.id)
         const { current, conversation } = await this.assertExecutionAccess(context)
@@ -5648,7 +5652,7 @@ export class AppService {
         context.manageDataSources = async input => { if (['create', 'update', 'delete', 'bindings'].includes(input.command.action)) await authorizeExecution(context, { kind: 'configuration', description: `管理数据源：${input.command.action}` }); const result = await commands.sources(input); await recordResult('source', input.command, result); return result }
       }
       const attachBrowser = async () => {
-        if (this.options.browserHost && this.options.browserHost.available !== false && isBrowserCapableAgent(context.agent) && !context.work?.organization && decision.action === 'reply') {
+        if (context.browserAvailable && this.options.browserHost && this.options.browserHost.available !== false && isBrowserCapableAgent(context.agent) && !context.work?.organization && decision.action === 'reply') {
           const previous=this.browserSessions.get(run.id)?.session
           const reference=previous?.reference ?? this.messages.get(context.work?.sourceMessageId ?? turn.triggerMessageId)?.browserReference
           await previous?.drain()
@@ -5659,6 +5663,7 @@ export class AppService {
             effective.throwIfAborted()
             if (this.closing || this.backingUp || terminal.has(run.status) || this.clearingConversations.has(conversation.id)) fail('浏览器工作已停止或正在清理')
             const agent=this.getAgent(run.agentId),chat=this.getConversation(conversation.id)
+            if (!await this.webSearch.browserEnabled()) fail('员工使用 BOAI 浏览器的权限已关闭')
             if (!isBrowserCapableAgent(agent) || agent.configVersion-(agent.projectDefaultChanges??0)!==lease.configVersion || !chat.agentIds.includes(agent.id)) fail('浏览器员工授权或会话成员已变化')
             if (run.origin) await this.automations.assertExecutable(run.origin, conversation.id)
             await this.assertMaterialRefs(context)
@@ -5827,7 +5832,7 @@ export class AppService {
           for (const key of ['work', 'workBudget', 'artifactRevision', 'environment', 'beforeEffect', 'afterEffect', 'delegateWork', 'waitForWork', 'onWorkOutcome', 'findEmployees', 'organizeCollaboration', 'createTeam', 'dependencyArtifacts', 'completedWorkTools', 'browserSession'] as const) Object.assign(this, { [key]: context[key] })
         }
       }
-      if (native && this.options.browserHost && this.options.browserHost.available !== false && (run.origin || source?.senderType==='user' && source.senderId==='user' && !source.channel && !source.origin && !conversation.channel && conversation.purpose!=='core' && conversation.purpose!=='automation')) {
+      if (native && context.browserAvailable && this.options.browserHost && this.options.browserHost.available !== false && (run.origin || source?.senderType==='user' && source.senderId==='user' && !source.channel && !source.origin && !conversation.channel && conversation.purpose!=='core' && conversation.purpose!=='automation')) {
         // Scheduled native calls keep the occurrence's claimed Work even for browser reads.
         if (run.origin && !context.work) await prepareWork()
         if (!context.browserSession) await attachBrowser()

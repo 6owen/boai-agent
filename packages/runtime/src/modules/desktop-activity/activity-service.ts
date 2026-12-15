@@ -1,4 +1,5 @@
 /*
+ * [OUTPUT]: 暂停时不启动录制或请求授权，保留原配置与历史的到期策略。
  * [OUTPUT]: 日期与时区计算沿 shared/domain/calendar。
  * [OUTPUT]: 持久标识的 JSON 字节摘要使用共用编码，字段及顺序由本业务传入。
  * [INPUT]: Runtime operation contract and Opted-in host OCR samples, original ProductStore and explicitly generated report text.
@@ -69,6 +70,7 @@ export class DesktopActivityService {
   private inputDirty = false
   private inputSegments = new Map<string, ActivityInputEvent>()
   constructor(private store: ProductStore, private host: {
+    suspended?: boolean
     capture(action: ActivityCaptureAction, excludedApps?: string[], options?: ActivityCaptureOptions): Promise<ActivityCaptureResult>
     available(): boolean
     changed(): void
@@ -85,7 +87,7 @@ export class DesktopActivityService {
   }
   private schedule() {
     if (this.timer) clearTimeout(this.timer)
-    if (this.closing || this.paused || !this.settings.enabled) return
+    if (this.host.suspended || this.closing || this.paused || !this.settings.enabled) return
     this.timer = setTimeout(() => {
       this.pending = this.tick().catch(error => { this.lastError = error instanceof Error ? error.message : String(error) }).finally(() => { this.pending = undefined; this.schedule() })
     }, this.settings.enableInputMonitor ? 1000 : Math.min(this.settings.intervalSeconds * 1000, this.settings.visualCheckIntervalMs || Infinity))
@@ -126,7 +128,7 @@ export class DesktopActivityService {
     await this.sample(heartbeat); this.inputDirty = false
   }
   async status(): Promise<ActivityStatus> {
-    const permission: ActivityCaptureResult = this.host.available() ? await this.host.capture('status').catch(() => ({ supported: false, permission: false })) : { supported: false, permission: false }
+    const permission: ActivityCaptureResult = !this.host.suspended && this.host.available() ? await this.host.capture('status').catch(() => ({ supported: false, permission: false })) : { supported: false, permission: false }
     const samples = await this.store.load<ActivitySample>(samplesCollection), events = await this.store.load<ActivityInputEvent>(eventsCollection)
     const recording = this.settings.enabled && !!permission.permission && !!permission.supported && this.host.available()
     const sessions = activitySessions(samples, events, (this.settings.enableInputMonitor ? this.settings.idleThresholdMs : Math.max(this.settings.idleThresholdMs, this.settings.intervalSeconds * 1000)), recording)
@@ -139,6 +141,7 @@ export class DesktopActivityService {
   }
   async configure(input: ActivityPatch) {
     input = activityPatch.parse(input)
+    if (this.host.suspended && (input.enabled || input.enableInputMonitor)) throw new ApplicationValidationError('INVALID_INPUT', '桌面活动采集已暂停')
     if (this.closing) throw new Error('桌面活动服务正在退出')
     if (this.settings.revision !== input.expectedRevision) throw new ApplicationValidationError('REVISION_CONFLICT', '桌面活动设置已改变，请刷新后重试')
     if (input.enabled === true && !this.settings.enabled) {
@@ -167,7 +170,7 @@ export class DesktopActivityService {
     return structuredClone(this.settings)
   }
   async sample(force = false) {
-    if (!this.settings.enabled || this.closing || this.paused) return
+    if (this.host.suspended || !this.settings.enabled || this.closing || this.paused) return
     const epoch = this.epoch, requestOcr = this.settings.enableOcr && this.lastProbe?.capabilities?.ocr !== false && this.captureIndex % this.settings.ocrEveryN === 0
     const value = await this.host.capture('sample', this.settings.excludedApps, this.captureOptions(requestOcr))
     if (epoch !== this.epoch || !this.settings.enabled || this.closing || !this.host.available()) return

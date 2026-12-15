@@ -1,3 +1,4 @@
+<!-- [OUTPUT]: 2026-12-16 插件按用途分组，网页检索管理浏览器授权，存储支持清理网页缓存。 -->
 <!-- [OUTPUT]: 本机交互支持原问题回复和 Codex 同轮补充，私密回答经执行面板。 -->
 <!-- [OUTPUT]: 本机话题按活动状态回收。启动后可隔离采样后台服务的进程和数据库文件。 -->
 <!-- [OUTPUT]: 本机员工共用 Mastra ACP 执行入口，外部扩展使用独立程序和声明。 -->
@@ -98,7 +99,7 @@ BOAI 是一款本地优先的数字员工桌面应用。在熟悉的聊天界面
 - **选择合适的执行方式** — 连接模型 API，或通过 Mastra ACP 使用本机 Codex、Claude Code、Pi、OpenCode 和其他 ACP 程序。
 - **让文件跟着讨论走** — 发送附件，在应用内预览 Markdown、代码、图片、PDF 和 Office 文件，继续交流和修订。
 - **复用技能与自动化** — 管理本地技能、收藏和技能商店，为员工绑定所需能力，安排定时任务。
-- **把工作资料留在本机** — 配置、聊天、文件和记忆在本地保存，并提供数据备份与恢复入口。
+- **把工作资料留在本机** — 配置、聊天、文件和记忆在本地保存。在「设置 → 存储」查看占用、打开数据目录或清理网页缓存。
 
 > 模型回复需要你配置模型服务或本机 Agent。使用远程服务时，请求仍会发送至对应提供方。
 
@@ -181,5 +182,7 @@ ai-docs/             设计、规格与实施记录
 数字员工头像：[实施与验证](ai-docs/implementation/2026-12-11-jaciezyt-avatar-trial.md)。`@boai/bot-avatar` 提供 Rin、Nadeshiko、拉姆、蕾姆四角色及六态 React 组件，创建、头像快选、预览和聊天共用。来源与非商业演示说明见 [NOTICE](packages/bot-avatar/NOTICE.txt)。隔离预览：`pnpm exec vite tests/fixtures/bot-avatar --config vite.config.ts --port 5196 --strictPort`。
 
 官方文件浏览器：`@boai/file-explorer-plugin` 提供员工工作区与授权目录的文件树和预览，沿插件设置启停；目录边界与实际验证见[第19组18](ai-docs/spec/19.应用插件架构/18-文件浏览器插件与目录入口.md)。
+
+在「设置 → 网页检索」中可分别授权员工使用 BOAI 浏览器、AgentBrowser 和 BrowserViewer，并选择默认检索方式。停用员工的 BOAI 浏览器权限后，仍可手动浏览。
 
 Agent Desktop 可选插件的启用、权限和试用边界见[接入说明](ai-docs/spec/19.应用插件架构/20-Agent-Desktop可选插件接入.md)。

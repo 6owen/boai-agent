@@ -1,4 +1,5 @@
 /*
+ * [OUTPUT]: 缓存清理仅涉及应用及已登记分区的 HTTP 缓存。
  * [OUTPUT]: 内置浏览器命令沿 browser 模块的实现与类型，桌面、本机和 API 共用原合同。
  * [OUTPUT]: 宿主严格比较Runtime的有效执行版本；默认目录等价租约不重建窗口/refs，其他版本仍拒绝且升级不继承旧refs。
  * [OUTPUT]: 截图/快照无回执及截图后状态查询挂起均在实际页面退出后解除，后续任务新开窗、迟到回执不污染。
@@ -27,6 +28,9 @@ import { APPLICATION_BROWSER_SCOPE } from '../packages/shared/src/ipc/browser'
 import type { BrowserLease, BrowserActionEnvelope } from '../packages/shared/src/ipc/browser'
 import { BrowserCDP } from '../apps/electron/src/main/browser/browser-cdp'
 import type { WebContents } from 'electron'
+
+const partition = vi.hoisted(() => vi.fn())
+vi.mock('electron', () => ({ session: { fromPartition: partition } }))
 
 const roots: string[] = []
 const cdps: BrowserCDP[] = []
@@ -128,6 +132,25 @@ async function envelope(service:BrowserService,lease:BrowserLease,command:string
  return {lease,actionId:`action-${++actionSequence}`,toolCallId:`tool-${actionSequence}`,command,argumentHash,approvedOrigins:['https://example.com'],expectedPageVersion:page?.pageVersion,...(approve&&page?{approval:{url:page.url,pageVersion:page.pageVersion,commandHash:argumentHash}}:{})}
 }
 describe('BrowserService 内置浏览器与独立调用权限',()=>{
+ it('only clears HTTP caches of the UI and registered application browser and measures the remaining bytes', async () => {
+   const { service, fake, clearPartition } = await fixture()
+   const ui = { getCacheSize: vi.fn().mockResolvedValueOnce(12).mockResolvedValueOnce(12).mockResolvedValueOnce(1), clearCache: vi.fn() }
+   const browser = { getCacheSize: vi.fn().mockResolvedValueOnce(30).mockResolvedValueOnce(0), clearCache: vi.fn(), clearStorageData: vi.fn() }
+   partition.mockReset().mockReturnValue(browser)
+   expect(await service.httpCache('size', ui)).toEqual({ before: 12, bytes: 12 })
+   expect(ui.clearCache).not.toHaveBeenCalled()
+   expect(partition).not.toHaveBeenCalled()
+   expect(fake.mocks.createInstance).not.toHaveBeenCalled()
+   await service.manualOpen({})
+   expect(await service.httpCache('clear', ui)).toEqual({ before: 42, bytes: 1 })
+   expect(partition).toHaveBeenCalledWith('persist:boai-browser-' + createHash('sha256').update(APPLICATION_BROWSER_SCOPE).digest('hex'))
+   expect(ui.clearCache).toHaveBeenCalledOnce()
+   expect(browser.clearCache).toHaveBeenCalledOnce()
+   expect(browser.clearStorageData).not.toHaveBeenCalled()
+   expect(clearPartition).not.toHaveBeenCalled()
+   expect(fake.mocks.createInstance).toHaveBeenCalledOnce()
+   await service.shutdown()
+ })
  it('内置浏览器使用固定身份，不制造运行或下载目录；重复点击复用原窗口',async()=>{
   const {service,lease,fake}=await fixture()
   const first=await service.manualOpen({}),second=await service.manualOpen({})

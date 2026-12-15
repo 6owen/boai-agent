@@ -1,4 +1,5 @@
 /*
+ * [OUTPUT]: 串行统计和清理应用与已登记浏览器的 HTTP 缓存，保留站点数据。
  * [OUTPUT]: 内置浏览器命令沿 browser 模块的实现与类型，桌面、本机和 API 共用原合同。
  * [OUTPUT]: 租约携带宿主核定的执行配置版本；默认项目单改保持原窗口/refs，其他身份或执行版本变化不复用。
  * [OUTPUT]: 截图/快照/find观察30秒无回执时关闭原页面并等待实际退出后释放；下一任务可重建窗口，登录资料保持。
@@ -244,6 +245,25 @@ export class BrowserService {
     this.scopeTransitions.set(scopeKey, next)
     void next.finally(() => { if (this.scopeTransitions.get(scopeKey) === next) this.scopeTransitions.delete(scopeKey) }).catch(() => {})
     return next
+  }
+  // Only HTTP cache. Never clear site data, cookies, user files or unregistered profiles.
+  httpCache(action: 'size' | 'clear', ui: Pick<Electron.Session, 'getCacheSize' | 'clearCache'>) {
+    return this.transition(APPLICATION_BROWSER_SCOPE, async () => {
+      await this.registryReady
+      if (this.shuttingDown) throw new Error('浏览器正在退出')
+      const profile = this.profiles.get(APPLICATION_BROWSER_SCOPE)
+      const sessions = new Set([ui])
+      if (profile?.status === 'ready') sessions.add(session.fromPartition(profile.partition))
+      const size = async () => {
+        const bytes = await Promise.all([...sessions].map(partition => partition.getCacheSize()))
+        if (bytes.some(value => !Number.isSafeInteger(value) || value < 0)) throw new Error('无法读取网页缓存大小')
+        return bytes.reduce((sum, value) => sum + value, 0)
+      }
+      const before = await size()
+      if (action === 'size' || !before) return { before, bytes: before }
+      for (const partition of sessions) await partition.clearCache()
+      return { before, bytes: await size() }
+    })
   }
   private canFinishOpening(scope: Scope): boolean {
     return this.scopes.get(APPLICATION_BROWSER_SCOPE) === scope && !scope.releaseRequested && !['closing', 'closed'].includes(scope.state.control)
