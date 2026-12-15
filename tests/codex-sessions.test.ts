@@ -1,4 +1,5 @@
 /*
+ * [OUTPUT]: Pure text avoids per-message writers. Recheck changed, missing and forgotten evidence across batch boundaries.
  * [OUTPUT]: 已停止运行的动作只属于旧请求，明确的新输入在原驱动及换驱动后均可独立处理。
  * [OUTPUT]: 核对持久恢复键和运行受理身份不同的取消续聊，以及已有单 ID 记录。
  * [OUTPUT]: Codex/Claude首轮来源摘要逐字节兼容已发布的原生会话。
@@ -10,7 +11,7 @@
  * [POS]: 本机会话来源事务验收；真实协议与Electron分别留证。
  * [PROTOCOL]: 一旦本文件变化，必须同步更新Header，并上浮检查所属目录.folder.md。
  */
-import { afterEach, describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import { mkdtemp, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -19,6 +20,8 @@ import type { Message, MemoryEntry } from '../packages/shared/src/domain'
 import { MATERIAL_PARSE_VERSION } from '../packages/shared/src/domain/materials'
 import { ProductStore } from '../packages/runtime/src/adapters/storage/product-store'
 import { jsonSha256 as digest } from '../packages/runtime/src/json-digest'
+import { projectTurnMessages } from '../packages/runtime/src/modules/conversations/turn-messages'
+import { MaterialRepository } from '../packages/runtime/src/modules/materials/material-repository'
 import { NativeSessions } from '../packages/runtime/src/adapters/native-sessions'
 
 const cleanups: (() => Promise<unknown>)[] = []
@@ -48,6 +51,57 @@ async function fixture() {
   }
   return { store, sessions, publish, root }
 }
+
+it('does not acquire a writer or open the file repository for 1000 authorized plain messages', async () => {
+  const { store, root } = await fixture()
+  const repository = new MaterialRepository(store, root)
+  const list = vi.spyOn(repository, 'list'), writer = vi.spyOn(store, 'transaction')
+  const ctx = context(Array.from({ length: 1000 }, (_, i) => message(String(i), i + 1)))
+  const result = await projectTurnMessages({
+    conversation: ctx.conversation, materialSource: ctx.conversation, agentId: ctx.agent.id, triggerMessageId: ctx.triggerMessageId!,
+    runtime, authorized: ctx.messages, store, repository, snapshotRefs: () => undefined, validateReferences: vi.fn(),
+  })
+  expect(list).not.toHaveBeenCalled()
+  expect(writer).not.toHaveBeenCalled()
+  expect(result.nativeSourceIds).toEqual(ctx.messages.map(m => m.id))
+  expect(result.images).toEqual([])
+  expect(result.refs).toEqual([])
+})
+
+it.each(['unchanged', 'edited', 'deleted', 'forgotten'])('checks each stored source once including the previous batch boundary (%s)', async change => {
+  const f = await fixture()
+  const rows = Array.from({ length: 512 }, (_, i) => message(String(i), i + 1))
+  const record = (value: Message) => ({ collection: 'messages', id: value.id, value })
+  await f.store.write(rows.map(record))
+  const first = await f.publish(context(rows, { nativeSourceIds: rows.map(m => m.id) }))
+  const trigger = message('trigger', 514)
+  await f.store.write([record(first.reply), record(trigger)])
+  const target = rows[256]
+  if (change === 'edited') await f.store.write([record({ ...target, content: 'changed' })])
+  if (change === 'deleted') await f.store.transaction(tx => tx.remove('messages', target.id))
+  const authorized = [...rows, first.reply, trigger].filter(m => change !== 'forgotten' || m !== target)
+  const ids = authorized.map(m => m.id)
+  const read: string[] = []
+  const transaction = f.store.transaction.bind(f.store)
+  vi.spyOn(f.store, 'transaction').mockImplementation(operation => transaction(tx => {
+    const list = tx.list.bind(tx)
+    tx.list = (collection, filter) => {
+      if (collection === 'messages' && filter && 'ids' in filter) read.push(...filter.ids)
+      if (collection === 'nativeActions') expect(filter).toEqual({ runId: 'run-1' })
+      return list(collection, filter)
+    }
+    return operation(tx)
+  }))
+  const next = await f.sessions.begin(context(authorized, { runId: 'next', nativeSourceIds: ids }), 'verified-config')
+  expect(read).toEqual(ids)
+  if (change === 'unchanged') {
+    expect(next.threadId).toBe('native-run-1')
+    expect(next.messages).toEqual([trigger])
+  } else {
+    expect(next.threadId).toBeUndefined()
+    if (change === 'forgotten') expect(next.messages).not.toContainEqual(target)
+  }
+})
 
 it('appends only new authorized messages across multiple published turns and a new repository instance', async () => {
   const f = await fixture(), firstContext = context([message('first', 1)])

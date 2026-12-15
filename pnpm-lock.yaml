@@ -26,6 +26,9 @@ overrides:
   oniguruma-to-es@4.3.4>oniguruma-parser: 0.12.1
 
 patchedDependencies:
+  '@agentclientprotocol/codex-acp@1.6.0':
+    hash: d3516de441afc50fef22f501ce21834c97e8944ce6e765459877c363cdb85b87
+    path: packages/runtime-plugins/codex-acp-1.6.0.patch
   '@bot-avatar/core@0.1.1':
     hash: d4781a08c29ce581e4c89caac1e8e04fb8b1bac274fdf9018d813376470da1cf
     path: packages/bot-avatar/@bot-avatar__core@0.1.1.patch
@@ -48,7 +51,7 @@ importers:
         version: 0.115.0(@anthropic-ai/sdk@0.104.2(zod@4.6.5))(@modelcontextprotocol/sdk@1.30.1(zod@4.6.5))(@modelcontextprotocol/server@2.0.0)
       '@agentclientprotocol/codex-acp':
         specifier: 1.6.0
-        version: 1.6.0
+        version: 1.6.0(patch_hash=d3516de441afc50fef22f501ce21834c97e8944ce6e765459877c363cdb85b87)
       '@agentclientprotocol/sdk':
         specifier: 1.5.0
         version: 1.5.0(zod@4.6.5)
@@ -853,7 +856,7 @@ importers:
         version: 0.115.0(@anthropic-ai/sdk@0.104.2(zod@3.25.76))(@modelcontextprotocol/sdk@1.30.1(zod@3.25.76))(@modelcontextprotocol/server@2.4.0)
       '@agentclientprotocol/codex-acp':
         specifier: 1.6.0
-        version: 1.6.0
+        version: 1.6.0(patch_hash=d3516de441afc50fef22f501ce21834c97e8944ce6e765459877c363cdb85b87)
       '@agentclientprotocol/sdk':
         specifier: 1.5.0
         version: 1.5.0(zod@3.25.76)
@@ -8728,7 +8731,7 @@ snapshots:
       - '@modelcontextprotocol/sdk'
       - '@modelcontextprotocol/server'
 
-  '@agentclientprotocol/codex-acp@1.6.0':
+  '@agentclientprotocol/codex-acp@1.6.0(patch_hash=d3516de441afc50fef22f501ce21834c97e8944ce6e765459877c363cdb85b87)':
     dependencies:
       '@agentclientprotocol/sdk': 1.5.0(zod@4.6.5)
       diff: 9.0.0

@@ -1,4 +1,5 @@
 /*
+ * [OUTPUT]: Wait for the original trigger in its own employee topic, including after a service restart.
  * [OUTPUT]: 原生提问准备按真实changed事件观察当前请求，沿原15秒夹具期限；终态缺问题立即失败，避免默认短轮询竞态。
  * [OUTPUT]: 原生浏览器实际stdio/MCP媒体与只读到真实Work写入接线；协议夹具不冒充真实模型或Electron页面。
  * [INPUT]: 原生合同测试的后端选择与隔离生命周期。
@@ -12,6 +13,14 @@ import { join, resolve } from 'node:path'
 import { tmpdir } from 'node:os'
 import { AppService } from '../../packages/runtime/src/service'
 import type { Conversation, ConversationDetail, DigitalAgent, LaunchProfile, Message } from '../../packages/shared/src/domain'
+// Only a live Codex process can reuse its ACP reference. Claude can resume from disk.
+export function expectRestartedSession(runtime: 'codex' | 'claude', previous?: string, current?: string) {
+  expect(previous).toBeTruthy()
+  expect(current).toBeTruthy()
+  if (runtime === 'codex') expect(current).not.toBe(previous)
+  else expect(current).toBe(previous)
+}
+
 export async function nativeFixture(runtime: 'codex' | 'claude', disposals: (()=>Promise<void>)[], apiEngine?: import('../../packages/runtime/src/contracts').AgentEngine, canonicalRoot = true, browserHost?:import('../../packages/shared/src/ipc/browser').BrowserHostBridge){
  const directory=await mkdtemp(join(tmpdir(),'boai-native-conversation-'))
  const root=canonicalRoot ? await realpath(directory) : directory
@@ -26,9 +35,9 @@ export async function nativeFixture(runtime: 'codex' | 'claude', disposals: (()=
  const profile=await service.handle('saveLaunchProfile',draft) as LaunchProfile
  const agent=await service.handle('saveAgent',{name:'原生员工',role:'写作',instructions:'按消息完成工作',color:'#00AABB',connectionId:'',modelId:'',executionBackend:{kind:runtime === 'codex' ? 'codex-local' : 'claude-local',profileId:profile.id},skillIds:[],knowledgeIds:[],allowCommands:true,active:true}) as DigitalAgent
  const chat=await service.handle('createConversation',{kind:'direct',title:'原生合同',agentIds:[agent.id]}) as Conversation
- const detail=()=>service.handle('getConversation',{id:chat.id}) as Promise<ConversationDetail>
+ const detail=(id=chat.id)=>service.handle('getConversation',{id}) as Promise<ConversationDetail>
  const send=(content:string)=>service.handle('sendMessage',{conversationId:chat.id,content,mentionIds:[],requestId:crypto.randomUUID()}) as Promise<Message>
- const wait=async(message:Message)=>{let d:ConversationDetail|undefined;await expect.poll(async()=>{d=await detail();const runs=d.runs.filter(r=>r.triggerMessageId===message.id);return runs.length&&runs.every(r=>['completed','failed','cancelled','interrupted'].includes(r.status))},{timeout:15000}).toBeTruthy();return d!}
+ const wait=async(message:Message)=>{let d:ConversationDetail|undefined;await expect.poll(async()=>{d=await detail(message.conversationId);const runs=d.runs.filter(r=>r.triggerMessageId===message.id);return runs.length&&runs.every(r=>['completed','failed','cancelled','interrupted'].includes(r.status))},{timeout:15000}).toBeTruthy();return d!}
  const waitForMessages=(message:Message,ready:(detail:ConversationDetail)=>boolean)=>new Promise<ConversationDetail>((resolve,reject)=>{
   let settled=false,checking=false,dirty=false
   const finish=(value:ConversationDetail|Error)=>{if(settled)return;settled=true;clearTimeout(timer);observers.delete(observe);value instanceof Error?reject(value):resolve(value)}

@@ -1,0 +1,37 @@
+diff --git a/dist/index.js b/dist/index.js
+--- a/dist/index.js
++++ b/dist/index.js
+@@ -22081,6 +22081,9 @@
+   let connection = rpc.createMessageConnection(reader, writer);
+   connection.listen();
+-  codex.on("exit", (_) => {
++  codex.on("exit", (code) => {
+     connection.dispose();
++    // A turn can already have an ID and still be waiting for notifications.
++    // End the stdio bridge on loss of this server, except during a planned restart.
++    if (!codex.restartingForProvider) process.exit(code || 1);
+   });
+   return { connection, process: codex };
+@@ -23952,5 +23955,5 @@
+       case "item/reasoning/textDelta":
+         this.completeRetryIncidentOnTurnProgress();
+-        return this.createReasoningDeltaEvent(notification.params);
++        return null; // Only public summary deltas belong in the employee feed.
+       case "item/reasoning/summaryPartAdded":
+         this.completeRetryIncidentOnTurnProgress();
+@@ -24218,3 +24221,3 @@
+   createCompletedReasoningEvent(item) {
+-    const parts = item.summary.length > 0 ? item.summary : item.content;
++    const parts = item.summary;
+     const text = parts.filter((part) => part.length > 0).join("\n\n");
+@@ -31107,4 +31110,5 @@
+     const previous = state.connection;
+     const exited = previous.process.exitCode === null ? once(previous.process, "exit") : Promise.resolve();
++    previous.process.restartingForProvider = true;
+     previous.process.stdin.end();
+     const forceKill = setTimeout(() => {
+@@ -31824,3 +31828,3 @@
+   createReasoningUpdates(item) {
+-    const parts = item.summary.length > 0 ? item.summary : item.content;
++    const parts = item.summary;
+     const messageId = item.id;

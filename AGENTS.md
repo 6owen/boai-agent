@@ -1,3 +1,4 @@
+<!-- [OUTPUT]: 2026-12-15 本机员工处理异常退出、公开摘要和空闲回收。历史批量核对、macOS 裁剪和隔离采样见 ai-docs/implementation/2026-12-15-direct-mastra-acp.md。 -->
 <!-- [OUTPUT]: 2026-12-15 本机员工直接接入 Mastra ACP。执行、恢复与验证见 ai-docs/implementation/2026-12-15-direct-mastra-acp.md。 -->
 <!--
 [OUTPUT]: 2026-12-14 员工定时指令进入独立话题。「立即运行」只发送本次，确认后续定时只走开关。显示改动免重复核对，跨日只补近 10 分钟内的最近一次。详情和回归见 ai-docs/implementation/2026-11-25-scheduled-employee-topics.md。

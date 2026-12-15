@@ -1,4 +1,5 @@
 /*
+ * [OUTPUT]: 当前与历史来源按身份合并后分批核对，每条原文只算一次摘要，动作按运行查询。
  * [OUTPUT]: ACP 投递前登记 submitted，受理时一起保存本轮和原生会话身份。复用已查出的动作记录。
  * [OUTPUT]: 新消息独立投递，旧运行状态仅用于选择原生会话与防止自动重投同一输入。
  * [OUTPUT]: 原生恢复键沿用原数据，受理的执行会话身份单独核对，续聊和补充输入共享存储键。
@@ -118,10 +119,21 @@ export class NativeSessions {
       // reply target invalidates the old transcript just like changing its text.
       const sources = messages.map(message => ({ id: message.id, hash: digest(decisionMessageData(message)) }))
       const authorized = new Set(context.nativeSourceIds ?? messages.map(message => message.id))
-      const rawSources = context.nativeSourceIds ? await Promise.all(sources.map(async source => ({ id: source.id, hash: sourceHash(await tx.get<Message>('messages', source.id)) }))) : undefined
-      const oldRaw = previous?.rawSources ? await Promise.all(previous.rawSources.map(async source => authorized.has(source.id) && sourceHash(await tx.get<Message>('messages', source.id)) === source.hash)) : undefined
+      // Read overlapping old/new sources once, inside the same writer snapshot.
+      // Bound each result set so long chats do not retain all original bodies twice.
+      const ids = new Set(context.nativeSourceIds ? sources.map(source => source.id) : [])
+      for (const source of previous?.rawSources ?? []) if (authorized.has(source.id)) ids.add(source.id)
+      const hashes = new Map<string, string>()
+      const keys = [...ids]
+      for (let i = 0; i < keys.length; i += 256) {
+        for (const message of await tx.list<Message>('messages', { ids: keys.slice(i, i + 256) })) {
+          hashes.set(message.id, sourceHash(message))
+        }
+      }
+      const rawSources = context.nativeSourceIds ? sources.map(({ id }) => ({ id, hash: hashes.get(id) ?? sourceHash(undefined) })) : undefined
+      const oldRaw = previous?.rawSources?.every(source => authorized.has(source.id) && hashes.get(source.id) === source.hash)
       const previousRun = previous && await tx.get<AgentRun>('runs', previous.runId)
-      const runActions = previous ? (await tx.list<import('@boai/shared/domain/execution').NativeAction>('nativeActions')).filter(action => action.runId === previous.runId) : []
+      const runActions = previous ? await tx.list<import('@boai/shared/domain/execution').NativeAction>('nativeActions', { runId: previous.runId }) : []
       const previousActions = runActions.filter(action => action.kind === 'input' && action.status === 'answered')
       const savedReply = previousRun?.messageId && authorized.has(previousRun.messageId) ? await tx.get<Message>('messages', previousRun.messageId) : undefined
       const replyCandidates = savedReply ? [savedReply] : messages
@@ -147,7 +159,7 @@ export class NativeSessions {
         && previous.agentId === context.agent.id && previous.conversationId === context.conversation.id
         && (!!context.nativeSourceIds || (previous.memories ?? []).every(source => memories.some(memory => memory.id === source.id && memory.hash === source.hash)))
         && (oldMaterials ? oldMaterials.every(Boolean) : (previous.materials ?? []).every(source => materials.some(material => material.id === source.id && material.hash === source.hash)))
-        && (oldRaw ? oldRaw.every(Boolean) : previous.sources.every(source => sources.some(current => current.id === source.id && current.hash === source.hash)))
+        && (oldRaw ?? previous.sources.every(source => sources.some(current => current.id === source.id && current.hash === source.hash)))
         && previousActions.every(action => action.delivery === 'submitted')
       const runUnfinished = previousRun !== undefined && previousRun.status !== 'completed'
       const previousUnfinished = previous && (previous.state !== 'completed' || runUnfinished || hasUncertainDelivery(previous, previousRun))

@@ -1,4 +1,5 @@
 /*
+ * [OUTPUT]: Verify ACP permission identities, unknown receipt and fresh input after CLI loss.
  * [OUTPUT]: 2026-10-13本机不展示/计入BOAI用量与预算；API独立受限，原生停止/身份/成果与未知不重放保持，实际验证归13组06 §147。
  * [INPUT]: 第13组11现行原生合同、实际AppService和隔离协议进程。
  * [OUTPUT]: 原生失败/未知副作用、路径别名且不放行符号链接、子执行、完整分页、运行切换、审批和并发的生产接线回归。
@@ -9,7 +10,7 @@ import { afterEach, describe, expect, it } from 'vitest'
 import { readFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { nativeFixture } from './fixtures/native-product'
-import type { Conversation, ConversationDetail, DigitalAgent } from '../packages/shared/src/domain'
+import type { Conversation, ConversationDetail, DigitalAgent, Message } from '../packages/shared/src/domain'
 import type { NativeAction, ExecutionEvidencePage, ExecutionEvidence } from '../packages/shared/src/domain/execution'
 import { ExecutionWindow } from '../apps/electron/src/renderer/components/detail-panel/execution-window'
 const disposals:(()=>Promise<void>)[]=[]
@@ -39,7 +40,13 @@ describe.each(['codex','claude'] as const)('%s 原生生命周期',runtime=>{
   const cwd=join(f.root,'agents',f.agent.id,'workspace','sessions',f.chat.id,'work')
   expect(await readFile(join(cwd,'unknown-effect'),'utf8')).toBe('once')
   await f.restart();expect((await f.detail()).runs).toHaveLength(1)
-  expect((await readFile(join(cwd,'native-turn-requests.jsonl'),'utf8')).trim().split('\n')).toHaveLength(1)
+  const requests = async () => (await readFile(join(cwd,'native-turn-requests.jsonl'),'utf8')).trim().split('\n')
+  expect(await requests()).toHaveLength(1)
+  const next=await f.wait(await f.send('新的独立消息'))
+  expect(next.runs.at(-1)?.status,next.runs.at(-1)?.error).toBe('completed')
+  const frames=await requests()
+  expect(frames).toHaveLength(2)
+  expect(JSON.parse(JSON.parse(frames[1]).input[0].text).messages.map((m: Message)=>m.content)).toEqual(['新的独立消息'])
  })
  it('retains all plugin steps across pages and attributes native children to their actual parent',async()=>{
   const f=await setup(),d=await f.wait(await f.send('NATIVE_MANY NATIVE_SUBAGENT'))
@@ -47,8 +54,12 @@ describe.each(['codex','claude'] as const)('%s 原生生命周期',runtime=>{
   const read=async()=>{let after:number|undefined;const events:ExecutionEvidence[]=[];do{const page=await f.service.handle('listExecutionEvidence',{conversationId:f.chat.id,runId:d.runs[0].id,after}) as ExecutionEvidencePage;events.push(...page.items);after=page.next}while(after!==undefined);return events}
   const events=await read(),steps=events.filter(e=>e.canonical?.operationId.startsWith('step-'))
   expect(steps).toHaveLength(125);expect(new Set(steps.map(e=>e.sequence)).size).toBe(125)
-  const child=events.find(e=>e.canonical?.operationId.endsWith('child-read'))!
-  expect(child.parentId).toBe('spawn');expect(JSON.stringify(child.payload)).toContain('child-evidence')
+  const child=events.find(e=>e.canonical?.operationId.endsWith(runtime==='codex'?'child-activity':'child-read'))!
+  expect(child.parentId).toBe('spawn')
+  if(runtime==='codex'){
+    expect(JSON.stringify(child.payload)).toContain('native-child')
+    expect(JSON.stringify(events)).not.toContain('child-evidence')
+  }else expect(JSON.stringify(child.payload)).toContain('child-evidence')
   expect(d.messages.filter(m=>m.senderType==='agent')).toHaveLength(1)
   const window=new ExecutionWindow(f.chat.id,d.runs[0].id,12,params=>f.service.handle('listExecutionWindow',{conversationId:params.threadId,runId:params.agentRunId,beforeSequence:params.beforeSequence,afterSequence:params.afterSequence,limit:params.limit}) as Promise<import('../packages/shared/src/rovai/contracts').AgentRunExecutionBlockPage>,()=>{},params=>f.service.handle('listExecutionWindow',{conversationId:params.threadId,runId:params.agentRunId,afterChangeSequence:params.afterChangeSequence,limit:params.limit}) as Promise<import('../packages/shared/src/rovai/contracts').AgentRunExecutionBlockChanges>)
   await window.latest();expect(window.error).toBeNull();expect(window.hasEarlier).toBe(true)
@@ -60,7 +71,7 @@ describe.each(['codex','claude'] as const)('%s 原生生命周期',runtime=>{
  it('accepts only the selected native approval once and preserves the real effect',async()=>{
   const f=await setup(),message=await f.send('NATIVE_APPROVAL');let action:NativeAction|undefined,runId=''
   await expect.poll(async()=>{runId=(await f.detail()).runs[0]?.id??'';if(!runId)return;action=(await f.service.handle('listNativeActions',{conversationId:f.chat.id,runId}) as NativeAction[])[0];return action?.status},{timeout:15000}).toBe('pending')
-  const request={conversationId:f.chat.id,runId,actionId:action!.id,response:{option:runtime==='codex'?'accept':'allow'}}
+  const request={conversationId:f.chat.id,runId,actionId:action!.id,response:{option:runtime==='codex'?'allow_once':'allow-once'}}
   await f.service.handle('respondNativeAction',request);const d=await f.wait(message)
   expect(d.runs[0].status,d.runs[0].error).toBe('completed')
   await expect(f.service.handle('respondNativeAction',request)).rejects.toThrow()

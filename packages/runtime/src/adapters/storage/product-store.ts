@@ -1,4 +1,5 @@
 /*
+ * [OUTPUT]: 按运行索引查询原生交互，支持同一事务分批核对聊天来源。
  * [OUTPUT]: 本地 libSQL SQLite 按主键取行号或批量查指定身份，启动按行号批量读取消息原文和恢复字段。
  * [OUTPUT]: 按会话聚合 SQLite 消息条数与 UTF-8 记录字节。
  * [OUTPUT]: 用量报表在同一只读快照投影运行和消息计数。
@@ -106,7 +107,7 @@ function invalidateSearchBodies(collection: string, id: string, value?: string) 
 const conversationFileCollections = ['materials', 'artifacts']
 // SQLite uses this partial index only when the query also includes its predicate.
 const conversationFilePredicate = `collection IN (${conversationFileCollections.map(name => `'${name}'`).join(',')})`
-type RecordFilter = { conversationId: string } | { status: string } | { ids: readonly string[] }
+type RecordFilter = { conversationId: string } | { runId: string } | { status: string } | { ids: readonly string[] }
 
 function recordListQuery(collection: string, filter?: RecordFilter) {
   // SQLite can order the rowids from the covering (collection, id) index before
@@ -117,6 +118,10 @@ function recordListQuery(collection: string, filter?: RecordFilter) {
   if ('ids' in filter) {
     conditions.push('id IN (SELECT value FROM json_each(?))')
     args.push(JSON.stringify(filter.ids))
+  } else if ('runId' in filter) {
+    if (collection === 'nativeActions') conditions.push("collection='nativeActions'")
+    conditions.push("json_extract(value,'$.runId')=?")
+    args.push(filter.runId)
   } else if ('conversationId' in filter) {
     if (conversationFileCollections.includes(collection)) conditions.push(conversationFilePredicate)
     conditions.push("json_extract(value,'$.conversationId')=?")
@@ -214,6 +219,7 @@ export class ProductStore {
       { sql: "CREATE INDEX IF NOT EXISTS automation_notice_occurrence ON records(CAST(json_extract(value,'$.occurrenceId') AS TEXT),id) WHERE collection='automationNotices'", args: [] },
       { sql: "CREATE INDEX IF NOT EXISTS agent_task_page ON records(json_extract(value,'$.updatedAt') DESC,id DESC) WHERE collection='agentTasks'", args: [] },
       { sql: "CREATE INDEX IF NOT EXISTS agent_task_owner_page ON records(json_extract(value,'$.agentId'),json_extract(value,'$.updatedAt') DESC,id DESC) WHERE collection='agentTasks'", args: [] },
+      { sql: "CREATE INDEX IF NOT EXISTS native_actions_run ON records(json_extract(value,'$.runId')) WHERE collection='nativeActions'", args: [] },
       { sql: "CREATE INDEX IF NOT EXISTS execution_evidence_run_revision ON records(json_extract(value,'$.runId'),json_extract(value,'$.revision')) WHERE collection='executionEvidence'", args: [] },
       { sql: "CREATE INDEX IF NOT EXISTS employee_execution_scope ON records(json_extract(value,'$.agentId'),json_extract(value,'$.createdAt') DESC,id DESC) WHERE collection='runs'", args: [] },
       { sql: "CREATE INDEX IF NOT EXISTS execution_publication_source ON records(json_extract(value,'$.automationPublication.sourceConversationId'),json_extract(value,'$.automationPublication.sourceMessageId'),json_extract(value,'$.conversationId')) WHERE collection='messages'", args: [] },

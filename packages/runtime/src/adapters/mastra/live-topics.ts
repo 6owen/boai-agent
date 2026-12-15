@@ -1,5 +1,6 @@
 /*
  * [INPUT]: A verified topic binding and the active turn's product callbacks.
+ * [OUTPUT]: Release idle topics on child exit, inactivity or eviction. Active turns have no time limit.
  * [OUTPUT]: Reuse only the matching live Mastra connection, with bounded idle processes.
  * [POS]: AppService-scoped ACP instance ownership. Durable receipts live in NativeSessions.
  * [PROTOCOL]: Update Header and .folder.md with lifecycle changes.
@@ -10,10 +11,11 @@ import type { RuntimeServices, RuntimeSessionInput } from '@boai/runtime-plugin-
 type Turn = { services: RuntimeServices; abort(reason: unknown): void }
 type Topic = {
   employeeId: string; conversationId: string; runtime: string; signature: string
+  idle?: NodeJS.Timeout
   controller: AbortController; turn?: Turn; session?: EmployeeAcp; closing?: Promise<void>
 }
 type Request = Pick<Topic, 'employeeId' | 'conversationId' | 'runtime' | 'signature'> & {
-  options: AcpOptions; input: RuntimeSessionInput & { ephemeral?: boolean }; retain: boolean
+  options: AcpOptions; input: RuntimeSessionInput & { ephemeral?: boolean }; retain: boolean; extendedCache?: boolean
 }
 
 export class AcpLiveTopics {
@@ -21,8 +23,12 @@ export class AcpLiveTopics {
   private closed = false
   hasReference(employeeId: string, conversationId: string, ref: string) {
     const topic = this.topics.get(JSON.stringify([employeeId, conversationId]))
-    return !!topic && !topic.turn && !topic.controller.signal.aborted &&
-      topic.session?.resumeRef === ref && topic.session.connected
+    if (!topic || topic.turn || topic.controller.signal.aborted ||
+      topic.session?.resumeRef !== ref || !topic.session.connected) return false
+    // The next turn is being prepared. Do not expire the Codex process between
+    // authorizing its live-only reference and handing the prompt to Mastra.
+    topic.idle?.refresh()
+    return true
   }
 
   async use<T>(request: Request, turn: Turn, run: (session: EmployeeAcp) => Promise<T>) {
@@ -36,7 +42,15 @@ export class AcpLiveTopics {
     const reuse = previous && input.resumeRef && previous.session?.resumeRef === input.resumeRef &&
       previous.runtime === runtime && previous.signature === signature && !previous.controller.signal.aborted &&
       previous.session.connected
+    const idleMs = (request.extendedCache ? 60 : 15) * 60_000
     const topic: Topic = reuse ? previous : { employeeId, conversationId, runtime, signature, controller: new AbortController() }
+    clearTimeout(topic.idle)
+    topic.idle = undefined
+    const releaseIdle = () => {
+      if (this.topics.get(key) === topic && !topic.turn && !topic.closing) {
+        void this.release(key, topic).catch(error => console.warn('ACP 空闲连接回收失败', error))
+      }
+    }
     this.topics.set(key, topic)
     topic.turn = turn
     const active = () => {
@@ -54,7 +68,7 @@ export class AcpLiveTopics {
       topic.session ??= await openAcpSession({
         launch, signal: topic.controller.signal, emit: event => active().emit(event),
         tool: async (...args) => active().tool(...args), action: async request => active().action(request),
-      }, options, input)
+      }, options, input, releaseIdle)
       topic.controller.signal.throwIfAborted()
       const answer = await run(topic.session)
       await topic.session.finishTurn()
@@ -67,8 +81,9 @@ export class AcpLiveTopics {
     } finally {
       signal.removeEventListener('abort', onAbort)
       topic.turn = undefined
-      if (!completed || !retain || !topic.session?.resumeRef || topic.controller.signal.aborted) await this.release(key, topic)
+      if (!completed || !retain || !topic.session?.resumeRef || !topic.session.connected || topic.controller.signal.aborted) await this.release(key, topic)
       else {
+        topic.idle = setTimeout(releaseIdle, idleMs).unref()
         this.topics.delete(key)
         this.topics.set(key, topic)
         const idle = [...this.topics].filter(([, t]) => t.runtime === runtime && !t.turn && !t.closing)
@@ -77,6 +92,7 @@ export class AcpLiveTopics {
     }
   }
   private async release(key: string, topic: Topic) {
+    clearTimeout(topic.idle)
     topic.controller.abort(new Error('ACP 话题已关闭'))
     topic.turn?.abort(topic.controller.signal.reason)
     try { if (topic.session) await (topic.closing ??= topic.session.closeSession()) }
