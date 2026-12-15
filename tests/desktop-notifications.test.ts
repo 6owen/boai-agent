@@ -55,7 +55,12 @@ it('keeps retry available after failure and uses the exact offered version', asy
   ports.install.mockImplementationOnce(() => new Promise(resolve => { finish = resolve }))
   const installing = store.install(key)
   expect(() => store.install(key)).toThrow('已有 Agent 检查或更新正在进行')
+  store.observe({ type: 'agent-update:download', profileId: key.profileId, percent: 66 })
+  store.observe({ type: 'agent-update:download', profileId: key.profileId, percent: 10 })
+  expect(store.snapshot().agentUpdates[0].downloadPercent).toBe(66)
   store.observe({ type: 'agent-update:verifying', profileId: key.profileId })
+  store.observe({ type: 'agent-update:download', profileId: key.profileId, percent: 99 })
+  expect(store.snapshot().agentUpdates[0].downloadPercent).toBe(66)
   expect(store.snapshot().agentUpdates[0].phase).toBe('verifying')
   finish({ ...update, profileRevision: 2, currentVersion: '1.6.0', latestVersion: undefined })
   await installing
@@ -64,7 +69,7 @@ it('keeps retry available after failure and uses the exact offered version', asy
   await store.check(true)
   ports.install.mockRejectedValueOnce(new Error('probe failed'))
   await expect(store.install(key)).rejects.toThrow('probe failed')
-  expect(store.snapshot().agentUpdates[0]).toMatchObject({ phase: 'failed', latestVersion: '1.6.0' })
+  expect(store.snapshot().agentUpdates[0]).toMatchObject({ phase: 'failed', latestVersion: '1.6.0', error: 'probe failed' })
 })
 
 it('preserves the last result on network failure and clears superseded offers after a successful check', async () => {
@@ -93,4 +98,15 @@ it('drops stale offers when a profile changes without starting another registry 
   await store.invalidateAgentOffer(update.profileId, update)
   expect(store.snapshot().items).toHaveLength(1)
   expect(ports.check).toHaveBeenCalledTimes(2)
+})
+
+it('checks a single saved profile without retiring offers for other CLIs', async () => {
+  const { store, ports } = await inbox()
+  const other = { ...update, profileId: 'another-pi' }
+  ports.check.mockResolvedValueOnce({ updates: [update, other], unavailableProfileIds: [] })
+  await store.check(false)
+  await expect(store.checkProfile(update.profileId)).resolves.toEqual(update)
+  expect(ports.check).toHaveBeenLastCalledWith(update.profileId)
+  expect(store.snapshot().agentUpdates).toEqual([other, update])
+  expect(store.snapshot().items).toHaveLength(2)
 })

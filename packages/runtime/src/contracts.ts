@@ -154,8 +154,6 @@ export interface EngineContext {
     accepted(threadId: string, turnId: string): Promise<void>
     unknown(reason: string): Promise<void>
   }
-  /** Private native configuration fence; never a provider URL/key or public capability claim. */
-  nativeSourceFingerprint?: string
   /** Source-matched metadata only; refreshing it never changes employee or connection identity. */
   modelCatalog?: import('@boai/shared/domain/model-gateway').ModelCatalog
   canvasEnabled?: boolean
@@ -329,7 +327,7 @@ export interface AgentEngine {
   planTeam?: TeamPlanner
   reviewPresentation?(input: import('./modules/presentations/presentation-service').PresentationModelInput): Promise<string>
   modelTraces?(conversationId: string, runIds: string[]): Promise<import('@boai/shared/domain/traces').StoredTraceSpan[]>
-  modelMetrics?(runIds?: string[]): Promise<import('@boai/shared/domain/profile').ModelMetricCall[]>
+  modelMetrics?(runIds?: string[], since?: Date): Promise<import('@boai/shared/domain/profile').ModelMetricCall[]>
   readonly memoryOwner?: 'mastra'
   /** Host-owned display metadata, separate from the message and Work lifecycle. */
   generateConversationTitle?(input: {

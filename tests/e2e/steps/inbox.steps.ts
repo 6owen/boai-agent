@@ -73,7 +73,7 @@ Then('主导航没有待处理且读取原问题卡片不启动工具或新工�
   const row = runtime.page.locator(`#message-${inboxState.item!.messageId}`), input = runtime.page.getByRole('textbox', { name: '消息内容', exact: true })
   await expect(row).toContainText('请明确报告交付给谁？')
   await input.fill('取消关联后应保留的聊天草稿')
-  await row.hover()
+  await row.locator('.message-content').hover()
   await row.getByRole('button', { name: `引用 ${inboxState.item!.agentName} 的消息`, exact: true }).click()
   await expect(runtime.page.locator('.reply-preview')).toContainText('正在回复原问题')
   await expect(runtime.page.locator('.reply-preview')).toContainText('请明确报告交付给谁？')

@@ -1,4 +1,5 @@
 /*
+ * [OUTPUT]: 已绑定员工行支持整行跟随。
  * [OUTPUT]: 受管技能右侧详情复用资源库Panel/Body与标题栏操作；保留真实副本、文件读取、员工绑定及明确移除。
  * [INPUT]: 受管资源、已提交快照、DesktopApi 与员工绑定/收藏读取。
  * [OUTPUT]: 保留资源正文、来源路径、员工/会话绑定及明确移除操作；资料库主页面退役后仍供共享详情标签使用。
@@ -26,7 +27,7 @@ export function ResourceDetail({ api, resource, snapshot, refresh, onRemoved, on
   const heading = (label: string) => resource.kind === 'skill' ? <div className="skill-info-section-heading"><h3>{label}</h3></div> : <h4>{label}</h4>
   const relationships = <>
     {heading(`已绑定员工 · ${bound.length}`)}
-    {bound.map(agent => <Button variant="ghost" size="content" key={agent.id} className="entity-row" onClick={() => onAgent(agent)}><Avatar name={agent.name} seed={agent.id} avatar={agent.avatar} color={agent.color} small />{agent.name}<span>管理 →</span></Button>)}
+    {bound.map(agent => <Button data-bot-zone="" variant="ghost" size="content" key={agent.id} className="entity-row" onClick={() => onAgent(agent)}><Avatar name={agent.name} seed={agent.id} avatar={agent.avatar} color={agent.color} small />{agent.name}<span>管理 →</span></Button>)}
     {!bound.length && <p className="field-hint">尚未绑定。可在员工详情中启用。</p>}
     {heading(`已共享到群或会话 · ${shared.length}`)}
     {shared.map(c => <p className="list-label" key={c.id}>{c.title}</p>)}

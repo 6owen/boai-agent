@@ -1,6 +1,6 @@
 /*
  * [INPUT]: Runtime API v1/v2 provider manifests and serializable configuration.
- * [OUTPUT]: Portable manifest/configuration schemas, including declared module requirements on the BOAI host.
+ * [OUTPUT]: Portable manifest/configuration schemas, including legacy module records for inventory and removal.
  * [POS]: @boai/runtime-plugin-sdk/manifest, shared by workspace and portable local SDK artifacts.
  * [PROTOCOL]: Update Header and .folder.md when changing this contract.
  */
@@ -16,7 +16,7 @@ export const runtimeContributionSchema = z.object({
   launch: z.object({ args: z.array(z.string().max(1000)).max(16) }).strict().optional(),
   configSchemaVersion: z.literal(1),
   configSchema: z.object({ type: z.literal('object'), additionalProperties: z.literal(false), properties: z.record(z.string().regex(/^[a-zA-Z][a-zA-Z0-9_]{0,63}$/), field).refine(value => Object.keys(value).length <= 20) }).strict(),
-}).strict().refine(value => !(value.modelSource || value.nativeSourceIdentity) || value.runtimeApiVersion === 2 && value.driver.kind === 'module', '外部模型来源要求Runtime API v2独立模块')
+}).strict().refine(value => !(value.modelSource || value.nativeSourceIdentity) || value.runtimeApiVersion === 2, '外部模型来源要求Runtime API v2声明')
 export type RuntimeContribution = z.infer<typeof runtimeContributionSchema>
 export const runtimeManifestSchema = z.object({ id: runtimeId, version: z.string().regex(/^\d+\.\d+\.\d+$/), apiVersion: z.literal(2), name: z.string().min(1).max(100), description: z.string().max(500), contributions: z.array(runtimeContributionSchema).length(1) }).strict()
 export type RuntimeManifest = z.infer<typeof runtimeManifestSchema>

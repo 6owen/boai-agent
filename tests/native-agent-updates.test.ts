@@ -5,13 +5,15 @@
  * [PROTOCOL]: Update Header and tests/.folder.md when changed.
  */
 import { afterEach, expect, it, vi } from 'vitest'
-import { chmod, copyFile, mkdir, stat, writeFile } from 'node:fs/promises'
+import { chmod, copyFile, mkdir, mkdtemp, readFile, rm, stat, writeFile } from 'node:fs/promises'
+import { createHash } from 'node:crypto'
+import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import type { LaunchProfile } from '../packages/shared/src/domain/backends'
 import { dispatchRuntime } from '../packages/runtime/src/dispatch'
 import { isPublicMethod } from '../packages/shared/src/ipc/public-methods'
 import { inspectProgram } from '../packages/runtime/src/modules/backends/program'
-import { isNewerAgentVersion } from '../packages/runtime/src/modules/backends/agent-updates'
+import { downloadCliArchive, isNewerAgentVersion } from '../packages/runtime/src/modules/backends/agent-updates'
 import { nativeFixture } from './fixtures/native-product'
 
 const ports = vi.hoisted(() => ({ latestAgentVersion: vi.fn(), stageAgentUpdate: vi.fn() }))
@@ -77,5 +79,32 @@ it('probes the staged program before switching and keeps the original connection
   expect(await getProfile()).toMatchObject({ id: profile.id, revision: profile.revision + 1, executable: good.file.path, useExistingLogin: true, verified: { version: input.version } })
   const after = await fixture.send('请验证升级后的本机执行')
   const detail = await fixture.wait(after)
-  expect(detail.runs.find(run => run.triggerMessageId === after.id)).toMatchObject({ status: 'completed', backend: { profileId: profile.id, program: { version: input.version } } })
+  const resumed = detail.runs.find(run => run.triggerMessageId === after.id)
+  expect(resumed, resumed?.error).toMatchObject({ status: 'completed', backend: { profileId: profile.id, program: { version: input.version } } })
 }, 25_000)
+
+it('reports measured archive bytes and validates the digest even when the size is unknown', async () => {
+  const directory = await mkdtemp(join(tmpdir(), 'boai-cli-archive-'))
+  const bytes = new Uint8Array([1, 2, 3])
+  const entry = { resolved: 'https://registry.npmjs.org/test-cli/cli.tgz', integrity: 'sha512-' + createHash('sha512').update(bytes).digest('base64') }
+  let headers: Record<string, string> = { 'content-length': '3' }
+  vi.stubGlobal('fetch', async () => new Response(new ReadableStream({
+    start(controller) { controller.enqueue(bytes.slice(0, 2)); controller.enqueue(bytes.slice(2)); controller.close() },
+  }), { headers }))
+  const progress = vi.fn()
+  const save = (file: string, integrity = entry.integrity) => downloadCliArchive({ ...entry, integrity }, join(directory, file), new AbortController().signal, progress)
+  try {
+    await save('measured')
+    expect(progress).toHaveBeenCalledWith(66)
+    expect(progress).toHaveBeenLastCalledWith(100)
+    expect(await readFile(join(directory, 'measured'))).toEqual(Buffer.from(bytes))
+    headers = {}
+    progress.mockClear()
+    await save('unknown')
+    expect(progress).not.toHaveBeenCalled()
+    await expect(save('damaged', 'sha512-invalid')).rejects.toThrow('完整性校验失败')
+  } finally {
+    vi.unstubAllGlobals()
+    await rm(directory, { recursive: true, force: true })
+  }
+})

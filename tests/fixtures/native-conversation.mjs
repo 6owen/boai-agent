@@ -1,5 +1,8 @@
 #!/usr/bin/env node
 /*
+ * [OUTPUT]: 模拟精确轮次的补充回执、私密输入和限定选项。
+ * [OUTPUT]: Use the employee MCP server supplied by Codex ACP for BOAI tools.
+ * [OUTPUT]: 响应 Codex ACP 建立会话时请求的技能列表及模型推理选项，升级后的会话沿实际适配器验证。
  * [OUTPUT]: 提供明确最终阶段及分段文本用于核验回复预览。
  * [OUTPUT]: 支持同一启动文件的版本升级及initialize/thread故障注入，用于零模型版本刷新回归。
  * [OUTPUT]: turn/steer确定性夹具保留原turn，记录单次输入并覆盖拒绝/断流。
@@ -21,6 +24,20 @@ import { readFile, writeFile, appendFile } from 'node:fs/promises'
 const send = value => process.stdout.write(JSON.stringify(value)+'\n')
 const callbacks = new Map()
 const steering = new Map()
+let mcp
+async function requestMcp(method,params) {
+ const response=await fetch(mcp.url,{method:'POST',headers:{...mcp.http_headers,'content-type':'application/json'},body:JSON.stringify({
+  jsonrpc:'2.0',id:randomUUID(),method,params
+ })})
+ const {result,error}=await response.json()
+ if(error)throw Error(error.message)
+ return result
+}
+async function callTool(params) {
+ if(!mcp)return ask('item/tool/call',params)
+ const result=await requestMcp('tools/call',{name:params.tool,arguments:params.arguments,callId:params.callId})
+ return {result:{success:!result.isError,contentItems:result.content}}
+}
 const ask = (method, params) => { const id=randomUUID();send({id,method,params});return new Promise(resolve=>callbacks.set(id,resolve)) }
 createInterface({input:process.stdin}).on('line',async line=>{
  const {id,method,params,result,error}=JSON.parse(line)
@@ -32,11 +49,17 @@ createInterface({input:process.stdin}).on('line',async line=>{
  }
  if(method==='initialized')return
  if(method==='account/read')return send({id,result:{requiresOpenaiAuth:false,account:{type:'apiKey'}}})
+ if(method==='skills/list')return send({id,result:{data:(params.cwds??[]).map(cwd=>({cwd,skills:[],errors:[]}))}})
  if(method==='config/read')return send({id,result:{config:{}}})
- if(method==='model/list')return send({id,result:{data:[{model:'fixture'}],nextCursor:null}})
+ if(method==='model/list'){
+  const model={id:'fixture',model:'fixture',displayName:'Fixture',description:'Fixture',isDefault:true,
+   defaultReasoningEffort:'medium',supportedReasoningEfforts:[{reasoningEffort:'medium',description:'Default'}]}
+  return send({id,result:{data:[model],nextCursor:null}})
+ }
  if(method==='thread/start'||method==='thread/resume'){
   if(await readFile(new URL('./native-thread-fault',import.meta.url),'utf8').catch(()=>''))return send({id,error:{code:-32602,message:'fixture native thread schema incompatible'}})
-  await appendFile('native-thread-requests.jsonl',JSON.stringify({method,params})+'\n')
+  mcp=params.config?.mcp_servers?.boai
+  await appendFile('native-thread-requests.jsonl',JSON.stringify({method,params,mcpTools:mcp?(await requestMcp('tools/list',{})).tools:undefined},(key,value)=>key==='mcp_servers'?Object.keys(value):value)+'\n')
   return send({id,result:{thread:{id:params.threadId??randomUUID()},model:'fixture'}})
  }
  if(method==='turn/steer') {
@@ -45,8 +68,8 @@ createInterface({input:process.stdin}).on('line',async line=>{
   if(!active || active.threadId!==params.threadId)return send({id,error:{code:-32602,message:'active turn mismatch'}})
   const text=params.input[0].text
   if(text.includes('DROP_STEER')){await writeFile('steer-effect','once');process.exit(3)}
-  if(text.includes('REJECT_STEER'))return send({id,error:{code:-32602,message:'steer rejected'}})
-  send({id,result:{turnId:params.expectedTurnId}})
+  if(text.includes('REJECT_STEER')){send({id,error:{code:-32602,message:'steer rejected'}});active.resolve('继续原任务');return}
+  send({id,result:{turnId:text.includes('WRONG_STEER')?'different':params.expectedTurnId}})
   active.resolve(text)
   return
  }
@@ -54,13 +77,21 @@ createInterface({input:process.stdin}).on('line',async line=>{
  const turnId=randomUUID(), threadId=params.threadId, ev=(method,rest)=>send({method,params:{threadId,turnId,...rest}})
  await appendFile('native-turn-requests.jsonl',JSON.stringify(params)+'\n')
  send({id,result:{turn:{id:turnId}}})
+ ev('turn/started',{turn:{id:turnId,status:'inProgress',items:[]}})
  const prompt=JSON.parse(params.input[0].text),text=prompt.messages.map(m=>m.content).join('\n')
- const tool=async(name,input,callId=randomUUID())=>{const answer=await ask('item/tool/call',{threadId,turnId,namespace:'boai',tool:name,callId,arguments:input});if(!answer.result?.success)throw Error(JSON.stringify(answer));return name==='browser_tool'?answer.result.contentItems:JSON.parse(answer.result.contentItems[0].text)}
+ const tool=async(name,input,callId=randomUUID())=>{const answer=await callTool({threadId,turnId,namespace:'boai',tool:name,callId,arguments:input});if(!answer.result?.success)throw Error(JSON.stringify(answer));return name==='browser_tool'?answer.result.contentItems:JSON.parse(answer.result.contentItems[0].text)}
 
- if(text.includes('NATIVE_FAILURE')){ev('turn/completed',{turn:{id:turnId,status:'failed',error:{message:'401 native authentication failed'}}});return}
+ if(text.includes('NATIVE_FAILURE')){
+  const error={message:'401 native authentication failed',codexErrorInfo:'unauthorized'}
+  ev('error',{error,willRetry:false})
+  ev('turn/completed',{turn:{id:turnId,status:'failed',error}})
+  return
+ }
  if(text.includes('NATIVE_UNKNOWN')){await writeFile('unknown-effect','once');process.exit(3)}
  if(text.includes('NATIVE_SUBAGENT')){
   ev('item/started',{item:{id:'spawn',type:'collabAgentToolCall',tool:'spawnAgent',receiverThreadIds:['native-child'],status:'inProgress'}})
+  // ACP forwards the parent's subAgentActivity, not the child's private stdout.
+  ev('item/completed',{item:{id:'child-activity',type:'subAgentActivity',kind:'started',agentThreadId:'native-child',agentPath:'/root/reader'}})
   send({method:'turn/started',params:{threadId:'native-child',turn:{id:'child-turn'}}})
   send({method:'item/completed',params:{threadId:'native-child',turnId:'child-turn',item:{id:'child-read',type:'commandExecution',command:'cat child.txt',aggregatedOutput:'child-evidence',status:'completed',exitCode:0}}})
   ev('item/completed',{item:{id:'spawn',type:'collabAgentToolCall',tool:'spawnAgent',receiverThreadIds:['native-child'],status:'completed'}})
@@ -80,6 +111,7 @@ createInterface({input:process.stdin}).on('line',async line=>{
  ev('item/reasoning/summaryTextDelta',{itemId:'summary',summaryIndex:0,delta:'输入'})
  ev('item/completed',{item:{id:'summary',type:'reasoning',summary:['先检查输入']}})
  ev('item/reasoning/textDelta',{itemId:'private',delta:'private-reasoning-must-not-persist'})
+ ev('item/completed',{item:{id:'private',type:'reasoning',summary:[],content:['private-reasoning-completion']}})
  if(text.includes('NATIVE_APPROVAL')){
   const answer=await ask('item/commandExecution/requestApproval',{threadId,turnId,itemId:'shell',command:'write permission-marker'})
   if(answer.result.decision==='accept'){await writeFile('permission-marker','approved');reply='已批准并写入'}else reply='已拒绝，未执行'
@@ -87,10 +119,14 @@ createInterface({input:process.stdin}).on('line',async line=>{
  if(prompt.messages.at(-1)?.content.includes('NATIVE_QUESTION')){
   if(text.includes('NATIVE_DELAYED_QUESTION')&&prompt.members?.find(member=>member.id===prompt.employeeId)?.name==='第二位提问员工')await new Promise(resolve=>setTimeout(resolve,1200))
   if(text.includes('NATIVE_HIGH_USAGE'))ev('thread/tokenUsage/updated',{tokenUsage:{last:{inputTokens:10,outputTokens:29653,totalTokens:29663},total:{inputTokens:10,outputTokens:29653,totalTokens:29663}}})
-  const answer=await ask('item/tool/requestUserInput',{threadId,turnId,itemId:'question',questions:[{id:'product',question:'这个文档针对什么产品？'}]})
+  const secret=text.includes('PRIVATE_FIELD'),choice=text.includes('PICK_FIELD')
+  const answer=await ask('item/tool/requestUserInput',{threadId,turnId,itemId:'question',autoResolutionMs:null,questions:[{
+   id:'product',question:'这个文档针对什么产品？',isSecret:secret,
+   ...(choice?{isOther:text.includes('ALLOW_CUSTOM'),options:[{label:'移动端',description:'手机应用'},{label:'桌面端',description:'电脑应用'}]}:{})
+  }]})
   const content=answer.result.answers.product.answers.join(' ')
   if(text.includes('NATIVE_READ_MATERIALS'))await consumeNativeMaterials(content)
-  reply='收到普通聊天回复：'+content
+  reply=secret?(content==='synthetic-private-reply'?'私密回复已收到':'输入不符'):'收到普通聊天回复：'+content
  }
  else if(text.includes('NATIVE_READ_MATERIALS'))await consumeNativeMaterials(text)
  if(text.includes('NATIVE_WAIT')) await new Promise(resolve => setTimeout(resolve,5000))
@@ -100,7 +136,7 @@ createInterface({input:process.stdin}).on('line',async line=>{
   await writeFile('native-document.md','# 原生文件\n实际内容\n')
   ev('item/completed',{item:{id:'write',type:'fileChange',changes:[{path:'native-document.md',kind:{type:'add'},diff:'+实际内容'}],status:'completed'}})
   const args={threadId,turnId,namespace:'boai',tool:'publish_artifact',callId:'publish-once',arguments:{path:'native-document.md',...(text.includes('NATIVE_REVISE') ? (revision?{revisionRequestId:revision.revisionRequestId}:{replacesArtifactId:prompt.deliveredFiles.at(-1).id}) : {})}}
-  const first=await ask('item/tool/call',args),second=await ask('item/tool/call',args)
+  const first=await callTool(args),second=await callTool(args)
   if(JSON.stringify(first)!==JSON.stringify(second))throw Error('duplicate result changed')
   reply=first.result.success?'已交付文件':JSON.stringify(first)
  }
@@ -110,12 +146,12 @@ createInterface({input:process.stdin}).on('line',async line=>{
   ev('item/completed',{item:{id:'shell',type:'commandExecution',command:'fixture long-output',status:'completed',exitCode:0}})
   ev('plugin/newOperation',{itemId:'extension',title:'原生插件事件',result:'full extension'})
  }
+ ev('item/started',{item:{id:'answer',type:'agentMessage',phase:'final_answer',text:''}})
  if(text.includes('NATIVE_FINAL_STREAM')){
-  ev('item/started',{item:{id:'answer',type:'agentMessage',phase:'final_answer',text:''}})
   ev('item/agentMessage/delta',{itemId:'answer',delta:reply.slice(0,2)})
   await new Promise(resolve=>setTimeout(resolve,1000))
   ev('item/agentMessage/delta',{itemId:'answer',delta:reply.slice(2)})
- }
+ }else if(reply)ev('item/agentMessage/delta',{itemId:'answer',delta:reply})
  ev('item/completed',{item:{id:'answer',type:'agentMessage',phase:'final_answer',text:reply}})
  const outputTokens=text.includes('NATIVE_HIGH_USAGE')?29653:5
  ev('thread/tokenUsage/updated',{tokenUsage:{modelContextWindow:200000,last:{inputTokens:10,outputTokens,totalTokens:10+outputTokens},total:{inputTokens:10,outputTokens,totalTokens:10+outputTokens}}})

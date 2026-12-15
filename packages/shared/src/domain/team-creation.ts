@@ -1,4 +1,5 @@
 /*
+ * [OUTPUT]: 团队头像合同接受四个bot角色及历史preset ID，新旧草稿都可读取。
  * [OUTPUT]: 无Run的连接测试/团队规划/自动化草稿沿原操作身份保存逐请求网关路由；不制造Work或更改原预算。
  * [OUTPUT]: 模型ID共用1000字符/无控制符边界，完整供应商前缀及原生模型名不截断。
  * [OUTPUT]: 通用插件员工/Run绑定、能力快照、协议映射及无歧义provider命名空间。
@@ -11,7 +12,7 @@
  */
 import { MODEL_ID_MAX_LENGTH, validModelId } from './model-id'
 import { z } from 'zod'
-import { avatarPresets } from './avatars'
+import { avatarPresets, botAvatarPresets } from './avatars'
 import type { DigitalAgent, Conversation } from './index'
 
 export const TEAM_PLANNER_VERSION = 'team-planner-v5'
@@ -29,7 +30,7 @@ const validMembers = (value: { members: { name: string; instructions: string }[]
   new Set(value.members.map(member => member.name)).size === value.members.length && value.members.reduce((sum, member) => sum + member.instructions.length, 0) <= 16000
 export const teamModelPlanSchema = z.object({ ...planFields, members: z.array(z.object(memberFields).strict()).min(1).max(TEAM_LIMITS.members) }).strict().refine(validMembers, '成员姓名不能重复，工作规则合计不能超过 16000 字符')
 export const teamPlannerOutputSchema = z.discriminatedUnion('kind', [teamModelPlanSchema, z.object({ kind: z.literal('needs_adjustment'), schemaVersion: z.literal(1), reason: text(500), suggestedPrompt: text(4000) }).strict()])
-export const teamMemberSchema = z.object({ ...memberFields, memberKey: teamId, avatarId: z.enum(avatarPresets.map(preset => preset.id)), color: z.enum(teamColors) }).strict()
+export const teamMemberSchema = z.object({ ...memberFields, memberKey: teamId, avatarId: z.enum([...botAvatarPresets.map(preset => preset.id), ...avatarPresets.map(preset => preset.id)]), color: z.enum(teamColors) }).strict()
 export const teamPlanSchema = z.object({ ...planFields, members: z.array(teamMemberSchema).min(1).max(TEAM_LIMITS.members), plannerVersion: text(80), generationId: teamId }).strict()
   .refine(validMembers, '成员姓名不能重复，工作规则合计不能超过 16000 字符')
 export type TeamPlan = z.infer<typeof teamPlanSchema>

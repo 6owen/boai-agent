@@ -1,4 +1,6 @@
 /*
+ * [OUTPUT]: 员工设置头像跟随页面鼠标，快选项共用一组错开的表情并在悬停时跟随。
+ * [OUTPUT]: 数字员工使用 Rin/Nadeshiko/Ram/Rem 四角色和六态实时动画；旧配置显示兼容，个人原画保持。
  * [OUTPUT]: 员工在 Popover 点选即用，标题的预览按钮打开分栏 Dialog。
  * [INPUT]: 个人/员工头像值、内置头像、本地图片选择及Dialog、Popover、Tooltip 与 Button。
  * [OUTPUT]: 员工上传后先暂存，点击使用才回填；个人上传在裁剪后保存。
@@ -16,7 +18,7 @@ import { Dialog, DialogContent } from '@/components/ui/dialog'
 import { Popover, PopoverContent, PopoverTitle, PopoverTrigger } from '@/components/ui/popover'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
 import { EmployeeAvatarPreview } from './employee-avatar-preview'
-import { presetOptions, useEmployeeAvatarOptions } from './use-employee-avatar-options'
+import { personalPresetOptions, useEmployeeAvatarOptions } from './use-employee-avatar-options'
 
 function AvatarUploadButton({ personal, expanded, disabled, uploading, onFile }: {
   personal: boolean; expanded: boolean; disabled: boolean; uploading: boolean; onFile(file: File): void
@@ -45,8 +47,8 @@ export function AvatarPicker({ value, name, seed = name, disabled = false, onCha
   const employeeTitleId = useId()
   const current = value && value.kind !== 'text' ? value : { kind: 'preset' as const, id: personal ? defaultUserAvatar.id : defaultAvatar(seed) }
   const library = useEmployeeAvatarOptions(!personal && surface !== null, current)
-  const choices = personal ? presetOptions : library.choices
-  const selected = library.currentId
+  const choices = personal ? personalPresetOptions : library.choices
+  const selected = personal && current.kind !== 'image' ? current.id : library.currentId
   const pending = library.choices.find(item => item.id === previewId)
   const message = error || library.error
   useEffect(() => { mounted.current = true; return () => { mounted.current = false; selection.current++ } }, [])
@@ -88,7 +90,7 @@ export function AvatarPicker({ value, name, seed = name, disabled = false, onCha
   const uploadAction = <AvatarUploadButton personal={personal} expanded={surface === 'preview'} disabled={disabled} uploading={uploading} onFile={upload} />
   const trigger = <Button ref={triggerRef} type="button" variant="ghost" size="content" className="avatar-picker-trigger" disabled={disabled || uploading}
     aria-label={personal ? '更换个人头像' : '更换员工头像'} title="更换头像">
-    {personal ? <UserAvatar profile={{ displayName: name, avatar: value ?? defaultUserAvatar }} /> : <Avatar name={name} seed={seed} avatar={value?.kind === 'text' ? undefined : value} />}
+    {personal ? <UserAvatar profile={{ displayName: name, avatar: value ?? defaultUserAvatar }} /> : <Avatar mode="focus" name={name} seed={seed} avatar={value?.kind === 'text' ? undefined : value} />}
     <span className="avatar-edit-badge"><Pencil /></span>
   </Button>
   const uploadInfo = <Tooltip>
@@ -113,8 +115,8 @@ export function AvatarPicker({ value, name, seed = name, disabled = false, onCha
             <TooltipContent>预览员工头像</TooltipContent>
           </Tooltip>}
         </div>
-        <div className="avatar-presets min-h-0 overflow-y-auto" role="group" aria-label={personal ? '内置头像' : '快捷选择员工头像'}>
-          {choices.map(item => <Button key={item.id} type="button" variant="ghost" size="content" className="avatar-preset"
+        <div data-bot-list={personal ? undefined : ''} className="avatar-presets min-h-0 overflow-y-auto" role="group" aria-label={personal ? '内置头像' : '快捷选择员工头像'}>
+          {choices.map(item => <Button key={item.id} data-bot-zone={personal ? undefined : ''} type="button" variant="ghost" size="content" className="avatar-preset"
             disabled={disabled || uploading} aria-label={item.name} aria-pressed={selected === item.id}
             onClick={() => confirm(!personal && selected === item.id ? undefined : item.avatar)}>
             {personal ? <UserAvatar profile={{ displayName: item.name, avatar: item.avatar }} /> : <Avatar name={item.name} avatar={item.avatar} />}

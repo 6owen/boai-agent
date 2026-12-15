@@ -1,5 +1,6 @@
 /*
- * [OUTPUT]: 创建员工共用服务商的本机程序目录，首次选择后验证并保存启动配置。
+ * [OUTPUT]: 新建员工直接保存四角色bot头像，模板与已有员工数量沿原顺序分配。
+ * [OUTPUT]: 创建和编辑共用本机程序目录，验证成功后才切换当前草稿。
  * [OUTPUT]: 2026-11-09 创建员工可设项目目录，留空使用工作区。
  * [OUTPUT]: 创建仅持久原请求/会话请求ID；关闭重开可核对已创建员工并继续打开原会话，未知不重复创建。
  * [OUTPUT]: 助手创建使用shared稳定ID及版本，保留旧数字预填输入；原员工/会话回执与原生执行选择保持。
@@ -23,8 +24,8 @@
  * [POS]: employee 的创建入口；后续能力、群名称与共享资料复用通讯录Dialog/右侧原编辑器。
  * [PROTOCOL]: 一旦本文件变化，必须同步更新 Header，并上浮检查所属目录 .folder.md。
  */
-import { useContext, useEffect, useRef, useState, type FormEvent } from 'react'
-import type { Conversation, DigitalAgent, Snapshot, LaunchProfile, ExecutionBackend } from '@boai/shared/domain'
+import { useContext, useRef, useState, type FormEvent } from 'react'
+import type { Conversation, DigitalAgent, Snapshot, ExecutionBackend } from '@boai/shared/domain'
 import type { ApplicationRequest, ApplicationResult } from '@boai/shared/domain/application-protocol'
 import { isCoreAgent } from '@boai/shared/domain/core-agent'
 import type { DesktopApi } from '@boai/shared/ipc'
@@ -38,13 +39,12 @@ import { GroupMemberSelection } from './group-member-selection'
 import { resolveEmployeePreset } from '@boai/shared/domain/agent-presets'
 import { SourcePicker } from '@/pages/sources/source-picker'
 import { AvatarPicker } from './avatar-picker'
-import type { DetectedLocalAgent } from '@boai/shared/domain/local-configs'
-import { availableAgentCandidates } from '@/pages/settings/local-agent-catalog'
+import { useEmployeeLocalAgents } from './use-employee-local-agents'
 import { selectAgentProfile } from './agent-model-selection'
 import { AgentModelFields, agentModelSelectionReady } from './agent-model-fields'
 import { AgentPermissionField } from './agent-permission-field'
 import type { ExecutionPermission } from '@boai/shared/domain/execution'
-import { avatarPresets, type AgentAvatar } from '@boai/shared/domain/avatars'
+import { botAvatarPresets, type AgentAvatar } from '@boai/shared/domain/avatars'
 import { ConnectionDialogLayout } from '@/pages/settings/connection-layout'
 import { ContactProfileSection, EmployeeFormSection } from './profile-card'
 
@@ -60,56 +60,22 @@ const returnFocus = () => document.querySelector<HTMLElement>('.list-heading [ar
 
 export function CreateAgentDialog({ api, snapshot, template, onClose, onCreated }: Props & { template?: string | number }) {
   const preset = resolveEmployeePreset(template)
-  const [form, setForm] = useState({ name: preset?.name ?? '', role: preset?.role ?? '', instructions: preset?.instructions ?? '', defaultProjectDirectory: '', skillIds: [] as string[], sourceIds: [] as string[], connectionId: '', modelId: '', executionPermission: 'ask' as ExecutionPermission, allowCommands: true, executionBackend: { kind: 'mastra-model' } as ExecutionBackend, avatar: { kind: 'preset', id: avatarPresets[(typeof template === 'number' ? template : snapshot.agents.length) % avatarPresets.length].id } as AgentAvatar })
+  const [form, setForm] = useState({ name: preset?.name ?? '', role: preset?.role ?? '', instructions: preset?.instructions ?? '', defaultProjectDirectory: '', skillIds: [] as string[], sourceIds: [] as string[], connectionId: '', modelId: '', executionPermission: 'ask' as ExecutionPermission, allowCommands: true, executionBackend: { kind: 'mastra-model' } as ExecutionBackend, avatar: { kind: 'bot', id: botAvatarPresets[(typeof template === 'number' ? template : snapshot.agents.length) % botAvatarPresets.length].id } as AgentAvatar })
   const creationIdentity = useRef(pendingEmployeeCreation())
   const [unresolved, setUnresolved] = useState(Boolean(creationIdentity.current))
   const pending = useRef<ApplicationRequest | null>(null)
   const sessionRequest = useRef(creationIdentity.current?.sessionRequestId ?? crypto.randomUUID())
-  const [loadedProfiles, setProfiles] = useState<LaunchProfile[]>()
-  const profiles = loadedProfiles ?? []
-  const [profileError, setProfileError] = useState('')
-  useEffect(() => { let active = true; void api.request('listLaunchProfiles', undefined).then(value => { if (active) setProfiles(value) }, () => { if (active) setProfileError('本机连接读取失败，请重新打开员工创建窗口。') }); return () => { active = false } }, [api])
-  const local = form.executionBackend.kind !== 'mastra-model'
-  const [detected, setDetected] = useState<DetectedLocalAgent[]>([])
-  const [scanError, setScanError] = useState('')
-  const [pendingProfileId, setPendingProfileId] = useState<string>()
-  useEffect(() => {
-    if (!local) return
-    let current = true
-    setScanError('')
-    void api.request('scanLocalAgents', undefined).then(result => {
-      if (current) setDetected(result.agents ?? [])
-    }, () => { if (current) setScanError('未能扫描本机程序，可在设置 → 服务商中重新扫描。') })
-    return () => { current = false }
-  }, [api, local])
-  const candidates = loadedProfiles ? availableAgentCandidates(loadedProfiles, detected).filter(item => item.availability === 'available' && !item.disabled) : []
   const [uploading, setUploading] = useState(false)
   const nameInput = useRef<HTMLInputElement>(null)
   const created = useRef<DigitalAgent | null>(null)
   const { busy, error, run } = useMutation(), guard = useContext(GuardContext)
+  const { profiles, profileError, discovery } = useEmployeeLocalAgents({
+    api, active: true, local: form.executionBackend.kind !== 'mastra-model', run,
+    onVerified: profile => setForm(current => ({ ...current, ...selectAgentProfile(current, profile) })),
+  })
   const modelReady = agentModelSelectionReady(form, snapshot.connections, profiles)
   useDirty(form)
   const close = () => { if (!busy && !uploading) guard.navigate(onClose) }
-  const connectAgent = (item: DetectedLocalAgent | LaunchProfile) => {
-    void run(async () => {
-      setPendingProfileId('candidateId' in item ? 'candidate:' + item.candidateId : item.id)
-      setForm(previous => ({ ...previous, executionBackend: { kind: 'codex-local', profileId: '' }, modelId: '', connectionId: '' }))
-      try {
-        let saved: LaunchProfile
-        if ('candidateId' in item) {
-          const found = await api.request('prepareDetectedLocalAgent', { candidateId: item.candidateId, global: true })
-          const draft = { ...found, hostAccessAcknowledged: true } as const
-          await api.request('testLaunchProfileDraft', draft)
-          saved = await api.request('saveLaunchProfile', draft)
-        } else {
-          saved = await api.request('testLaunchProfile', { id: item.id })
-        }
-        setProfiles(previous => [...(previous ?? []).filter(profile => profile.id !== saved.id), saved])
-        if (!saved.verified) throw new Error('该配置尚未通过核对，请重新选择并验证。')
-        setForm(previous => ({ ...previous, ...selectAgentProfile(previous, saved) }))
-      } finally { setPendingProfileId(undefined) }
-    })
-  }
   const submit = (event: FormEvent) => {
     event.preventDefault()
     if (uploading || !unresolved && !created.current && (!form.name.trim() || !modelReady)) return
@@ -117,7 +83,7 @@ export function CreateAgentDialog({ api, snapshot, template, onClose, onCreated 
       // Keep the saved employee if opening the conversation needs to be retried.
       if (!created.current) {
         if (!creationIdentity.current) {
-          pending.current = { operation: 'employees.create', requestId: crypto.randomUUID(), input: { ...form, defaultProjectDirectory: form.defaultProjectDirectory.trim() || undefined, executionPermission: ['mastra-model', 'codex-local', 'claude-local'].includes(form.executionBackend.kind) ? form.executionPermission : undefined, name: form.name.trim(), role: form.role.trim(), color: colors[0], ...(preset ? { templateId: preset.id, templateVersion: preset.version } : {}), allowCommands: form.executionBackend.kind !== 'acp-local' && form.allowCommands } }
+          pending.current = { operation: 'employees.create', requestId: crypto.randomUUID(), input: { ...form, defaultProjectDirectory: form.defaultProjectDirectory.trim() || undefined, name: form.name.trim(), role: form.role.trim(), color: colors[0], ...(preset ? { templateId: preset.id, templateVersion: preset.version } : {}), allowCommands: form.executionBackend.kind !== 'acp-local' && form.allowCommands } }
           const identity = { requestId: pending.current.requestId!, sessionRequestId: sessionRequest.current }
           // Persist only original request identities, never the form, private instructions or resource IDs.
           localStorage.setItem(PENDING_EMPLOYEE_CREATION_KEY, JSON.stringify(identity))
@@ -155,7 +121,7 @@ export function CreateAgentDialog({ api, snapshot, template, onClose, onCreated 
             </div>
           </div>
           <EmployeeFormSection title="模型与权限">
-            <AgentModelFields api={api} value={form} connections={snapshot.connections} profiles={profiles} profileError={profileError || scanError} discovery={{ candidates, pendingId: pendingProfileId, select: connectAgent }} disabled={busy || uploading || unresolved || Boolean(created.current)} onChange={selection => setForm(current => ({ ...current, ...selection, executionBackend: selection.executionBackend ?? { kind: 'mastra-model' } }))} />
+            <AgentModelFields api={api} value={form} connections={snapshot.connections} profiles={profiles} profileError={profileError} discovery={discovery} disabled={busy || uploading || unresolved || Boolean(created.current)} onChange={selection => setForm(current => ({ ...current, ...selection, executionBackend: selection.executionBackend ?? { kind: 'mastra-model' } }))} />
             {form.executionBackend.kind === 'mastra-model' && <AgentPermissionField value={form.executionPermission} onChange={executionPermission => setForm(current => ({ ...current, executionPermission, allowCommands: executionPermission !== 'read-only' }))} disabled={busy || uploading || unresolved || Boolean(created.current)} />}
           </EmployeeFormSection>
           <ContactProfileSection title="项目目录"><div className="flex gap-2"><Input aria-label="项目目录" value={form.defaultProjectDirectory} onChange={event => setForm(current => ({ ...current, defaultProjectDirectory: event.target.value }))} placeholder="工作区" /><Button type="button" variant="secondary" size="sm" onClick={() => { void run(async () => { const directory = await api.request('chooseEmployeeDirectory', undefined); if (directory) setForm(current => ({ ...current, defaultProjectDirectory: directory })) }) }}>选择</Button></div></ContactProfileSection>

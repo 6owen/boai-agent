@@ -1,4 +1,5 @@
 /*
+ * [OUTPUT]: 存储分类展示本机占用，可跳转员工和会话。
  * [OUTPUT]: 2026-11-16暂时注释语音输入页面；旧导航定位回退模型连接，不挂载语音配置。
  * [OUTPUT]: 配置分组复用与本人二级菜单相同的分类元数据。
  * [OUTPUT]: 个人分类与本人菜单共用语义图标映射，插件使用插头图标。
@@ -24,6 +25,7 @@ import { InputGroup, InputGroupAddon, InputGroupInput } from '@/components/ui/in
 import { Button } from '@/components/ui/button'
 import { AppearanceSettings } from './appearance'
 import { ShortcutSettings } from './shortcuts'
+import { StorageSettings } from './storage'
 import { DataSettings } from './data'
 import { DesktopSettingsPage } from './desktop'
 import { DesktopActivityPage } from './desktop-activity'
@@ -31,42 +33,20 @@ import { WebSearchSettingsPage } from './web-search'
 import { PluginSettingsPage } from './plugins'
 // 暂缓语音输入开发，保留页面源码。
 // import { VoiceInputSettingsPage } from './voice-input'
-import { useContext, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
+import { useContext, useState, type ReactNode } from 'react'
 import { LoaderCircle, Search, Contact } from '@/components/icons/index'
 import type { Snapshot } from '@boai/shared/domain'
 import type { DesktopApi } from '@boai/shared/ipc'
 import { Banner, GuardContext, useMutation } from '@/components/common/index'
-import { ConnectionSettings } from './connections'
+import { SettingsPageTransition } from './settings-layout'
 import { LocalAgents, type LocalAgentTarget } from './local-agents'
-export type SettingsTab = 'profile' | 'connections' | 'data' | 'appearance' | 'shortcuts' | 'desktop' | 'desktop-activity' | 'plugins' | 'web-search' | 'voice-input'
-export function SettingsPage({ api, snapshot, refresh, divider, tab: requestedTab, setTab, active, onOpenSkills, localAgentTarget }: { api: DesktopApi; snapshot: Snapshot; refresh: () => Promise<void>; divider: ReactNode; tab: SettingsTab; setTab: (tab: SettingsTab) => void; active: boolean; onOpenSkills: () => void; localAgentTarget?: LocalAgentTarget }) {
+export type SettingsTab = 'profile' | 'connections' | 'storage' | 'data' | 'appearance' | 'shortcuts' | 'desktop' | 'desktop-activity' | 'plugins' | 'web-search' | 'voice-input'
+export function SettingsPage({ api, snapshot, refresh, divider, tab: requestedTab, setTab, active, onOpenEmployee, onOpenConversation, onOpenSkills, localAgentTarget }: { api: DesktopApi; snapshot: Snapshot; refresh: () => Promise<void>; divider: ReactNode; tab: SettingsTab; setTab: (tab: SettingsTab) => void; active: boolean; onOpenSkills: () => void; onOpenEmployee: (id: string) => void; onOpenConversation: (id: string) => void; localAgentTarget?: LocalAgentTarget }) {
   const tab = requestedTab === 'voice-input' ? 'connections' : requestedTab
   const providers = tab === 'connections'
   const [search, setSearch] = useState('')
   const guard = useContext(GuardContext)
   const { busy, error, run } = useMutation()
-  const content = useRef<HTMLDivElement>(null), previousTab = useRef(tab)
-  useLayoutEffect(() => {
-    const changed = previousTab.current !== tab
-    previousTab.current = tab
-    const element = content.current
-    if (!changed || !active || !element) return
-    if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) return
-    element.style.transition = 'none'
-    element.dataset.settled = 'false'
-    element.dataset.open = 'false'
-    void element.offsetWidth
-    element.style.transition = ''
-    element.dataset.open = 'true'
-    const settle = (event: TransitionEvent) => {
-      if (event.target === element) element.dataset.settled = 'true'
-    }
-    element.addEventListener('transitionend', settle)
-    return () => {
-      element.removeEventListener('transitionend', settle)
-      element.dataset.settled = 'true'
-    }
-  }, [tab, active])
   const groups = [
     { label: '个人', items: [{ id: 'profile', label: '个人资料', icon: Contact }, ...personalSettingsShortcuts] },
     { label: '配置', items: configurationSettingsShortcuts },
@@ -81,12 +61,10 @@ export function SettingsPage({ api, snapshot, refresh, divider, tab: requestedTa
     })}
     {!matches.length && <p className="settings-search-empty">没有匹配的设置</p>}</div>
   </nav>{divider}<div className={providers ? 'flex min-w-0 flex-1 flex-col' : 'settings-content page-scroll settings-document-content'}>
-    <div ref={content} className={'settings-page-transition t-panel-slide' + (providers ? ' flex min-h-0 flex-1 flex-col' : '')} data-open="true" data-settled="true">
+    <SettingsPageTransition page={tab} active={active} className={providers ? 'flex min-h-0 flex-1 flex-col' : undefined}>
     {error && <Banner>{error}</Banner>}
     {tab === 'profile' && <ProfileSettings api={api} profile={snapshot.userProfile} active={active} refresh={refresh} onOpenSkills={onOpenSkills} />}
-    {providers && <LocalAgents api={api} employees={snapshot.agents} refresh={refresh} active={active} target={localAgentTarget}>
-      <ConnectionSettings connections={snapshot.connections} api={api} refresh={refresh} />
-    </LocalAgents>}
+    {providers && <LocalAgents api={api} employees={snapshot.agents} refresh={refresh} active={active} target={localAgentTarget} connections={snapshot.connections} />}
     {tab === 'appearance' && <AppearanceSettings active={active} />}
     {tab === 'shortcuts' && <ShortcutSettings active={active} />}
     {tab === 'desktop' && <DesktopSettingsPage api={api} active={active} />}
@@ -94,7 +72,8 @@ export function SettingsPage({ api, snapshot, refresh, divider, tab: requestedTa
     {tab === 'web-search' && <WebSearchSettingsPage api={api} active={active} />}
     {/* 暂缓开发：{tab === 'voice-input' && <VoiceInputSettingsPage active={active} connections={snapshot.connections} onOpenShortcuts={() => guard.navigate(() => setTab('shortcuts'))} />} */}
     {tab === 'plugins' && <PluginSettingsPage api={api} active={active} />}
+    {tab === 'storage' && <StorageSettings api={api} active={active} snapshot={snapshot} onOpenEmployee={onOpenEmployee} onOpenConversation={onOpenConversation} />}
     {tab === 'data' && <DataSettings api={api} snapshot={snapshot} busy={busy} run={run} />}
     {busy && <p className="inline-loading"><LoaderCircle className="spinner" size={16} />正在处理…</p>}
-  </div></div></div>
+  </SettingsPageTransition></div></div>
 }

@@ -59,7 +59,7 @@ createInterface({ input: process.stdin }).on('line', async line => {
   if (method === 'config/read') return send({ id, result: { config: { model: 'gpt-6.1-sol', model_provider: 'openai', mcp_servers: { personal: {} } } } })
   if (method === 'model/list') {
     await writeFile(`${process.env.CODEX_HOME}/models_cache.json`, await readFile(new URL('./codex-model-catalog.json', import.meta.url)))
-    return send({ id, result: { data: [{ id: 'visible-model-id', model: 'gpt-6.1-sol', displayName: 'Protocol fixture', supportedReasoningEfforts: [{ reasoningEffort: 'low', description: 'Fixture' }, { reasoningEffort: 'high', description: 'Fixture' }] }, { id: 'duplicate-model-id', model: 'gpt-6.1-sol' }], nextCursor: mode === 'model-catalog-repeat' ? 'repeated-cursor' : null } })
+    return send({ id, result: { data: [{ id: 'visible-model-id', model: 'gpt-6.1-sol', isDefault: true, displayName: 'Protocol fixture', supportedReasoningEfforts: [{ reasoningEffort: 'low', description: 'Fixture' }, { reasoningEffort: 'high', description: 'Fixture' }] }, { id: 'duplicate-model-id', model: 'gpt-6.1-sol' }], nextCursor: mode === 'model-catalog-repeat' ? 'repeated-cursor' : null } })
   }
   if (method === 'account/read') return send({ id, result: { requiresOpenaiAuth: true, account: mode === 'login-missing' ? null : { type: 'chatgpt' } } })
   if (method === 'thread/start' || method === 'thread/resume') {

@@ -1,4 +1,5 @@
 /*
+ * [OUTPUT]: 接入员工沿用成员列表的整行视线跟随。
  * [INPUT]: 当前会话来源、员工快照及既有员工详情导航。
  * [OUTPUT]: 只读渠道来源与接入员工；不拉取远端成员，不提供BOAI群编辑/解散操作。
  * [POS]: 渠道会话详情，复用原右侧面板与员工配置入口。
@@ -20,7 +21,7 @@ export function ChannelConversationInfo({ conversation, snapshot, onOpenAgent }:
     <h4>接入员工</h4>
     {conversation.agentIds.map(id => {
       const agent = snapshot.agents.find(item => item.id === id)
-      return agent && <Button key={id} variant="ghost" className="justify-start" onClick={() => onOpenAgent(id)}><Avatar small name={agent.name} seed={id} avatar={agent.avatar} color={agent.color} />{agent.name}</Button>
+      return agent && <Button data-bot-zone="" key={id} variant="ghost" className="justify-start" onClick={() => onOpenAgent(id)}><Avatar small name={agent.name} seed={id} avatar={agent.avatar} color={agent.color} />{agent.name}</Button>
     })}
     <p className="field-hint">机器人收到的消息由接入员工处理，回复回到原平台。BOAI 发起的消息仅保存在本地。</p>
     <p className="field-hint">{source.kind === 'group' ? '群成员和群名称由所属平台管理；其他员工通过各自的渠道会话交流。' : '该私聊独立于本人主私聊。'}渠道授权与连接在员工的渠道配置中管理。</p>

@@ -1,6 +1,8 @@
 /*
+ * [OUTPUT]: 发送回执与回复活动行共用员工接收判断，单独保留 Claude 提交状态。
+ * [OUTPUT]: 回执提示显示在图标下方，执行过程由当前消息共用的步骤组件显示。
  * [OUTPUT]: 聊天步骤沿当前轮思考状态显示动作，并在完成时打开本轮执行轨迹。
- * [OUTPUT]: 普通数字员工聊天共用底部时间、活动状态与轨迹入口。
+ * [OUTPUT]: 普通数字员工聊天共用底部时间、活动状态与轨迹入口，头像由消息行渲染。
  * [OUTPUT]: Claude 的公开回复与执行步骤共用一处实时状态、展开和停止入口。
  * [OUTPUT]: Claude 会话提交回执可在员工首次输出前显示。
  * [OUTPUT]: Claude 回复气泡直接消费同一次执行的公开步骤，等待和批准沿原 Run 状态及停止入口。
@@ -10,8 +12,7 @@
  * [OUTPUT]: 顶部图标统一ghost样式；聊天内部思考/工具组默认收起，停止仅更新状态与计时，保留用户展开选择和展开入口。
  * [OUTPUT]: 补充指令回执区分宿主接受、原生当前轮次确认和未知，不以普通调度冒充生效。
  * [OUTPUT]: 2026-10-27按用户要求删除执行卡查看/继续与任务结果；卡片只展示原执行内容和状态。
- * [OUTPUT]: 错误正文复用流式正文的MarkdownContent compact排版，字号/行高/颜色一致。
- * [OUTPUT]: 执行与失败卡片共用可用宽度；错误在完整过程内呈现，完成替换答案保持。
+ * [OUTPUT]: 任务仅在执行期间显示进度卡。中断、失败和停止统一使用员工回复气泡、时间、步骤和错误详情。
  * [OUTPUT]: 失败/取消/中断的执行过程及自动化镜像保留在聊天；支持原生复制和员工配置入口。
  * [OUTPUT]: 运行时插件复用原生执行进度/停止入口，不展示BOAI本机预算。
  * [OUTPUT]: 执行Soft消息卡随内容撑宽并受聊天区域约束；loading行固定对齐，真实过程向下追加。
@@ -22,8 +23,7 @@
  * [POS]: 会话和员工执行详情共用的进度投影，审批/交付仍归原业务记录。
  * [PROTOCOL]: 一旦本文件变化，必须同步更新Header，并上浮检查所属目录.folder.md。
  */
-import type { AgentRun, Conversation } from '@boai/shared/domain'
-import { MarkdownContent } from '@/components/common/markdown'
+import type { AgentRun, Conversation, DiscussionTurn } from '@boai/shared/domain'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
 import { Icon, Clock } from '@/components/icons'
 import { ElapsedTime, LoadingState } from '@/components/ui/loading-state'
@@ -31,36 +31,24 @@ import { Button } from '@/components/ui/button'
 import { useId, useState, type ReactNode } from 'react'
 import { motion, useReducedMotion } from 'motion/react'
 import type { DesktopApi } from '@boai/shared/ipc'
-import { failureSummary } from '../presentation'
-import { EmployeeReplyFeed } from '@/components/detail-panel/employee-reply-feed'
+import { timeText } from '@/components/common/index'
+import { EmployeeReplyFeed, UnstartedReply } from '@/components/detail-panel/employee-reply-feed'
+import { employeeReceivedMessage } from '@/components/detail-panel/message-timeline'
 import { ExecutionFeed } from '@/components/detail-panel/execution-feed'
 import { ExecutionContentCache } from '@/components/detail-panel/execution-content-cache'
 import { ExecutionStopButton } from '@/components/detail-panel/execution-stop-button'
 
 export function MessageReceipt({ runs, steering }: { runs: AgentRun[]; steering?: import('@boai/shared/domain/execution').NativeSteeringReceipt }) {
-  const received = steering ? steering.delivery === 'submitted' : runs.some(run => ['codex-local', 'claude-local', 'runtime-plugin'].includes(run.backend?.kind ?? '') ? run.backend?.inputAccepted || run.backend?.turnId : run.progress?.some(event => event.id === 'stage:employee_start'))
+  const received = steering ? steering.delivery === 'submitted' : runs.some(employeeReceivedMessage)
   const submittedToClaude = !steering && runs.some(run => run.backend?.kind === 'claude-local' && run.backend.sessionInputSubmitted)
   const delivered = received || submittedToClaude
   const label = steering ? steering.delivery === 'submitted' ? '原生当前轮次已接收补充' : steering.delivery === 'unknown' ? '补充接收结果未确认，没有自动重发' : '补充已保存，等待原生接收确认' : received ? '员工已接收这条消息' : submittedToClaude ? '已提交到 Claude 会话' : runs.length && runs.every(run => !['queued', 'running', 'waiting_approval'].includes(run.status)) ? '已发送，接收回执未记录' : '已发送，等待员工处理'
-  return <Tooltip><TooltipTrigger render={<span className={`message-receipt${delivered ? ' is-received' : ''}`} tabIndex={0} aria-label={label} />}>
+  return <Tooltip disableHoverablePopup><TooltipTrigger render={<span className={`message-receipt${delivered ? ' is-received' : ''}`} tabIndex={0} aria-label={label} />}>
     {delivered ? <Icon name="CircleCheck" /> : <Clock />}
-  </TooltipTrigger><TooltipContent>{label}</TooltipContent></Tooltip>
-}
-
-export function ExecutionProgress({ run }: { run: AgentRun }) {
-  if (!run.progress?.length) return null
-  return <section className="execution-progress flex flex-col gap-2" aria-label="处理过程">
-    {run.progress.map(event => <div key={`${event.kind}:${event.id}`} className="execution-progress-entry">
-      <time dateTime={event.createdAt}>{new Date(event.createdAt).toLocaleTimeString('zh-CN', { hour: '2-digit', minute: '2-digit', second: '2-digit' })}</time>
-      <div><small>{event.kind === 'summary' ? '执行摘要' : event.kind === 'commentary' ? '进度说明' : '执行阶段'}</small><p className="whitespace-pre-wrap break-words">{event.text}</p></div>
-    </div>)}
-  </section>
+  </TooltipTrigger><TooltipContent side="bottom">{label}</TooltipContent></Tooltip>
 }
 
 function currentAction(run: AgentRun) {
-  if (run.status === 'cancelled' || run.status === 'interrupted') return '已停止'
-  if (run.status === 'failed') return '处理失败'
-  if (run.status === 'completed') return '已完成'
   if (run.status === 'waiting_approval') return '等待批准'
   if (run.status === 'queued') return '等待执行资源'
   const tool = run.toolEvents.slice().reverse().find(event => event.status === 'running')
@@ -76,7 +64,7 @@ export function isEmployeeChatReply(run: AgentRun, conversation: Conversation) {
 }
 
 /** The provider owns the ordered public blocks. The message owns its final content. */
-export function EmployeeReplySteps({ api, run, active, thinking, publishedTexts, publishedReplyText, finalReply, timestamp, avatar, renderMessage }: {
+export function EmployeeReplySteps({ api, run, active, thinking, publishedTexts, publishedReplyText, finalReply, timestamp, renderMessage }: {
   api: DesktopApi
   run: AgentRun
   active: boolean
@@ -85,39 +73,53 @@ export function EmployeeReplySteps({ api, run, active, thinking, publishedTexts,
   publishedReplyText?: string
   finalReply?: ReactNode
   timestamp?: ReactNode
-  avatar?: ReactNode
   renderMessage?(bubbles: ReactNode, openTrace?: (trigger: HTMLButtonElement) => void): ReactNode
 }) {
   const [cache] = useState(() => new ExecutionContentCache())
   return <EmployeeReplyFeed api={api} run={run} active={active} thinking={thinking} cache={cache}
-    publishedTexts={publishedTexts} publishedReplyText={publishedReplyText} finalReply={finalReply} timestamp={timestamp} avatar={avatar} renderMessage={renderMessage}
+    publishedTexts={publishedTexts} publishedReplyText={publishedReplyText} finalReply={finalReply} timestamp={timestamp} renderMessage={renderMessage}
     stop={<ExecutionStopButton api={api} run={run} active={active} compact />} />
 }
 
-/** A live view of the run, never a new message in model/channel history. */
-export function ChatExecutionCard({ api, run, active }: { api: DesktopApi; run: AgentRun; active: boolean }) {
+type ExecutionCardProps = { api: DesktopApi; active: boolean; run: AgentRun | DiscussionTurn; publishedTexts?: string[] }
+
+export function ChatExecutionCard({ api, run, active, publishedTexts }: ExecutionCardProps) {
+  const execution = 'agentId' in run ? run : undefined
+  if (execution && ['queued', 'running', 'waiting_approval'].includes(execution.status)) {
+    return <LiveExecutionCard api={api} run={execution} active={active} />
+  }
+  const timestamp = <time dateTime={run.createdAt}>{timeText(run.createdAt)}</time>
+  return <div className="min-w-0" data-chat-execution-run={execution?.id} data-execution-run-id={execution?.id}>
+    {execution && execution.phase !== 'decision' && execution.phase !== 'coordination'
+      ? <EmployeeReplySteps api={api} run={execution} active={active} timestamp={timestamp} publishedTexts={publishedTexts} />
+      : <UnstartedReply api={api} run={run} timestamp={timestamp} />}
+  </div>
+}
+
+function LiveExecutionCard({ api, run, active }: { api: DesktopApi; run: AgentRun; active: boolean }) {
   const [cache] = useState(() => new ExecutionContentCache())
   const [expanded, setExpanded] = useState(false)
   const contentId = useId()
   const reducedMotion = useReducedMotion()
-  const live = ['queued', 'running', 'waiting_approval'].includes(run.status)
-  const collapsed = !expanded
+  const toggle = {
+    'aria-label': expanded ? '收起处理过程' : '展开处理过程',
+    'aria-controls': contentId, 'aria-expanded': expanded, onClick: () => setExpanded(value => !value),
+  }
+  const arrow = <Icon name={expanded ? 'ChevronUp' : 'ChevronDown'} />
   return <div className="message-card soft-card min-w-0 w-full max-w-full" data-chat-execution-run={run.id} data-execution-run-id={run.id} aria-label={`${run.agentName}的执行过程`}>
     <div className="flex min-w-0 flex-col">
       <header className="relative z-10 flex min-h-6 min-w-0 items-center justify-between gap-2">
         <LoadingState label={currentAction(run)} active={active} working={run.status === 'running'} />
         <div className="flex shrink-0 items-center gap-1" data-slot="execution-header-actions">
-          <ElapsedTime data-slot="execution-elapsed" className="mr-1 shrink-0 font-mono text-[length:var(--text-ui-caption)] text-muted-foreground/70 tabular-nums" startedAt={run.createdAt} finishedAt={run.finishedAt} active={active && live} />
+          <ElapsedTime data-slot="execution-elapsed" className="mr-1 shrink-0 font-mono text-[length:var(--text-ui-caption)] text-muted-foreground/70 tabular-nums"
+            startedAt={run.createdAt} active={active} />
           <ExecutionStopButton key={run.id} api={api} run={run} active={active} compact />
-          <Button type="button" variant="ghost" size="icon-xs" title={expanded ? '收起处理过程' : '展开处理过程'} aria-label={expanded ? '收起处理过程' : '展开处理过程'} aria-controls={contentId} aria-expanded={expanded} onClick={() => setExpanded(value => !value)}>
-            <Icon name={expanded ? 'ChevronUp' : 'ChevronDown'} />
-          </Button>
+          <Button type="button" variant="ghost" size="icon-xs" title={toggle['aria-label']} {...toggle}>{arrow}</Button>
         </div>
       </header>
-      <motion.div id={contentId} data-slot="chat-execution-viewport" data-collapsed={collapsed} initial={false} animate={{ height: 'auto' }} transition={{ duration: reducedMotion ? 0 : 0.24, ease: [0.25, 0.1, 0.25, 1] }} className="min-w-0 overflow-hidden text-[length:var(--text-ui-control)] leading-relaxed">
+      <motion.div id={contentId} data-slot="chat-execution-viewport" data-collapsed={!expanded} initial={false} animate={{ height: 'auto' }} transition={{ duration: reducedMotion ? 0 : 0.24, ease: [0.25, 0.1, 0.25, 1] }} className="min-w-0 overflow-hidden text-[length:var(--text-ui-control)] leading-relaxed">
         <div className="pt-2">
-          {!collapsed && !live && run.error && <div className="mb-2"><MarkdownContent size="compact">{failureSummary(run.error)}</MarkdownContent></div>}
-          <ExecutionFeed api={api} run={run} active={active} cache={cache} presentation="chat" defaultExpanded={false} compact={collapsed} />
+          <ExecutionFeed api={api} run={run} active={active} cache={cache} presentation="chat" defaultExpanded={false} compact={!expanded} />
         </div>
       </motion.div>
     </div>

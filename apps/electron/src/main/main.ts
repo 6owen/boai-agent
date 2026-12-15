@@ -1,4 +1,6 @@
 /*
+ * [OUTPUT]: 宿主就绪后才查找已有服务，连接与主窗加载并行，窗口加载不等待图标写入。
+ * [OUTPUT]: 受信主窗读取本机 CPU、内存、数据盘，并向运行服务查询订阅额度。
  * [OUTPUT]: skills CLI 的包内路径由实际构建回传给 Main，测试核对两端使用同一归档。
  * [OUTPUT]: 主窗聚合任务、应用和 Agent 更新；Agent 版本只在应用启动时检查一次，安装由用户确认。
  * [OUTPUT]: 为本地技能检查和更新提供开发版及安装版可读的 CLI 归档。
@@ -105,10 +107,11 @@ import { openLocalAgentLogin } from './local-configs/login-terminal'
 import { LocalConfigDiscovery } from './local-configs/discovery'
 import { discoverLocalMagpie } from './local-configs/magpie-discovery'
 import { decodeImage } from './decode-image'
+import { readMachineUsage } from './machine-usage'
 import { app, BrowserWindow, dialog, ipcMain, shell, utilityProcess, nativeTheme, protocol, Notification, Menu, clipboard, powerMonitor } from 'electron'
 import type { UtilityProcess } from 'electron'
 import { randomUUID } from 'node:crypto'
-import { mkdir, realpath, stat, rm, readFile, writeFile } from 'node:fs/promises'
+import { realpath, stat, rm, readFile, writeFile } from 'node:fs/promises'
 import { basename, extname, isAbsolute, join, relative, resolve } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { AppearanceStore } from './appearance'
@@ -160,7 +163,7 @@ const compiledApplication = typeof __BOAI_APPLICATION_BUILD__ === 'undefined' ? 
 const diagnostics = new DesktopDiagnostics(join(legacyDataPath, 'diagnostics'), compiledApplication ? { ...compiledApplication, source: 'compiled-inputs' } : { version: null, inputHash: null, source: 'unknown' })
 const appUpdates = new AppUpdates(app.getVersion(), state => sendEvent({ type: 'app:update', state }), message => diagnostics.record('app-update-error', diagnosticError(new Error(message))))
 const notifications = new DesktopNotifications(join(legacyDataPath, 'notifications.json'), {
-  check: () => requestRuntime('__checkAgentUpdates') as Promise<{ updates: AgentUpdate[]; unavailableProfileIds: string[] }>,
+  check: profileId => requestRuntime('__checkAgentUpdates', profileId) as Promise<{ updates: AgentUpdate[]; unavailableProfileIds: string[] }>,
   install: (input: AgentUpdateRequest) => requestRuntime('__installAgentUpdate', input, true) as Promise<AgentUpdate>,
 }, state => sendEvent({ type: 'notifications:changed', state }), error => diagnostics.record('notifications-error', diagnosticError(error)))
 async function startAppUpdates() {
@@ -355,9 +358,12 @@ const browsers = new BrowserService({
 
 function sendEvent(event: unknown) {
   if (event && typeof event === 'object' && 'type' in event && event.type === 'runtime-error') diagnostics.record('runtime-error', diagnosticError('error' in event ? event.error : undefined))
-  if (event && typeof event === 'object' && 'type' in event) notifications.observe(event as AppEvent)
+  if (event && typeof event === 'object' && 'type' in event) {
+    notifications.observe(event as AppEvent)
+    if (event.type === 'agent-update:verifying' || event.type === 'agent-update:download') return
+  }
   if (window && !window.isDestroyed()) window.webContents.send('boai:event', event)
-  if (event && typeof event === 'object' && 'type' in event && (event.type === 'notifications:changed' || event.type === 'agent-update:verifying')) return
+  if (event && typeof event === 'object' && 'type' in event && event.type === 'notifications:changed') return
   cli?.publish(event as AppEvent)
 }
 
@@ -387,6 +393,7 @@ function startRuntime() {
   if (ready) return ready
   ready = browserConnectionDrain.then(async () => {
     const attached = await findAttachedRuntime(dataPath, app.getVersion(), desktopHostId)
+    if (quitting) { attached?.kill(); throw new Error('应用正在退出') }
     try { await connectRuntime(attached) }
     catch (error) {
       if (!(error instanceof RuntimeStartupOwnedError) || quitting) throw error
@@ -528,11 +535,6 @@ async function handleBrowserHostRequest(child: RuntimeHandle, method: keyof Brow
   }
 }
 
-async function assertCandidateEnabled(candidateId: string) {
-  const disabled = await requestRuntime('getDisabledLocalAgentCandidates') as string[]
-  if (disabled.includes(candidateId)) throw new Error('本机 Agent 已停用，请在服务商中启用')
-}
-
 async function requestRuntime(method: string, input?: unknown, waitForCompletion = false) {
   await startRuntime()
   return requestCurrentRuntime(runtime!, method, input, waitForCompletion)
@@ -600,11 +602,14 @@ function registerIpc() {
     if (method === 'snapshot') { z.undefined().parse(input); return notifications.snapshot() }
     if (quitting) throw new Error('应用正在退出')
     if (method === 'read') return notifications.read(z.array(z.string().min(1).max(500)).max(200).parse(input))
+    if (method === 'check-agent') return notifications.checkProfile(z.string().min(1).max(200).parse(input))
     if (method === 'install') return notifications.install(z.object({
       profileId: z.string().min(1).max(200), profileRevision: z.number().int().positive(), version: z.string().max(29),
     }).strict().parse(input))
     throw new Error('未知通知操作')
   })
+  ipcMain.handle('boai:machine-usage', event => { requireMainFrame(event); return readMachineUsage(dataPath) })
+  ipcMain.handle('boai:plan-usage', event => { requireMainFrame(event); return requestRuntime('__readPlanUsage') })
   ipcMain.handle('boai:desktop-lifecycle', event => { requireMainFrame(event); return desktopLifecycle.snapshot() })
   ipcMain.handle('boai:export-diagnostics', async event => {
     requireMainFrame(event)
@@ -736,7 +741,6 @@ function registerIpc() {
         z.object({ candidateId: z.string().regex(/^[a-f0-9]{64}$/) }).strict(),
       ]).parse(input)
       if ('candidateId' in selected) {
-        await assertCandidateEnabled(selected.candidateId)
         const draft = globalAgentDiscovery.detectedProfile(selected.candidateId)
         if (draft.runtimePlugin) {
           const catalog = await requestRuntime('listRuntimePlugins') as Methods['listRuntimePlugins']['output']
@@ -750,17 +754,19 @@ function registerIpc() {
     }
     if (method === 'getDetectedAgentModels' || method === 'restartLocalAgent' && input && typeof input === 'object' && 'candidateId' in input) {
       const { candidateId } = z.object({ candidateId: z.string().regex(/^[a-f0-9]{64}$/) }).strict().parse(input)
-      await assertCandidateEnabled(candidateId)
       const draft = globalAgentDiscovery.detectedProfile(candidateId)
       const models = await requestRuntime('__detectedAgentModels', { ...draft, hostAccessAcknowledged: true })
       return method === 'getDetectedAgentModels' ? models : undefined
     }
     if (method === 'scanLocalAgents') {
       z.undefined().parse(input)
-      const catalog = await requestRuntime('listRuntimePlugins') as Methods['listRuntimePlugins']['output']
+      const [catalog, disabledIds] = await Promise.all([
+        requestRuntime('listRuntimePlugins') as Promise<Methods['listRuntimePlugins']['output']>,
+        requestRuntime('getDisabledLocalAgentCandidates') as Promise<string[]>,
+      ])
+      const disabled = new Set(disabledIds)
       globalAgentDiscovery.setRuntimePlugins(catalog.plugins)
       const { agents, skippedFiles, truncated } = globalAgentDiscovery.scan({ agentsOnly: true })
-      const disabled = new Set(await requestRuntime('getDisabledLocalAgentCandidates') as string[])
       return { agents: (agents ?? []).map(agent => disabled.has(agent.candidateId) ? { ...agent, disabled: true } : agent), skippedFiles, truncated, logins: [] }
     }
     if (method === 'scanLocalConnections') {
@@ -784,8 +790,7 @@ function registerIpc() {
       }
     }
     if (method === 'prepareDetectedLocalAgent') {
-      const selected = z.object({ candidateId: z.string().regex(/^[a-f0-9]{64}$/), global: z.boolean().optional(), viewOnly: z.literal(true).optional() }).strict().parse(input)
-      if (!selected.viewOnly) await assertCandidateEnabled(selected.candidateId)
+      const selected = z.object({ candidateId: z.string().regex(/^[a-f0-9]{64}$/), global: z.boolean().optional() }).strict().parse(input)
       const { hostAccessAcknowledged: _, ...draft } = (selected.global ? globalAgentDiscovery : localConfigs).detectedProfile(selected.candidateId)
       return draft
     }
@@ -1093,31 +1098,31 @@ else {
   initialized = app.whenReady().then(async () => {
     desktopLifecycle.start(powerMonitor)
     await prepareV2DataRoot(legacyDataPath)
-    await pluginSettings.init()
-    if (voicePlugin) await voice.init()
-    await appearance.init()
-    await desktopSettings.init()
-    await notifications.init(app.getVersion())
+    if (quitting) return
     installMenu()
-    await shortcutSettings.init()
+    await Promise.all([
+      pluginSettings.init().then(() => Promise.all([appearance.init(), voicePlugin && voice.init()])),
+      desktopSettings.init(), shortcutSettings.init(), notifications.init(app.getVersion()), materialSources.recover(),
+    ])
+    if (quitting) return
     nativeTheme.themeSource=appearance.snapshot().preferences.mode
     nativeTheme.on('updated',()=>appearance.systemChanged())
     protocol.handle('boai-asset',async request=>{try{const url=new URL(request.url);if(url.hostname!=='appearance'||url.search||url.hash)throw new Error('无效路径');const asset=await appearance.asset(decodeURIComponent(url.pathname.slice(1)));return new Response(new Uint8Array(asset.bytes),{headers:{'Content-Type':asset.type,'Cache-Control':'no-store'}})}catch{return new Response('Not found',{status:404})}})
     registerIpc()
     if (app.isPackaged && !app.setAsDefaultProtocolClient('boai')) importErrors.push('无法注册模型导入链接，请在模型连接中手动添加。')
     background.init(appearance.snapshot().preferences.appIconId)
-    await appIconController.apply(appearance.snapshot().preferences.appIconId)
-    creatingWindow = createWindow(!desktopSettings.hiddenAtLogin(process.argv))
-    try { await creatingWindow } finally { creatingWindow = null }
-    await materialSources.recover()
     const runtimeStarting = startRuntime()
-    cliStarting = runtimeStarting.then(() => gatewayImportInbox.start()).catch(error => sendEvent({ type: 'runtime-error', error: error.message }))
+    void runtimeStarting.then(() => { if (!quitting) return notifications.check(false) }, () => {})
+    creatingWindow = createWindow(!desktopSettings.hiddenAtLogin(process.argv))
+    cliStarting = Promise.all([runtimeStarting, creatingWindow]).then(() => { if (!quitting) return gatewayImportInbox.start() }).catch(error => sendEvent({ type: 'runtime-error', error: error.message }))
+    try { await Promise.all([creatingWindow, appIconController.apply(appearance.snapshot().preferences.appIconId)]) }
+    finally { creatingWindow = null }
     // An externally owned CLI runtime may keep executing from this app bundle after the window exits.
     void cliStarting.then(() => {
+      if (quitting) return
       if (runtime instanceof AttachedRuntime) appUpdates.disable('命令行服务正在独立运行。退出该服务并重新打开应用后恢复更新。')
       else return startAppUpdates()
     })
-    void runtimeStarting.then(() => { if (!quitting) return notifications.check(false) }, () => {})
     app.on('activate', () => { void showMainWindow() })
   }).catch((error) => { diagnostics.record('app-start-failed', diagnosticError(error)); dialog.showErrorBox('BoAI Agent 启动失败', error.message); app.quit() })
   app.on('window-all-closed', () => { if (process.platform !== 'darwin' && !background.shouldHide()) app.quit() })
@@ -1135,7 +1140,7 @@ else {
       return child instanceof AttachedRuntime ? child.detach() : child ? stopRuntime(child) : undefined
     })
     // A timeout may terminate the worker, but never counts as Chromium action exit.
-    const cliExit = (cliStarting ?? Promise.resolve()).then(async () => { await cli?.close(); cli = undefined })
+    const cliExit = (cliStarting ?? ready?.catch(() => {}) ?? Promise.resolve()).then(async () => { await cli?.close(); cli = undefined })
     const userTerminalExit = Promise.all([userTerminals.close(), skillInstallationTerminal.close()])
     void Promise.all([runtimeExit, cliExit, iconExit, userTerminalExit, localSkillCli.close(), canvas.close(), voice.close(), runtimeExit.then(() => notifications.flush()), browsers.shutdown(), materialSources.close(), fileOpening.close(), desktopSettings.flush(), shortcutSettings.flush(), pluginSettings.flush(), cliInstaller.flush()]).then(async () => {
       diagnostics.record('app-quit'); desktopLifecycle.stop(); background.destroy(); quitApproved = true

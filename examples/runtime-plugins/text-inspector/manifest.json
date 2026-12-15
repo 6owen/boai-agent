@@ -8,15 +8,14 @@
     "type": "agent-runtime",
     "providerId": "text-inspector",
     "runtimeApiVersion": 2,
-    "driver": { "kind": "module", "entry": "plugin.mjs" },
-    "discovery": { "commands": ["node"] },
+    "driver": { "kind": "builtin", "id": "acp" },
+    "discovery": { "commands": ["text-inspector"] },
+    "launch": { "args": ["--preview"] },
     "configSchemaVersion": 1,
     "configSchema": {
       "type": "object",
       "additionalProperties": false,
-      "properties": {
-        "includePreview": { "type": "boolean", "title": "包含文本预览" }
-      }
+      "properties": {}
     }
   }]
 }

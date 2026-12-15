@@ -1,4 +1,5 @@
 /*
+ * [OUTPUT]: 新团队草稿按四角色分配头像；既有草稿身份与配置保持。
  * [OUTPUT]: 两条新团队方案路径共用宿主持久成员身份、头像、颜色和后端能力说明。
  * [OUTPUT]: 持久标识的 JSON 字节摘要使用共用编码，字段及顺序由本业务传入。
  * [OUTPUT]: Magpie网关协议/认证及revision进入模型来源指纹，旧直连hash语义保持。
@@ -14,7 +15,7 @@ import { jsonSha256 } from '../../json-digest'
 import { randomUUID } from 'node:crypto'
 import { z } from 'zod'
 import type { Connection } from '@boai/shared/domain'
-import { avatarPresets } from '@boai/shared/domain/avatars'
+import { botAvatarPresets } from '@boai/shared/domain/avatars'
 import type { ExecutionBackend } from '@boai/shared/domain/backends'
 import { TEAM_PLANNER_VERSION, teamCapabilityNotes, teamColors, teamEditableSchema, teamId, type TeamPlan, type TeamPlannerOutput, type TeamDraft, type TeamDraftView, type TeamCreationOperation, type TeamGeneration } from '@boai/shared/domain/team-creation'
 import { ProductStore, type RecordTransaction } from '../../adapters/storage/product-store'
@@ -34,7 +35,7 @@ export function createDraftPlan(plan: Extract<TeamPlannerOutput, { kind: 'plan' 
     members: plan.members.map((member, index) => ({
       ...member,
       memberKey: randomUUID(),
-      avatarId: avatarPresets[index % avatarPresets.length].id,
+      avatarId: botAvatarPresets[index % botAvatarPresets.length].id,
       color: teamColors[index % teamColors.length],
     })),
   }

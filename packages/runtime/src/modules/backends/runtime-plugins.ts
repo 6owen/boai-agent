@@ -14,6 +14,10 @@ import type { RuntimePluginRef } from '@boai/runtime-plugin-sdk'
 const saved = z.object({ revision: z.number().int().nonnegative(), packages: z.record(z.string(), z.object({ hash: z.string().regex(/^[a-f0-9]{64}$/), enabled: z.boolean() }).strict()).refine(value => Object.keys(value).length <= 100), disabled: z.array(z.string()).max(100) }).strict()
 export const runtimeBundleRoot = () => resolve(process.env.BOAI_RUNTIME_PLUGIN_BUNDLE ?? 'dist/runtime/plugins')
 const hash = (value: Buffer | string) => createHash('sha256').update(value).digest('hex')
+async function bundleHash(root: string, manifest: RuntimeManifest) {
+  const artifact = manifest.id === 'boai.runtime.pi' ? 'pi-employee-tools.mjs' : 'runtime-catalog.mjs'
+  return hash(Buffer.concat([Buffer.from(JSON.stringify(manifest)), await readFile(join(root, artifact))]))
+}
 async function files(root: string) {
   const result: { name: string; bytes: Buffer }[] = []; let size = 0, nodes = 0
   async function visit(path: string) {
@@ -30,6 +34,7 @@ async function files(root: string) {
 }
 export class RuntimePlugins {
   private state: z.infer<typeof saved> = { revision: 0, packages: {}, disabled: [] }
+  private registryError?: string
   private diagnostic?: string
   private packages = new Map<string, { manifest: RuntimeManifest; hash: string; root: string; bundled: boolean }>()
   private bundled = new Map<string, { manifest: RuntimeManifest; hash: string; root: string; bundled: boolean }>()
@@ -38,33 +43,36 @@ export class RuntimePlugins {
   constructor(private readonly root: string, private readonly bundle = runtimeBundleRoot()) {}
   async init() {
     try { const bytes = await readFile(join(this.root, 'registry.json')); if (bytes.length > 65536) throw new Error('Registry too large'); this.state = saved.parse(JSON.parse(bytes.toString())) }
-    catch (error) { if ((error as NodeJS.ErrnoException).code !== 'ENOENT') this.diagnostic = '运行时插件配置损坏或不兼容，原文件已保留；修复后重启。' }
+    catch (error) {
+      if ((error as NodeJS.ErrnoException).code !== 'ENOENT') {
+        this.registryError = '运行时插件配置损坏或不兼容，原文件已保留；修复后重启。'
+        this.diagnostic = this.registryError
+      }
+    }
     for (const manifest of bundledRuntimePlugins) {
-      // Build output is hashed too: an app upgrade invalidates stale profile verification.
-      const contribution = runtimeContribution(manifest)
-      let bytes: Buffer
-      try { bytes = await readFile(join(this.bundle, contribution.driver.kind === 'module' ? contribution.driver.entry : 'acp.mjs')) }
-      catch { continue }
-      const packageHash = hash(Buffer.concat([Buffer.from(JSON.stringify(manifest)), bytes]))
+      let packageHash: string
+      try { packageHash = await bundleHash(this.bundle, manifest) } catch { continue }
       this.packages.set(manifest.id, { manifest, hash: packageHash, root: this.bundle, bundled: true })
       this.bundled.set(manifest.id, this.packages.get(manifest.id)!)
     }
     for (const [id, value] of Object.entries(this.state.packages)) {
       try { const item = await this.readPackage(join(this.root, 'packages', value.hash)); if (item.hash !== value.hash || item.manifest.id !== id) throw new Error('Package identity mismatch'); this.packages.set(id, item) }
-      catch { this.diagnostic = '已登记的运行时插件缺失或已被修改，管理已只读；请恢复原登记的包文件后重启。' }
+      catch {
+        this.packages.delete(id)
+        this.diagnostic = '已登记的运行时插件缺失或已被修改，管理已只读；请恢复原登记的包文件后重启。'
+      }
     }
   }
   snapshot(): RuntimePluginCatalog {
-    return { revision: this.state.revision, plugins: [...this.packages.values()].map(item => ({ manifest: structuredClone(item.manifest), packageHash: item.hash, bundled: item.bundled, enabled: !this.diagnostic && this.enabled(item.manifest.id), inUse: this.leases.get(item.manifest.id) ?? 0 })), ...(this.diagnostic ? { readOnly: true, diagnostic: this.diagnostic } : {}) }
+    return { revision: this.state.revision, plugins: [...this.packages.values()].map(item => ({ manifest: structuredClone(item.manifest), packageHash: item.hash, bundled: item.bundled, enabled: !this.registryError && this.enabled(item.manifest.id), inUse: this.leases.get(item.manifest.id) ?? 0 })), ...(this.diagnostic ? { readOnly: true, diagnostic: this.diagnostic } : {}) }
   }
   private enabled(id: string) { return this.state.packages[id]?.enabled ?? !this.state.disabled.includes(id) }
   private resolvePackage(ref: Pick<RuntimePluginRef, 'pluginId' | 'providerId'> & Partial<RuntimePluginRef>, allowDisabled = false) {
-    if (this.diagnostic) throw new Error(this.diagnostic)
+    if (this.registryError) throw new Error(this.registryError)
     if (this.changing.has(ref.pluginId)) throw new Error('运行时插件正在更新，请稍后核对连接')
     const item = this.packages.get(ref.pluginId)
     if (!item || !allowDisabled && !this.enabled(ref.pluginId)) throw new Error('运行时插件未安装或已停用，请在设置的插件中核对')
     const contribution = runtimeContribution(item.manifest, ref)
-    if (ref.packageHash && ref.packageHash !== item.hash) throw new Error('运行时插件版本已变化，请重新测试并保存连接')
     return { ...item, contribution }
   }
   resolve(ref: Pick<RuntimePluginRef, 'pluginId' | 'providerId'> & Partial<RuntimePluginRef>, allowDisabled = false) {
@@ -73,19 +81,18 @@ export class RuntimePlugins {
   }
   async verifyPackage(ref: Pick<RuntimePluginRef, 'pluginId' | 'providerId'> & Partial<RuntimePluginRef>, allowDisabled = false) {
     const item = this.resolvePackage(ref, allowDisabled)
-    const current = item.bundled ? hash(Buffer.concat([Buffer.from(JSON.stringify(item.manifest)), await readFile(join(item.root, item.contribution.driver.kind === 'module' ? item.contribution.driver.entry : 'acp.mjs'))])) : (await this.readPackage(item.root)).hash
+    const current = item.bundled ? await bundleHash(item.root, item.manifest) : (await this.readPackage(item.root)).hash
     if (current !== item.hash) throw new Error('运行时插件文件已变化，请重新安装核对')
     const latest = this.resolvePackage(ref, allowDisabled)
     if (latest.hash !== item.hash) throw new Error('运行时插件版本已变化，请重新测试并保存连接')
     return latest
   }
   async acquire(ref: RuntimePluginRef) {
-    const item = this.resolve(ref)
     await this.verifyPackage(ref)
-    this.resolve(ref)
+    const item = this.resolve(ref)
     this.leases.set(ref.pluginId, (this.leases.get(ref.pluginId) ?? 0) + 1)
     let released = false
-    return { ...item, entry: item.contribution.driver.kind === 'builtin' ? join(this.bundle, 'acp.mjs') : join(item.root, item.contribution.driver.entry), release: () => { if (!released) { released = true; const count = (this.leases.get(ref.pluginId) ?? 1) - 1; if (count) this.leases.set(ref.pluginId, count); else this.leases.delete(ref.pluginId) } } }
+    return { ...item, release: () => { if (!released) { released = true; const count = (this.leases.get(ref.pluginId) ?? 1) - 1; if (count) this.leases.set(ref.pluginId, count); else this.leases.delete(ref.pluginId) } } }
   }
   private async readPackage(root: string) {
     const entries = await files(root), source = entries.find(value => value.name === 'manifest.json')
@@ -108,6 +115,9 @@ export class RuntimePlugins {
   async install(directory: string, expectedRevision: number) {
     this.check(expectedRevision)
     const item = await this.readPackage(resolve(directory)), current = this.packages.get(item.manifest.id)
+    const contribution = runtimeContribution(item.manifest)
+    if (contribution.driver.kind !== 'builtin') throw new Error('第三方员工插件须声明内置 ACP 驱动并提供 ACP 启动程序')
+    if (contribution.modelSource || contribution.nativeSourceIdentity) throw new Error('外部声明不能申请内置员工的模型凭据')
     if (current?.hash === item.hash) return this.snapshot()
     if (this.leases.has(item.manifest.id)) throw new Error('此插件仍在执行，请等实际退出后更新')
     if (this.changing.has(item.manifest.id)) throw new Error('此插件正在更新')

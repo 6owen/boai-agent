@@ -1,4 +1,5 @@
 /*
+ * [OUTPUT]: 启动按原消息补齐执行与唤醒来源，排除原生工作计数，第二次启动不重写相同记录。
  * [OUTPUT]: 会话工作视图保留本地无工作预算、跨会话与旧缺会话预算，以及各集合原顺序。
  * [OUTPUT]: 2026-10-27 本轮相关回归合同/源码更新；执行状态另行记录，不以源码存在判通过。
  * [OUTPUT]: 验证默认无执行配额、旧默认精确迁移、显式预算仍执行以及用户取消；不调用真实供应商。
@@ -36,6 +37,39 @@ const request = (runId: string, agentId = 'researcher', key = 'main') => ({
 const receipt = { messageId: 'answer-1', content: '计算结果为 42。', artifactIds: [] as string[] }
 
 describe('durable work ownership', () => {
+  it.each([true, false])('recovers source, release and wake once with a preloaded message index (%s)', async preloaded => {
+    const { works, store } = await fixture()
+    const work = await works.claim(request('live'))
+    const origin = { kind: 'automation' as const, automationId: 'job', occurrenceId: 'occurrence', name: 'daily', authorizedFingerprint: 'proof' }
+    const source = { id: work.sourceMessageId, origin }
+    const budget = (await works.view('group')).workBudgets[0]
+    await store.write([
+      { collection: 'messages', id: source.id, value: source },
+      { collection: 'workItems', id: work.id, value: { ...work, schemaVersion: 1 } },
+      { collection: 'workItems', id: 'native', value: { ...work, id: 'native', status: 'completed', activeRunId: undefined, budgetPolicy: 'native' } },
+      { collection: 'workWakes', id: 'wake', value: { id: 'wake', workId: work.id, status: 'scheduled' } },
+      { collection: 'workBudgets', id: budget.id, value: { ...budget, workItems: 9 } },
+    ])
+    const writes: string[] = [], reads: string[] = []
+    const transaction = store.transaction.bind(store)
+    store.transaction = operation => transaction(tx => operation({
+      ...tx,
+      get: (collection, id) => { if (collection === 'messages') reads.push(id); return tx.get(collection, id) },
+      put: record => { writes.push(record.collection); return tx.put(record) },
+    }))
+    const index = preloaded ? new Map([[source.id, source]]) : undefined
+    await works.init(index)
+    expect(reads).toEqual(preloaded ? [] : [source.id, source.id])
+    expect(await store.get('workItems', work.id)).toMatchObject({ schemaVersion: 2, rootWorkId: work.id, status: 'interrupted', requiresReview: true, origin })
+    expect(await store.get('workExecutions', 'live')).toMatchObject({ status: 'released', origin })
+    expect(await store.get('workWakes', 'wake')).toMatchObject({ status: 'interrupted', origin })
+    expect(await store.get('workBudgets', budget.id)).toMatchObject({ workItems: 1 })
+    expect(writes).toContain('workExecutions')
+    writes.length = 0
+    await works.init(index)
+    expect(writes).toEqual([])
+  })
+
   it('returns only the conversation work and wakes, including all owned and referenced budgets in insertion order', async () => {
     const { works, store } = await fixture()
     const records = [
@@ -63,7 +97,7 @@ describe('durable work ownership', () => {
     expect(await works.view('absent')).toEqual({ workItems: [], workBudgets: [], workWakes: [] })
   })
 
-  it.each(['legacy', 'v1', 'custom', 'organization', 'organization48', 'renewed'] as const)('preserves unverified historical limits at startup without inferring intent from matching numbers (%s)', async mode => {
+  it.each(['legacy', 'v1', 'custom', 'organization', 'organization48', 'renewed'] as const)('archives historical limits at startup and preserves usage across repeated migrations (%s)', async mode => {
     const { works, store } = await fixture()
     await works.claim(request('legacy-run'))
     await works.release('legacy-run', 'failed')
@@ -77,8 +111,11 @@ describe('durable work ownership', () => {
       ...(mode === 'renewed' ? { renewals: [{ id: 'explicit-renewal' }] as WorkBudget['renewals'] } : {}) }
     await store.write([{ collection: 'workBudgets', id: saved.id, value: saved }])
     const restarted = new WorkRepository(store); await restarted.init()
-    const expected = saved
-    expect((await restarted.view('group')).workBudgets[0]).toEqual(expected)
+    const expected = (await restarted.view('group')).workBudgets[0]
+    expect(expected).toMatchObject({ id: saved.id, modelCalls: 12, usage: saved.usage, maxModelCalls: null, maxRuns: null,
+      deadlineAt: '', legacyLimits: { limits: { maxModelCalls: saved.maxModelCalls, deadlineAt: saved.deadlineAt } } })
+    expect(expected.renewals).toEqual(saved.renewals)
+    expect(expected.collaborationRequestId).toEqual(saved.collaborationRequestId)
     await restarted.init()
     expect((await restarted.view('group')).workBudgets[0]).toEqual(expected)
   })
@@ -94,14 +131,13 @@ describe('durable work ownership', () => {
     expect(after.workItems).toHaveLength(1)
     expect(after.workItems[0]).toMatchObject({ id: original.id, sourceMessageId: original.sourceMessageId, status: 'ready', requiresReview: false })
     expect(after.workBudgets[0]).toMatchObject({ id: before.id, modelCalls: before.modelCalls, runs: before.runs, usage: before.usage, retries: before.retries + 1 })
-    expect(after.workBudgets[0].deadlineAt).toBe('')
+    expect(after.workBudgets[0].deadlineAt).toBe(new Date(0).toISOString())
     await expect(works.authorizeRetry(original.id, 'researcher', [], true)).rejects.toThrow('不能重试')
   })
   it.each([
     ['pending-effect', /已有工具操作需要核对/],
     ['unknown-effects', /已有工具操作需要核对/],
     ['confirmed-effects-rollback', /该运行已释放执行权/],
-    ['exhausted-calls', /调用、用量或时间上限/],
     ['stale-version', /工作版本已变化/],
     ['peer-message', /新的用户消息/],
     ['channel-message', /新的用户消息/],
@@ -124,11 +160,6 @@ describe('durable work ownership', () => {
       { collection: 'conversations', id: 'group', value: { id: 'group', agentIds: reason === 'removed-member' ? [] : ['researcher'] } },
       { collection: 'agents', id: 'researcher', value: { id: 'researcher', active: true } },
     ])
-    if (reason === 'exhausted-calls') {
-      const budget = (await works.view('group')).workBudgets[0]
-      budget.limitAuthority = { kind: 'user', requestId: 'explicit-budget', messageId: 'user-request', version: 1 }; budget.maxModelCalls = 2; budget.modelCalls = 2
-      await store.write([{ collection: 'workBudgets', id: budget.id, value: budget }])
-    }
     if (reason === 'consumed-message') await store.write([{ collection: 'runs', id: 'earlier-continue', value: { id: 'earlier-continue', workId: first.id, triggerMessageId: sourceMessageId } }])
     if (reason === 'unknown-effects') await store.transaction(async tx => {
       const execution = (await tx.get<import('../packages/shared/src/domain').WorkExecution>('workExecutions', 'run-a'))!
@@ -197,25 +228,25 @@ describe('durable work ownership', () => {
     expect((await works.view('group')).workBudgets[0]).toMatchObject({ runs: 2, modelCalls: 3, usage: { inputTokens: 30, outputTokens: 17 }, usageIncomplete: true })
     expect((await works.view('group')).workBudgets[0].usage.totalTokens).toBeUndefined()
   })
-  it('reserves the remaining budget atomically before concurrent work begins', async () => {
+  it('records both concurrent works when a legacy run limit is set', async () => {
     const { store, works } = await fixture()
     const work = await works.claim(request('seed'))
     const budget = (await works.view('group')).workBudgets[0]
     await store.write([{ collection: 'workBudgets', id: budget.id, value: { ...budget, maxRuns: 2 } }])
     const results = await Promise.allSettled([works.claim(request('one', 'researcher', 'one')), works.claim(request('two', 'writer', 'two'))])
-    expect(results.filter(result => result.status === 'fulfilled')).toHaveLength(1)
-    expect((await works.view('group')).workBudgets[0].runs).toBe(2)
-    expect((await works.view('group')).workItems).toHaveLength(2)
+    expect(results.filter(result => result.status === 'fulfilled')).toHaveLength(2)
+    expect((await works.view('group')).workBudgets[0].runs).toBe(3)
+    expect((await works.view('group')).workItems).toHaveLength(3)
     expect((await works.view('group')).workItems.some(item => item.id === work.id)).toBe(true)
   })
-  it('checks call, token and time budgets without resetting them on a new run', async () => {
+  it('allows calls and claims past legacy call, token and time limits', async () => {
     const { store, works } = await fixture()
     await works.claim(request('seed'))
     const budget = (await works.view('group')).workBudgets[0]
-    for (const change of [{ maxModelCalls: 1 }, { maxOutputTokens: 100, usage: { outputTokens: 100 } }, { deadlineAt: new Date(0).toISOString() }]) {
+    for (const [i, change] of [{ maxModelCalls: 1 }, { maxOutputTokens: 100, usage: { outputTokens: 100 } }, { deadlineAt: new Date(0).toISOString() }].entries()) {
       await store.write([{ collection: 'workBudgets', id: budget.id, value: { ...budget, ...change } }])
-      await expect(works.claim(request('blocked', 'writer', 'new-key'))).rejects.toThrow('上限')
-      await expect(works.reserveCall('seed')).rejects.toThrow('上限')
+      await works.claim(request('run-' + i, 'writer', 'key-' + i))
+      await works.reserveCall('seed')
     }
   })
   it('does not call engine success business delivery and requires checkable result evidence', async () => {

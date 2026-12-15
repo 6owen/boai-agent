@@ -1,10 +1,11 @@
 // @vitest-environment jsdom
 /*
+ * [OUTPUT]: 会话整行启用视线跟随，置顶时拖影仅用原画。
  * [OUTPUT]: 核心聊天内容标题使用绑定员工的名称，与左侧员工资料入口并列。
  * [OUTPUT]: 空白 bobo 主聊排序、拖放置顶、重载及首条消息后的实际主聊接续。
  * [OUTPUT]: 核对核心主聊使用员工名称，最后一个核心会话删除后只保留列表空态。
  * [OUTPUT]: 核对置顶员工话题只在标题栏 Popover 查阅，侧栏余白可取消置顶。
- * [OUTPUT]: 核对拖影和置顶卡片使用员工名、等待 IPC 时的落点。
+ * [OUTPUT]: 核对拖影和置顶卡片使用员工名、取消拖动清理空区及等待 IPC 时的落点。
  * [OUTPUT]: 核对 bobo 主聊统一展示、拖拽置顶与取消、置顶话题归属及空区回收。
  * [OUTPUT]: 聊天顶部和侧栏只让真正等待标题的首句闪烁。
  * [OUTPUT]: 列表夹具沿仅已发送消息的Props，不再向列表传入composer草稿。
@@ -63,6 +64,34 @@ it('uses shimmer on the title placeholder in both surfaces and removes it on the
   expect(host.querySelectorAll('.shimmer')).toHaveLength(0)
   expect(host.querySelector('.chat-title')?.textContent).toBe('查询今天是星期几')
   expect(host.querySelector('.conversation-core-title .truncate')?.textContent).toBe('查询今天是星期几')
+})
+
+it('shows an employee rename in an existing main chat, including search, while keeping its topic title', async () => {
+  const main = room('original-chat', { purpose: undefined, mainPrivate: true, agentIds: ['writer'], title: '写手' })
+  const topic = room('topic', { purpose: 'personal', employeeChat: 'topic', agentIds: ['writer'], title: '写作计划' })
+  const display = (name: string, selected = main) => {
+    const employee = { ...coreAgent, id: 'writer', name, systemRole: undefined }
+    return act(async () => root.render([
+      h(ConversationList, { ...props, key: 'list', selectedId: selected.id,
+        snapshot: { ...props.snapshot, agents: [employee], conversations: [main, topic] } }),
+      h(ConversationHeader, { key: 'header', conversation: selected, members: [employee], resources: [], onConfigureAgent: vi.fn(),
+        active: true, busy: false, onDetails: vi.fn(), onEditTitle: vi.fn(), onClear: async () => {} }),
+    ]))
+  }
+  await display('写手')
+  expect(host.querySelector('.chat-title')?.textContent).toBe('写手')
+  await display('Codex')
+  expect(host.querySelector('.chat-title')?.textContent).toBe('Codex')
+  expect(host.querySelector('.conversation-title')?.textContent).toBe('Codex')
+  expect(host.querySelector('button[aria-label="Codex 的话题"]')).not.toBeNull()
+  await act(async () => {
+    const input = host.querySelector('input')!
+    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(input, 'codex')
+    input.dispatchEvent(new Event('input', { bubbles: true }))
+  })
+  expect(host.querySelector('button[aria-label="Codex"]')?.getAttribute('aria-current')).toBe('page')
+  await display('Codex', topic)
+  expect(host.querySelector('.chat-title')?.textContent).toBe('写作计划')
 })
 
 it('opens the selected employee configuration from its conversation context menu', async () => {
@@ -320,12 +349,19 @@ it('moves an actual Bobo main chat into and out of the avatar shelf via drag', a
   expect(entry().closest('[aria-label="普通会话"]')).not.toBeNull()
   expect(shelf()).toBeNull()
   await drag(entry(), 'dragstart')
+  expect(entry().matches('[data-bot-zone]')).toBe(true)
+  expect(entry().querySelector('[data-avatar-mode="list"]')).not.toBeNull()
   const dragImage = transfer.setDragImage.mock.calls[0][0] as HTMLElement
   expect(dragImage.textContent).toBe('Bobo')
   expect(dragImage.querySelector('.avatar img')).not.toBeNull()
-  expect(dragImage.querySelector('time, .conversation-preview, svg')).toBeNull()
-  expect(shelf().textContent).toBe('拖到此处置顶')
+  expect(dragImage.querySelector('time, .conversation-preview, svg, bot-avatar, canvas')).toBeNull()
+  expect(shelf().hasAttribute('data-drop')).toBe(false)
+  await drag(entry(), 'dragend')
+  expect(shelf()).toBeNull()
+  expect(props.onChange).not.toHaveBeenCalled()
+  await drag(entry(), 'dragstart')
   await drag(shelf(), 'dragover')
+  expect(shelf().textContent).toBe('拖到此处置顶')
   expect(shelf().getAttribute('data-drop')).toBe('inside')
   await drag(shelf(), 'drop')
   expect(props.onChange).toHaveBeenLastCalledWith({ id: main.id, action: 'pin', pinned: true })

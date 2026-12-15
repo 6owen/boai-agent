@@ -1,6 +1,7 @@
 /*
+ * [OUTPUT]: 独立组件分类、紧凑总览与原生预览样式；基础尺度使用项目映射。
  * [INPUT]: 公共示例目录、BOAI组件及共享字体/主题。
- * [OUTPUT]: 按需加载的独立文档预览与真实源码。
+ * [OUTPUT]: 独立主题与排版的真实示例，按内容自然高度通知父页面。
  * [POS]: 设计站展示层，无业务API。
  * [PROTOCOL]: 修改时同步Header与所属目录.folder.md。
  */
@@ -30,9 +31,9 @@ export function PreviewDocument() {
  useLayoutEffect(() => {
   const element = root.current
   if (!element) return
-  const report = () => window.parent.postMessage({type:'boai:preview-size',height:Math.ceil(element.getBoundingClientRect().height)+48},location.origin)
+  const report = () => window.parent.postMessage({type:'boai:preview-size',height:Math.ceil(element.getBoundingClientRect().height)},location.origin)
   const observer = new ResizeObserver(report); observer.observe(element); report()
   return () => observer.disconnect()
  }, [])
- return <><title>{name} · BOAI 组件预览</title><div ref={root} className="preview-document" data-example={name}><ExampleContent name={name} /></div><Toaster theme={mode} /></>
+ return <><title>{name} · BOAI 组件预览</title><div ref={root} className="preview-document" data-example={name} data-compact={params.get('compact') === 'true'}><ExampleContent name={name} /></div><Toaster theme={mode} /></>
 }

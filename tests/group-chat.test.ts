@@ -1,12 +1,12 @@
 /*
- * [OUTPUT]: 已保存的顺序接续仅按真实轮次/前置完成消息和无引用意图隐藏自动引用，明确引用与历史原件保持。
+ * [OUTPUT]: 触发消息分组保持顺序，同员工仅较新判断替代失败，显式引用与历史原件保持。
  * [INPUT]: 群聊展示投影与消息、工作、产物合同。
  * [OUTPUT]: 即时宿主证据优先且 false 不回退陈旧正文、不覆盖人工待审；普通回复去除重复触发引用而保留明确引用/原数据、连续发言不得跨边界、固定成果原消息缺失不得换挂、歧义文件不得错挂、审批不得错归属、无证据不得显示已交付。
  * [POS]: Vitest 群聊展示不变量回归。
  * [PROTOCOL]: 一旦本文件变化，必须同步更新 Header，并上浮检查所属目录 .folder.md。
  */
 import { describe, expect, it } from 'vitest'
-import { approvalsByMessage, artifactsByMessage, continuesMessage, groupMessages, workDisplayState } from '../apps/electron/src/renderer/pages/conversations/group-chat'
+import { approvalsByMessage, artifactsByMessage, byMessageId, continuesMessage, failedDecisionsForTrigger, groupMessages, workDisplayState } from '../apps/electron/src/renderer/pages/conversations/group-chat'
 import type { ConversationDetail, Message, WorkItem } from '../packages/shared/src/domain'
 
 const message: Message = { id: 'm', conversationId: 'c', senderType: 'agent', senderId: 'writer', senderName: '写手', content: '报告已完成', status: 'completed', sequence: 1, turnId: 't', runId: 'r', createdAt: '2026-09-29T10:00:00Z' }
@@ -14,6 +14,19 @@ const work: WorkItem = { schemaVersion: 2, id: 'w', conversationId: 'c', sourceM
 const detail: ConversationDetail = { conversation: { id: 'c', kind: 'group', title: '报告', agentIds: ['writer'], mode: 'natural', sharedKnowledgeIds: [], workspacePath: '/fixture', createdAt: message.createdAt, updatedAt: message.createdAt }, messages: [message], runs: [{ id: 'r', conversationId: 'c', agentId: 'writer', agentName: '写手', triggerMessageId: 'u', messageId: 'm', status: 'completed', createdAt: message.createdAt, toolEvents: [] }], artifacts: [{ id: 'a', ownerAgentId: 'writer', runId: 'r', name: '报告.md', path: '/fixture/报告.md', size: 12 }], workItems: [work] }
 
 describe('group messages preserve origin and result boundaries', () => {
+  it('keeps receipt order and only supersedes a failed decision for the same trigger and employee', () => {
+    const failed = { ...detail.runs[0], phase: 'decision' as const, status: 'failed' as const }
+    const retry = { ...failed, id: 'retry', status: 'completed' as const, createdAt: '2026-09-29T10:05:00Z' }
+    const interrupted = { ...failed, id: 'other', agentId: 'planner', status: 'interrupted' as const }
+    const rows = [failed, { ...retry, triggerMessageId: 'other' }, interrupted, { ...retry, createdAt: failed.createdAt }, { ...retry, phase: 'execution' as const }]
+    const grouped = byMessageId(rows, run => run.triggerMessageId)
+    const original = grouped.get('u')!
+    expect(original.map(run => run.id)).toEqual(['r', 'other', 'retry', 'retry'])
+    expect(failedDecisionsForTrigger(original)).toEqual([failed, interrupted])
+    expect(failedDecisionsForTrigger([...original, retry])).toEqual([interrupted])
+    expect(byMessageId([{ id: undefined }, { id: 'undefined' }], item => item.id).size).toBe(2)
+  })
+
   const user: Message = { ...message, id: 'u', senderType: 'user', senderId: 'user', senderName: '你', content: '大家好', runId: undefined }
   it('omits a current-request quote during streaming and after completion without changing stored context', () => {
     for (const status of ['streaming', 'completed'] as const) {

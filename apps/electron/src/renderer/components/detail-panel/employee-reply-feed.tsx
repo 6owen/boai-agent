@@ -1,14 +1,17 @@
 /*
- * [INPUT]: 数字员工公开消息和当前执行的思考、工具事件。
- * [OUTPUT]: 聊天正文随到达更新，头像沿正文底边移动，步骤共用正文下方的消息元信息行。
+ * [INPUT]: 数字员工公开消息、执行步骤及员工执行前结束的轮次。
+ * [OUTPUT]: 聊天和任务共用回复气泡及消息元信息行。内部决定不读取步骤，未发布的任务进展只在详情查看。
+ * [POS]: 员工消息正文、底部状态和单轮轨迹的共用入口。
+ * [PROTOCOL]: 一旦本文件变化，必须同步更新 Header，并上浮检查所属目录 .folder.md。
  */
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react'
-import type { AgentRun } from '@boai/shared/domain'
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
+import type { AgentRun, DiscussionTurn } from '@boai/shared/domain'
 import type { ExecutionEvidence } from '@boai/shared/domain/execution'
 import type { DesktopApi } from '@boai/shared/ipc'
 import { Markdown } from '@/components/common/markdown'
 import { Button } from '@/components/ui/button'
 import { ExecutionNarration } from './ExecutionNarration'
+import { RecordedProgress } from './execution-feed'
 import { ExecutionContentContext } from './ExecutionVirtualList'
 import type { ExecutionContentCache } from './execution-content-cache'
 import { MessageStepsMeta } from './message-steps-meta'
@@ -18,6 +21,10 @@ import { useMessageReplyEvidence } from './use-message-reply-evidence'
 
 function Bubble({ children, published }: { children: ReactNode; published?: boolean }) {
   return <div data-published-reply={published || undefined} className="message-card soft-card w-fit max-w-full self-start"><div className="message-bubble markdown">{children}</div></div>
+}
+
+const emptyReplyLabels: Partial<Record<AgentRun['status'], string>> = {
+  failed: '本次回复失败。', cancelled: '本次回复已停止。', interrupted: '本次回复已中断。',
 }
 
 function activityLabel(status: AgentRun['status']) {
@@ -30,9 +37,19 @@ function activityLabel(status: AgentRun['status']) {
   }
 }
 
-export function EmployeeReplyFeed({ api, run, active, thinking = false, cache, stop, finalReply, publishedReplyText, publishedTexts, timestamp, avatar, renderMessage }: {
+// A turn can end before an employee starts. Never request evidence for a private decision.
+export function UnstartedReply({ api, run, timestamp }: { api: DesktopApi; run: AgentRun | DiscussionTurn; timestamp: ReactNode }) {
+  const status = 'agentId' in run ? run.status : 'interrupted'
+  return <>
+    <div className="message-content"><Bubble>{emptyReplyLabels[status]}</Bubble></div>
+    <MessageStepsMeta api={api} run={run} state={activityLabel(status)} timestamp={timestamp}
+      errorDetails={<p className="m-0 text-xs text-muted-foreground">本轮没有执行步骤记录。</p>} />
+  </>
+}
+
+export function EmployeeReplyFeed({ api, run, active, thinking = false, cache, stop, finalReply, publishedReplyText, publishedTexts, timestamp, renderMessage }: {
   api: DesktopApi; run: AgentRun; active: boolean; thinking?: boolean; cache: ExecutionContentCache
-  avatar?: ReactNode; timestamp?: ReactNode; renderMessage?(bubbles: ReactNode, openTrace?: (trigger: HTMLButtonElement) => void): ReactNode
+  timestamp?: ReactNode; renderMessage?(bubbles: ReactNode, openTrace?: (trigger: HTMLButtonElement) => void): ReactNode
   stop?: ReactNode; finalReply?: ReactNode; publishedReplyText?: string; publishedTexts?: string[]
 }) {
   const { root, events, error, retry } = useMessageReplyEvidence(api, run, active)
@@ -43,23 +60,10 @@ export function EmployeeReplyFeed({ api, run, active, thinking = false, cache, s
   const traceTrigger = useRef<HTMLButtonElement>(null)
   // Some providers expose intermediate drafts only to the execution inspector.
   // Their chat body comes from the published message or its public reply preview.
-  const hasPublicBlocks = run.backend?.kind === 'claude-local' || run.backend?.kind === 'codex-local'
+  const task = run.responseKind === 'task' || Boolean(run.origin)
+  const hasPublicBlocks = !task && (run.backend?.kind === 'claude-local' || run.backend?.kind === 'codex-local')
   const { texts, steps } = useMemo(() => messageTimeline(events, run.finishedAt), [events, run.finishedAt])
   const live = ['queued', 'running', 'waiting_approval'].includes(run.status)
-  const body = useRef<HTMLDivElement>(null)
-  useLayoutEffect(() => {
-    const element = body.current
-    if (!element || !active || !live) return
-    // Track the bubbles alone. Opening the steps or scrolling must not move the avatar.
-    const measure = () => element.style.setProperty('--reply-body-height', `${element.offsetHeight}px`)
-    measure()
-    const observer = new ResizeObserver(measure)
-    observer.observe(element)
-    return () => {
-      observer.disconnect()
-      element.style.removeProperty('--reply-body-height')
-    }
-  }, [active, live])
   const preview = (event?: ExecutionEvidence) => String((event?.payload as { text?: string } | null)?.text ?? '')
   const showText = (text: string) => Boolean(text.trim()) && !publishedTexts?.includes(text.trim())
   const state = live && run.cancellation ? '正在停止…' : activityLabel(run.status)
@@ -85,6 +89,8 @@ export function EmployeeReplyFeed({ api, run, active, thinking = false, cache, s
     && latest.sequence >= (steps.at(-1)?.sequence ?? 0)
   const publishedBlock = exactMatch || (lastIsGrowingReply ? latest : undefined)
   const replying = (latest?.sequence ?? -1) >= (steps.at(-1)?.sequence ?? 0) || Boolean(publishedReplyText && !steps.length)
+  const hasReply = finalReply || hasPublicBlocks && texts.some(event => event.deferred || showText(preview(event))) || publishedTexts?.length
+  const emptyReply = !hasReply && emptyReplyLabels[run.status]
   const bubbles = <div className="flex min-w-0 max-w-full flex-col items-start gap-2">
     {hasPublicBlocks && texts.map(event =>
       <ExecutionNarration key={event.id} api={api} run={run} evidence={event}
@@ -93,14 +99,19 @@ export function EmployeeReplyFeed({ api, run, active, thinking = false, cache, s
           return showText(text) ? <Bubble><Markdown>{text}</Markdown></Bubble> : null
         }} />
     )}
+    {emptyReply && <Bubble>{emptyReply}</Bubble>}
     {finalReply && (!hasPublicBlocks || !publishedBlock) && <Bubble published>{finalReply}</Bubble>}
   </div>
   const content = renderMessage ? renderMessage(bubbles, !live && steps.length > 0 ? openTrace : undefined) : <div className="message-content">{bubbles}</div>
   return <ExecutionContentContext value={cache}><div ref={root} className="min-w-0">
-    {avatar ? <div className="employee-reply-body" ref={body}>{avatar}{content}</div> : content}
+    {content}
     {error && <Button variant="link" size="sm" title={error} onClick={retry}>步骤读取失败，重试</Button>}
-    {run.error && <details className="text-xs text-muted-foreground"><summary>错误详情</summary><pre className="whitespace-pre-wrap break-words">{run.error}</pre></details>}
     <MessageStepsMeta api={api} run={run} steps={steps} live={live} active={active} thinking={thinking}
+      errorDetails={task && !live && <>
+        {texts.map(event => <ExecutionNarration key={event.id} api={api} run={run} evidence={event} preview={preview(event)}
+          renderText={text => text.trim() !== published && showText(text) ? <Markdown>{text}</Markdown> : null} />)}
+        {!steps.length && <RecordedProgress run={run} />}
+      </>}
       replying={replying}
       state={state} timestamp={timestamp} stop={stop} openTrace={openTrace} />
     {!live && trace?.runId === run.id && <MessageTraceDialog api={api} run={run} steps={steps} open={trace.open && active}

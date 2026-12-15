@@ -1,4 +1,5 @@
 /*
+ * [OUTPUT]: 未读投影按渠道集合匹配已有时钟，不在每个时钟上重复查找全部渠道。
  * [OUTPUT]: 新知识读取来源纳入发布身份hash，旧无引用记录的完成身份保持。
  * [OUTPUT]: 2026-10-15渠道镜像/独立内部讨论与明确外发按16组03 §14；源码与实际检查归02 §7.21。
  * [OUTPUT]: 2026-10-14现行分离合同：只读批量完成/可见状态投影用于渠道新回复提示，不创建历史完成或伪造阅读。
@@ -31,7 +32,9 @@ export class ConversationReadingRepository {
       return [clock.id, Math.max(0, clock.ordinal - (state?.boundary ?? 0) - (state?.sparseSeen.length ?? 0))]
     }))
     if (channelIds.length) await this.store.transaction(async tx => {
-      for (const clock of clocks.filter(clock => channelIds.includes(clock.id))) {
+      const channels = new Set(channelIds)
+      for (const clock of clocks) {
+        if (!channels.has(clock.id)) continue
         const state = byId.get(clock.id)
         counts.set(clock.id, await tx.unreadCompletionCount({ conversationId: clock.id, epoch: clock.epoch, boundary: state?.epoch === clock.epoch ? state.boundary : 0, sparseSeen: state?.epoch === clock.epoch ? state.sparseSeen : [] }))
       }

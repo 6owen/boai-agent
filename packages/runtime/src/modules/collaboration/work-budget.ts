@@ -1,9 +1,5 @@
 /*
- * [OUTPUT]: 工作额度与结果证据沿 shared/domain/work 的业务规则判断；预留、核权和结算由宿主事务负责。
- * [OUTPUT]: 2026-10-27 显式额度来源与未知旧值归档，默认无累计上限且不重置用量。
- * [OUTPUT]: 默认执行不按累计调用、工具步骤、用量或墙钟截断；保留真实用量、取消/权限和明确指定的预算。
- * [OUTPUT]: 2026-10-13本机不展示/计入BOAI用量与预算；API独立受限，原生停止/身份/成果与未知不重放保持，实际验证归13组06 §147。
- * [OUTPUT]: 普通群/组织/自动化共用工作身份；共享预算只约束API请求，本机持有的Work不受额度和期限限制。
+ * [OUTPUT]: 工作账本记录真实调用与用量，归档旧额度，不限制执行次数和期限。
  * [INPUT]: 工作/自动化/本机交互预算、唯一请求身份、供应商用量和 SQLite 事务。
  * [OUTPUT]: 历史本机外部请求回执保留，新请求和晚到计量不再写入API预算；原身份校验保持。
  * [OUTPUT]: 自动化或真实协作请求的唯一共用账本、执行前幂等预留、逐调用幂等结算/未知用量与已清理请求拒绝；普通交流不创建预算。
@@ -11,19 +7,17 @@
  * [PROTOCOL]: 一旦本文件变化，必须同步更新 Header，并上浮检查所属目录 .folder.md。
  */
 import type { BudgetModelCall, ClearedBudgetModelCall, ModelUsage, WorkBudget } from '@boai/shared/domain'
-import { checkWorkBudget, WorkUnavailableError } from '@boai/shared/domain/work'
 import type { RecordTransaction } from '../../adapters/storage/product-store'
 
 const row = <T extends { id: string }>(collection: string, value: T) => ({ collection, id: value.id, value })
-/** Never infer user intent from a number matching a former default. Startup preserves unverified history. */
-export function upgradeWorkExecutionAllowance(budget: WorkBudget, explicitContinuation = false) {
-  if (budget.limitAuthority?.kind === 'user' || budget.renewals?.length) return
-  if (budget.limitAuthority?.kind !== 'default' && !explicitContinuation) return
-  if (!budget.limitAuthority && !budget.legacyLimits) budget.legacyLimits = { limits: {
+export function upgradeWorkExecutionAllowance(budget: WorkBudget) {
+  if (budget.deadlineAt === '' && [budget.maxModelCalls, budget.maxRuns, budget.maxOutputTokens,
+    budget.maxWorkItems, budget.maxRetries, budget.maxReportRefreshes, budget.maxNoProgress].every(limit => limit === null)) return
+  if (!budget.legacyLimits) budget.legacyLimits = { limits: {
     maxModelCalls: budget.maxModelCalls, maxRuns: budget.maxRuns, maxOutputTokens: budget.maxOutputTokens,
     maxWorkItems: budget.maxWorkItems, maxRetries: budget.maxRetries, maxReportRefreshes: budget.maxReportRefreshes,
     maxNoProgress: budget.maxNoProgress, deadlineAt: budget.deadlineAt,
-  }, retainedAt: new Date().toISOString(), reason: 'unverified-origin' }
+  }, retainedAt: new Date().toISOString(), reason: 'retired-limit' }
   budget.maxModelCalls = null; budget.maxOutputTokens = null; budget.maxRuns = null
   budget.maxWorkItems = null; budget.maxRetries = null; budget.maxReportRefreshes = null; budget.maxNoProgress = null
   budget.deadlineAt = ''; budget.executionAllowanceVersion = 2; budget.limitAuthority = { kind: 'default' }
@@ -42,7 +36,6 @@ export async function reserveBudgetCall(tx: RecordTransaction, budget: WorkBudge
     return previous
   }
   if (input.callUnit === 'external-turn') return // Native protocol identity is stored on the run/session, not the API ledger.
-  checkWorkBudget(budget)
   const call: BudgetModelCall = { ...input, ...(input.callUnit || budget.callUnit === 'external-turn' ? { callUnit: input.callUnit ?? 'external-turn' as const } : {}), budgetId: budget.id, usage: {}, usageComplete: false, reservedAt: new Date().toISOString() }
   budget.modelCalls++; budget.unknownCalls = (budget.unknownCalls ?? 0) + 1; budget.usageIncomplete = true
   await tx.put(row('workBudgets', budget)); await tx.put(row('budgetModelCalls', call)); return call

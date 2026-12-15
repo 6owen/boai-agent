@@ -1,4 +1,5 @@
 /*
+ * [OUTPUT]: 建立 Claude 工具桥时按需加载 MCP 服务。
  * [OUTPUT]: 向原生归属核验返回本次bridge的私有内存身份；随机认证不进入公开回执或持久证据。
  * [OUTPUT]: 原生取消后暂不回传普通工具错误，进程实际退出并关闭桥时再释放；已受理宿主操作仍等待真实退出。
  * [OUTPUT]: 显式宿主图片沿MCP原生image部件返回，普通JSON文本与原2MiB消息边界保持。
@@ -14,9 +15,7 @@ import { randomBytes, randomUUID, timingSafeEqual } from 'node:crypto'
 import { mkdtemp, readFile, rmdir, unlink, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { isDeepStrictEqual } from 'node:util'
-import { Server } from '@modelcontextprotocol/sdk/server/index.js'
-import { StreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/streamableHttp.js'
-import { CallToolRequestSchema, ListToolsRequestSchema, type Tool } from '@modelcontextprotocol/sdk/types.js'
+import type { Tool } from '@modelcontextprotocol/sdk/types.js'
 import { nativeToolContent } from '../native-tool-result'
 import type { NativeTool } from '../native-task'
 
@@ -48,6 +47,10 @@ export async function createClaudeToolBridge(input: {
   input.signal.throwIfAborted()
   const tools = new Map(input.tools.map(tool => [tool.name, tool]))
   if (!tools.size || tools.size !== input.tools.length || [...tools.keys()].some(name => !/^[a-zA-Z0-9_-]{1,64}$/.test(name))) throw new Error('Claude宿主工具目录无效')
+  const [{ Server }, { StreamableHTTPServerTransport }, { CallToolRequestSchema, ListToolsRequestSchema }] = await Promise.all([
+    import('@modelcontextprotocol/sdk/server/index.js'), import('@modelcontextprotocol/sdk/server/streamableHttp.js'), import('@modelcontextprotocol/sdk/types.js'),
+  ])
+  input.signal.throwIfAborted()
   const configRoot = await mkdtemp(join(input.configDirectory, 'boai-mcp-'))
   const configPath = join(configRoot, 'connection.json')
   const calls = new Map<string, Call>(), active = new Set<Promise<unknown>>()

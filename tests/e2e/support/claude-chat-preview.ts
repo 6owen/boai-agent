@@ -1,6 +1,6 @@
 /*
  * [INPUT]: CI 截图使用的隔离单聊与已有消息。
- * [OUTPUT]: 一轮已完成的 Claude 天气查询、一段思考、两段公开正文及七个带有模拟起止时间的工具步骤。
+ * [OUTPUT]: 完成或停止的天气查询用于轨迹和错误浮层，未发出答复的中断任务用于员工执行卡。
  * [POS]: PR 截图的 Claude 私聊步骤摘要和执行轨迹弹窗。
  * [PROTOCOL]: 变化同步 Header 和所属 .folder.md。
  */
@@ -9,7 +9,7 @@ import type { ProductStore } from '../../../packages/runtime/src/adapters/storag
 import { nativeActivity } from '../../../packages/runtime/src/adapters/native-events'
 import { ExecutionRepository } from '../../../packages/runtime/src/modules/conversations/execution'
 
-export async function seedClaudeChatPreview(store: ProductStore, conversationId: string) {
+export async function seedClaudeChatPreview(store: ProductStore, conversationId: string, status: 'completed' | 'cancelled' | 'interrupted' = 'completed') {
   const history = await store.load<Message>('messages', { conversationId })
   const lastSequence = Math.max(0, ...history.map(message => message.sequence))
   const finishedAt = new Date().toISOString()
@@ -19,7 +19,9 @@ export async function seedClaudeChatPreview(store: ProductStore, conversationId:
   const run: AgentRun = {
     id: 'preview-claude-weather', conversationId, agentId: 'researcher', agentName: '研究员',
     triggerMessageId: 'preview-weather-question', messageId: 'preview-weather-answer',
-    phase: 'execution', responseKind: 'chat', status: 'completed', createdAt, finishedAt,
+    phase: 'execution', responseKind: status === 'interrupted' ? 'task' : 'chat', status, createdAt, finishedAt,
+    ...(status === 'cancelled' && { error: '用户停止本次原生执行' }),
+    ...(status === 'interrupted' && { error: '应用退出时任务尚未完成，可重新执行' }),
     toolEvents: [], hasPublicExecutionSteps: true,
     backend: { kind: 'claude-local', profileId: 'preview-claude', profileRevision: 1, externalInvocations: 1, sessionPolicy: 'scoped', toolControl: 'host-bridge', inputAccepted: true },
   }
@@ -27,7 +29,8 @@ export async function seedClaudeChatPreview(store: ProductStore, conversationId:
     content: '看看今天南京的天气怎么样？', sequence: lastSequence + 1, status: 'completed', createdAt }
   const reply: Message = { id: run.messageId, conversationId, senderType: 'agent', senderId: run.agentId, senderName: run.agentName,
     runId: run.id, content: answer, sequence: lastSequence + 2, status: 'completed', createdAt: finishedAt }
-  await store.write([{ collection: 'runs', id: run.id, value: run }, ...[question, reply].map(value => ({ collection: 'messages', id: value.id, value }))])
+  const messages = status === 'interrupted' ? [question] : [question, reply]
+  await store.write([{ collection: 'runs', id: run.id, value: run }, ...messages.map(value => ({ collection: 'messages', id: value.id, value }))])
   const evidence = new ExecutionRepository(store, () => {})
   const steps = [
     { name: 'Skill', start: 300, end: 900 },
@@ -51,7 +54,7 @@ export async function seedClaudeChatPreview(store: ProductStore, conversationId:
       status: failed ? 'failed' : 'completed',
       result: failed ? '页面读取失败' : '已完成', isError: failed }, true))
   }
-  await evidence.append(run, { id: 'answer', eventType: 'agent.text.block', payload: { text: answer } })
+  if (status !== 'interrupted') await evidence.append(run, { id: 'answer', eventType: 'agent.text.block', payload: { text: answer } })
 
   // The screenshot replays a 32-second run without waiting for wall time.
   const records = await store.queryExecutionEvidence(run.id)

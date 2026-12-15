@@ -1,4 +1,8 @@
 /*
+ * [OUTPUT]: 定时任务核对、仅本次投递及恢复后续计划分开确认，移除标签偏好接口。
+ * [OUTPUT]: 定义本机存储报告请求和分类明细。
+ * [OUTPUT]: 主窗只读接口返回机器资源与订阅周期的剩余额度。
+ * [OUTPUT]: 发送消息与外部任务可随回复目标携带选文。
  * [OUTPUT]: 阅读、搜索和锚点 IPC 共用 domain/reading 的输入校验与推导类型。
  * [OUTPUT]: 主窗通知收件箱及私有 Agent 更新进度。
  * [OUTPUT]: localSkillCli 定义主窗专用的本机技能检查、单项/全局更新及停止检查，回传可更新技能与实时终端进度。
@@ -110,7 +114,7 @@ import type { StartCoreConversationInput } from '../domain/core-agent'
 import type { BrowserControlInput, BrowserWindowState, BrowserManualOpenInput } from './browser'
 import type { ConversationMaterial, MaterialSelection, MaterialPreview } from '../domain/materials'
 import type { SkillMarketplaceListRequest, SkillMarketplaceDetailRequest, SkillMarketplaceListResult, SkillMarketplaceItem, SkillMarketplaceProvider, MarketplaceResult } from '../domain/skill-marketplace'
-import type { AutomationDraftRequest, AutomationDraftResult, AutomationBudgetRenewalInput, AutomationHistoryPage, AutomationHistoryQuery, AutomationInput, AutomationDefinition, AutomationOccurrence, AutomationsView } from '../domain/automations'
+import type { AutomationDraftRequest, AutomationDraftResult, AutomationHistoryPage, AutomationHistoryQuery, AutomationInput, AutomationDefinition, AutomationOccurrence, AutomationsView } from '../domain/automations'
 import type { LaunchProfile, LaunchProfileInput, LaunchProfileStatus } from '../domain/backends'
 import type { ConversationListChange } from '../domain/conversation-list'
 import type { ContactListAction, ContactListPreferences } from '../domain/contact-list'
@@ -138,6 +142,7 @@ export type AppEvent =
   | { type: 'canvas:flush'; id: string; scope?: import('@boai/canvas-plugin/protocol').CanvasScope; boardId?: string; hold?: boolean }
   | { type: 'canvas:resume'; id: string }
   | { type: 'notifications:changed'; state: import('./notifications').NotificationSnapshot }
+  | { type: 'agent-update:download'; profileId: string; percent: number }
   | { type: 'agent-update:verifying'; profileId: string }
   | { type: 'app:update'; state: import('./app-updates').AppUpdateState }
   | { type: 'desktop:lifecycle'; state: import('./desktop').DesktopLifecycle }
@@ -160,7 +165,6 @@ export type AppEvent =
   | { type: 'conversation:clearing'; conversationId: string }
   | { type: 'conversation:cleared'; conversationId: string; hidden?: boolean }
   | { type: 'conversation:deleted'; conversationId: string }
-  | { type: 'schedule-list:changed' }
   | { type: 'contact-list:changed' }
   | { type: 'browser:changed' }
   | { type: 'changed'; conversationId?: string }
@@ -290,6 +294,9 @@ export interface Methods extends EmployeeTaskMethods, MessageQueueMethods, Conte
   startTaskDiagnosisExplanation: { input: import('../domain/task-diagnosis').StartTaskDiagnosisExplanationInput; output: import('../domain/task-diagnosis').StartTaskDiagnosisExplanationResult }
   getCoreConversationStart: { input: { requestId: string }; output: Conversation | null }
   updateUserProfile: { input: import('../domain/profile').UserProfileInput; output: import('../domain/profile').LocalUserProfile }
+  listStorageProcesses: { input: undefined; output: import('./storage-report').StorageProcess[] }
+  getStorageReport: { input: undefined; output: import('./storage-report').StorageReport }
+  getUsageReport: { input: import('../domain/profile').UsageReportQuery; output: import('../domain/profile').UsageReport }
   getProfileActivity: { input: import('../domain/profile').ProfileActivityQuery; output: import('../domain/profile').ProfileActivity }
   acceptTeamCreation: { input: { draftId: string; expectedVersion: number; planHash: string; requestId: string }; output: TeamCreationOperation }
   getTeamCreation: { input: { operationId: string }; output: TeamCreationOperation }
@@ -301,8 +308,6 @@ export interface Methods extends EmployeeTaskMethods, MessageQueueMethods, Conte
   getTeamDraft: { input: { draftId: string }; output: TeamDraftView }
   abandonTeamDraft: { input: { draftId: string; expectedVersion: number }; output: TeamDraft }
   listTeamCreationRecovery: { input: undefined; output: TeamRecovery }
-  getScheduleList: { input: undefined; output: import('../domain/schedule-list').ScheduleListPreferences }
-  updateScheduleList: { input: import('../domain/schedule-list').ScheduleListChange; output: import('../domain/schedule-list').ScheduleListPreferences }
   getContactList: { input: undefined; output: ContactListPreferences }
   updateContactList: { input: { expectedRevision: number; action: ContactListAction }; output: ContactListPreferences }
   saveLocalSkill: { input: { id?: string; name?: string; content: string; expectedHash: string | null }; output: LocalSkillDetail & { contentHash: string; treeHash: string } }
@@ -348,6 +353,7 @@ export interface Methods extends EmployeeTaskMethods, MessageQueueMethods, Conte
   listExternalFiles: { input: {runId:string}; output: {directory:string;files:{name:string;relativePath:string}[]} }
   publishExternalArtifact: { input: {runId:string;relativePath:string}; output: void }
   getAutomation: { input: { id: string }; output: import('../domain/automations').AutomationDefinition | null }
+  listScheduleDefinitions: { input: undefined; output: { definitions: AutomationDefinition[]; error?: string } }
   listAutomations: { input: undefined; output: AutomationsView }
   listOwnerAutomations: { input: import('../domain/automations').AutomationListQuery; output: import('../domain/automations').AutomationListPage }
   getPendingAutomationNavigation: { input: undefined; output: { automationId: string; occurrenceId: string; conversationId?: string; messageId?: string } | null }
@@ -357,22 +363,23 @@ export interface Methods extends EmployeeTaskMethods, MessageQueueMethods, Conte
   saveAutomation: { input: AutomationInput; output: AutomationDefinition }
   getAutomationCreation: { input: { requestId: string }; output: AutomationDefinition | null }
   generateAutomationDraft: { input: AutomationDraftRequest; output: AutomationDraftResult }
-  resumeAutomation: { input: { id: string }; output: AutomationDefinition }
+  reviewAutomation: { input: { id: string; revision: number; requestId?: string }; output: import('../domain/automations').AutomationReview | null }
+  resumeAutomation: { input: { id: string; expectedRevision?: number; approval?: string }; output: AutomationDefinition }
   pauseAutomation: { input: {id:string}; output: void }
   deleteAutomation: { input: {id:string}; output: void }
-  runAutomation: { input: {id:string;requestId:string}; output: AutomationOccurrence }
+  runAutomation: { input: { id: string; requestId: string; expectedRevision?: number; approval?: string }; output: AutomationOccurrence }
   stopAutomation: { input: {id:string}; output: void }
-  replyAutomation: { input: {occurrenceId:string;content:string;requestId:string;question?:{expectedVersion:number;questionMessageId:string};renewBudget?:AutomationBudgetRenewalInput}; output: Message }
+  replyAutomation: { input: {occurrenceId:string;content:string;requestId:string;question?:{expectedVersion:number;questionMessageId:string}}; output: Message }
   previewAutomation: { input: Pick<AutomationInput, 'frequency' | 'time' | 'weekday' | 'daysOfWeek' | 'timezone' | 'startsOn' | 'dayOfMonth'>; output: {nextTimes:string[]} }
+  setLocalAgentEnabled: { input: ({ profileId: string } | { candidateId: string }) & { enabled: boolean }; output: { enabled: boolean } | { inUseBy: string[] } }
+  getDisabledLocalAgentCandidates: { input: undefined; output: string[] }
   listLaunchProfiles: { input: undefined; output: LaunchProfile[] }
   getLaunchProfileStatus: { input: { id: string }; output: LaunchProfileStatus }
   saveLaunchProfile: { input: LaunchProfileInput; output: LaunchProfile }
-  setLocalAgentEnabled: { input: ({ profileId: string; expectedRevision: number } | { candidateId: string }) & { enabled: boolean }; output: void }
-  getDisabledLocalAgentCandidates: { input: undefined; output: string[] }
   deleteLaunchProfile: { input: { id: string }; output: void }
   testLaunchProfile: { input: { id: string }; output: LaunchProfile }
   testLaunchProfileDraft: { input: LaunchProfileInput; output: NonNullable<LaunchProfile['verified']> }
-  sendExternalTask: { input: { conversationId: string; content: string; requestId: string }; output: Message }
+  sendExternalTask: { input: { conversationId: string; content: string; requestId: string; replyToMessageId?: string; replyExcerpt?: string }; output: Message }
   getExternalTaskReceipt: { input: { conversationId: string; requestId: string }; output: Message | null }
   getShortcutSettings: { input: undefined; output: ShortcutSnapshot }
   updateShortcutSettings: { input: ShortcutUpdate; output: ShortcutSnapshot }
@@ -393,6 +400,7 @@ export interface Methods extends EmployeeTaskMethods, MessageQueueMethods, Conte
   removeAppearanceBackground: { input: { expectedRevision: number } | undefined; output: AppearanceSnapshot }
   resetAppearance: { input: { expectedRevision: number } | undefined; output: AppearanceSnapshot }
   snapshot: { input: undefined; output: Snapshot }
+  setAgentChatModel: { input: { id: string; expectedConfigVersion: number; selection: import('../domain').ChatModelSelection }; output: void }
   saveAgent: { input: AgentInput; output: DigitalAgent }
   deleteAgent: { input: { id: string }; output: void }
   scanLocalAgents: { input: undefined; output: LocalConfigScanResult }
@@ -402,7 +410,7 @@ export interface Methods extends EmployeeTaskMethods, MessageQueueMethods, Conte
   testLocalConnection: { input: { configId: string; model?: string }; output: { text: string } }
   importLocalAgent: { input: { configId: string; hostAccessAcknowledged: true }; output: LaunchProfile }
   prepareLocalAgent: { input: { configId: string; protocol?: 'acp' | 'codex-app-server' }; output: Omit<LaunchProfileInput, 'hostAccessAcknowledged'> }
-  prepareDetectedLocalAgent: { input: { candidateId: string; global?: boolean; viewOnly?: true }; output: Omit<LaunchProfileInput, 'hostAccessAcknowledged'> }
+  prepareDetectedLocalAgent: { input: { candidateId: string; global?: boolean }; output: Omit<LaunchProfileInput, 'hostAccessAcknowledged'> }
   saveConnection: { input: ConnectionInput; output: Connection }
   getConnectionApiKey: { input: { id: string }; output: string }
   deleteConnection: { input: { id: string }; output: void }
@@ -410,7 +418,7 @@ export interface Methods extends EmployeeTaskMethods, MessageQueueMethods, Conte
   testConnectionDraft: { input: ConnectionInput; output: { text: string; modelCall?: import('../domain/model-gateway').GatewayModelCall } }
   probeModelGateway: { input: { baseUrl: string }; output: import('../domain/model-gateway').GatewayIdentity }
   discoverModelGateway: { input: undefined; output: import('../domain/model-gateway').GatewayIdentity }
-  getConnectionModelCatalog: { input: Pick<ConnectionInput, 'id' | 'baseUrl' | 'apiKey' | 'gateway' | 'expectedRevision'>; output: import('../domain/model-gateway').ModelCatalog }
+  getConnectionModelCatalog: { input: { id: string; expectedRevision?: number } | Pick<ConnectionInput, 'id' | 'baseUrl' | 'apiKey' | 'gateway' | 'expectedRevision'>; output: import('../domain/model-gateway').ModelCatalog }
   listConnectionModels: { input: Pick<ConnectionInput, 'id' | 'baseUrl' | 'apiKey' | 'gateway' | 'expectedRevision'>; output: string[] }
   createConversation: { input: ConversationInput; output: Conversation }
   createEmployeeSession: { input: { expectedExecutionPermission?: import('../domain/execution').ExecutionPermission; employeeId: string; name?: string; requestId: string }; output: import('../domain/session-operation').SessionOperationReceipt }
@@ -439,7 +447,7 @@ export interface Methods extends EmployeeTaskMethods, MessageQueueMethods, Conte
   getMessageExecution: { input: { requestId: string }; output: import('../domain/message-execution').MessageExecution | null }
   cancelMessageExecution: { input: { requestId: string }; output: import('../domain/message-execution').MessageExecution }
   referenceBrowserPage: { input: Record<string, never>; output: import('./browser').BrowserPageReference }
-  sendMessage: { input: { diagnosisTarget?: import('../domain/task-diagnosis').TaskDiagnosisTarget; steer?: import('../domain/execution').NativeSteeringTarget; expectedExecutionPermission?: import('../domain/execution').ExecutionPermission; materialUploads?: import('../domain/material-upload').SubmittedMaterial[]; apiModel?: import('../domain/model-source').ApiModelOverride; expectedProjectRevision?: number; workingDirectory?: string; composerReferences?: import('../domain/composer-references').ComposerReference[]; channelReference?: import('../domain/channels').ChannelMessageReference; materialReference?: import('../domain/materials').MaterialReadRef; conversationId: string; content: string; browserReference?: Pick<import('./browser').BrowserPageReference, 'instanceId' | 'pageVersion'>; materialSelections?: MaterialSelection[]; mentionIds: string[]; requestId: string; replyToMessageId?: string; stopPrevious?: boolean }; output: Message }
+  sendMessage: { input: { diagnosisTarget?: import('../domain/task-diagnosis').TaskDiagnosisTarget; steer?: import('../domain/execution').NativeSteeringTarget; expectedExecutionPermission?: import('../domain/execution').ExecutionPermission; materialUploads?: import('../domain/material-upload').SubmittedMaterial[]; apiModel?: import('../domain/model-source').ApiModelOverride; expectedProjectRevision?: number; workingDirectory?: string; composerReferences?: import('../domain/composer-references').ComposerReference[]; channelReference?: import('../domain/channels').ChannelMessageReference; materialReference?: import('../domain/materials').MaterialReadRef; conversationId: string; content: string; browserReference?: Pick<import('./browser').BrowserPageReference, 'instanceId' | 'pageVersion'>; materialSelections?: MaterialSelection[]; mentionIds: string[]; requestId: string; replyToMessageId?: string; replyExcerpt?: string; stopPrevious?: boolean }; output: Message }
   setMessageReaction: { input: { conversationId: string; messageId: string; emoji: string; active: boolean }; output: Message }
   getCancellationTargets: { input: { conversationId: string }; output: import('../domain/run-cancellation').CancellationTarget[] }
   getRunCancellation: { input: { conversationId: string; runId: string }; output: import('../domain/run-cancellation').RunCancellation }
@@ -478,7 +486,12 @@ export interface Methods extends EmployeeTaskMethods, MessageQueueMethods, Conte
   setUnsavedChanges: { input: { dirty: boolean; source?: 'business' | 'appearance' | 'shortcuts' | 'voice' }; output: void }
 }
 export type Method = keyof Methods
+export type { StorageReport, StorageProcess } from './storage-report'
+export type { MachineUsage, PlanUsage, PlanWindow } from './usage-monitors'
+
 export interface DesktopApi {
+  getMachineUsage?(): Promise<import('./usage-monitors').MachineUsage>
+  getPlanUsage?(): Promise<import('./usage-monitors').PlanUsage[]>
   updates?: import('./app-updates').AppUpdatesApi
   notifications?: import('./notifications').NotificationsApi
   /** Trusted main-window-only voice bridge; absent from employee and external RPC. */

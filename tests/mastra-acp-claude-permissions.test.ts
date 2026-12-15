@@ -8,8 +8,9 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import type { RuntimeServices } from '@boai/runtime-plugin-sdk'
-import { createMastraAcpDriver } from '@boai/runtime-plugins/mastra-acp'
-import { ClaudeEmployeeEngine } from '../packages/runtime/src/adapters/claude/engine'
+import { requestAcpPermission } from '../packages/runtime-plugins/src/acp-turn'
+import { openAcpSession } from '@boai/runtime-plugins/mastra-acp'
+import { runNativeConversation } from '../packages/runtime/src/adapters/native-conversation'
 import type { ProductStore } from '../packages/runtime/src/adapters/storage/product-store'
 import { runEmployeeAcp } from '../packages/runtime/src/adapters/mastra/employee-acp'
 import { AcpLiveTopics } from '../packages/runtime/src/adapters/mastra/live-topics'
@@ -17,8 +18,8 @@ import type { NativeConversationInput } from '../packages/runtime/src/adapters/n
 import { inspectProgram } from '../packages/runtime/src/modules/backends/program'
 import type { EngineContext } from '../packages/runtime/src/contracts'
 
-vi.mock('@boai/runtime-plugins/mastra-acp', async original => ({ ...await original<typeof import('@boai/runtime-plugins/mastra-acp')>(), createMastraAcpDriver: vi.fn() }))
-const createDriver = vi.mocked(createMastraAcpDriver)
+vi.mock('@boai/runtime-plugins/mastra-acp', async original => ({ ...await original<typeof import('@boai/runtime-plugins/mastra-acp')>(), openAcpSession: vi.fn() }))
+const createDriver = vi.mocked(openAcpSession)
 let root: string, context: EngineContext, input: NativeConversationInput
 let approval: string | undefined, services: RuntimeServices
 const release = vi.fn()
@@ -38,18 +39,18 @@ beforeEach(async () => {
   } as unknown as EngineContext
   input = { instructions: 'employee', prompt: 'hello', images: [], tools: [], onSubmitted: vi.fn(), onSession: vi.fn() }
   vi.stubEnv('BOAI_SERVER_TOKEN', 'owner-test-only')
-  createDriver.mockImplementation(s => {
+  createDriver.mockImplementation(async s => {
     services = s
     return {
-      openSession: async () => ({ sessionId: 'opened', resumeRef: 'reference' }),
+      connected: true, sessionId: 'opened', resumeRef: 'reference',
       submit: async ({ requestId }) => {
-        services.emit({ type: 'input.accepted', requestId })
+        await services.emit({ type: 'input.accepted', requestId })
         approval = (await services.action({ id: 'permission', kind: 'approval', title: 'Write', detail: {}, options: [{ id: 'allow', label: '允许' }] })).option
         return { text: 'done' }
       },
-      compactableUsage: () => 0, compact: vi.fn(), models: () => [],
-      readyToReuse: () => true, finishTurn: vi.fn(), updateCliEnvironment: vi.fn(),
-      sendInput: vi.fn(), interrupt: vi.fn(), inspect: vi.fn(), closeSession: vi.fn(),
+      compactableUsage: () => 0, compact: vi.fn(), models: [],
+      finishTurn: vi.fn(),
+      closeSession: vi.fn(),
     }
   })
 })
@@ -75,11 +76,19 @@ it.each([
   expect(release).not.toHaveBeenCalled()
 })
 
+it.each(['read-only', 'ask', 'full-access'] as const)('answers an ACP approval with the %s employee setting', async permission => {
+  const action = vi.fn(async () => ({ option: 'this-call' })), emit = vi.fn()
+  const request = { sessionId: 's', toolCall: { toolCallId: 'call', title: 'Write' }, options: [{ kind: 'allow_once' as const, name: '允许本次', optionId: 'this-call' }] }
+  const answer = await requestAcpPermission({ launch: { executable: 'pi', cwd: root, privateHome: root, args: [], config: {}, executionPermission: permission }, action, emit, signal: new AbortController().signal, tool: vi.fn() }, request)
+  expect(answer.outcome).toEqual(permission === 'read-only' ? { outcome: 'cancelled' } : { outcome: 'selected', optionId: 'this-call' })
+  expect(action).toHaveBeenCalledTimes(permission === 'ask' ? 1 : 0)
+  expect(emit).toHaveBeenCalledTimes(permission === 'ask' ? 1 : 0)
+})
+
 it('blocks employee input before launch if its bound native capability ownership cannot be verified', async () => {
   context.assertNativeCapabilities = vi.fn()
   const transaction = vi.fn()
-  const engine = new ClaudeEmployeeEngine({ transaction } as unknown as ProductStore)
-  await expect(engine.run(context)).rejects.toThrow('归属清单')
+  await expect(runNativeConversation({ transaction } as unknown as ProductStore, 'claude', context, vi.fn())).rejects.toThrow('归属清单')
   expect(transaction).not.toHaveBeenCalled()
   expect(createDriver).not.toHaveBeenCalled()
   expect(context.acquireCliEnvironment).not.toHaveBeenCalled()
@@ -116,7 +125,7 @@ it('cancels a pending approval on the same run and closes its Mastra ACP session
   await expect(run).rejects.toThrow('original run cancelled')
   expect(context.requestNativeAction).toHaveBeenCalledOnce()
   expect(input.onSubmitted).toHaveBeenCalledOnce()
-  expect(createDriver.mock.results[0].value.closeSession).toHaveBeenCalledOnce()
+  expect((await createDriver.mock.results[0].value).closeSession).toHaveBeenCalledOnce()
   expect(release).not.toHaveBeenCalled()
 })
 

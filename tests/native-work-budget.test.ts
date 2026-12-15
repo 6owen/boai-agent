@@ -61,14 +61,14 @@ it('does not adopt historical native usage into the API ledger', async () => {
   expect(f.work.budgetPolicy).toBe('native')
 })
 
-it('keeps default API decisions unlimited and enforces explicit atomic call limits in a mixed group', async () => {
+it('keeps default API decisions unlimited and records concurrent calls beyond old explicit limits in a mixed group', async () => {
   const f = await fixture(false, true), before = await f.budget()
   expect(before).toMatchObject({ modelCalls: 1, usage: known, deadlineAt: '', maxModelCalls: null, limitAuthority: { kind: 'default' } })
   await f.store.write([row('workBudgets', { ...before, maxModelCalls: 3, limitAuthority: { kind: 'user', requestId: 'explicit-three-calls', messageId: f.claim.sourceMessageId, version: 1 } })])
   const other = new WorkRepository(await f.connect())
   const results = await Promise.allSettled([f.works.reserveInteractiveCall(f.task, 'a', 'execution'), other.reserveInteractiveCall(f.task, 'b', 'execution'), f.works.reserveInteractiveCall(f.task, 'c', 'execution')])
-  expect(results.filter(result => result.status === 'fulfilled')).toHaveLength(2)
-  expect(await f.budget()).toMatchObject({ modelCalls: 3, unknownCalls: 2, deadlineAt: before.deadlineAt })
+  expect(results.filter(result => result.status === 'fulfilled')).toHaveLength(3)
+  expect(await f.budget()).toMatchObject({ modelCalls: 4, unknownCalls: 3, deadlineAt: before.deadlineAt })
 })
 
 it('allows native effects, delivery and explicit retry after every former budget limit is exhausted', async () => {
@@ -128,12 +128,12 @@ it.each([true, false])('accounts only for API calls in a mixed ledger with nativ
   const api = native ? other : f.task, local = native ? f.task : other
   const budget = await f.budget(); await f.store.write([row('workBudgets', { ...budget, maxModelCalls: 2 })])
   await f.works.reserveInteractiveCall(api, 'api-call', 'execution')
-  await expect(f.works.reserveInteractiveCall(api, 'api-excess', 'execution')).rejects.toThrow('上限')
+  await f.works.reserveInteractiveCall(api, 'api-excess', 'execution')
   await f.works.reserveInteractiveCall(local, 'native-call', 'execution')
   await f.works.settleInteractiveCall(local.id, 'native-call', { outputTokens: 999999 }, true)
   await f.works.markEffect(local.id); await f.works.confirmEffect(local.id)
   await f.works.settleInteractiveCall(api.id, 'api-call', known, true)
-  expect(await f.budget()).toMatchObject({ modelCalls: 2, runs: 1, unknownCalls: 0, usage: { inputTokens: 10, outputTokens: 14, totalTokens: 24 } })
+  expect(await f.budget()).toMatchObject({ modelCalls: 3, runs: 1, unknownCalls: 1, usage: { inputTokens: 10, outputTokens: 14, totalTokens: 24 } })
   expect((await f.store.load<BudgetModelCall>('budgetModelCalls')).some(call => call.callUnit === 'external-turn')).toBe(false)
   await f.works.cancelTree(f.work.id, 'Stop only this root')
   expect((await f.store.load<WorkItem>('workItems')).find(item => item.id === work.id)?.status).toBe('running')
@@ -211,7 +211,7 @@ it('charges one post-delivery memory request without reacquiring the Work or cre
   expect(await f.store.load('workBudgets')).toHaveLength(1)
 })
 
-it.each(['calls', 'deadline', 'foreign-turn', 'review', 'waiting-publication'])('refuses %s maintenance without changing delivered facts or making a new reservation', async condition => {
+it.each(['calls', 'deadline', 'foreign-turn', 'review', 'waiting-publication'])('applies %s to memory accounting while preserving delivered facts', async condition => {
   const f = await fixture(false, true), memory = await f.publish(), budget = await f.budget(), work = (await f.store.load<WorkItem>('workItems'))[0]
   if (condition === 'calls') await f.store.write([row('workBudgets', { ...budget, maxModelCalls: budget.modelCalls })])
   if (condition === 'deadline') await f.store.write([row('workBudgets', { ...budget, deadlineAt: new Date(0).toISOString() })])
@@ -219,8 +219,14 @@ it.each(['calls', 'deadline', 'foreign-turn', 'review', 'waiting-publication'])(
   if (condition === 'review') await f.store.write([row('workItems', { ...work, requiresReview: true })])
   if (condition === 'waiting-publication') await f.store.write([row('runs', { ...f.task, status: 'completed', disposition: 'waiting' })])
   const before = await f.store.load('workItems')
-  await expect(f.works.reserveInteractiveCall(memory, 'forbidden-memory', 'memory')).rejects.toThrow()
-  expect(await f.store.load('budgetModelCalls')).toHaveLength(2)
+  const reserve = f.works.reserveInteractiveCall(memory, 'memory-call', 'memory')
+  if (condition === 'calls' || condition === 'deadline') {
+    await expect(reserve).resolves.toBe('memory-call')
+    expect(await f.store.load('budgetModelCalls')).toHaveLength(3)
+  } else {
+    await expect(reserve).rejects.toThrow()
+    expect(await f.store.load('budgetModelCalls')).toHaveLength(2)
+  }
   expect(await f.store.load('workItems')).toEqual(before)
 })
 

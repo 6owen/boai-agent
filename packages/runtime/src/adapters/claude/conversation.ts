@@ -22,7 +22,6 @@
  * [PROTOCOL]: 一旦本文件变化，必须同步更新Header，并上浮检查所属目录.folder.md。
  */
 import { workingDirectoryTarget } from '../../modules/workspaces/working-directory'
-import { assertClaudeNativeSource } from './native-source'
 import { randomUUID } from 'node:crypto'
 import { mkdir, writeFile, unlink } from 'node:fs/promises'
 import { join } from 'node:path'
@@ -32,7 +31,6 @@ import { nativeActivity, recordValue } from '../native-events'
 import { inspectProgram } from '../../modules/backends/program'
 import { CLAUDE_PROGRAM_LIMIT } from './policy'
 import { claudeProvider } from './provider'
-import { assertClaudeGatewayVersion } from '@boai/shared/domain/claude-provider'
 import { claudeGatewayEnvironment, claudeLoopbackEnvironment } from './gateway-source'
 import { runClaudeProcess } from './process'
 import { createClaudeToolBridge } from './tools'
@@ -65,13 +63,12 @@ export function claudePublicInfo(input: unknown): NativeAgentInfo {
 
 export async function runClaudeConversation(context: EngineContext, input: NativeConversationInput) {
   const profile = context.runtimeProfile, directory = context.runtimeDirectory
-  if (!profile?.verified || !directory) throw new Error('请先测试本机 Claude 连接')
+  if (!profile || !directory) throw new Error('本机 Claude 缺少启动配置或工作目录')
   const program = inspectProgram(profile.executable, CLAUDE_PROGRAM_LIMIT)
   if (program.hash !== profile.executableHash || program.path !== profile.executable) throw new Error('Claude 程序已变化，请重新测试连接')
   const provider = !profile.useExistingLogin ? context.connection && context.apiKey ? claudeProvider(context.connection, context.agent.modelId) : undefined : undefined
   if (!profile.useExistingLogin && !provider) throw new Error('Claude 显式 API 连接缺少凭据')
   const managedGateway = !profile.useExistingLogin && !!context.connection?.gateway
-  if (managedGateway) assertClaudeGatewayVersion(context.connection, profile.verified.version)
   const selectedModel = provider?.model || context.agent.modelId
   const controller = new AbortController(), signal = AbortSignal.any([context.signal, controller.signal])
   if (context.workingDirectory) await workingDirectoryTarget(directory.cwd); else await mkdir(directory.cwd, { recursive: true }); await mkdir(directory.privateHome, { recursive: true, mode: 0o700 })
@@ -152,11 +149,11 @@ export async function runClaudeConversation(context: EngineContext, input: Nativ
           // Control replies use this same serial reader. Awaiting a new control
           // request here would prevent its response from ever being processed.
           const preparation = (async () => {
-            signal.throwIfAborted(); await assertClaudeNativeSource(context)
+            signal.throwIfAborted()
             if (context.assertNativeCapabilities && capabilityControl) {
               const inventory = await collectClaudeCapabilityInventory(capabilityControl.request, { initialization: frame.response.response, bridge: bridge.capabilityIdentity, signal })
               await context.assertNativeCapabilities(inventory)
-              signal.throwIfAborted(); await assertClaudeNativeSource(context)
+              signal.throwIfAborted()
             }
             signal.throwIfAborted()
             write(JSON.stringify(prompt) + '\n'); promptWritten = true; submission = input.onSubmitted(sessionId, context.runId); await submission

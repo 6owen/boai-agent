@@ -1,4 +1,5 @@
 /*
+ * [OUTPUT]: Use the same stdin-aware CLI fixture as native conversation tests.
  * [OUTPUT]: 显式及原生来源绕过继承的loopback代理；生产启动边界核对远端代理、既有排除项及来源保持。
  * [INPUT]: Shared source resolution, per-process environment, production AppService and isolated Claude protocol fixture.
  * [OUTPUT]: Native Messages source is independent of API defaults; model/credential ownership, version gate, source changes and historical receipts stay explicit.
@@ -9,7 +10,7 @@ import { afterEach, expect, test, vi } from 'vitest'
 import { mkdtemp, realpath, readFile, writeFile, copyFile, chmod, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
-import { claudeProvider, assertClaudeGatewayVersion } from '../packages/shared/src/domain/claude-provider'
+import { claudeProvider } from '../packages/shared/src/domain/claude-provider'
 import { claudeGatewayEnvironment } from '../packages/runtime/src/adapters/claude/gateway-source'
 import { AppService } from '../packages/runtime/src/service'
 import { agentModelSelectionReady } from '../apps/electron/src/renderer/components/employee/agent-model-selection'
@@ -42,13 +43,12 @@ test('explicit gateway routing removes competing ambient providers while retaini
   expect(second.ANTHROPIC_MODEL).toBe('other/model'); expect(second).not.toHaveProperty('CLAUDE_CODE_EFFORT_LEVEL'); expect(first.ANTHROPIC_MODEL).toBe('group/work')
 })
 
-test('explicit gateway binding rejects an unverified/older Claude host-routing version in the UI and shared contract', () => {
+test('explicit gateway binding allows the configured Claude version in the UI and shared contract', () => {
   const connection = source(), profile: LaunchProfile = { id: 'claude', name: 'Claude', executable: '/fixture', executableHash: 'fixture', args: [], protocol: 'claude-cli', useExistingLogin: false, hostAccessAcknowledged: true, revision: 1, verified: { name: 'Claude', version: '2.1.302', protocolVersion: 1, checkedAt: 'fixed' } }
   const selection = { executionBackend: { kind: 'claude-local' as const, profileId: profile.id }, connectionId: connection.id, modelId: '' }
   expect(agentModelSelectionReady(selection, [connection], [profile])).toBe(true)
   for (const version of ['2.1.214', 'fixture', '3.0.0']) {
-    expect(() => assertClaudeGatewayVersion(connection, version)).toThrow('2.1.302')
-    expect(agentModelSelectionReady(selection, [connection], [{ ...profile, verified: { ...profile.verified!, version } }])).toBe(false)
+    expect(agentModelSelectionReady(selection, [connection], [{ ...profile, verified: { ...profile.verified!, version } }])).toBe(true)
   }
 })
 
@@ -56,9 +56,9 @@ test('production Claude uses the connection default model, freezes the native pr
   const root = await realpath(await mkdtemp(join(tmpdir(), 'boai-claude-gateway-')))
   disposals.push(() => rm(root, { recursive: true, force: true }))
   const executable = join(root, 'claude.mjs'), observations = join(root, 'source-observations.jsonl')
-  const cli = (await readFile(resolve('tests/fixtures/native-claude-conversation.mjs'), 'utf8')).replace('2.1.140 (Claude Code)', '2.1.302 (Claude Code)')
+  const cli = await readFile(resolve('tests/fixtures/native-claude-conversation.mjs'), 'utf8')
   const capture = `\nawait appendFile(${JSON.stringify(observations)},JSON.stringify({model:arg('--model'),base:process.env.ANTHROPIC_BASE_URL,managed:process.env.CLAUDE_CODE_PROVIDER_MANAGED_BY_HOST,competingProvider:process.env.CLAUDE_CODE_USE_BEDROCK,session,resumed:process.argv.includes('--resume'),keyIsPublic:process.env.ANTHROPIC_API_KEY==='magpie-boai'})+'\\n')\n`
-  await writeFile(executable, cli.replace('const emit=value=>', capture + 'const emit=value=>')); await chmod(executable, 0o700)
+  await writeFile(executable, cli.replace('  started=true', '  started=true' + capture)); await chmod(executable, 0o700)
   await copyFile(resolve('tests/fixtures/native-business.mjs'), join(root, 'native-business.mjs'))
   vi.stubEnv('CLAUDE_CODE_USE_BEDROCK', '1'); vi.stubEnv('ANTHROPIC_MODEL', 'wrong-model')
   let apiCalls = 0
@@ -115,9 +115,9 @@ test.each(['http://127.0.0.1:3425', 'https://native.example/prefix'])('native Cl
   const root = await realpath(await mkdtemp(join(tmpdir(), 'boai-claude-native-proxy-')))
   disposals.push(() => rm(root, { recursive: true, force: true }))
   const executable = join(root, 'claude.mjs'), observations = join(root, 'environment.jsonl')
-  const cli = (await readFile(resolve('tests/fixtures/native-claude-conversation.mjs'), 'utf8')).replace('2.1.140 (Claude Code)', '2.1.302 (Claude Code)')
+  const cli = await readFile(resolve('tests/fixtures/native-claude-conversation.mjs'), 'utf8')
   const capture = `\nawait appendFile(${JSON.stringify(observations)},JSON.stringify({upper:process.env.NO_PROXY,lower:process.env.no_proxy,proxy:process.env.HTTPS_PROXY,base:process.env.ANTHROPIC_BASE_URL,model:process.env.ANTHROPIC_MODEL,managed:process.env.CLAUDE_CODE_PROVIDER_MANAGED_BY_HOST,keyRetained:process.env.ANTHROPIC_AUTH_TOKEN==='synthetic-native-key'})+'\\n')\n`
-  await writeFile(executable, cli.replace('const emit=value=>', capture + 'const emit=value=>')); await chmod(executable, 0o700)
+  await writeFile(executable, cli.replace('  started=true', '  started=true' + capture)); await chmod(executable, 0o700)
   await copyFile(resolve('tests/fixtures/native-business.mjs'), join(root, 'native-business.mjs'))
   const inherited = { NO_PROXY: ' upper.example,internal.example ', no_proxy: 'lower.example,internal.example', HTTPS_PROXY: 'http://127.0.0.1:8001', ANTHROPIC_BASE_URL: baseUrl, ANTHROPIC_MODEL: 'native/default', ANTHROPIC_AUTH_TOKEN: 'synthetic-native-key', CLAUDE_CONFIG_DIR: root }
   for (const [key, value] of Object.entries(inherited)) vi.stubEnv(key, value)

@@ -1,4 +1,5 @@
 /*
+ * [OUTPUT]: 通讯录和置顶员工共享列表动作，鼠标悬停的联系人整行接管视线。
  * [OUTPUT]: 松手立即更新联系人顺序，以短位移动画落位；保存失败恢复实际顺序。
  * [OUTPUT]: 拖入顶部或下方联系人区即可置顶或取消，保存期间保持横向行的落点。
  * [OUTPUT]: 员工和群聊右键菜单统一使用高级配置，基础配置在资料页就地编辑。
@@ -126,7 +127,7 @@ export function ContactList({ api, snapshot, selected, busy, onSelect, onMessage
     const pinned = employee && pinnedIds.has(item.id)
     return <DragListItem key={item.id} id={item.id} className="conversation-row">{({ dragging, dragProps }) => <ContextMenu>
       <ContextMenuTrigger render={<Button variant="ghost" size="content" className={cn('conversation-item', { selected: selected?.kind === item.kind && selected.id === item.id, 'drag-list-dragging': dragging })} />}
-        {...dragProps} data-contact-layout={`${item.kind}:${item.id}`} aria-label={name} aria-current={selected?.kind === item.kind && selected.id === item.id ? 'true' : undefined}
+        {...dragProps} data-bot-zone="" data-contact-layout={`${item.kind}:${item.id}`} aria-label={name} aria-current={selected?.kind === item.kind && selected.id === item.id ? 'true' : undefined}
         aria-description={`${core ? '系统助手。' : ''}${pinned ? '已置顶。' : ''}可拖拽排序，或按 Alt 加上下方向键移动。右键打开菜单。`} onClick={() => { if (!dragging) onSelect(item) }}>
         {avatar}<span className="conversation-copy"><span className="conversation-title">{name}</span><span className="conversation-preview">{description}</span></span>
       </ContextMenuTrigger>
@@ -153,7 +154,7 @@ export function ContactList({ api, snapshot, selected, busy, onSelect, onMessage
     <InputGroup><InputGroupAddon><Search /></InputGroupAddon><InputGroupInput aria-label="搜索通讯录" placeholder="搜索联系人或群聊" value={query} onChange={event => setQuery(event.target.value)} /></InputGroup>
     {preferences.error && <Banner>{preferences.error}</Banner>}
     {mutation.error && !deleting && <Banner>{mutation.error}</Banner>}
-    <div className="contacts-sections" ref={sections}>
+    <div data-bot-list="" className="contacts-sections" ref={sections}>
       <DragList ids={[...pinnedContacts, ...contacts].map(agent => agent.id)} disabled={sortingDisabled}
         canMove={(id, target) => pinnedIds.has(id) === pinnedIds.has(target)}
         canGroupDrop={(id, target) => target === pinnedTarget ? !pinnedIds.has(id) : target === regularTarget && pinnedIds.has(id)}

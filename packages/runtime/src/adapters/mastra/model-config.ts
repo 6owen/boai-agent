@@ -68,6 +68,11 @@ export function decisionProviderOptions(connection: Connection, override: string
   return { openai: { ...(options && 'openai' in options ? options.openai : {}), response_format: { type: 'json_object' } } }
 }
 
+export function directModelBaseUrl(connection: Pick<Connection, 'provider' | 'baseUrl'>) {
+  if (connection.provider === 'openai-compatible' && !connection.baseUrl.trim()) throw new Error('请配置兼容模型服务的 API 地址')
+  return connection.baseUrl.trim().replace(/\/+$/, '') || (connection.provider === 'anthropic' ? 'https://api.anthropic.com/v1' : 'https://api.openai.com/v1')
+}
+
 export function modelConfig(connection: Connection, apiKey: string, override?: string) {
   const key = connection.gateway ? gatewayApiKey(connection, apiKey) : apiKey
   const modelId = effectiveModelId(override, connection.defaultModel)
@@ -78,8 +83,7 @@ export function modelConfig(connection: Connection, apiKey: string, override?: s
     return { id: `openai/${modelId}` as const, url: baseURL, apiKey: key, api: connection.gateway.protocol, headers: { 'User-Agent': 'BOAI' } }
   }
   if (connection.provider !== 'openai-compatible' && !apiKey.trim()) throw new Error('请先保存模型连接的 API Key')
-  if (connection.provider === 'openai-compatible' && !connection.baseUrl.trim()) throw new Error('请配置兼容模型服务的 API 地址')
-  const baseUrl = connection.baseUrl.trim().replace(/\/+$/, '') || (connection.provider === 'anthropic' ? 'https://api.anthropic.com/v1' : 'https://api.openai.com/v1')
+  const baseUrl = directModelBaseUrl(connection)
   const url = new URL(baseUrl)
   if (!['http:', 'https:'].includes(url.protocol) || url.username || url.password) throw new Error('模型地址必须是 HTTP(S) URL，不能在地址中携带凭据')
   if (connection.provider === 'anthropic') return createAnthropic({ apiKey, baseURL: baseUrl })(modelId)

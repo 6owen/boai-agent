@@ -1,8 +1,11 @@
 /*
+ * [OUTPUT]: 聊天与定时任务共用员工回复行，已有消息直接显示原文和底部错误详情，尚无消息时按原轮次补位。
+ * [OUTPUT]: 新问题进入处理后在原问题下方展示临时员工头像与状态，执行卡及正文优先，上一轮头像不承接本轮动作。
+ * [OUTPUT]: 消息行按原触发、运行和员工身份查找回执与执行结果。标题头像暂时隐藏，最新员工消息或执行卡使用会话动效和整页视线，历史头像仅在悬停时互动。
+ * [OUTPUT]: 工具条引用与整条回复共用草稿预览和已发送消息卡片。
  * [OUTPUT]: 已发布聊天正文可选择片段并直接发送到本会话。
  * [OUTPUT]: 输入框跟随本会话的运行与调度状态，支持停止当前员工或全群；任务排队、补充与人工答复沿用各自入口。
- * [OUTPUT]: 普通员工回复沿用共享 Message 和消息头像。公开正文结束处显示同一轮的底部元信息。
- * [OUTPUT]: 会话状态动画集中在聊天标题左侧与实时动作行，历史消息头像使用封面。
+ * [OUTPUT]: 消息行统一承载首行头像。公开正文结束处显示同一轮的底部元信息。
  * [OUTPUT]: 回复正文在普通消息卡内逐步增长，沿原消息标识接收最终发布；停止入口在执行卡显示。
  * [OUTPUT]: 隐藏期间解除内容尺寸监听，恢复会话时沿用原阅读锚点或贴底意图。
  * [OUTPUT]: 会话仅在有待发送材料时向 Composer 提供附件区。
@@ -18,7 +21,7 @@
  * [OUTPUT]: 任务Dialog可传入同一消息滚动区的任务标题/要求，顶部沿全局ScrollArea与Scroll Fade；普通聊天不变。
  * [OUTPUT]: 员工主聊天用户消息可显式设为任务，原自动化消息及任务消息直接定位关联。
  * [OUTPUT]: 聊天中的自动化消息可打开员工关联任务，执行过程及主聊天输入保持。
- * [OUTPUT]: 主聊天标题头像与消息共用员工配置入口，任务详情不重复渲染私有上下文聊天标题。
+ * [OUTPUT]: 主聊天保留消息头像的员工配置入口，任务详情不重复渲染私有上下文聊天标题。
  * [OUTPUT]: 任务上下文仅在回复原问题/修订原成果时打开输入框，普通新指令从任务入口创建。
  * [OUTPUT]: 明确补充入口固定唯一活动Codex轮次；普通发送及停止保持，消息回执显示真实投递。
  * [OUTPUT]: 执行卡头像复用正常消息AgentInfoPopover，移除执行卡及失败决策的常驻查看/继续动作。
@@ -46,7 +49,7 @@
  * [OUTPUT]: 普通核心会话投影真实技能/数据源操作结果卡，点击定位全局目录；单员工输入框可明确指定已获准数据源，隐藏/未决发送停用选择。
  * [OUTPUT]: 可记住的宿主命令审批显示“始终允许此类操作”，明确授权只提交当前员工。
  * [OUTPUT]: 操作/加载/校验错误统一Sonner，页面不插入报错DOM；重试/核对等操作保持独立可用。
- * [OUTPUT]: Composer管理模型、消息与群标题头像配置统一使用通讯录导航回调，定位实际员工。
+ * [OUTPUT]: Composer管理模型、消息头像配置统一使用通讯录导航回调，定位实际员工。
  * [OUTPUT]: Composer提及读取当前员工绑定技能/当前会话文件，模型菜单沿当前连接。
  * [OUTPUT]: 聊天正文与输入框始终挂载可见，任务/文件改为右侧面板回调，打开后不暂停主聊天执行流和阅读。
  * [OUTPUT]: 移除旧任务与产物回调；输入区文件入口打开当前文件视图或渠道文件。
@@ -71,7 +74,7 @@
  * [OUTPUT]: 2026-10-10 单聊仅头像/消息及绝对定位悬停时间，原消息接收标记与员工执行卡按真实Run投影；原引用和旧固定版本未决请求保持。
  * [OUTPUT]: 现有聊天传递宿主API供统一两级模型配置读取实际本机连接，保存结果区分已保存、未提交和未确认，未知结果只读核对。
  * [OUTPUT]: 本机来源菜单复用当前员工设置与准确本机连接导航，原聊天/首发草稿和发送语义保持。
- * [OUTPUT]: 原用户消息按持久轮次显示中断与执行记录入口，零run亦可核对；不伪造回复/Work、不自动续跑，原结果保留。
+ * [OUTPUT]: 中断和参与失败只在员工侧呈现，优先复用实际回复和执行卡；无执行记录时按原问题与轮次补一张状态卡，不写入历史。
  * [OUTPUT]: 阅读核对错误归消息滚动区，避开悬浮标题和切页控件；原材料/工作状态独立保留。
  * [OUTPUT]: 重启恢复的未决普通发送显示固定材料引用数量；只沿原请求核对/重试，不虚构材料预览。
  * [OUTPUT]: 原生Codex复用同一composer文本/图片附件入口，旧ACP仍按显式任务范围。
@@ -98,6 +101,7 @@ import { useStickToBottom } from 'use-stick-to-bottom'
 import { useReducedMotion } from 'motion/react'
 import { Message as ChatMessage, MessageAvatar, MessageContent } from '@/components/ui/message'
 import { channelDeliveryDescription, useChannelDeliveries } from './channel-message-status'
+import { GroupAvatar } from '@/components/common/group-avatar'
 import { IllustratedEmpty } from '@/components/common/illustrated-empty'
 import { UserInfoPopover } from './user-info-popover'
 import { isPersonalMessage, messageDisplayName } from '@boai/shared/domain/profile'
@@ -114,18 +118,19 @@ import { ChatStopScope, ExecutionStopButton } from '@/components/detail-panel/ex
 import { PromptBar, type PromptBarHandle } from './prompt-bar'
 import { ExternalFiles } from './external-files'
 import { ConversationQueue } from './conversation-queue'
+import { ChatModelPicker } from './chat-model-picker'
 import { ComposerToolbar, type ComposerAgentPatch, type ComposerAgentSaveResult } from './composer-toolbar'
 import { ConversationHeader } from './conversation-header'
 import { Fragment, useCallback, useEffect, useImperativeHandle, useLayoutEffect, useRef, useState, type ReactNode, type RefObject } from 'react'
 import { LoaderCircle, Reply, ShieldCheck, X } from '@/components/icons/index'
-import type { Approval, Artifact, Conversation, ConversationDetail, DigitalAgent, Message, Snapshot } from '@boai/shared/domain'
+import type { AgentRun, Approval, Artifact, Conversation, ConversationDetail, DigitalAgent, DiscussionTurn, Message, Snapshot } from '@boai/shared/domain'
 import { MATERIAL_LIMITS, type ConversationMaterial } from '@boai/shared/domain/materials'
 import { isChannelConversation } from '@boai/shared/domain/conversation-list'
 import { Avatar, timeText } from '@/components/common/index'
 
-import { failureSummary, liveTurn, type ChatDraft } from '../presentation'
+import { liveTurn, type ChatDraft } from '../presentation'
 import { interruptedTriggerTurn } from '../activity'
-import { artifactsByMessage, approvalsByMessage, continuesMessage, groupMessages } from '../group-chat'
+import { artifactsByMessage, approvalsByMessage, byMessageId, continuesMessage, failedDecisionsForTrigger, groupMessages } from '../group-chat'
 import { ChatArtifactCard, PendingArtifactActions } from './chat-artifact-card'
 import type { ChatArtifacts } from '../use-chat-artifacts'
 import { artifactRevisionTarget } from '@/components/detail-panel/artifact-state'
@@ -133,7 +138,7 @@ import { FileEditNote } from './file-edit-note'
 import { SelectField } from '@/components/ui/select-field'
 import type { ArtifactRevisionInput } from '@boai/shared/domain/artifacts'
 import { MessageCard } from './message-card'
-import { runAvatarActivity } from './conversation-avatar'
+import { useChatAvatarStatus, type ChatAvatarStatus } from './conversation-avatar'
 import { ChatExecutionCard, EmployeeReplySteps, MessageReceipt, isEmployeeChatReply } from './execution-progress'
 import { AgentInfoPopover } from './agent-info-popover'
 import { draftContent } from '../inline-mentions'
@@ -147,7 +152,10 @@ import { ChatSelectionActions, type SelectionMessage } from './chat-selection-ac
 import { ChatMessagesTransition } from './chat-messages-transition'
 import { READING_UI_LIMITS } from '../reading-state'
 import { type ChatQuestionReplies } from '../question-reply'
-export type ChatViewProps = { onSendSelection?(message: SelectionMessage, onDispatch: () => void): void; hideHeader?: boolean; historyHeader?: ReactNode; onEmployeeTask?(taskId: string): void; onCreateTask?(message: ConversationDetail['messages'][number]): void; onTasks?(occurrenceId?: string): void; headerActions?: ReactNode; onPublish?(message?: ConversationDetail['messages'][number]): void; onFiles?(): void; onKnowledge?(): void; api: DesktopApi; pageActive: boolean; questionReplies: ChatQuestionReplies; artifactActions: ChatArtifacts; onTeamGroup(id: string): void; onOpenCatalog?(kind: 'skill' | 'source', id: string, name?: string): void; detail: ConversationView | null; conversation?: Conversation; loading?: boolean; onRetry?(): void; snapshot: Snapshot; draft: ChatDraft; setDraft: (value: ChatDraft) => void; busy: boolean; onSend: (onDispatch?: () => void, steer?: import('@boai/shared/domain/execution').NativeSteeringTarget) => void; onDetails: () => void; onChannels?: () => void; onConfigureAgent: (agent: DigitalAgent) => void; onManageModels: (agent: DigitalAgent) => void; onEditTitle: (conversation: Conversation) => void; onClear: (id: string, hide: boolean) => Promise<void>; onTrace: (message?: ConversationDetail['messages'][number]) => void; onSettings: (agent?: DigitalAgent) => void; onProfile: () => void; onChangeAgent: (agent: DigitalAgent, patch: ComposerAgentPatch) => Promise<ComposerAgentSaveResult>; configurationLocked: boolean; onApprove: (id: string, approved: boolean, always?: boolean, allowSameKind?: boolean) => void; onOpenPath: (path: string) => void; onPreviewArtifact(artifact: Artifact): void; onAddMaterial(): void; onDropMaterials(files: File[]): void; onPasteMaterials(files?: File[]): void; onRemoveMaterial(item: MaterialDraftItem): void; onRetryMaterial(item: MaterialDraftItem): void; onPreviewMaterial(material: ConversationMaterial, line?: number): void; onKnowledgePreview?(target: import('@boai/shared/domain/knowledge').KnowledgeCitationInput, reference: import('@boai/shared/domain/knowledge').KnowledgeReadRef, agentId: string): void; onDiscardSubmission(): void; focusMessage?: { id: string; requestId: string }; focusApproval?: { id: string; requestId: string }; scrollPosition?: number; onScrollPosition: (position: number) => void; onReading(state: ConversationReadingState): void; onLocation(messageId: string | undefined, following: boolean, offset?: number): void; onPage(direction: 'before' | 'after'): void; onLatest(isCurrent: () => boolean): Promise<boolean>; paging: boolean; pageEdges: { before: boolean; after: boolean }; restoreAnchor?: { messageId: string; offset?: number } }
+export type ChatViewProps = { onSendSelection?(message: SelectionMessage, onDispatch: () => void): void; hideHeader?: boolean; historyHeader?: ReactNode; onEmployeeTask?(taskId: string): void; onCreateTask?(message: ConversationDetail['messages'][number]): void; onTasks?(occurrenceId?: string): void; headerActions?: ReactNode; onPublish?(message?: ConversationDetail['messages'][number]): void; onFiles?(): void; onKnowledge?(): void; api: DesktopApi; pageActive: boolean; questionReplies: ChatQuestionReplies; artifactActions: ChatArtifacts; onTeamGroup(id: string): void; onOpenCatalog?(kind: 'skill' | 'source', id: string, name?: string): void; detail: ConversationView | null; conversation?: Conversation; loading?: boolean; onRetry?(): void; snapshot: Snapshot; draft: ChatDraft; setDraft: (value: ChatDraft) => void; busy: boolean; onSend: (onDispatch?: () => void, steer?: import('@boai/shared/domain/execution').NativeSteeringTarget) => void; onDetails: () => void; onChannels?: () => void; onConfigureAgent: (agent: DigitalAgent) => void; onManageModels: (agent: DigitalAgent) => void; onEditTitle: (conversation: Conversation) => void; onClear: (id: string, hide: boolean) => Promise<void>; onTrace: (message?: ConversationDetail['messages'][number]) => void; onSettings: (agent?: DigitalAgent) => void; onProfile: () => void; onChangeAgent: (agent: DigitalAgent, patch: ComposerAgentPatch) => Promise<ComposerAgentSaveResult>; configurationLocked: boolean; onApprove: (id: string, approved: boolean, always?: boolean, allowSameKind?: boolean) => void; onOpenPath: (path: string) => void; onPreviewArtifact(artifact: Artifact): void; onAddMaterial(): void; onDropMaterials(files: File[]): void; onPasteMaterials(files?: File[]): void; onRemoveMaterial(item: MaterialDraftItem): void; onRetryMaterial(item: MaterialDraftItem): void; onPreviewMaterial(material: ConversationMaterial, line?: number): void; onKnowledgePreview?(target: import('@boai/shared/domain/knowledge').KnowledgeCitationInput, reference: import('@boai/shared/domain/knowledge').KnowledgeReadRef, agentId: string): void; focusMessage?: { id: string; requestId: string }; focusApproval?: { id: string; requestId: string }; scrollPosition?: number; onScrollPosition: (position: number) => void; onReading(state: ConversationReadingState): void; onLocation(messageId: string | undefined, following: boolean, offset?: number): void; onPage(direction: 'before' | 'after'): void; onLatest(isCurrent: () => boolean): Promise<boolean>; paging: boolean; pageEdges: { before: boolean; after: boolean }; restoreAnchor?: { messageId: string; offset?: number } }
+
+const isLiveRun = (run: AgentRun) => ['queued', 'running', 'waiting_approval'].includes(run.status)
+const isFailedExecution = (run: AgentRun) => run.phase === 'execution' && ['failed', 'cancelled', 'interrupted'].includes(run.status)
 
 export function ChatView(props: ChatViewProps) {
   const { detail, conversation: selectedConversation } = props
@@ -157,22 +165,19 @@ export function ChatView(props: ChatViewProps) {
 }
 
 function ChatLayout(props: ChatViewProps & { conversation: Conversation }) {
-  const { api, pageActive, questionReplies, artifactActions, detail, loading = false, onRetry, snapshot, draft, setDraft, busy, onSend, onDetails, onChannels, headerActions, onFiles, onConfigureAgent, onManageModels, onEditTitle, onClear, onSettings, onProfile, onChangeAgent, configurationLocked, onOpenPath, onAddMaterial, onDropMaterials, onPasteMaterials, onRemoveMaterial, onRetryMaterial, onPreviewMaterial, onDiscardSubmission, conversation } = props
+  const { api, pageActive, questionReplies, detail, loading = false, onRetry, snapshot, draft, setDraft, busy, onSend, onDetails, onChannels, headerActions, onFiles, onConfigureAgent, onManageModels, onEditTitle, onClear, onSettings, onChangeAgent, configurationLocked, onOpenPath, onAddMaterial, onDropMaterials, onPasteMaterials, onRemoveMaterial, onRetryMaterial, onPreviewMaterial, conversation } = props
   const referenceState=useRef({id:conversation.id,draft,pageActive})
   referenceState.current={id:conversation.id,draft,pageActive}
   const channel = isChannelConversation(conversation)
   const historicalChannel = channel && conversation.agentIds.length !== 1
   const group = conversation.kind === 'group'
-  const questionPending = Object.values(questionReplies.values).some(request => request.conversationId === conversation.id)
-  const artifactRequests = Object.values(artifactActions.values).filter(value => value.conversationId === conversation.id && (value.revision || value.adoption || value.acceptance))
-  const artifactRevisionPending = artifactRequests.some(value => value.revision)
-  const replyMode = Boolean(draft.questionReply || questionPending || draft.artifactRevision || draft.materialEdit || artifactRevisionPending)
-  const sendingLocked = !detail || busy || questionReplies.busy || questionPending || artifactRevisionPending || Boolean(draft.submission)
+  const replyMode = Boolean(draft.questionReply || draft.artifactRevision || draft.materialEdit)
+  const sendingLocked = !detail || busy
 
   const members = conversation.agentIds.map(id => snapshot.agents.find(agent => agent.id === id)).filter((agent): agent is DigitalAgent => Boolean(agent))
-  const materialsAllowed = Boolean(detail) && !historicalChannel && !replyMode && !members.some(member => member.executionBackend?.kind === 'acp-local') && members.length > 0
+  const materialsAllowed = Boolean(detail) && !historicalChannel && !replyMode && (group || members[0]?.executionBackend?.kind !== 'acp-local') && members.length > 0
   const materialDrafts = draft.materials ?? []
-  const canSend = Boolean(detail) && !historicalChannel && !questionPending && !artifactRevisionPending && (!draft.artifactRevision || Boolean(artifactRevisionTarget(members.find(value => value.id === draft.artifactRevision!.targetAgentId), snapshot.connections))) && (!draft.materialEdit || Boolean(artifactRevisionTarget(members.find(value => value.id === draft.materialEdit!.targetAgentId), snapshot.connections))) && (!draft.questionReply || !questionReplies.storageError) && !draft.submission && materialDrafts.every(item => item.status === 'ready' && item.material?.status === 'ready' && !item.busy) && Boolean(draftContent(draft) || materialDrafts.length)
+  const canSend = !historicalChannel && (!draft.artifactRevision || Boolean(artifactRevisionTarget(members.find(value => value.id === draft.artifactRevision!.targetAgentId), snapshot.connections))) && (!draft.materialEdit || Boolean(artifactRevisionTarget(members.find(value => value.id === draft.materialEdit!.targetAgentId), snapshot.connections))) && (!draft.questionReply || !questionReplies.storageError) && materialDrafts.every(item => item.status === 'ready' && item.material?.status === 'ready' && !item.busy) && Boolean(draftContent(draft) || materialDrafts.length)
   const [draggingFiles, setDraggingFiles] = useState(false)
   const composerRef = useRef<PromptBarHandle>(null)
   const historyRef = useRef<ChatHistoryHandle>(null)
@@ -182,9 +187,8 @@ function ChatLayout(props: ChatViewProps & { conversation: Conversation }) {
       if (referenceState.current.id === id && referenceState.current.pageActive) historyRef.current?.followLatest()
     })
   }
-  const liveRuns = detail?.runs.filter(run => ['queued', 'running', 'waiting_approval'].includes(run.status)) ?? []
+  const liveRuns = detail?.runs.filter(isLiveRun) ?? []
   const liveTurns = detail?.turns?.filter(turn => liveTurn(turn.status)) ?? []
-  const active = liveRuns.length > 0 || liveTurns.length > 0
   const replyRuns = liveRuns.filter(run => run.phase !== 'memory')
   const showStop = !replyMode && (replyRuns.length > 0 || liveTurns.some(turn => !(conversation.employeeTaskId && turn.status === 'queued')))
   const stopButton = showStop && <ExecutionStopButton api={api} active={pageActive} composerLabel={group ? '停止全部回复' : '停止回复'}
@@ -193,26 +197,31 @@ function ChatLayout(props: ChatViewProps & { conversation: Conversation }) {
   const canSteer = !channel && !replyMode && !draft.replyId && !draft.browserReference && !draft.channelReference && !draft.mentions?.length && !materialDrafts.length && !sendingLocked && steeringRuns.length === 1 && Boolean(draftContent(draft))
   const steer = canSteer ? () => onSend(() => historyRef.current?.followLatest(), { runId: steeringRuns[0].id, turnId: steeringRuns[0].controller?.turnId ?? steeringRuns[0].backend!.turnId! }) : undefined
   const reply = detail?.messages.find(message => message.id === draft.replyId)
+  const replyPreview = (draft.replyExcerpt ?? reply?.content ?? '原消息已不可用').trim().replace(/\s+/g, ' ').slice(0, 160)
   const external = conversation.kind === 'direct' && members[0]?.executionBackend?.kind === 'acp-local'
   useLayoutEffect(() => { setDraggingFiles(false) }, [conversation.id, pageActive])
+  const headerConversation = snapshot.conversations.find(item => item.id === conversation.id) ?? conversation
+  const avatarStatus = useChatAvatarStatus(detail, headerConversation.activity, pageActive)
+  const employee = !group && members[0]
+  const modelPicker = employee && <ChatModelPicker key={conversation.id + ':' + employee.id} api={api} agent={employee} snapshot={snapshot}
+    locked={busy || configurationLocked || !employee.active} onSave={onChangeAgent} onConfigure={onManageModels} onProviders={() => onSettings()} />
   return <div data-conversation-view="chat" data-conversation-id={conversation.id} className={`chat-panel${group ? ' group-chat' : ''}`} onDragOver={event => { if (event.dataTransfer.types.includes('Files')) event.preventDefault() }} onDrop={event => { if (event.dataTransfer.types.includes('Files')) event.preventDefault() }}>
-    {!props.hideHeader && <ConversationHeader resources={snapshot.resources} onConfigureAgent={onConfigureAgent} members={members} detail={detail} active={pageActive} onTasks={props.onTasks ? () => props.onTasks!() : undefined} onFiles={onFiles} onKnowledge={props.onKnowledge} headerActions={headerActions} onChannels={onChannels} conversation={snapshot.conversations.find(item => item.id === conversation.id) ?? conversation} busy={busy} onDetails={onDetails} onEditTitle={onEditTitle} onClear={onClear} />}
+    {!props.hideHeader && <ConversationHeader resources={snapshot.resources} onConfigureAgent={onConfigureAgent} members={members} avatarStatus={avatarStatus} active={pageActive} onTasks={props.onTasks ? () => props.onTasks!() : undefined} onFiles={onFiles} onKnowledge={props.onKnowledge} headerActions={<>{modelPicker}{headerActions}</>} onChannels={onChannels} conversation={headerConversation} busy={busy} onDetails={onDetails} onEditTitle={onEditTitle} onClear={onClear} />}
     <div className="conversation-chat-body">
       <ChatMessagesTransition conversationId={conversation.id} loading={!detail && loading} active={pageActive}>
-        {detail ? <ChatHistory {...props} key={conversation.id} detail={detail} composerRef={composerRef} historyRef={historyRef} /> : !loading && <div className="chat-history-retry"><Button variant="ghost" onClick={onRetry}>重新载入消息</Button></div>}
+        {detail ? <ChatHistory {...props} key={conversation.id} detail={detail} avatarMotion={avatarStatus.motion} composerRef={composerRef} historyRef={historyRef} /> : !loading && <div className="chat-history-retry"><Button variant="ghost" onClick={onRetry}>重新载入消息</Button></div>}
       </ChatMessagesTransition>
     <div className="composer-wrap" onDragEnter={event => { if (pageActive && materialsAllowed && !sendingLocked && event.dataTransfer.types.includes('Files')) { event.preventDefault(); setDraggingFiles(true) } }} onDragLeave={event => { if (!event.currentTarget.contains(event.relatedTarget as Node | null)) setDraggingFiles(false) }} onDragOver={event => { if (event.dataTransfer.types.includes('Files')) { event.preventDefault(); event.stopPropagation(); event.dataTransfer.dropEffect = pageActive && materialsAllowed && !sendingLocked ? 'copy' : 'none' } }} onDropCapture={event => { if (!event.dataTransfer.types.includes('Files')) return; event.preventDefault(); event.stopPropagation(); setDraggingFiles(false); if (pageActive && materialsAllowed && !sendingLocked) onDropMaterials(Array.from(event.dataTransfer.files)) }}>
-      {draft.submission && draft.submission.status !== 'pending' && <div role="status" className="field-hint"><span>{draft.submission.status === 'unknown' ? '发送结果尚未确认，请先核对原消息。' : '原消息尚未受理，重试将提交原消息；之后的草稿修改会保留。'}</span>{!!draft.submission.input.materialSelections?.length && <span>本次发送包含 {draft.submission.input.materialSelections.length} 份材料。</span>}<Button variant="ghost" size="sm" disabled={busy} onClick={sendFromComposer}>{draft.submission.status === 'unknown' ? '核对发送结果' : '重试原消息'}</Button>{draft.submission.status === 'not_accepted' && <Button variant="ghost" size="sm" disabled={busy} onClick={onDiscardSubmission}>放弃未受理发送</Button>}</div>}
       {conversation.employeeTaskId && !channel && !external && <ConversationQueue key={conversation.id} api={api} conversationId={conversation.id} active={pageActive} />}
       {draft.channelReference && <div className="reply-preview"><Button variant="ghost" size="icon-sm" aria-label="移除渠道引用" disabled={sendingLocked} onClick={() => setDraft({ ...draft, channelReference: undefined })}><X size={14} /></Button><span>已引用渠道消息</span></div>}
       {draft.artifactRevision && <div className="reply-preview flex flex-wrap items-center gap-2" aria-label="修改交付文件"><Button variant="ghost" size="icon-sm" aria-label="取消成果修改" disabled={sendingLocked} onClick={() => setDraft({ ...draft, artifactRevision: undefined })}><X size={14} /></Button><span>要求修改：{draft.artifactRevision.name}</span><SelectField aria-label="修改执行员工" className="w-auto max-w-48" size="sm" value={draft.artifactRevision.targetAgentId} disabled={sendingLocked} onValueChange={targetAgentId => setDraft({ ...draft, artifactRevision: { ...draft.artifactRevision!, targetAgentId } })} options={[{ value: '', label: '选择执行员工' }, ...members.map(member => ({ value: member.id, label: member.name, disabled: !artifactRevisionTarget(member, snapshot.connections) }))]} /></div>}
-      {draft.questionReply ? <div className="reply-preview"><Button variant="ghost" size="icon-sm" aria-label="取消问题关联" disabled={sendingLocked} onClick={() => setDraft({ ...draft, replyId: undefined, questionReply: undefined })}><X size={14} /></Button><span>{draft.questionReply.occurrenceId ? '正在补充这一次定时任务' : '正在回复原问题'}{reply && `：${reply.content.trim().replace(/\s+/g, ' ').slice(0, 160)}`}</span></div> : reply && <div className="reply-preview"><Button variant="ghost" size="icon-sm" aria-label="取消引用" disabled={sendingLocked} onClick={() => setDraft({ ...draft, replyId: undefined })}><X size={14} /></Button><span>回复 {messageDisplayName(reply, snapshot.userProfile)}：{reply.content.trim().replace(/\s+/g, ' ').slice(0, 160)}</span></div>}
+      {draft.questionReply ? <div className="reply-preview"><Button variant="ghost" size="icon-sm" aria-label="取消问题关联" disabled={sendingLocked} onClick={() => setDraft({ ...draft, replyId: undefined, replyExcerpt: undefined, questionReply: undefined })}><X size={14} /></Button><span>{draft.questionReply.occurrenceId ? '正在补充这一次定时任务' : '正在回复原问题'}{reply && `：${reply.content.trim().replace(/\s+/g, ' ').slice(0, 160)}`}</span></div> : draft.replyId && <div className="reply-preview"><Button variant="ghost" size="icon-sm" aria-label="取消引用" disabled={sendingLocked} onClick={() => setDraft({ ...draft, replyId: undefined, replyExcerpt: undefined })}><X size={14} /></Button><span>{reply ? `回复 ${messageDisplayName(reply, snapshot.userProfile)}：` : ''}{replyPreview}</span></div>}
       {draft.materialEdit && <div className="reply-preview flex flex-wrap items-center gap-2" aria-label="修改聊天文件"><Button variant="ghost" size="icon-sm" aria-label="取消附件修改" disabled={sendingLocked} onClick={() => setDraft({ ...draft, materialEdit: undefined })}><X size={14} /></Button><span>要求修改：{draft.materialEdit.name} · 原附件</span><SelectField aria-label="修改执行员工" className="w-auto max-w-48" size="sm" value={draft.materialEdit.targetAgentId} disabled={sendingLocked} onValueChange={targetAgentId => setDraft({ ...draft, materialEdit: { ...draft.materialEdit!, targetAgentId } })} options={[{ value: '', label: '选择执行员工' }, ...members.map(member => ({ value: member.id, label: member.name, disabled: !artifactRevisionTarget(member, snapshot.connections) }))]} /></div>}
       {(draft.artifactRevision || draft.materialEdit) && <FileEditNote annotation={(draft.artifactRevision ?? draft.materialEdit)?.annotation} disabled={sendingLocked} onChange={annotation => setDraft(draft.artifactRevision ? { ...draft, artifactRevision: { ...draft.artifactRevision, annotation } } : { ...draft, materialEdit: { ...draft.materialEdit!, annotation } })} />}
       {(draft.questionReply || draft.artifactRevision || draft.materialEdit) && Boolean(materialDrafts.length || draft.mentionIds.length) && <Banner>请先移除材料或成员点名，再发送这条明确回复；也可以取消关联后作为普通消息发送。</Banner>}
       {draft.browserReference && <div className="flex min-w-0 items-center gap-2 px-3 py-2 text-sm" aria-label="已引用网页"><div className="min-w-0 flex-1"><div className="truncate">{draft.browserReference.title || '网页'}</div><div className="truncate text-xs text-muted-foreground">{draft.browserReference.url}</div></div><Button variant="ghost" size="icon-sm" disabled={sendingLocked} aria-label="移除网页引用" onClick={()=>setDraft({...draft,browserReference:undefined})}><X /></Button></div>}
-      <PromptBar submitOnEnter={!showStop || Boolean(conversation.employeeTaskId)} draggingFiles={draggingFiles && materialsAllowed && pageActive && !sendingLocked} pageActive={pageActive} api={api} resources={snapshot.resources} conversationId={conversation.id} ref={composerRef} attachments={materialDrafts.length > 0 && <MaterialDraftBar api={api} pageActive={pageActive} items={materialDrafts} disabled={busy || questionPending || Boolean(draft.submission)} onRemove={onRemoveMaterial} onRetry={onRetryMaterial} onPreview={onPreviewMaterial} />} onPasteMaterials={materialsAllowed ? files => { if (pageActive && !busy && !draft.submission) onPasteMaterials(files) } : undefined} draft={draft} setDraft={setDraft} members={members} group={group} external={external} mentionsAllowed={!replyMode} disabled={!detail || historicalChannel || questionPending || artifactRevisionPending} placeholder={historicalChannel ? '旧渠道会话仅保留历史' : draft.artifactRevision || draft.materialEdit ? '告诉这位员工，需要怎样修改这份文件…' : draft.questionReply ? '补充这个原问题，接续同一件事…' : channel ? '继续这条会话，消息仅保留在 BOAI…' : group ? `发消息给 ${conversation.title}，@ 提及 · / 命令` : external ? '描述明确任务，然后点击执行外部任务…' : '说说你想完成什么，/ 查看命令…'} onSend={sendFromComposer} onActivity={() => onFiles?.()} onOpenWorkspace={() => onOpenPath(conversation.workspacePath)}>
-        {(choices, voice) => <ComposerToolbar primaryAction={stopButton} choices={choices} key={conversation.id} onSteer={steer ? () => { voice.cancel(); steer() } : undefined} voice={voice.controls} pageActive={pageActive} sourcesDisabled={sendingLocked || historicalChannel} runs={detail?.runs ?? []} api={api} members={members} snapshot={snapshot} group={group} external={external} busy={busy || questionReplies.busy} active={active} canSend={canSend} configurationLocked={configurationLocked} onAddMaterial={materialsAllowed ? onAddMaterial : undefined} materialsDisabled={Boolean(draft.submission) || materialDrafts.length >= MATERIAL_LIMITS.perMessage} onSettings={onSettings} onConfigureAgent={onManageModels} onChangeAgent={onChangeAgent} onSend={voice.onSend} />}
+      <PromptBar submitOnEnter={!showStop || Boolean(conversation.employeeTaskId)} draggingFiles={draggingFiles && materialsAllowed && pageActive && !sendingLocked} pageActive={pageActive} api={api} resources={snapshot.resources} conversationId={conversation.id} ref={composerRef} attachments={materialDrafts.length > 0 && <MaterialDraftBar api={api} pageActive={pageActive} items={materialDrafts} disabled={busy} onRemove={onRemoveMaterial} onRetry={onRetryMaterial} onPreview={onPreviewMaterial} />} onPasteMaterials={materialsAllowed ? files => { if (pageActive && !busy) onPasteMaterials(files) } : undefined} draft={draft} setDraft={setDraft} members={members} group={group} external={external} mentionsAllowed={!replyMode} disabled={historicalChannel} placeholder={historicalChannel ? '旧渠道会话仅保留历史' : draft.artifactRevision || draft.materialEdit ? '告诉这位员工，需要怎样修改这份文件…' : draft.questionReply ? '补充这个原问题，接续同一件事…' : channel ? '继续这条会话，消息仅保留在 BOAI…' : group ? `发消息给 ${conversation.title}，@ 提及 · / 命令` : external ? '发消息给本机 Agent…' : '说说你想完成什么，/ 查看命令…'} onSend={sendFromComposer} onActivity={() => onFiles?.()} onOpenWorkspace={() => onOpenPath(conversation.workspacePath)}>
+        {(choices, voice) => <ComposerToolbar modelPicker={props.hideHeader ? modelPicker : undefined} primaryAction={stopButton} choices={choices} key={conversation.id} onSteer={steer ? () => { voice.cancel(); steer() } : undefined} voice={voice.controls} pageActive={pageActive} sourcesDisabled={sendingLocked || historicalChannel} api={api} members={members} group={group} external={external} busy={busy} canSend={canSend} onAddMaterial={materialsAllowed ? onAddMaterial : undefined} materialsDisabled={materialDrafts.length >= MATERIAL_LIMITS.perMessage} onSend={voice.onSend} />}
       </PromptBar>
     </div>
     </div>
@@ -221,31 +230,43 @@ function ChatLayout(props: ChatViewProps & { conversation: Conversation }) {
 
 type ChatHistoryHandle = { followLatest(): void }
 
-function ChatHistory({ onSendSelection, historyHeader, api, onTasks, onEmployeeTask, onCreateTask, pageActive, questionReplies, artifactActions, onTeamGroup, onOpenCatalog, detail, snapshot, draft, setDraft, busy, onPublish, onConfigureAgent, onTrace, onProfile, onApprove, onOpenPath, onPreviewArtifact, onPreviewMaterial, onKnowledgePreview, focusMessage, focusApproval, onScrollPosition, onReading, onLocation, onPage, onLatest, paging, pageEdges, restoreAnchor, composerRef, historyRef }: Omit<ChatViewProps, 'detail'> & { detail: ConversationView; composerRef: RefObject<PromptBarHandle | null>; historyRef: RefObject<ChatHistoryHandle | null> }) {
+function ChatHistory({ avatarMotion, onSendSelection, historyHeader, api, onTasks, onEmployeeTask, onCreateTask, pageActive, artifactActions, onTeamGroup, onOpenCatalog, detail, snapshot, draft, setDraft, busy, onPublish, onConfigureAgent, onTrace, onProfile, onApprove, onOpenPath, onPreviewArtifact, onPreviewMaterial, onKnowledgePreview, focusMessage, focusApproval, onScrollPosition, onReading, onLocation, onPage, onLatest, paging, pageEdges, restoreAnchor, composerRef, historyRef }: Omit<ChatViewProps, 'detail'> & { avatarMotion: ChatAvatarStatus['motion']; detail: ConversationView; composerRef: RefObject<PromptBarHandle | null>; historyRef: RefObject<ChatHistoryHandle | null> }) {
   const conversation = detail.conversation
   const channel = isChannelConversation(conversation)
   const historicalChannel = channel && conversation.agentIds.length !== 1
   const deliveries = useChannelDeliveries(api, conversation.id, detail.messages, pageActive && channel)
   const group = conversation.kind === 'group'
-  const questionPending = Object.values(questionReplies.values).some(request => request.conversationId === conversation.id)
   const artifactRequests = Object.values(artifactActions.values).filter(value => value.conversationId === conversation.id && (value.revision || value.adoption || value.acceptance))
-  const artifactRevisionPending = artifactRequests.some(value => value.revision)
-  const replyMode = Boolean(draft.questionReply || questionPending || draft.artifactRevision || draft.materialEdit || artifactRevisionPending)
-  const sendingLocked = busy || questionReplies.busy || questionPending || artifactRevisionPending || Boolean(draft.submission)
-  const messages = groupMessages(detail)
-  const messagesById = new Map(messages.map(message => [message.id, message]))
+  const replyMode = Boolean(draft.questionReply || draft.artifactRevision || draft.materialEdit)
+  const sendingLocked = busy
+  const agentsById = new Map(snapshot.agents.map(agent => [agent.id, agent]))
+  const runsById = new Map(detail.runs.map(run => [run.id, run]))
+  const messagesById = new Map(groupMessages(detail, runsById).map(message => [message.id, message]))
+  const pageIds = new Set(detail.messagePage.items.map(item => item.messageId))
+  const runsByTrigger = byMessageId(detail.runs, run => run.triggerMessageId)
+  const turnsByTrigger = byMessageId(detail.turns ?? [], turn => turn.triggerMessageId)
+  const sourceRunsFor = (message: Message) => {
+    const triggered = message.senderType === 'user' ? runsByTrigger.get(message.id) ?? [] : []
+    return message.turnId ? triggered.filter(run => run.turnId === message.turnId) : triggered
+  }
+  const withFailureReason = (run: AgentRun) => {
+    if (run.error?.trim() || (run.status !== 'interrupted' && run.status !== 'failed') || !run.turnId) return run
+    const turn = turnsByTrigger.get(run.triggerMessageId)?.find(item => item.id === run.turnId && item.conversationId === run.conversationId)
+    return turn?.status === run.status && turn.reason ? { ...run, error: turn.reason } : run
+  }
+  const receiptsByMessage = byMessageId(deliveries, delivery => delivery.messageId)
   const queuedIds = new Set((detail.turns ?? []).filter(turn => turn.queueRemoved || conversation.employeeTaskId && turn.status === 'queued' && !turn.origin && !turn.wakeId).map(turn => turn.triggerMessageId))
   const catalogItems = useCatalogResults(api, conversation.id, pageActive && isCoreConversation(conversation) && !!onOpenCatalog)
   const catalogByMessage = catalogResultsByMessage(catalogItems, detail)
   const files = artifactsByMessage(detail)
   const approvalGroups = approvalsByMessage(detail, snapshot.approvals)
-  const members = snapshot.agents.filter(agent => conversation.agentIds.includes(agent.id))
+  const members = conversation.agentIds.map(id => agentsById.get(id)).filter((agent): agent is DigitalAgent => Boolean(agent))
   const scrollRef = useRef<HTMLDivElement>(null), following = useRef(!restoreAnchor), focusedRequest = useRef<string | undefined>(undefined), focusedApprovalRequest = useRef<string | undefined>(undefined), localAnchor = useRef<{ messageId: string; offset?: number } | undefined>(restoreAnchor)
   const latestPage = useRef(!restoreAnchor && !focusMessage), beforeLatestPage = useRef(false), lastScrollTop = useRef(0), pageRequests = useRef({ before: '', after: '' }), touchY = useRef<number | undefined>(undefined)
   const followRequest = useRef(0), pendingLatest = useRef(false), activeRef = useRef(pageActive)
   const visualAnchor = useRef<{ attribute: string; id: string; offset: number } | undefined>(undefined)
   const reducedMotion = useReducedMotion()
-  const activeRuns = detail.runs.filter(run => ['queued','running','waiting_approval'].includes(run.status))
+  const activeRuns = detail.runs.filter(isLiveRun)
   const streamingClaude = !group && activeRuns.some(run => isEmployeeChatReply(run, conversation))
   const { scrollRef: stickyScrollRef, contentRef, scrollToBottom, stopScroll, state: stickyState, isAtBottom, escapedFromLock } = useStickToBottom({ initial: !restoreAnchor && !focusMessage ? 'instant' : false, resize: streamingClaude && !reducedMotion ? 'smooth' : 'instant' })
   const setScrollRef = useCallback((element: HTMLDivElement | null) => { scrollRef.current = element; stickyScrollRef(element) }, [stickyScrollRef])
@@ -257,20 +278,20 @@ function ChatHistory({ onSendSelection, historyHeader, api, onTasks, onEmployeeT
     else if (resumeFollowing.current) { resumeFollowing.current = false; void scrollToBottom('instant') }
   }, [pageActive, scrollToBottom, stopScroll, stickyState])
   const reading = useConversationReading({ api, active: pageActive, view: detail, root: scrollRef, following, onReading, onLocation })
-  const approvals = snapshot.approvals.filter(a => a.conversationId === conversation.id)
   const displayedLiveRuns = useRef(new Set<string>())
   for (const run of activeRuns) displayedLiveRuns.current.add(run.id)
-  const failedRuns = detail.runs.filter(run => run.phase === 'execution' && ['failed', 'cancelled', 'interrupted'].includes(run.status))
-  const failedAnchor = (run: typeof failedRuns[number]) => detail.messages.some(message => message.id === run.triggerMessageId) ? run.triggerMessageId : run.messageId
-  const inWindow = (run: typeof activeRuns[number]) => detail.messagePage.items.some(item => item.messageId === run.triggerMessageId || item.messageId === run.messageId)
-  const visibleRuns = [...activeRuns.filter(run => run.phase === 'execution' && (latestPage.current || !pageEdges.after || inWindow(run))), ...failedRuns.filter(run => (latestPage.current || !pageEdges.after) && displayedLiveRuns.current.has(run.id) && !detail.messages.some(message => message.id === failedAnchor(run)))]
+  const failedRuns = detail.runs.filter(isFailedExecution)
+  const failedAnchor = (run: AgentRun) => messagesById.has(run.triggerMessageId) ? run.triggerMessageId : run.messageId
+  const inWindow = (run: AgentRun) => pageIds.has(run.triggerMessageId) || pageIds.has(run.messageId)
+  const atLatest = latestPage.current || !pageEdges.after
+  const visibleRuns = [...activeRuns.filter(run => run.phase === 'execution' && (atLatest || inWindow(run))), ...failedRuns.filter(run => atLatest && displayedLiveRuns.current.has(run.id) && !messagesById.has(failedAnchor(run)))]
   const mirrors = (detail.executionMirrors ?? []).map(mirror => ({ ...mirror, messageId: detail.messages.find(message => message.automationPublication?.sourceConversationId === mirror.run.conversationId && message.automationPublication.sourceMessageId === mirror.run.messageId)?.id ?? mirror.messageId })).filter(({ run, triggerMessage, messageId }) =>
-    run.status !== 'completed' && ((['queued', 'running', 'waiting_approval'].includes(run.status) && (latestPage.current || !pageEdges.after)) || detail.messages.some(message => message.id === triggerMessage.id || message.id === messageId)))
-  const mirrorAnchor = (mirror: typeof mirrors[number]) => detail.messages.some(message => message.id === mirror.triggerMessage.id) ? mirror.triggerMessage.id : mirror.messageId
+    run.status !== 'completed' && ((isLiveRun(run) && atLatest) || messagesById.has(triggerMessage.id) || messageId !== undefined && messagesById.has(messageId)))
+  const mirrorAnchor = (mirror: typeof mirrors[number]) => messagesById.has(mirror.triggerMessage.id) ? mirror.triggerMessage.id : mirror.messageId
   const mirroredMessageIds = new Set(mirrors.map(mirror => mirror.messageId))
   const previewsByMessage = new Map(visibleRuns.flatMap(run => {
     const text = detail.replyPreviews?.[run.id]
-    if (run.messageId && isEmployeeChatReply(run, conversation) && ['queued', 'running', 'waiting_approval'].includes(run.status)) {
+    if (run.messageId && isEmployeeChatReply(run, conversation) && isLiveRun(run)) {
       return [[run.messageId, { run, text: text ?? '' }] as const]
     }
     return run.status === 'running' && run.messageId && text?.trim() ? [[run.messageId, { run, text }] as const] : []
@@ -283,20 +304,43 @@ function ChatHistory({ onSendSelection, historyHeader, api, onTasks, onEmployeeT
     }
     return { item, message, preview: false }
   })
-  if (latestPage.current || !pageEdges.after) for (const [messageId, { run, text }] of previewsByMessage) {
-    if (messagesById.has(messageId) || detail.messagePage.items.some(item => item.messageId === messageId)) continue
+  if (atLatest) for (const [messageId, { run, text }] of previewsByMessage) {
+    if (messagesById.has(messageId) || pageIds.has(messageId)) continue
     const sequence = detail.messagePage.items.at(-1)?.sequence ?? 0
     const message: Message = { id: messageId, conversationId: run.conversationId, runId: run.id, turnId: run.turnId, senderType: 'agent', senderId: run.agentId, senderName: run.agentName, content: text, status: 'streaming', sequence, createdAt: run.createdAt, origin: run.origin }
     messageRows.push({ item: { messageId, sequence, status: 'available' }, message, preview: true })
   }
-  const employeeChatRuns = detail.runs.filter(run => isEmployeeChatReply(run, conversation))
-  const employeeReplies = new Map(employeeChatRuns.map(run => [run.messageId, run]))
-  const renderedReplyRuns = new Set(messageRows.flatMap(({ message }) => {
-    const run = message?.senderType === 'agent' && employeeReplies.get(message.id)
-    return run && run.id === message.runId ? [run.id] : []
-  }))
-  const failedRunsFor = (messageId: string) => failedRuns.filter(run => !renderedReplyRuns.has(run.id) && failedAnchor(run) === messageId)
-  const employeeRunIds = new Set(employeeChatRuns.map(run => run.id))
+  const employeeRunIds = new Set(detail.runs.filter(run => isEmployeeChatReply(run, conversation)).map(run => run.id))
+  // A stopped task may already have a partial (or still empty) employee message.
+  const renderedReplyRuns = new Map<string, AgentRun>()
+  for (const { message } of messageRows) {
+    if (message?.senderType !== 'agent' || !message.runId) continue
+    const run = runsById.get(message.runId)
+    if (run?.messageId === message.id && run.conversationId === message.conversationId && (employeeRunIds.has(run.id) || isFailedExecution(run))) {
+      renderedReplyRuns.set(message.id, run)
+    }
+  }
+  // A published task reply has a local message ID, but its evidence still belongs to the source run.
+  for (const { run, messageId } of mirrors) {
+    if (!messageId || !pageIds.has(messageId) || !isFailedExecution(run)) continue
+    const message = messagesById.get(messageId)
+    if (message?.senderType === 'agent' && message.automationPublication?.sourceConversationId === run.conversationId
+      && message.automationPublication.sourceMessageId === run.messageId) renderedReplyRuns.set(messageId, run)
+  }
+  const hasReply = (run: AgentRun) => renderedReplyRuns.get(run.messageId)?.id === run.id
+  const failedByMessage: Map<string, (AgentRun | DiscussionTurn)[]> = byMessageId(failedRuns.filter(run => !hasReply(run)), failedAnchor)
+  // A decision or a restart can end the turn before the employee creates a reply.
+  for (const { message } of messageRows) {
+    if (message?.senderType !== 'user') continue
+    const runs = sourceRunsFor(message)
+    const interrupted = interruptedTriggerTurn({ conversation, turns: turnsByTrigger.get(message.id) }, message)
+    const decisionFailures = failedDecisionsForTrigger(runs)
+    if (!interrupted && !decisionFailures.length) continue
+    const executions = runs.filter(isFailedExecution)
+    const missing: (AgentRun | DiscussionTurn)[] = decisionFailures.filter(run => !executions.some(item => item.agentId === run.agentId && item.turnId === run.turnId))
+    if (interrupted && !missing.length && !executions.some(run => run.turnId === interrupted.id)) missing.push(interrupted)
+    if (missing.length) failedByMessage.set(message.id, [...(failedByMessage.get(message.id) ?? []), ...missing])
+  }
   const publishedByRun = new Map<string, string[]>()
   for (const message of detail.messages) {
     if (!message.runId || !employeeRunIds.has(message.runId) || message.senderType !== 'agent' || !message.content.trim()) continue
@@ -308,33 +352,100 @@ function ChatHistory({ onSendSelection, historyHeader, api, onTasks, onEmployeeT
     message?.senderType === 'agent' && message.content.trim() && (message.status === 'streaming' || message.status === 'completed') ? [message.id] : [],
   ))
   const executionRuns = visibleRuns.filter(run =>
-    !renderedReplyRuns.has(run.id) && ((run.status !== 'running' && run.status !== 'queued') || !visibleReplies.has(run.messageId)),
+    !hasReply(run) && ((run.status !== 'running' && run.status !== 'queued') || !visibleReplies.has(run.messageId)),
   )
   const executionRunIds = new Set(executionRuns.map(run => run.id))
   const processMirrors = mirrors.filter(mirror =>
-    (mirror.run.status !== 'running' && mirror.run.status !== 'queued') || !mirror.messageId || !visibleReplies.has(mirror.messageId),
+    !mirror.messageId || (renderedReplyRuns.get(mirror.messageId) !== mirror.run
+      && ((mirror.run.status !== 'running' && mirror.run.status !== 'queued') || !visibleReplies.has(mirror.messageId))),
   )
-  const executionCard = (run: typeof activeRuns[number]) => {
-    const agent = snapshot.agents.find(member => member.id === run.agentId)
-    return <article key={run.id} className="message-row agent">
-      <div className="message-avatar">{agent ? <AgentInfoPopover agent={agent} resources={snapshot.resources} onConfigure={() => onConfigureAgent(agent)} /> : <Avatar name={run.agentName} seed={run.agentId} />}</div>
-      <div className="message-main min-w-0">{group && <div className="message-meta"><strong>{run.agentName}</strong></div>}
-        {employeeRunIds.has(run.id) && ['failed', 'cancelled', 'interrupted'].includes(run.status)
-          ? <div className="min-w-0" data-chat-execution-run={run.id} data-execution-run-id={run.id} aria-label={`${run.agentName}的执行过程`}>
-            <EmployeeReplySteps api={api} run={run} active={pageActive} timestamp={<time dateTime={run.createdAt}>{timeText(run.createdAt)}</time>} publishedTexts={publishedByRun.get(run.id)} />
-          </div>
-          : <ChatExecutionCard api={api} run={run} active={pageActive} />}
-      </div>
-    </article>
+  const mirrorsByMessage = byMessageId(processMirrors, mirrorAnchor)
+  const trailingMirrors = processMirrors.filter(mirror => { const id = mirrorAnchor(mirror); return id === undefined || !messagesById.has(id) })
+  const messageContent = (message: Message) => {
+    if (message.status !== 'streaming' || message.content.trim() || renderedReplyRuns.has(message.id)) return 'message'
+    if (mirroredMessageIds.has(message.id)) return 'mirrors'
+    if (message.automationPublication && message.senderType === 'agent') return 'hidden'
+    // An empty streaming event can precede its run or be drawn by its execution card.
+    if (message.runId && (executionRunIds.has(message.runId) || atLatest && message.senderType === 'agent'
+      && !message.materialIds?.length && !files.get(message.id)?.length && !message.channelPublication?.artifacts.length
+      && !runsById.has(message.runId))) return 'hidden'
+    return 'message'
+  }
+  const isContinuation = (message: Message, index: number) => {
+    const previous = messageRows[index - 1]?.message
+    return continuesMessage(previous, message, approvalGroups.byMessage.has(message.id) || Boolean(previous && approvalGroups.byMessage.has(previous.id)))
+  }
+  // Decision runs have a receipt but no reply message ID. Keep this row out of message history and reading anchors.
+  const pendingReply = (message: Message) => {
+    if (channel || message.channel || message.nativeSteering || message.senderType !== 'user') return
+    const turn = turnsByTrigger.get(message.id)?.filter(item =>
+      item.conversationId === conversation.id && (!message.turnId || item.id === message.turnId)).at(-1)
+    if (turn && (turn.queueRemoved || !liveTurn(turn.status))) return
+    const turnId = message.turnId ?? turn?.id
+    const decision = runsByTrigger.get(message.id)?.find(run => run.conversationId === conversation.id && (!turnId || run.turnId === turnId)
+      && (run.phase === 'decision' || run.phase === 'coordination') && isLiveRun(run))
+    if (!turn && !decision) return
+    const status = decision?.status ?? turn?.status
+    const label = status === 'queued' ? '等待员工响应…' : status === 'waiting_approval' ? '等待批准'
+      : status === 'executing' || status === 'responding' ? '正在处理…' : '思考中…'
+    return { pendingFor: message, label }
+  }
+  // Follow the rendered order, including cards that have no public message yet.
+  const latestEmployeeRow = () => {
+    const tail = approvalGroups.pending.at(-1) ?? trailingMirrors.at(-1)?.run ?? executionRuns.at(-1)
+    if (tail) return tail
+    // A restored reading window can already contain the newest reply before the next page is checked.
+    if (!atLatest && !activeRuns.some(inWindow) && !processMirrors.some(({ run }) => isLiveRun(run))) {
+      const hasLatestReply = detail.messagePage.items.some(({ completion }) =>
+        completion && completion.epoch === detail.reading.epoch && completion.ordinal === detail.reading.completionCount)
+      const hasLiveQuestion = detail.turns?.some(turn => turn.conversationId === conversation.id && !turn.queueRemoved
+        && liveTurn(turn.status) && pageIds.has(turn.triggerMessageId))
+      if (!hasLatestReply && !hasLiveQuestion) return
+    }
+    for (let index = messageRows.length - 1; index >= 0; index--) {
+      const { message } = messageRows[index]
+      if (!message) continue
+      const content = messageContent(message)
+      if (content === 'hidden') continue
+      const mirror = mirrorsByMessage.get(message.id)?.at(-1)
+      if (mirror) return mirror.run
+      if (content === 'mirrors') continue
+      const failed = failedByMessage.get(message.id)?.at(-1)
+      if (failed) return failed
+      const pending = pendingReply(message)
+      if (pending) return pending
+      // Grouped messages show the first portrait in a group and the last in a direct chat.
+      if (message.senderType === 'agent' && !message.channel && !(group && isContinuation(message, index))) return message
+    }
+  }
+  const latest = latestEmployeeRow()
+  const pending = latest && 'pendingFor' in latest ? latest : undefined
+  const employeeAvatar = (agent: DigitalAgent | undefined, id: string, name: string, motion: ChatAvatarStatus['motion']) => agent
+    ? <AgentInfoPopover agent={agent} playing={pageActive} motion={motion} resources={snapshot.resources} onConfigure={() => onConfigureAgent(agent)} />
+    : <Avatar mode={motion ? 'focus' : 'message'} motion={motion} playing={pageActive} name={name} seed={id} />
+  const executionCard = (run: AgentRun | DiscussionTurn) => {
+    const employee = 'agentId' in run ? run : undefined
+    const motion = latest === run ? avatarMotion : undefined
+    return <ChatMessage key={run.id} as="article" align="start" className="message-row agent gap-[var(--message-avatar-gap)]">
+      <MessageAvatar className="message-avatar self-start w-[32px] min-w-0 overflow-visible rounded-none bg-transparent">
+        {employee ? employeeAvatar(agentsById.get(employee.agentId), employee.agentId, employee.agentName, motion)
+          : group ? <GroupAvatar members={members} motion={motion} playing={pageActive} />
+          : employeeAvatar(members[0], conversation.agentIds[0], conversation.title, motion)}
+      </MessageAvatar>
+      <MessageContent className="message-main block w-auto">
+        {group && employee && <div className="message-meta"><strong>{employee.agentName}</strong></div>}
+        <ChatExecutionCard api={api} run={employee ? withFailureReason(employee) : run} active={pageActive} publishedTexts={publishedByRun.get(run.id)} />
+      </MessageContent>
+    </ChatMessage>
   }
   const mention = (id: string) => { if (!replyMode && !sendingLocked) composerRef.current?.mention(id) }
-  const quote = (messageId: string) => {
+  const quote = (messageId: string, replyExcerpt?: string) => {
     if (sendingLocked || !pageActive) return
-    setDraft({ ...draft, replyId: messageId, questionReply: undefined, artifactRevision: undefined, materialEdit: undefined }); composerRef.current?.focus()
+    setDraft({ ...draft, replyId: messageId, replyExcerpt, questionReply: undefined, artifactRevision: undefined, materialEdit: undefined }); composerRef.current?.focus()
   }
   const restoreRevision = (input: ArtifactRevisionInput, logicalArtifactId: string) => {
     const artifact = detail.artifacts.find(value => value.id === input.artifactId)
-    setDraft({ ...draft, text: draft.text.trim() ? draft.text : input.content, replyId: undefined, questionReply: undefined, materialEdit: undefined, artifactRevision: { artifactId: input.artifactId, logicalArtifactId, contentHash: input.contentHash, contentVersion: artifact?.contentVersion, name: artifact?.name ?? '原成果', targetAgentId: artifactRevisionTarget(members.find(member => member.id === input.targetAgentId), snapshot.connections) ? input.targetAgentId : '' } })
+    setDraft({ ...draft, text: draft.text.trim() ? draft.text : input.content, replyId: undefined, replyExcerpt: undefined, questionReply: undefined, materialEdit: undefined, artifactRevision: { artifactId: input.artifactId, logicalArtifactId, contentHash: input.contentHash, contentVersion: artifact?.contentVersion, name: artifact?.name ?? '原成果', targetAgentId: artifactRevisionTarget(members.find(member => member.id === input.targetAgentId), snapshot.connections) ? input.targetAgentId : '' } })
     composerRef.current?.focus()
   }
   const visibleArtifactIds = new Set([...files.values()].flat().map(value => value.id))
@@ -472,47 +583,41 @@ function ChatHistory({ onSendSelection, historyHeader, api, onTasks, onEmployeeT
       {paging && <div className="chat-history-page-loading" role="status"><span><LoaderCircle size={12} className="spinner" />正在载入更多消息…</span></div>}
       {reading.error && <><Banner>{reading.error}</Banner><Button variant="link" size="sm" onClick={() => void reading.check()}>核对阅读状态</Button></>}
       {onSendSelection && pageActive && !sendingLocked && !historicalChannel && !replyMode &&
-        <ChatSelectionActions root={scrollRef} onSend={message => onSendSelection(message, () => historyRef.current?.followLatest())} />}
+        <ChatSelectionActions root={scrollRef} onQuote={quote} onSend={message => onSendSelection(message, () => historyRef.current?.followLatest())} />}
       {historyHeader}
-      {!historyHeader && !messageRows.length && !executionRuns.length && !mirrors.length && (channel ? <IllustratedEmpty kind="conversations" title="暂无渠道消息" /> : <div className="chat-empty"><div className="avatar-stack">{members.map(a => <Avatar key={a.id} name={a.name} seed={a.id} avatar={a.avatar} color={a.color} />)}</div><h2>{conversation.kind === 'group' ? '同事们已在这里' : `与${members[0]?.name ?? '数字员工'}聊一聊`}</h2><p>{conversation.kind === 'group' ? '直接开始交流。每位员工会根据自己的角色判断是否回应。' : '从日常交流到具体工作，都可以直接提出。'}</p></div>)}
+      {!historyHeader && !messageRows.length && !executionRuns.length && !mirrors.length && (channel ? <IllustratedEmpty kind="conversations" title="暂无渠道消息" /> : <div className="chat-empty"><div className="avatar-stack" data-bot-list="">{members.map(a => <Avatar key={a.id} mode={members.length === 1 ? 'focus' : 'list'} playing={pageActive} name={a.name} seed={a.id} avatar={a.avatar} color={a.color} />)}</div><h2>{conversation.kind === 'group' ? '同事们已在这里' : `与${members[0]?.name ?? '数字员工'}聊一聊`}</h2><p>{conversation.kind === 'group' ? '直接开始交流。每位员工会根据自己的角色判断是否回应。' : '从日常交流到具体工作，都可以直接提出。'}</p></div>)}
       {messageRows.map(({ item, message, preview }, index) => {
         if (!message) return <article key={item.messageId} id={`message-${item.messageId}`} data-reading-message-id={item.messageId} className={focusMessage?.id === item.messageId ? 'message-target' : undefined} tabIndex={-1}>
           <Banner>{item.reason ?? '这条内容已被清理或不可用。'}</Banner>
           {(detail.materials ?? []).filter(material => material.messageId === item.messageId && ['ready', 'unavailable'].includes(material.status)).map(material => <Button key={material.id} variant="link" size="sm" aria-label={`核对材料 ${materialDisplayName(material.name)}`} onClick={() => onPreviewMaterial(material)}>核对材料：{materialDisplayName(material.name)}</Button>)}
         </article>
-        const attachedMirrors = processMirrors.filter(mirror => mirrorAnchor(mirror) === message.id)
-        if (message.status === 'streaming' && !message.content.trim()) {
-          if (mirroredMessageIds.has(message.id)) return <Fragment key={message.id}>{attachedMirrors.map(mirror => executionCard(mirror.run))}</Fragment>
-          if (message.automationPublication && message.senderType === 'agent') return null
-          // Message events can arrive before the run snapshot; skip the empty typing bubble.
-          if (message.runId && (executionRunIds.has(message.runId) || (latestPage.current || !pageEdges.after) && message.senderType === 'agent'
-            && !message.materialIds?.length && !files.get(message.id)?.length && !message.channelPublication?.artifacts.length
-            && !detail.runs.some(run => run.id === message.runId))) return null
-        }
-        const agent = snapshot.agents.find(value => value.id === message.senderId)
+        const content = messageContent(message)
+        if (content === 'hidden') return null
+        const attachedMirrors = mirrorsByMessage.get(message.id) ?? []
+        if (content === 'mirrors') return <Fragment key={message.id}>{attachedMirrors.map(mirror => executionCard(mirror.run))}</Fragment>
+        const agent = agentsById.get(message.senderId)
         const quoted = message.replyToMessageId ? messagesById.get(message.replyToMessageId) : undefined
-        const previous = messageRows[index - 1]?.message
         const attachedApprovals = approvalGroups.byMessage.get(message.id) ?? []
-        const continued = continuesMessage(previous, message, Boolean(attachedApprovals.length || previous && approvalGroups.byMessage.has(previous.id)))
+        const continued = isContinuation(message, index)
         const sender = message.channel?.owner ? snapshot.userProfile?.displayName ?? '我' : messageDisplayName(message, snapshot.userProfile)
         const showUserAvatar = message.channel ? isPersonalMessage(message) || message.channel.owner : message.senderType === 'user'
         const useCard = message.senderType !== 'system'
         const canMention = !replyMode && !sendingLocked && group && message.senderType === 'agent' && agent?.active && members.some(member => member.id === agent.id)
         const mentioned = members.filter(member => message.mentionIds?.includes(member.id))
-        const interruptedTurn = interruptedTriggerTurn(detail, message)
-        const sourceRuns = message.senderType === 'user' ? detail.runs.filter(run => run.triggerMessageId === message.id && (!message.turnId || run.turnId === message.turnId)) : []
-        const receipts = deliveries.filter(delivery => delivery.messageId === message.id)
+        const sourceRuns = sourceRunsFor(message)
+        const receipts = receiptsByMessage.get(message.id) ?? []
         const materialIds = message.materialIds ?? []
         const attachedMaterials = materialIds.length ? (detail.materials ?? []).filter(material => materialIds.includes(material.id)) : []
         const hasFile = attachedMaterials.some(material => material.format !== 'image')
         const showBubble = !hasFile || message.content || message.browserReference || (group && mentioned.length > 0) || message.status === 'streaming'
         const attachments = attachedMaterials.length > 0 && <SentMaterialList api={api} pageActive={pageActive} materials={attachedMaterials} onPreview={onPreviewMaterial} />
-        const replyRun = message.runId && renderedReplyRuns.has(message.runId) ? employeeReplies.get(message.id) : undefined
-        const liveReply = replyRun && ['queued', 'running', 'waiting_approval'].includes(replyRun.status)
+        const replyRun = renderedReplyRuns.get(message.id)
         const thinking = replyRun?.status === 'running' && detail.thinkingRunIds?.includes(replyRun.id)
-        const avatarActivity = liveReply && pageActive ? (thinking ? { state: 'thinking' as const } : runAvatarActivity(replyRun)) : undefined
-        const avatar = showUserAvatar ? <UserInfoPopover profile={snapshot.userProfile} onProfile={onProfile} /> : message.channel ? <Avatar name={message.senderName} seed={message.senderId} /> : message.senderType === 'system' ? <span className="avatar system-avatar" aria-hidden="true">·</span> : agent ? <AgentInfoPopover agent={agent} activity={avatarActivity} resources={snapshot.resources} onConfigure={() => onConfigureAgent(agent)} /> : <Avatar name={message.senderName || '系统'} seed={message.senderId} />
-        const messageAvatar = <MessageAvatar className="message-avatar w-[32px] min-w-0 overflow-visible rounded-none bg-transparent">{avatar}</MessageAvatar>
+        const avatar = showUserAvatar ? <UserInfoPopover profile={snapshot.userProfile} onProfile={onProfile} />
+          : message.channel ? <Avatar mode="message" playing={pageActive} name={message.senderName} seed={message.senderId} />
+          : message.senderType === 'system' ? <span className="avatar system-avatar" aria-hidden="true">·</span>
+          : employeeAvatar(agent, message.senderId, message.senderName || '系统', latest === message ? avatarMotion : undefined)
+        const messageAvatar = <MessageAvatar className="message-avatar self-start w-[32px] min-w-0 overflow-visible rounded-none bg-transparent">{avatar}</MessageAvatar>
         const replyContent = (message.content || message.browserReference || (group && mentioned.length > 0)) ? <>
           {message.browserReference && <div className="mb-2 min-w-0 text-sm" aria-label="消息引用网页">
             <div>{message.browserReference.title}</div>
@@ -526,22 +631,22 @@ function ChatHistory({ onSendSelection, historyHeader, api, onTasks, onEmployeeT
         const timestamp = <time dateTime={message.createdAt}>{timeText(message.createdAt)}</time>
         const renderMessage = (replyBubbles?: ReactNode, openTrace?: (trigger: HTMLButtonElement) => void) => {
           const body = <>
-            {message.replyToMessageId && <div className="quoted-message">{quoted ? <><strong>回复 {messageDisplayName(quoted, snapshot.userProfile)}：</strong><span>{quoted.content.trim().split('\n')[0].slice(0, 120)}</span></> : '原消息已不可用'}</div>}
+            {message.replyToMessageId && <div className="quoted-message">{quoted && <strong>回复 {messageDisplayName(quoted, snapshot.userProfile)}：</strong>}<span>{(message.replyExcerpt?.replace(/\s+/g, ' ') ?? quoted?.content.trim().split('\n')[0] ?? '原消息已不可用').slice(0, 120)}</span></div>}
             {replyRun ? replyBubbles : showBubble && <div className="message-bubble markdown">{replyContent}{!message.content && (message.status === 'streaming' ? <span className="typing-indicator"><i /><i /><i /></span> : !message.materialIds?.length && !message.channelPublication?.artifacts.length && <span className="muted">暂无公开内容</span>)}</div>}
             {!hasFile && attachments}
             {materialIds.some(id => !attachedMaterials.some(material => material.id === id)) && <p role="status" className="field-hint">部分材料已清理或不可用。</p>}
             {files.get(message.id)?.map(artifact => <ChatArtifactCard key={artifact.id ?? artifact.path} artifact={artifact} onOpenPath={onOpenPath} onPreview={onPreviewArtifact} />)}
             {message.channelPublication?.artifacts.filter(ref => !files.get(message.id)?.some(artifact => artifact.id === ref.id)).map(ref => <Button key={ref.id} size="sm" variant="secondary" onClick={() => onPreviewArtifact({ ...ref, path: '', size: 0 })}>{ref.name}</Button>)}
             {artifactRequests.filter(value => files.get(message.id)?.some(artifact => artifact.id === pendingArtifactId(value))).map(value => <PendingArtifactActions key={JSON.stringify([value.scope, value.logicalArtifactId])} pending={value} artifacts={detail.artifacts} actions={artifactActions} active={pageActive} onRestoreRevision={restoreRevision} />)}
-            {message.status === 'completed' && message.runId && detail.runs.find(run => run.id === message.runId)?.backend?.kind === 'acp-local' && <ExternalFiles runId={message.runId} />}
-            {message.status !== 'streaming' && message.status !== 'completed' && <small className={`message-status ${message.status}`}>{message.status === 'cancelled' ? '已取消 · 已有内容保留' : message.status === 'interrupted' ? '执行中断，可在执行过程中查看' : '回复失败，请查看执行过程'}</small>}
+            {message.status === 'completed' && message.runId && runsById.get(message.runId)?.backend?.kind === 'acp-local' && <ExternalFiles runId={message.runId} />}
+            {!replyRun && message.status !== 'streaming' && message.status !== 'completed' && <small className={`message-status ${message.status}`}>{message.status === 'cancelled' ? '已取消 · 已有内容保留' : message.status === 'interrupted' ? '执行中断，可在执行过程中查看' : '回复失败，请查看执行过程'}</small>}
           </>
           return useCard ? <MessageCard message={message} provisional={preview} separateBubbles={Boolean(replyRun)} attachments={hasFile && attachments} separateAttachments={Boolean(showBubble || message.replyToMessageId)} profile={snapshot.userProfile} receipt={!group && isPersonalMessage(message) ? <MessageReceipt runs={sourceRuns} steering={message.nativeSteering} /> : undefined} onReply={() => quote(message.id)} onTrace={openTrace ?? (() => onTrace(message))} onCreateTask={onCreateTask && message.senderType === 'user' && !message.employeeTaskId && !message.automationPublication && !message.origin ? () => onCreateTask(message) : undefined} onTask={message.employeeTaskId && onEmployeeTask ? () => onEmployeeTask(message.employeeTaskId!) : onTasks && (message.automationPublication || message.origin?.kind === 'automation') ? () => onTasks(message.automationPublication?.occurrenceId ?? (message.origin?.kind === 'automation' ? message.origin.occurrenceId : undefined)) : undefined} onPublish={channel && !historicalChannel && message.senderType === 'agent' && message.status === 'completed' && onPublish ? () => onPublish(message) : undefined} publishDisabled={busy || receipts.some(delivery => ['sent', 'sending'].includes(delivery.status))} publishDescription={channelDeliveryDescription(receipts)}>{body}</MessageCard> : <>{body}{hasFile && attachments}</>
         }
         return <Fragment key={message.id}><ChatMessage as="article" align={message.senderType === 'user' ? 'end' : 'start'}
           className={`message-row gap-[var(--message-avatar-gap)] ${message.senderType}${continued ? ' message-continuation' : ''}${focusMessage?.id === message.id ? ' message-target' : ''}`} aria-label={`${sender} ${timeText(message.createdAt)}`} tabIndex={-1} key={message.id} id={preview ? undefined : `message-${message.id}`} data-reading-message-id={preview ? undefined : message.id}>
-          {!replyRun && messageAvatar}
-          <MessageContent className="message-main block w-auto">
+          {messageAvatar}
+          <MessageContent className="message-main block w-auto" data-chat-execution-run={replyRun && isFailedExecution(replyRun) ? replyRun.id : undefined}>
             {(group || !replyRun) && <div className={`message-meta${!group ? ' message-meta-direct' : ''}`}>
               {group && <>
               {canMention ? <Button variant="ghost" size="content" className="message-author" aria-label={`提及 ${sender}`} onClick={() => mention(agent!.id)}><span className="message-author-at" aria-hidden="true">@</span><strong>{sender}</strong></Button> : <strong>{sender}</strong>}
@@ -549,16 +654,27 @@ function ChatHistory({ onSendSelection, historyHeader, api, onTasks, onEmployeeT
               {!replyRun && timestamp}
               {!useCard && <Button variant="ghost" size="icon-sm" className="reply-action" aria-label={`引用 ${messageDisplayName(message, snapshot.userProfile)} 的消息`} disabled={sendingLocked} onClick={() => quote(message.id)}><Reply size={14} /></Button>}
             </div>}
-            {replyRun ? <EmployeeReplySteps api={api} run={replyRun} active={pageActive} thinking={thinking} publishedTexts={publishedByRun.get(replyRun.id)}
-              publishedReplyText={message.content} finalReply={replyContent} timestamp={timestamp} avatar={messageAvatar} renderMessage={renderMessage} />
+            {replyRun ? <EmployeeReplySteps api={api} run={withFailureReason(replyRun)} active={pageActive} thinking={thinking} publishedTexts={publishedByRun.get(replyRun.id)}
+              publishedReplyText={message.content} finalReply={replyContent} timestamp={timestamp} renderMessage={renderMessage} />
               : renderMessage()}
 
-            {interruptedTurn && <div role="status" className="field-hint" data-interrupted-turn-id={interruptedTurn.id}><span>该轮处理已中断，已有回复和成果保留；未自动重新执行。</span><Button variant="link" size="sm" onClick={() => onTrace(message)}>查看执行过程</Button></div>}
-            {!interruptedTurn && message.senderType === 'user' && detail.runs.filter(run => run.triggerMessageId === message.id && run.phase === 'decision' && ['failed', 'interrupted'].includes(run.status) && !detail.runs.some(next => next.triggerMessageId === message.id && next.agentId === run.agentId && next.phase === run.phase && next.createdAt > run.createdAt)).map(run => <div key={run.id} role="status" className="field-hint"><span>{run.agentName}：{run.error ? failureSummary(run.error) : '处理已中断，请查看执行过程。'}</span></div>)}
             {attachedApprovals.map(approval => <ApprovalCard key={approval.id} approval={approval} busy={busy || !pageActive} onApprove={onApprove} />)}
           </MessageContent>
         </ChatMessage>
-        {failedRunsFor(message.id).map(run => executionCard(run))}
+        {pending?.pendingFor === message && <ChatMessage as="article" align="start" className="message-row agent gap-[var(--message-avatar-gap)]" data-slot="pending-reply">
+          <MessageAvatar className="message-avatar self-start w-[32px] min-w-0 overflow-visible rounded-none bg-transparent">
+            {group ? <GroupAvatar members={members} motion={avatarMotion} playing={pageActive} />
+              : employeeAvatar(members[0], conversation.agentIds[0], conversation.title, avatarMotion)}
+          </MessageAvatar>
+          <MessageContent className="message-main block w-auto">
+            <div className="message-steps" data-live>
+              <div className="message-meta message-meta-bottom" data-slot="message-steps-status">
+                <span role="status" className={`message-step-activity truncate${pageActive ? ' shimmer' : ''}`}>{pending.label}</span>
+              </div>
+            </div>
+          </MessageContent>
+        </ChatMessage>}
+        {failedByMessage.get(message.id)?.map(executionCard)}
         {attachedMirrors.map(mirror => executionCard(mirror.run))}
         {onOpenCatalog && catalogByMessage.has(message.id) && <CatalogResults items={catalogByMessage.get(message.id)!} agent={snapshot.agents.find(isCoreAgent)} onOpen={onOpenCatalog} />}
         </Fragment>
@@ -566,8 +682,13 @@ function ChatHistory({ onSendSelection, historyHeader, api, onTasks, onEmployeeT
       {isCoreConversation(conversation) && <CoreTeamResults api={api} detail={detail} snapshot={snapshot} active={pageActive} busy={busy} onGroup={onTeamGroup} />}
       {isCoreConversation(conversation) && <CoreCollaborationResults api={api} conversationId={conversation.id} snapshot={snapshot} active={pageActive} busy={busy} onGroup={onTeamGroup} onAgent={onConfigureAgent} />}
       {executionRuns.map(run => executionCard(run))}
-      {processMirrors.filter(mirror => !detail.messages.some(message => message.id === mirrorAnchor(mirror))).map(mirror => executionCard(mirror.run))}
-      {approvalGroups.pending.map(approval => <article key={approval.id} className="message-row agent"><div className="message-avatar"><Avatar name={approval.agentName} seed={detail.runs.find(run => run.id === approval.runId)?.agentId ?? approval.id} avatar={snapshot.agents.find(agent => agent.id === detail.runs.find(run => run.id === approval.runId)?.agentId)?.avatar} color={snapshot.agents.find(agent => agent.id === detail.runs.find(run => run.id === approval.runId)?.agentId)?.color} /></div><div className="message-main">{group && <div className="message-meta"><strong>{approval.agentName}</strong></div>}<ApprovalCard approval={approval} busy={busy || !pageActive} onApprove={onApprove} /></div></article>)}
+      {trailingMirrors.map(mirror => executionCard(mirror.run))}
+      {approvalGroups.pending.map(approval => {
+        const motion = latest === approval ? avatarMotion : undefined
+        const agentId = runsById.get(approval.runId)?.agentId
+        const agent = agentId ? agentsById.get(agentId) : undefined
+        return <article key={approval.id} className="message-row agent"><div className="message-avatar"><Avatar mode={motion ? 'focus' : 'message'} motion={motion} playing={pageActive} name={approval.agentName} seed={agentId ?? approval.id} avatar={agent?.avatar} color={agent?.color} /></div><div className="message-main">{group && <div className="message-meta"><strong>{approval.agentName}</strong></div>}<ApprovalCard approval={approval} busy={busy || !pageActive} onApprove={onApprove} /></div></article>
+      })}
       {artifactRequests.filter(value => !visibleArtifactIds.has(pendingArtifactId(value))).map(value => <PendingArtifactActions key={JSON.stringify([value.scope, value.logicalArtifactId])} pending={value} artifacts={detail.artifacts} actions={artifactActions} active={pageActive} onRestoreRevision={restoreRevision} />)}
     </ScrollArea>
   )

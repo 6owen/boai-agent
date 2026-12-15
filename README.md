@@ -1,4 +1,11 @@
+<!-- [OUTPUT]: 本机交互支持原问题回复和 Codex 同轮补充，私密回答经执行面板。 -->
+<!-- [OUTPUT]: 本机话题按活动状态回收。启动后可隔离采样后台服务的进程和数据库文件。 -->
+<!-- [OUTPUT]: 本机员工共用 Mastra ACP 执行入口，外部扩展使用独立程序和声明。 -->
 <!--
+[OUTPUT]: 2026-12-14 定时页保留列表、详情和原消息定位。立即运行仅发送一次，后台运行条件见定时执行记录。
+[OUTPUT]: 新增隔离的桌面启动和真实输入测速命令，结果与前提归启动优化记录。
+[OUTPUT]: packages/bot-avatar提供Rin/Nadeshiko/Ram/Rem四角色，接入数字员工创建、选择、持久化与六态展示。
+[OUTPUT]: pnpm dev 自动启动本机设计站并随桌面退出；默认 45193，占用顺延。
 [OUTPUT]: 2026-11-25定时执行直达员工话题，与旧看板后台解耦；看板入口隐藏、前端保留，定时页面布局保持。
 [OUTPUT]: 全局通知通过右上角 Sonner 显示，本机 Agent 版本与安装入口位于模型连接。
 [OUTPUT]: 2026-11-24官方Session审批与Metrics费用估算接入，验证和个人预览生效见迁移记录。
@@ -88,7 +95,7 @@ BOAI 是一款本地优先的数字员工桌面应用。在熟悉的聊天界面
 
 - **建立你的数字团队** — 为员工设置职责与工作方式，保留各自的工作区和有作用域的记忆。
 - **用对话推进协作** — 私聊交办、群聊讨论，或先与核心助手 bobo 沟通，再组织成员一起工作。
-- **选择合适的执行方式** — 连接模型 API，或使用本机 Codex、Claude Code；通过运行时插件扩展其他 Agent。
+- **选择合适的执行方式** — 连接模型 API，或通过 Mastra ACP 使用本机 Codex、Claude Code、Pi、OpenCode 和其他 ACP 程序。
 - **让文件跟着讨论走** — 发送附件，在应用内预览 Markdown、代码、图片、PDF 和 Office 文件，继续交流和修订。
 - **复用技能与自动化** — 管理本地技能、收藏和技能商店，为员工绑定所需能力，安排定时任务。
 - **把工作资料留在本机** — 配置、聊天、文件和记忆在本地保存，并提供数据备份与恢复入口。
@@ -128,11 +135,12 @@ pnpm dev
 - [当前核心设计与完整验收](ai-docs/spec/29.员工核心模型与完整验收/README.md)：员工、workspace与长期memory归属；单员工、执行能力、群组和交接五阶段。已有实现、待对齐部分和实际测试分别记录。
 - [后续执行计划](ai-docs/spec/30.配置开放与插件及上下文交接/README.md)：外观与插件配置开放、通用能力包、T3上下文交接、bobo任务自诊断、项目目录、tldraw画板及资源库应用/助手；共9目标，方法沉淀仅为普通Skill工作；保留手动设置，首版配置由bobo管理，普通员工可使用获准画板，当前仅设计。
 - [通知中心与本机 Agent 更新](ai-docs/implementation/2026-11-25-agent-updates-notifications.md)：操作结果、任务和更新即时显示在右上角，在「设置 → 模型连接 → 本机 Agent」查看版本并安装可用更新。
+- [本机员工直接接入 Mastra ACP](ai-docs/implementation/2026-12-15-direct-mastra-acp.md) 说明原生提问、同轮补充、技能校验、连接复用、异常退出、历史核对与安装包测量。macOS 执行 `pnpm build` 后，可用 `node scripts/benchmark-runtime-idle.mjs 12` 在临时空目录采样一分钟后台服务。
 - [AgentController执行迁移](ai-docs/implementation/2026-11-24-mastra-agent-controller.md)：API聊天/任务采用官方Session、自动观察记忆、原生工具审批及Metrics费用估算；业务授权和本机后端各自保持原归属。
 - [既有记忆实现与迁移记录](ai-docs/spec/5.Mastra能力扩展/16-按执行内核归属的记忆架构.md)：保留API/Mastra与本机原生记忆的历史接线及验证；新的员工级memory目标以第29组为准。
-- [定时执行与员工话题](ai-docs/implementation/2026-11-25-scheduled-employee-topics.md)：定时运行直接进入负责员工的话题；旧任务看板隐藏，前端组件保留复用。
+- [定时执行与员工话题](ai-docs/implementation/2026-11-25-scheduled-employee-topics.md)按时向指定员工发送指令，点击记录可回到原消息。「立即运行」只发这一次，开关和下次时间保持不变。要在关窗后继续定时发送，请在「运行选项」中开启「关闭窗口后继续运行」，并保持电脑唤醒。
 - [旧员工任务与主聊天](ai-docs/spec/5.Mastra能力扩展/16-员工任务队列与聊天分离.md)：旧看板的历史实现与兼容记录；现行定时执行使用上面的员工话题合同。
-- [BOAI CLI](ai-docs/spec/21.BOAI-CLI/README.md) · [外部插件开发](ai-docs/spec/26.Workspace工程结构重构/04-外部插件开发与接入.md)
+- [BOAI CLI](ai-docs/spec/21.BOAI-CLI/README.md) · [外部 ACP 程序开发](examples/runtime-plugins/text-inspector/README.md)
 - [个人 macOS 更新与本机发布](ai-docs/spec/22.开发自动化与持续测试/11-个人应用更新与发布.md)：bumpp 管版本，Sparkle 后台下载、退出安装与差分更新。
 - [协作规约](AGENTS.md) · [开发与构建统一技能](.agents/skills/boai-agent-dev-skills/SKILL.md) · [Git/CI细则](.agents/skills/boai-dev-workflow/SKILL.md) · [发布技能](.agents/skills/boai-release/SKILL.md) · [UI 测试与 CI 用法](UI_TEST_CI.md)
 
@@ -144,6 +152,7 @@ apps/electron/       桌面应用
 apps/cli/            命令行客户端
 apps/design-docs/    设计系统文档站
 packages/            运行核心、共享协议、UI 与插件
+packages/bot-avatar/ 六态头像合同、Jaciezyt 实时组件与示例素材
 resources/           应用资源、内置技能与展示截图
 scripts/             开发、构建与诊断工具
 tests/               单元、集成、桌面与评估用例
@@ -151,8 +160,9 @@ ai-docs/             设计、规格与实施记录
 ```
 
 - `pnpm build` / `pnpm start`：构建并运行桌面应用。编译产物在`dist/`；现有打包命令的安装包统一到`dist/releases/`，均被Git忽略。候选控制/恢复记录继续留在`.local`；具体位置见[命令说明](.agents/skills/boai-agent-dev-skills/references/commands.md)。
+- 构建完成后可用 `node scripts/benchmark-startup.cjs --runs 7 --rooms 200 --perRoom 50` 在临时目录测量首次启动和带 1 万条消息的重启。隐藏窗口会打开 bobo 主聊天，输入一段文字并核对草稿，全程不发送。详见[启动优化与复测](ai-docs/implementation/2026-12-12-instant-start.md)。
 - `pnpm dev:cli --help`：查看 CLI 开发入口。
-- `pnpm dev:design`：启动独立设计文档站。
+- `pnpm dev:design`：单独启动设计文档站（默认 `http://127.0.0.1:45193/`，占用顺延）；`pnpm dev` 会自动一并启动，头像菜单跟随实际地址。
 - `pnpm plugin:create /绝对路径/新插件目录`：创建运行时插件示例。
 
 界面支持开发热更新；主进程或运行服务修改后需要重启。贡献前请阅读 [AGENTS.md](AGENTS.md) 与[按影响验证和PR交付流程](UI_TEST_CI.md)；文件 Header 和目录 `.folder.md` 随改动同步维护。
@@ -167,6 +177,8 @@ ai-docs/             设计、规格与实施记录
 </details>
 
 本地用 `pnpm test:changed` 按 Git 变更运行相关 Vitest。开发完成后默认提 PR，用户要求先看图时先返回实际截图的绝对路径。普通 PR 在 Linux 运行类型和 lint，文档只检查 diff。开发 Agent 从 UI PR diff 指定目标，CI 将目标状态和全局主界面两张 PNG 写回正文。正式 release 在 main 手动触发完整 Test。详见 [UI 测试与 CI 用法](UI_TEST_CI.md)。
+
+数字员工头像：[实施与验证](ai-docs/implementation/2026-12-11-jaciezyt-avatar-trial.md)。`@boai/bot-avatar` 提供 Rin、Nadeshiko、拉姆、蕾姆四角色及六态 React 组件，创建、头像快选、预览和聊天共用。来源与非商业演示说明见 [NOTICE](packages/bot-avatar/NOTICE.txt)。隔离预览：`pnpm exec vite tests/fixtures/bot-avatar --config vite.config.ts --port 5196 --strictPort`。
 
 官方文件浏览器：`@boai/file-explorer-plugin` 提供员工工作区与授权目录的文件树和预览，沿插件设置启停；目录边界与实际验证见[第19组18](ai-docs/spec/19.应用插件架构/18-文件浏览器插件与目录入口.md)。
 

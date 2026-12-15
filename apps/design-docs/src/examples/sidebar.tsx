@@ -8,6 +8,44 @@ import { useState } from 'react'
 import * as S from '@boai/ui/sidebar'
 import { TooltipProvider } from '@boai/ui/tooltip'
 export default function SidebarExample() {
- const [selected, setSelected] = useState('会话')
- return <TooltipProvider><S.SidebarProvider persistState={false} defaultOpen className="example-sidebar"><S.Sidebar collapsible="icon"><S.SidebarHeader><strong>我的空间</strong></S.SidebarHeader><S.SidebarContent><S.SidebarGroup><S.SidebarGroupLabel>工作区</S.SidebarGroupLabel><S.SidebarMenu>{['会话','资料','设置'].map(label => <S.SidebarMenuItem key={label}><S.SidebarMenuButton isActive={selected === label} tooltip={label} onClick={() => setSelected(label)}><span aria-hidden="true">◇</span><span>{label}</span></S.SidebarMenuButton></S.SidebarMenuItem>)}</S.SidebarMenu></S.SidebarGroup></S.SidebarContent><S.SidebarFooter>BOAI</S.SidebarFooter></S.Sidebar><S.SidebarInset><S.SidebarTrigger /><p>{selected}的内容</p></S.SidebarInset></S.SidebarProvider></TooltipProvider>
+  const [selected, setSelected] = useState('会话')
+  return (
+    <TooltipProvider>
+      <S.SidebarProvider
+        persistState={false}
+        defaultOpen
+        className="example-sidebar"
+      >
+        <S.Sidebar collapsible="icon">
+          <S.SidebarHeader>
+            <strong>我的空间</strong>
+          </S.SidebarHeader>
+          <S.SidebarContent>
+            <S.SidebarGroup>
+              <S.SidebarGroupLabel>工作区</S.SidebarGroupLabel>
+              <S.SidebarMenu>
+                {['会话', '资料', '设置'].map((label) => (
+                  <S.SidebarMenuItem key={label}>
+                    <S.SidebarMenuButton
+                      isActive={selected === label}
+                      tooltip={label}
+                      onClick={() => setSelected(label)}
+                    >
+                      <span aria-hidden="true">◇</span>
+                      <span>{label}</span>
+                    </S.SidebarMenuButton>
+                  </S.SidebarMenuItem>
+                ))}
+              </S.SidebarMenu>
+            </S.SidebarGroup>
+          </S.SidebarContent>
+          <S.SidebarFooter>BOAI</S.SidebarFooter>
+        </S.Sidebar>
+        <S.SidebarInset>
+          <S.SidebarTrigger />
+          <p>{selected}的内容</p>
+        </S.SidebarInset>
+      </S.SidebarProvider>
+    </TooltipProvider>
+  )
 }

@@ -1,19 +1,35 @@
 /*
- * [OUTPUT]: 旧顺序接续按原完成链和无引用意图隐藏自动前置引用，仅改变展示；明确引用及未知关系保持。
+ * [OUTPUT]: 运行、轮次和回执按原消息分组，保留桶内顺序。旧顺序接续仅隐藏核实的自动前置引用。
  * [INPUT]: 已发布消息、工作结果、产物与当前审批的共享合同。
  * [OUTPUT]: 群工作优先使用宿主即时证据 bool，false 不回退旧缓存，兼容旧局部证据与人工待审边界；本轮用户触发关联不重复显示为引用，保留手动/跨消息引用；保守连续发言、文件/审批关联与有证据的工作状态展示；已登记成果优先固定 sourceMessageId，缺失原消息不猜其他交付消息。
  * [POS]: 单聊/群聊共用的纯消息展示投影及群工作状态，不创建任务或推断执行归属。
  * [PROTOCOL]: 一旦本文件变化，必须同步更新 Header，并上浮检查所属目录 .folder.md。
  */
-import type { Approval, Artifact, ConversationDetail, Message, WorkItem } from '@boai/shared/domain'
+import type { AgentRun, Approval, Artifact, ConversationDetail, Message, WorkItem } from '@boai/shared/domain'
 
 const MESSAGE_GROUP_WINDOW_MS = 3 * 60_000
 const workLabels: Record<WorkItem['status'], string> = { ready: '等待接续', running: '正在处理', delivered: '已交付', waiting: '等待输入或依赖', blocked: '需要处理', failed: '执行失败', cancelled: '已停止', interrupted: '已中断，需明确恢复' }
 
+export function byMessageId<T, K extends string | undefined>(items: readonly T[], key: (item: T) => K) {
+  const groups = new Map<K, T[]>()
+  for (const item of items) {
+    const id = key(item)
+    const group = groups.get(id)
+    if (group) group.push(item)
+    else groups.set(id, [item])
+  }
+  return groups
+}
+
+/** Only a strictly newer decision from the same employee for this trigger supersedes a failure. */
+export function failedDecisionsForTrigger(runs: AgentRun[]) {
+  return runs.filter(run => run.phase === 'decision' && (run.status === 'failed' || run.status === 'interrupted')
+    && !runs.some(next => next.phase === 'decision' && next.agentId === run.agentId && next.createdAt > run.createdAt))
+}
+
 /** Host trigger links are context; verified sequence predecessors are not quoted replies. */
-export function groupMessages(detail: ConversationDetail) {
+export function groupMessages(detail: ConversationDetail, runs = new Map(detail.runs.map(run => [run.id, run]))) {
   const messages = new Map(detail.messages.map(message => [message.id, message]))
-  const runs = new Map(detail.runs.map(run => [run.id, run]))
   const turns = new Map(detail.turns?.map(turn => [turn.id, turn]))
   return detail.messages.map(message => {
     const turn = message.turnId && turns.get(message.turnId)

@@ -1,14 +1,19 @@
 /*
+ * [OUTPUT]: 看板开关和导航上下文独立于拖放组件，入口隐藏时无需加载看板。
  * [INPUT]: 员工任务目标、当前快照、原主私聊创建/显隐接口与导航存活检查。
  * [OUTPUT]: 员工任务在当前同员工聊天打开，其他入口使用固定主聊天；bobo无主聊天时仅打开首发草稿。
  * [POS]: 所有员工任务入口的共同导航边界，定时任务页不承载员工任务面板。
  * [PROTOCOL]: 变化同步Header与所属.folder.md。
  */
+import { createContext } from 'react'
 import type { Conversation, Snapshot } from '@boai/shared/domain'
 import { isCoreAgent } from '@boai/shared/domain/core-agent'
 import { isEmployeeMainChat } from '@boai/shared/domain/conversation-list'
 import type { DesktopApi } from '@boai/shared/ipc'
 import type { DetailTarget } from '../detail-panel/tabs-state'
+
+export const EMPLOYEE_TASK_BOARD_ENABLED = false
+export const EmployeeTasksNavigation = createContext<(employeeId: string) => void>(() => {})
 
 export type EmployeeTaskTarget = Extract<DetailTarget, { type: 'employee-tasks' }>
 export function isEmployeeTaskHost(room: Conversation | undefined, employeeId: string) {

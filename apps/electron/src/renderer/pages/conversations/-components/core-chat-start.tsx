@@ -1,4 +1,5 @@
 /*
+ * [OUTPUT]: 首发页面的单个欢迎头像使用原版整页视线跟随。
  * [OUTPUT]: 首发草稿的聊天标题展示当前员工的可打开员工资料的空闲头像，所选附件在发送前可移除。
  * [OUTPUT]: 2026-11-09 bobo首发不配置项目目录，使用默认工作区。
  * [OUTPUT]: 首发显示员工默认项目并沿原配置版本编辑；不提前创建空会话，首次发送由宿主固定目录。
@@ -25,6 +26,7 @@ import { Button } from '@/components/ui/button'
 import { PromptBar } from './prompt-bar'
 import { ChatHeaderAvatar } from './chat-header-avatar'
 import { ConversationHeaderLayout } from './conversation-header'
+import { ChatModelPicker } from './chat-model-picker'
 import { ComposerToolbar, type ComposerAgentPatch, type ComposerAgentSaveResult } from './composer-toolbar'
 import type { ChatDraft } from '../presentation'
 import { draftContent } from '../inline-mentions'
@@ -68,9 +70,12 @@ export function CoreChatStart({ pageActive, api, snapshot, draft, setDraft, busy
   </section>
   return <div className="chat-panel core-chat-start">
     <ConversationHeaderLayout title={topic ? `与${name}的新话题` : name}
-      avatar={employee && <ChatHeaderAvatar key={employee.id} resources={snapshot.resources} onConfigureAgent={onConfigureAgent} members={members} title={name} active={pageActive} />} />
+      avatar={employee && <ChatHeaderAvatar key={employee.id} resources={snapshot.resources} onConfigureAgent={onConfigureAgent} members={members} title={name} active={pageActive} />}>
+      {employee && <ChatModelPicker key={employee.id} api={api} agent={employee} snapshot={snapshot} locked={busy || configurationLocked || !employee.active}
+        onSave={onChangeAgent} onConfigure={onConfigureAgent} onProviders={() => onSettings()} />}
+    </ConversationHeaderLayout>
     <div className="messages"><div className="chat-empty">
-      <div className="avatar-stack">{employee && <Avatar name={employee.name} seed={employee.id} avatar={employee.avatar} color={employee.color} />}</div>
+      <div className="avatar-stack">{employee && <Avatar mode="focus" name={employee.name} seed={employee.id} avatar={employee.avatar} color={employee.color} />}</div>
       {!topic && <h2>与{name}聊一聊</h2>}
     </div></div>
     <div className="composer-wrap">
@@ -80,7 +85,7 @@ export function CoreChatStart({ pageActive, api, snapshot, draft, setDraft, busy
         addFiles(selected)
       }} />}
       <PromptBar attachments={attachments} pageActive={pageActive} api={api} resources={snapshot.resources} draft={draft} setDraft={setDraft} members={members} group={false} external={false} conversationReady={false} placeholder={topic ? `给${name}发送新话题的第一条消息` : "说说你想完成什么，/ 查看命令…"} onSend={onSend} onActivity={noConversation} onOpenWorkspace={noConversation}>
-      {(choices, voice) => <ComposerToolbar choices={choices} key={employeeId ?? name} voice={voice.controls} pageActive={pageActive} api={api} members={members} snapshot={snapshot} group={false} external={false} busy={busy} active={false} canSend={Boolean(draftContent(draft) || files.length)} configurationLocked={configurationLocked} onAddMaterial={supportsAttachments ? () => fileInput.current?.click() : undefined} materialsDisabled={!canChooseFiles} sourcesDisabled={Boolean(draft.submission)} onSettings={onSettings} onConfigureAgent={onConfigureAgent} onChangeAgent={onChangeAgent} onSend={voice.onSend} />}
+      {(choices, voice) => <ComposerToolbar choices={choices} key={employeeId ?? name} voice={voice.controls} pageActive={pageActive} api={api} members={members} group={false} external={false} busy={busy} canSend={Boolean(draftContent(draft) || files.length)} onAddMaterial={supportsAttachments ? () => fileInput.current?.click() : undefined} materialsDisabled={!canChooseFiles} sourcesDisabled={Boolean(draft.submission)} onSend={voice.onSend} />}
     </PromptBar></div>
   </div>
 }

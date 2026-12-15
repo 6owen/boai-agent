@@ -1009,7 +1009,7 @@ Then('两位本机员工在四个上下文中续聊且切页和普通发送不�
     }
     const reply = final.messages.filter(message => message.conversationId === group.id && message.senderType === 'agent').at(-1)!
     const row = runtime.page.locator(`#message-${reply.id}`)
-    await row.hover()
+    await row.locator('.message-content').hover()
     await row.getByRole('button', { name: `查看 ${reply.senderName} 的执行过程`, exact: true }).click()
     await expect(runtime.page.getByRole('region', { name: '调用树与时间线', exact: true })).toBeVisible()
     await runtime.page.getByRole('button', { name: '查看节点 Codex · chat', exact: true }).first().click()

@@ -1,4 +1,10 @@
-<!-- [OUTPUT]: Claude 聊天步骤摘要和轨迹弹窗共用同一份完成态截图数据。 -->
+<!--
+[INPUT]: 工作流、本地选测与隔离截图场景。
+[OUTPUT]: 定时执行记录预览包含任务分组和选中记录的详情卡片。
+[OUTPUT]: 聊天步骤和轨迹共用完成态数据，中断任务预览核对员工回复气泡与底部错误详情入口。
+[POS]: BOAI 开发交付、预览和验证入口。
+[PROTOCOL]: 变化时同步本文件 Header 和所属目录 .folder.md。
+-->
 <!-- [OUTPUT]: 本地按 Git 变更选测、默认 PR 交付与自动合并、优先截图确认和完整发布检查。 -->
 # BOAI 开发与 CI
 
@@ -19,6 +25,8 @@
 
 ## PR 截图目标
 
+定时任务列表标题栏的「…」菜单中只有「执行记录」。预览弹窗按任务分组，默认截图选中「AI 新闻早报」下的记录，显示运行详情卡片和「打开会话」。选择「每周五工作周报」下的记录可核对跳过原因。
+
 CI 从 PR 获取改动文件。资源库目录自动打开资源库，已识别的提示词、数据源、应用和助手文件会再进入对应分类，分类显示菜单文件会打开菜单。共享样式等没有页面归属的文件默认拍主界面。
 
 开发 Agent 根据 PR diff 核实控件和界面状态，在 PR 正文加入 `boai-screenshot` 定位。入口、弹窗、抽屉或悬停样式需要定位到实际受影响的控件。在更新已有 UI PR 时应先更新定位再推送。下面的定位会打开资源库分类菜单并等「技能」选项出现。
@@ -29,10 +37,18 @@ CI 从 PR 获取改动文件。资源库目录自动打开资源库，已识别�
 
 本机 Agent 列表行以 `role=button[name="管理 示例 Agent"]` 为截图目标，详情使用 `nav[aria-label="本机 Agent 导航"]`。这两个目标都在隔离环境中预置一项「示例 Agent」的 ACP 配置。
 
+聊天目标 `.reply-preview:has([aria-label="取消引用"])` 会在产品讨论组拖选一段原文并点击工具条的「引用」。
+
 数字员工聊天步骤的截图使用研究员单聊，预置一次天气查询及七个工具步骤。点击已发布的答复，再打开步骤摘要，即可截取轨迹弹窗。
 
 ```html
-<!-- boai-screenshot {"clicks":["role=button[name=\"与研究员对话\"]",".message-row:has([data-slot=\"message-steps-toggle\"]) [data-published-reply]","[data-slot=\"message-steps-toggle\"]"],"visible":"[data-slot=\"message-trace-dialog\"]"} -->
+<!-- boai-screenshot {"clicks":["role=button[name=\"研究员\"]",".message-row:has([data-slot=\"message-steps-toggle\"]) [data-published-reply]","[data-slot=\"message-steps-toggle\"]"],"visible":"[data-slot=\"message-trace-dialog\"]"} -->
+```
+
+查看中断任务时，研究员已经收到问题并执行了工具，还没有发出最终回复。员工回复下方的「错误详情」显示原始原因，点击步骤数打开同一轮执行轨迹。
+
+```html
+<!-- boai-screenshot {"clicks":["role=button[name=\"研究员\"]"],"visible":"[data-chat-execution-run=\"preview-claude-weather\"] [data-slot=\"message-error-trigger\"]"} -->
 ```
 
 `clicks` 是打开目标的点击序列，`hover` 可指定点击之后需要悬停的元素，`visible` 指定截图时必须出现在窗口里的元素。截图覆盖应用窗口，每个 UI PR 各拍一张目标状态和全局主界面。目标无法打开或没有出现在窗口内时，预览报告失败。Agent 递交截图时核对实际图片。仅编辑 PR 正文不会触发截图，需要补拍时由 Agent 运行 `gh workflow run ui-preview.yml --ref main -f pr=<编号>`。保存正文时保留自动预览区块。

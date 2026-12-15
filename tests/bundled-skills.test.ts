@@ -1,5 +1,5 @@
 /*
- * [OUTPUT]: 普通方法提炼技能可发现但不进入默认绑定清单；旧Bobo不静默补绑。
+ * [OUTPUT]: 新 Bobo 首次启动只核对内置目录。普通方法提炼技能可发现但不进入默认清单，旧 Bobo 不静默补绑。
  * [OUTPUT]: 预览技能旧受管副本沿原hash/版本/回执更新，自定义副本拒绝静默覆盖。
  * [OUTPUT]: 旧computer-use副本和安装器连接沿原删除协议退役，自定义保留，旧种子跳过退役项。
  * [INPUT]: 隔离 AppService/SQLite、实际随包技能、原绑定/更新/删除协议。
@@ -46,7 +46,9 @@ async function fixture() {
 const skillInput = ({ configVersion, workspaceRef: _, memoryNamespace: _m, policyVersion: _p, ...input }: DigitalAgent) => ({ ...input, expectedConfigVersion: configVersion })
 
 test('fresh Bobo receives all shipped independent skills through original receipts without touching shared home or ordinary employees', async () => {
+  const scan = vi.spyOn(LocalSkillCatalogService.prototype, 'list')
   const f = await fixture(), app = await f.start(), bobo = await app.bobo()
+  expect(scan).not.toHaveBeenCalled()
   const resources = await app.store.load<Resource>('resources')
   expect(bobo.skillIds).toHaveLength(bundledSkillNames.length)
   expect(resources.map(item => item.name).sort()).toEqual([...bundledSkillNames].sort())

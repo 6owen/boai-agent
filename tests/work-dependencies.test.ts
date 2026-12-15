@@ -76,7 +76,7 @@ it('withholding without a declared dependency still blocks the unreviewed origin
   expect((await works.view('group')).workItems.find(work => work.id === parent.id)).toMatchObject({ status: 'blocked', outcome: { disposition: 'blocked', summary: '原结果无法核对' }, requiredResults: [], waitRevision: 0, resultVersion: 0 })
 })
 
-it('counts unchanged withheld waits against the original no-progress allowance', async () => {
+it('counts repeated waits and keeps the next continuation available', async () => {
   const { store, works, parent } = await fixture(), child = await works.delegate('parent-run', childInput)
   const budget = (await works.view('group')).workBudgets[0]
   await store.write([{ collection: 'workBudgets', id: budget.id, value: { ...budget, maxNoProgress: 2 } }])
@@ -86,7 +86,7 @@ it('counts unchanged withheld waits against the original no-progress allowance',
     await claimWake(works, parent, runId); await wait(works, runId, child); await works.withhold(runId, '没有新增结果', [])
   }
   const actual = await works.view('group')
-  expect(actual.workItems.find(work => work.id === parent.id)).toMatchObject({ status: 'blocked', waitRevision: 3, resultVersion: 0, outcome: { disposition: 'blocked', summary: '达到原始工作的无进展接续上限' } })
+  expect(actual.workItems.find(work => work.id === parent.id)).toMatchObject({ status: 'ready', waitRevision: 3, resultVersion: 0, outcome: { disposition: 'waiting' } })
   expect(actual.workBudgets[0]).toMatchObject({ id: budget.id, deadlineAt: budget.deadlineAt, noProgress: 2, workItems: 2 })
 })
 
@@ -140,15 +140,15 @@ it('rejects cross-conversation dependencies and a cycle created by concurrent wa
   await expect(wait(works, 'parent-run', parent)).rejects.toThrow('循环')
 })
 
-it('does not wake for an insufficient result version and bounds dependency waiting by the original deadline', async () => {
+it('does not wake for an insufficient result version even after a legacy deadline passes', async () => {
   const { works, store, parent } = await fixture(), child = await works.delegate('parent-run', childInput)
   await works.waitFor('parent-run', { dependencies: [{ workId: child.id, resultVersion: 2 }], nextStep: '等第二版' }); await finishWaiting(works, 'parent-run')
   await claimWake(works, child, 'child-run'); await deliver(works, 'child-run')
   expect((await works.view('group')).workItems.find(item => item.id === parent.id)?.status).toBe('waiting')
   const budget = (await works.view('group')).workBudgets[0]
   await store.write([{ collection: 'workBudgets', id: budget.id, value: { ...budget, deadlineAt: new Date(0).toISOString() } }])
-  await works.expire('group')
-  expect((await works.view('group')).workItems.find(item => item.id === parent.id)).toMatchObject({ status: 'blocked', outcome: { summary: '等待已超过原始工作的时间上限' } })
+  await works.refreshWaitingWork('group')
+  expect((await works.view('group')).workItems.find(item => item.id === parent.id)).toMatchObject({ status: 'waiting', requiredResults: [{ workId: child.id, resultVersion: 2 }] })
 })
 
 it('atomically rolls back the result and wake when final publication fails', async () => {
@@ -174,47 +174,47 @@ it('stops descendants and queued continuations without cancelling a dependency s
   expect((await works.view('group')).workItems.find(item => item.id === parent.id)?.status).toBe('cancelled')
 })
 
-it('cannot evade shared limits by creating new children or repeatedly waiting for an unchanged result', async () => {
+it('counts new children and repeated waits past legacy limits', async () => {
   const { works, store, parent } = await fixture(), child = await works.delegate('parent-run', childInput)
   const budget = (await works.view('group')).workBudgets[0]
   await store.write([{ collection: 'workBudgets', id: budget.id, value: { ...budget, maxWorkItems: 2, maxNoProgress: 2 } }])
-  await expect(works.delegate('parent-run', { ...childInput, key: 'another' })).rejects.toThrow('上限')
+  expect(await works.delegate('parent-run', { ...childInput, key: 'another' })).toMatchObject({ key: 'another' })
   await claimWake(works, child, 'child-run'); await deliver(works, 'child-run')
   await wait(works, 'parent-run', child); await finishWaiting(works, 'parent-run')
   await claimWake(works, parent, 'repeat-1'); await wait(works, 'repeat-1', child); await finishWaiting(works, 'repeat-1')
   await claimWake(works, parent, 'repeat-2'); await wait(works, 'repeat-2', child); await finishWaiting(works, 'repeat-2')
-  expect((await works.view('group')).workItems.find(item => item.id === parent.id)?.status).toBe('blocked')
-  expect((await works.view('group')).workBudgets[0]).toMatchObject({ noProgress: 2, workItems: 2, runs: 4 })
+  expect((await works.view('group')).workItems.find(item => item.id === parent.id)?.status).toBe('ready')
+  expect((await works.view('group')).workBudgets[0]).toMatchObject({ noProgress: 2, workItems: 3, runs: 4 })
 })
 
-it('ends queued continuations when the root run budget is exhausted and propagates the block', async () => {
+it('schedules each continuation once even after the old run limit', async () => {
   const { works, store, parent } = await fixture(), child = await works.delegate('parent-run', childInput)
   await wait(works, 'parent-run', child); await finishWaiting(works, 'parent-run')
   const budget = (await works.view('group')).workBudgets[0]
   await store.write([{ collection: 'workBudgets', id: budget.id, value: { ...budget, maxRuns: 1 } }])
-  expect(await works.scheduleWake(child.wakeId!, 'must-not-loop', [])).toBe(false)
+  expect(await works.scheduleWake(child.wakeId!, 'next', [])).toBe(true)
   const view = await works.view('group')
-  expect(view.workItems.find(item => item.id === child.id)?.status).toBe('blocked')
-  expect(view.workItems.find(item => item.id === parent.id)?.status).toBe('blocked')
-  expect(view.workWakes.find(wake => wake.id === child.wakeId)?.status).toBe('cancelled')
+  expect(view.workItems.find(item => item.id === child.id)?.status).toBe('ready')
+  expect(view.workItems.find(item => item.id === parent.id)?.status).toBe('waiting')
+  expect(view.workWakes.find(wake => wake.id === child.wakeId)?.status).toBe('scheduled')
   expect(await works.scheduleWake(child.wakeId!, 'duplicate', [])).toBe(false)
 })
 
-it('counts report refreshes and retries separately across new runs without resetting either allowance', async () => {
+it('counts report refreshes and retries separately across new runs past legacy limits', async () => {
   const { works, store, parent } = await fixture()
   const budget = (await works.view('group')).workBudgets[0]
   await store.write([{ collection: 'workBudgets', id: budget.id, value: { ...budget, maxReportRefreshes: 4, maxRetries: 3, limitAuthority: { kind: 'user', requestId: 'explicit-retry-report-limits', messageId: 'request', version: 1 } } }])
   for (let i = 0; i < 4; i++) await works.reserveReport('parent-run')
-  await expect(works.reserveReport('parent-run')).rejects.toThrow('重新汇报上限')
+  await works.reserveReport('parent-run')
   await works.release('parent-run', 'failed')
   for (let i = 0; i < 3; i++) {
     await works.authorizeRetry(parent.id, 'lead')
     await works.claim({ conversationId: 'group', sourceMessageId: 'request', agentId: 'lead', runId: `retry-${i}`, intent: { key: 'main', scope: parent.scope, deliverable: parent.deliverable } })
-    await expect(works.reserveReport(`retry-${i}`)).rejects.toThrow('重新汇报上限')
+    await works.reserveReport(`retry-${i}`)
     await works.release(`retry-${i}`, 'failed')
   }
-  await expect(works.authorizeRetry(parent.id, 'lead')).rejects.toThrow('重试上限')
-  expect((await works.view('group')).workBudgets[0]).toMatchObject({ retries: 3, reportRefreshes: 4, noProgress: 0, runs: 4 })
+  await works.authorizeRetry(parent.id, 'lead')
+  expect((await works.view('group')).workBudgets[0]).toMatchObject({ retries: 4, reportRefreshes: 8, noProgress: 0, runs: 4 })
 })
 
 it('requires uncertain effects to be reviewed but permits continuation after confirmed effects', async () => {

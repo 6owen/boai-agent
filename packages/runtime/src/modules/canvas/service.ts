@@ -1,4 +1,5 @@
 /*
+ * [OUTPUT]: 仅无桌面宿主且确有离线清理请求时加载画板文档引擎。
  * [OUTPUT]: 宿主执行与工具批准归 authorization；旧命令授权沿原事务与配置撤销。
  * [OUTPUT]: 画板命令的类型与输入校验沿插件公开协议，宿主和执行适配器直接使用。
  * [INPUT]: Enabled canvas plugin, a trusted employee execution and the same-profile desktop host bridge.
@@ -11,7 +12,7 @@ import { readFile, open } from 'node:fs/promises'
 import { createHash, randomUUID } from 'node:crypto'
 import { dirname, join, resolve } from 'node:path'
 import { CANVAS_PLUGIN_ID, CANVAS_LIMITS, canvasHostEnvelopeSchema, type CanvasExportResult, type CanvasHostEnvelope, type CanvasHostResponse, type CanvasMutationResult, type CanvasScope, type CanvasScopeFilter } from '@boai/canvas-plugin/protocol'
-import { CanvasHost } from '@boai/canvas-plugin/host'
+import type { CanvasHost } from '@boai/canvas-plugin/host'
 import { pluginAvailability, readPluginSettingsSchema } from '@boai/shared/plugins/types'
 import { applicationPlugins } from '@boai/shared/plugins/catalog'
 import type { EngineContext } from '../../contracts'
@@ -141,6 +142,7 @@ export class CanvasService {
       else {
         // Source deletion must work while the optional plugin or desktop is absent.
         // Never retry a dispatched host request through this fallback: its outcome may be unknown.
+        const { CanvasHost } = await import('@boai/canvas-plugin/host')
         this.cleanupHost ??= new CanvasHost({ rootDirectory: join(this.dataPath, 'canvases'), authorize: async () => {}, enabled: () => false, execute: async () => { throw new Error('离线清理不执行画板命令') } })
         result = await this.cleanupHost.discardScope(envelope.filter, envelope.cleanupId)
       }

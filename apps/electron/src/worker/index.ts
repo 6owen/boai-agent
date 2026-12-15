@@ -1,4 +1,5 @@
 /*
+ * [OUTPUT]: 首次快照读取初始化完成后的状态，初始化期间跳过重复的全局刷新通知。
  * [OUTPUT]: 2026-11-07 只读诊断请求5秒清理pending，配置写入不设超时且安全错误码沿原回执保留。
  * [OUTPUT]: 桌面宿主提供同包只读技能源路径，新 Bobo 沿原服务初始化默认绑定。
  * [OUTPUT]: 当前包的员工脚本工具库位置交给原AppService租约，不依赖全局boai安装或PATH。
@@ -15,11 +16,9 @@
  * [PROTOCOL]: 一旦本文件变化，必须同步更新 Header，并上浮检查所属目录 .folder.md。
  */
 import { fileURLToPath } from 'node:url'
-import { join } from 'node:path'
 import { randomUUID } from 'node:crypto'
 import { startOwnedRuntime } from '@boai/runtime/bootstrap'
 import { RuntimeOwnedError } from '@boai/runtime/owner'
-import { MastraEngine } from '@boai/runtime/adapters/mastra/engine'
 import { dispatchRuntime } from '@boai/runtime/dispatch'
 import type { RpcRequest } from '@boai/shared/ipc'
 import type { BrowserHostBridge, BrowserHostMethods } from '@boai/shared/ipc/browser'
@@ -88,7 +87,15 @@ port.on('message', async ({ data }) => {
     port.postMessage({ type: 'response', response: { id: request.id, error: error instanceof Error ? error.message : '操作失败' } })
   }
 })
-starting = startOwnedRuntime({ dataPath, skillDiscovery: { bundledRoot: fileURLToPath(new URL('../agent-skills/', import.meta.url)) }, secrets, browserHost, applicationHost, toolClientPath: fileURLToPath(new URL('../cli/employee-tools.mjs', import.meta.url)), engine: new MastraEngine({ memoryPath: join(dataPath, 'memory', 'bobo-mastra.db') }), emit: (event) => port.postMessage({ type: 'event', event }) })
+starting = startOwnedRuntime({
+  dataPath, secrets, browserHost, applicationHost,
+  skillDiscovery: { bundledRoot: fileURLToPath(new URL('../agent-skills/', import.meta.url)) },
+  toolClientPath: fileURLToPath(new URL('../cli/employee-tools.mjs', import.meta.url)),
+  emit(event) {
+    if (!service && event.type === 'changed' && !event.conversationId) return
+    port.postMessage({ type: 'event', event })
+  },
+})
 try {
   const owned = await starting; service = owned.service
   if (!shuttingDown) port.postMessage({ type: 'ready', owner: owned.owner })

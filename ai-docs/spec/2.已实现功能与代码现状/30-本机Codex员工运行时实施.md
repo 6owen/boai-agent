@@ -1,4 +1,5 @@
 <!--
+[OUTPUT]: 旧运行详情源码链接固定到清理前的提交，保留历史结论。
 [OUTPUT]: 2026-10-25源码链接随Workspace迁移更新，历史验证结论保持。
 [OUTPUT]: 明确原生Codex目录准备/新草稿来源核验保持协议，双配置独立和旧ACP缺省保持；代码事实及定向证据分别登记，完整进度归第13组06。
 [OUTPUT]: §108Claude外部流字节与固定内容桶仅增加观察，类型/168模块/构建通过；新完整macOS arm64包3405/26672/119、895输入，6实际3通过3失败，反向三场因原预算取消、旧失败保持，完整目标未完成。
@@ -125,7 +126,7 @@ Codex外部阶段观测复用`EngineContext.onTrace`与原`traceSpans`仓库，`
 
 [原消息活动投影](../../../apps/electron/src/renderer/pages/conversations/activity.ts)核对聊天、触发消息和持久 turn，只有原轮次确认为 interrupted 才显示说明；旧消息缺少 turnId 时按稳定时间/身份选择其匹配轮次，不借用无关新消息的完成状态。[聊天区域](../../../apps/electron/src/renderer/pages/conversations/-components/chat-view.tsx)在原用户消息下显示中断和“查看执行过程”，不新增消息、Work 或模型调用。用户消息打开执行过程时不再用 user 身份过滤员工运行；员工消息仍保持原员工筛选。
 
-[工作卡片](../../../apps/electron/src/renderer/components/work-views/work-card.tsx)保留实际 nextStep/outcome，缺少详细原因的中断工作提示先核对已有结果，不猜测失败原因。[执行摘要](../../../apps/electron/src/renderer/pages/conversations/-components/run-detail.tsx)按已有宿主拒绝原生任务自动重放的边界隐藏本机“重试本轮”，显示明确后续要求的指引；API 原有重试边界保留。
+[工作卡片](../../../apps/electron/src/renderer/components/work-views/work-card.tsx)保留实际 nextStep/outcome，缺少详细原因的中断工作提示先核对已有结果，不猜测失败原因。[执行摘要](https://github.com/6owen/boai-agent/blob/b87834902702780f9919fc83510e69bdc6798223/apps/electron/src/renderer/pages/conversations/-components/run-detail.tsx)按已有宿主拒绝原生任务自动重放的边界隐藏本机“重试本轮”，显示明确后续要求的指引；API 原有重试边界保留。
 
 Codex 摘要分别展示调度处理尝试和当前记录中 externalInvocations 的实际请求数。缺少或无效旧计数显示未知，Agent 内部模型调用次数始终不从外部请求数推断；筛选后的计数仅代表当前记录。此处是展示修正，不修改预算、调用账本或运行事务。分批验收、首批文案/截图缺口和最终原图见[第13组06 §46](../13.本机Agent员工运行时/06-实施步骤与自动验收.md#46-原消息中断反馈与本机实际请求计数2026-10-06)。
 

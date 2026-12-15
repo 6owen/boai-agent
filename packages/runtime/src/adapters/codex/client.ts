@@ -1,4 +1,5 @@
 /*
+ * [OUTPUT]: 重复握手复用同一未变程序的文件摘要。
  * [OUTPUT]: 本机协议与宿主命令复用进程组实际退出屏障，独立原生传输可单独装载。
  * [OUTPUT]: 原生握手接受已核准程序的实际版本变化；精确旧版本限制只留旧阶段入口，协议与文件身份仍核对。
  * [OUTPUT]: 诊断识别turn/steer请求，沿原超时/失联规则且不重发。
@@ -117,7 +118,7 @@ export class CodexClient {
     if (process.platform === 'win32') throw new Error('Codex进程树取消尚未在Windows验证')
     if (input.native) await assertNativeProcessGuard()
     if (input.profile.protocol !== 'codex-app-server' || input.profile.args.length) throw new Error('请选择受管Codex app-server配置')
-    const file = inspectProgram(input.profile.executable)
+    const file = inspectProgram(input.profile.executable, undefined, 'unchanged')
     if (file.path !== input.profile.executable || file.hash !== input.profile.executableHash) throw new Error('Codex程序已变化，请重新保存并测试')
     if (input.existingCwd) await workingDirectoryTarget(input.cwd)
     else await mkdir(input.cwd, { recursive: true })

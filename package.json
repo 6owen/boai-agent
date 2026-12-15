@@ -22,7 +22,7 @@
     "start": "electron .",
     "package": "pnpm build && electron-builder --dir",
     "dist:mac": "pnpm build && electron-builder --mac dmg",
-    "lint:ui": "eslint apps/electron/src/renderer packages/ui/src packages/file-explorer-plugin/src apps/design-docs/src && pnpm lint:typography",
+    "lint:ui": "eslint apps/electron/src/renderer packages/bot-avatar/src packages/ui/src packages/file-explorer-plugin/src apps/design-docs/src && pnpm lint:typography",
     "test:bddgen": "bddgen",
     "test:electron:list": "pnpm test:bddgen && playwright test --list",
     "test:electron:report": "playwright show-report",
@@ -49,6 +49,7 @@
     "ci:local": "node scripts/local-ci.mjs run",
     "ci:watch": "node scripts/local-ci-watch.mjs",
     "dev:design": "node scripts/dev-design.mjs",
+    "preview:design": "node scripts/serve-design-site.mjs",
     "build:design": "node scripts/build-design.mjs --site",
     "build:design-packages": "node scripts/build-design.mjs",
     "check:design": "node scripts/check-design-distribution.mjs && node scripts/check-design-site.mjs",
@@ -160,7 +161,8 @@
     "@boai/canvas-plugin": "workspace:*",
     "@tldraw/tlschema": "5.6.0",
     "@agentclientprotocol/codex-acp": "1.6.0",
-    "pi-acp": "0.0.35"
+    "pi-acp": "0.0.35",
+    "@boai/bot-avatar": "workspace:*"
   },
   "build": {
     "appId": "com.boai.agent",
@@ -177,6 +179,11 @@
       "!**/*.map",
       "!**/*.d.{ts,mts,cts}",
       "!**/node_modules/{[!@]*,@*/*}/{test,tests,__tests__,docs,examples,coverage}{,/**/*}",
+      "!**/node_modules/{@extend-ai/*,@dukelib/sheets-wasm,world-atlas,us-atlas,regl}{,/**/*}",
+      "!**/node_modules/{@shikijs/*,shiki,@pierre/diffs,@lobehub/icons-static-svg,iconoir-react}{,/**/*}",
+      "!**/node_modules/{@boai/bot-avatar,open-bot-avatar,@boai/ui,@base-ui/*,@dnd-kit/*,@tanstack/react-virtual,@xterm/xterm,@xterm/addon-fit}{,/**/*}",
+      "!**/node_modules/{@tiptap/*,prosemirror-*,tldraw,@tldraw/editor,@tldraw/assets,@chenglou/pretext}{,/**/*}",
+      "!**/node_modules/{react-aria,react-aria-components,react-stately,recharts,es-toolkit,date-fns,framer-motion,motion,motion-dom,@reduxjs/toolkit}{,/**/*}",
       "!**/node_modules/sherpa-onnx-*{,/**/*}",
       "!**/node_modules/@anthropic-ai/claude-agent-sdk-{darwin,linux,win32}-*{,/**/*}",
       "!**/node_modules/@duckdb/node-bindings-darwin-arm64/libduckdb.dylib",

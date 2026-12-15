@@ -1,4 +1,5 @@
 /*
+ * [OUTPUT]: 标题和最新员工头像共用会话状态及完成倒计时，播放结束后回到整页跟随。
  * [INPUT]: 当前会话、员工与真实运行/轮次状态，共享头像播放偏好。
  * [OUTPUT]: 聊天标题按当前会话的空闲、思考、工作和完成状态播放员工或群头像。完成播放一轮后恢复空闲。
  * [POS]: 聊天中的数字员工头像及标题状态。
@@ -135,10 +136,12 @@ function useCurrentAvatarState<State extends AvatarMotionState>({ state, until }
 }
 
 export function ConversationAvatar({ employee, activity }: { employee: DigitalAgent; activity?: AvatarActivity }) {
-  const visible = useAvatarMotion()
   const current = useCurrentAvatarState(activity ?? idle)
-  return <Avatar name={employee.name} avatar={employee.avatar} seed={employee.id} color={employee.color} motion={visible && activity ? current : undefined} />
+  return <Avatar name={employee.name} avatar={employee.avatar} seed={employee.id} color={employee.color}
+    mode="focus" motion={current} />
 }
+
+export type ChatAvatarStatus = ReturnType<typeof useChatAvatarStatus>
 
 export function useChatAvatarStatus(detail: ChatActivityView | null | undefined, overview: Conversation['activity'], active: boolean) {
   const activity = useMemo(() => chatAvatarActivity(detail, overview), [detail, overview])

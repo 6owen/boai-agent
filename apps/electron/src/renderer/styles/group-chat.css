@@ -1,10 +1,15 @@
 /*
+ * [OUTPUT]: 回复失败、中断或停止后，状态与错误详情入口保持可见。
+ * [OUTPUT]: 等待群成员响应时，群头像沿用标题尺寸，内部成员按拼图格子缩放。
+ * [OUTPUT]: 执行步骤与提及选择沿现行控件，清除已无元素的旧时间轴、卡片和选择列表规则。
+ * [OUTPUT]: 阅读回执独立响应悬停和键盘焦点，短消息的操作栏避开回执图标。
+ * [OUTPUT]: 消息操作按正文或附件的实际宽度触发，鼠标可跨过气泡与工具栏的间距。
  * [OUTPUT]: 选区工具条输入时仍可辨认引用的正文；选文包装层内的末块不额外占用段间距。
  * [OUTPUT]: 执行步骤摘要紧凑排列，悬停或键盘聚焦时在摘要旁显示停止按钮；展开明细限高滚动。
- * [OUTPUT]: 流式回复头像随正文底边平滑移动；已结束回复的步骤行随悬停或键盘焦点显示。
+ * [OUTPUT]: 已结束回复的步骤行随悬停或键盘焦点显示。
  * [OUTPUT]: 员工回复将思考、工具活动和整轮轨迹收进正文下方的 message-meta。
  * [OUTPUT]: 实时动作常显；完成的执行轨迹入口随鼠标或键盘焦点出现，触屏常显。
- * [OUTPUT]: 消息头像底对齐；Claude 已完成的步骤使用气泡下方的元信息。
+ * [OUTPUT]: 聊天头像固定在消息首行旁；Claude 已完成的步骤使用气泡下方的元信息。
  * [OUTPUT]: 分段 Claude 回复的消息操作栏对齐已发布正文，查看过程说明或步骤时收起。
  * [OUTPUT]: 聊天状态头像在标题左侧居中，长标题保留截断，消息区沿用渐隐间距。
  * [OUTPUT]: 普通收发消息按内容适宽，宽面板上限80%，聊天面板至480px时上限90%。
@@ -38,7 +43,8 @@
 .chat-panel .messages { margin-top:0;padding:40px 28px 16px }
 .chat-panel .message-row { max-width:var(--content-width);--message-avatar-gap:12px;gap:var(--message-avatar-gap);margin-bottom:24px;justify-content:flex-start }
 .chat-panel .message-row .message-avatar { display:block;flex:none;margin-top:auto;padding-top:0 }
-.chat-panel .message-row .avatar { width:32px;height:32px;border-radius:var(--radius-md);box-shadow:none }
+.chat-panel .message-row > [data-slot="message-avatar"] { margin-top:calc(var(--spacing) * 1.5) }
+.chat-panel .message-row :is(.avatar,.group-avatar):not(.group-avatar *) { width:32px;height:32px;border-radius:var(--radius-md);box-shadow:none }
 .chat-panel .system-avatar { background:var(--muted);color:var(--muted-foreground) }
 .chat-panel .user-avatar { background:var(--muted);color:var(--muted-foreground) }
 .chat-panel .message-row .message-main { flex:1;max-width:100%;min-width:0 }
@@ -53,19 +59,9 @@
 .chat-panel:not(.group-chat) .message-row.user .message-meta-direct { left:auto;right:0 }
 .chat-panel:not(.group-chat) .message-row.message-continuation .message-meta-direct { position:absolute;top:-20px }
 .chat-panel:not(.group-chat) .message-continuation .message-meta-direct time { display:block }
-.message-receipt { position:absolute;right:calc(100% + 8px);bottom:4px;display:inline-flex;align-items:center;color:var(--muted-foreground) }
+.message-receipt { flex:none;margin-bottom:4px;display:inline-flex;align-items:center;color:var(--muted-foreground) }
 .message-receipt.is-received { color:var(--success) }
 .chat-question-action { margin-top:8px }
-.chat-panel .chat-execution-card { display:flex;align-items:center;gap:12px;width:fit-content;max-width:100%;margin-top:12px;padding:12px 16px;text-align:left }
-.chat-panel .message-execution-row .chat-execution-card { margin-top:0 }
-.chat-execution-content { display:flex;flex:1;flex-direction:column;gap:4px;min-width:0 }
-.chat-execution-content>:is(span,small) { color:var(--muted-foreground) }
-.execution-progress { margin:12px 0 }
-.execution-progress-entry { display:flex;gap:12px;align-items:flex-start;text-align:left }
-.execution-progress-entry>time { flex:none;font-size:var(--text-ui-caption);color:var(--muted-foreground) }
-.execution-progress-entry>div { flex:1;min-width:0 }
-.execution-progress-entry small { color:var(--muted-foreground) }
-.execution-progress-entry p { margin:4px 0 0;font-size:var(--text-ui-body) }
 .chat-panel .message-author.soft-button { position:relative;padding:0;background:transparent;color:var(--muted-foreground);box-shadow:none;line-height:inherit;text-align:left }
 .chat-panel .message-author strong { color:inherit;font-weight:500 }
 .chat-panel .message-author-at { position:absolute;right:100%;opacity:0 }
@@ -81,11 +77,10 @@
 .agent-info-facts dt { color:var(--muted-foreground) }
 .agent-info-facts dd { margin:0;overflow-wrap:anywhere }
 .chat-panel .message-meta time { font-size:var(--text-ui-caption);opacity:0;pointer-events:none }
-.chat-panel .message-row:is(:hover,:focus-within) .message-meta time { opacity:1 }
 .chat-panel .message-meta :is(.trace-action,.reply-action) { height:22px;width:22px;opacity:0 }
-.chat-panel .message-row:is(:hover,:focus-within) :is(.trace-action,.reply-action) { opacity:1 }
+.chat-panel .message-row:has(.message-content:hover,.message-bubble:hover,.message-meta .reply-action:hover,:focus-visible:not(.message-receipt)) .message-meta :is(time,.trace-action,.reply-action) { opacity:1 }
 .chat-panel .message-row .message-bubble { width:auto;padding:0;border:0;border-radius:0;background:transparent;box-shadow:none;font-size:var(--text-content-body);line-height:1.7 }
-.chat-panel .message-row.system .message-bubble { font-size:var(--text-ui-body);color:var(--muted-foreground) }
+.chat-panel .message-row.system .message-bubble { width:fit-content;max-width:100%;font-size:var(--text-ui-body);color:var(--muted-foreground) }
 .chat-panel .message-bubble :is(p,ul,ol) { margin-top:0;margin-bottom:10px }
 .chat-panel .message-bubble>:last-child,
 .chat-panel .message-bubble>.contents:last-child>:last-child,
@@ -96,30 +91,22 @@
 .chat-panel .message-continuation .message-meta { height:0;min-height:0;margin:0;position:relative;overflow:visible }
 .chat-panel .message-continuation .message-meta>:is(strong,.message-author,time) { display:none }
 .chat-panel .message-continuation .message-meta :is(.trace-action,.reply-action) { position:absolute;top:-4px;right:0;background:var(--surface-content) }
-.chat-panel .message-row:has(.employee-reply-body) { padding-inline-start:calc(32px + var(--message-avatar-gap));min-height:32px }
-.employee-reply-body { position:relative }
-.chat-panel .employee-reply-body>.message-avatar {
-  position:absolute;inset-inline-end:calc(100% + var(--message-avatar-gap));top:max(32px,var(--reply-body-height,100%));translate:0 -100%
-}
-@media (prefers-reduced-motion:no-preference) {
-  .chat-panel .employee-reply-body>.message-avatar { transition:top 160ms ease-out }
-}
 .chat-panel:not(.group-chat) .message-row.agent:has(+ .message-row.agent.message-continuation) .message-avatar { visibility:hidden }
 .chat-panel:not(.group-chat) .message-row.agent.message-continuation:not(:has(+ .message-row.agent.message-continuation)) .message-avatar { visibility:visible }
 /* One caption below the reply, independent of the employee's execution backend. */
 .chat-panel .message-steps { position:relative }
 .chat-panel .message-row .message-meta-bottom {
-  position:absolute;inset:0 0 auto;display:flex;align-items:center;gap:6px;min-width:0;
+  position:absolute;inset:0 auto auto 0;display:flex;align-items:center;gap:6px;width:fit-content;max-width:100%;min-width:0;
   padding-top:2px;height:auto;min-height:0;margin:0;flex-wrap:nowrap;
   color:var(--muted-foreground);font-size:var(--text-ui-caption);line-height:var(--leading-ui-body)
 }
 @media (hover:hover) {
-  .chat-panel .message-row:not(:hover,:focus-within) .message-steps:not([data-live]) .message-meta-bottom { opacity:0;pointer-events:none }
-  .chat-panel .message-row:not(:hover,:has(:focus-visible)) .message-step-stop { opacity:0;pointer-events:none }
+  .chat-panel .message-row:not(:has(.message-content:hover,.message-meta-bottom:hover,:focus-visible)) .message-steps:not([data-live],[data-unsuccessful]) .message-meta-bottom:not(:has([data-slot="message-error-trigger"][aria-expanded="true"])) { opacity:0;pointer-events:var(--steps-hover-target,none) }
+  .chat-panel .message-row:not(:has(.message-content:hover,.message-meta-bottom:hover,:focus-visible)) .message-step-stop { opacity:0;pointer-events:none }
 }
 .chat-panel .message-row .message-meta-bottom time { display:inline;flex:none;opacity:1 }
 .chat-panel .message-main:not(:has(.message-bubble,.message-card)) .message-meta-bottom {
-  position:relative;min-height:32px;padding:0
+  --steps-hover-target:auto;position:relative;min-height:calc(32px + var(--spacing) * 3);padding:0
 }
 .chat-panel .message-step-toggle { display:inline-flex;align-items:center;gap:6px;min-width:0;max-width:100%;text-align:start;font-weight:normal }
 .chat-panel .message-step-toggle>span:not(.truncate) { flex:none }
@@ -129,6 +116,8 @@
 .chat-panel .message-steps[data-live] .message-step-activity { max-inline-size:16em }
 .chat-panel .message-step-stop { display:inline-flex;flex:none }
 .chat-panel .message-step-toggle:is(:hover,:focus-visible) { color:var(--foreground) }
+.chat-panel [data-slot="message-error-trigger"] { appearance:none;border:0;padding:0;background:transparent;box-shadow:none;font:inherit;cursor:pointer }
+.chat-panel [data-slot="message-error-trigger"]:focus-visible { outline:none;text-decoration:underline;text-underline-offset:2px }
 .chat-panel .message-steps:has(ol) { padding-top:24px }
 .chat-panel .message-main:not(:has(.message-bubble,.message-card)) .message-steps { padding-top:0 }
 .chat-panel .message-step-list {
@@ -151,8 +140,8 @@
 .chat-panel .message-row.user .quoted-message { flex-direction:row-reverse;border-left:0;border-right:2px solid var(--border);padding:0 8px 0 0 }
 .chat-panel .message-parts { display:grid;gap:8px;min-width:0;grid-template-columns:minmax(0,1fr) }
 .chat-panel .message-content-space { min-width:0;width:100% }
-.chat-panel .message-content { position:relative;width:fit-content;max-width:80%;text-align:left }
-.chat-panel .message-row.user .message-content { margin-left:auto }
+.chat-panel .message-content { --message-toolbar-gap:8px;position:relative;width:fit-content;max-width:80%;text-align:left }
+.chat-panel .message-row.user .message-content-space { position:relative;display:flex;flex-direction:row-reverse;align-items:flex-end;gap:8px }
 @container chat (max-width:480px) {
   .chat-panel .message-content { max-width:90% }
 }
@@ -163,19 +152,24 @@
 .chat-panel .sent-materials { margin-top:calc(var(--spacing) * 2) }
 .chat-panel .message-content[data-with-files]>.sent-materials { margin-top:0;max-width:100% }
 .chat-panel .message-row.user .message-content[data-with-files]>.sent-materials { justify-content:flex-end }
-.chat-panel .message-tools { position:absolute;z-index:2;display:flex;align-items:center;gap:2px;padding:3px;top:0;left:calc(100% + 8px);width:max-content;overflow:hidden;opacity:0;pointer-events:none }
+.chat-panel .message-tools { position:absolute;z-index:2;display:flex;align-items:center;gap:2px;padding:3px;top:0;left:calc(100% + var(--message-toolbar-gap));width:max-content;opacity:0;pointer-events:none }
 .chat-panel .message-tools .soft-button { flex:none }
-.chat-panel .message-row.user .message-tools { left:auto;right:calc(100% + 8px) }
+.chat-panel .message-row.user .message-tools { left:auto;right:calc(100% + var(--message-toolbar-gap)) }
+.chat-panel .message-row.user .message-content[data-toolbar-placement=beside] > .message-tools { top:var(--message-toolbar-side-top,0) }
 .chat-panel .message-content[data-toolbar-placement=corner]>.message-tools { left:auto;right:0;transform:translateY(calc(-100% + 4px)) }
 .chat-panel .message-row.user .message-content[data-toolbar-placement=corner]>.message-tools { left:0;right:auto }
-.chat-panel .message-row:not(:has(.message-parts)):hover .message-tools,
-.chat-panel .message-parts > .message-content-space:hover .message-tools,
-.chat-panel .message-parts .message-tools:has(:focus-visible) { opacity:1;pointer-events:auto }
+.chat-panel .message-content:hover > .message-tools,
+.chat-panel .message-tools:has(:focus-visible) { opacity:1;pointer-events:auto }
+/* The side toolbar owns the gap only while it can receive pointer events. */
+.chat-panel .message-content[data-toolbar-placement=beside] > .message-tools::before {
+  content:"";position:absolute;inset:0 100% 0 auto;width:calc(var(--message-toolbar-gap) + 1px)
+}
+.chat-panel .message-row.user .message-content[data-toolbar-placement=beside] > .message-tools::before { left:100%;right:auto;bottom:var(--message-toolbar-side-top,0) }
 /* Grouped replies keep one toolbar for the published message. */
 .chat-panel .message-content:has([data-published-reply]) { anchor-scope:--published-reply }
 .chat-panel [data-published-reply] { anchor-name:--published-reply }
 .chat-panel .message-content:has([data-published-reply])>.message-tools {
-  position-anchor:--published-reply;top:anchor(top);left:calc(anchor(right) + 8px)
+  position-anchor:--published-reply;top:anchor(top);left:calc(anchor(right) + var(--message-toolbar-gap))
 }
 .chat-panel .message-content[data-toolbar-placement=corner]:has([data-published-reply])>.message-tools { left:auto;right:anchor(right) }
 .chat-panel .message-content:has([data-published-reply]):has(.message-card:not([data-published-reply]):hover)>.message-tools:not(:focus-within),
@@ -204,9 +198,6 @@
 .reaction-grid .reaction-choice[aria-pressed=true] { background:var(--selection) }
 .reaction-frequent { background:var(--muted) }
 .reaction-frequent h4 { margin:0;padding:10px 16px 6px;font-size:var(--text-ui-body);font-weight:400;color:var(--muted-foreground) }
-.mention-picker-list { display:flex;flex-direction:column;max-height:260px;overflow-y:auto }
-.mention-picker-list .soft-button { justify-content:flex-start;gap:9px;padding:8px;text-align:left }
-.mention-picker-list .avatar { width:26px;height:26px }
 .chat-panel .reply-preview { padding:4px 8px;gap:8px;border-radius:5px;margin-bottom:8px }
 .chat-panel .reply-preview>button { flex:none;width:22px;height:22px;order:0 }
 .chat-panel .reply-preview>span { border-left:1px solid var(--border);padding-left:8px;text-align:left }
@@ -339,3 +330,21 @@
 ::highlight(chat-selection) { background-color: Highlight; color: HighlightText }
 
 .chat-panel .message-content:has([data-active-selection]) > .message-tools { visibility: hidden }
+
+/* The conversation column can be much narrower than the Electron window. */
+.chat-panel > .chat-header { container-type:inline-size }
+.chat-model-trigger { max-width:13rem }
+.chat-model-trigger .connection-provider-icon,.chat-model-source .connection-provider-icon { width:1em;height:1em;background:transparent }
+.chat-model-trigger .connection-brand-icon,.chat-model-source .connection-brand-icon { width:1em;height:1em }
+.chat-model-source .connection-brand-icon { width:18px;height:18px }
+.chat-model-picker { height:min(20rem,var(--available-height));max-height:calc(100dvh - 16px) }
+.chat-model-option { position:relative;display:flex;align-items:center;gap:8px;min-width:0;padding:6px 8px;border-radius:var(--radius-control);cursor:pointer }
+.chat-model-option:hover,.chat-model-option:focus-within { background:var(--accent) }
+.chat-model-option:has(:disabled) { opacity:.5;cursor:default }
+@container (max-width:480px) {
+  .chat-model-trigger { max-width:8rem }
+  .chat-model-effort { display:none }
+}
+@container (max-width:340px) {
+  .chat-model-trigger .chat-model-name { display:none }
+}

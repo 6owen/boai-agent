@@ -1,4 +1,5 @@
 /*
+ * [OUTPUT]: 员工执行入口按可见成员轮流播放小表情，悬停当前项跟随鼠标。
  * [INPUT]: Rovai ExecutionAvatarRail.tsx @ f9acc2395283d49f0ce247dc0af2207c155f6eb6 (MIT)。
  * [OUTPUT]: 保留Rovai键盘/横向滚动/揭示/提示；总览复用群组合头像，成员共用60px栏位/40px头像/8px间距，无状态角标。
  * [POS]: 执行员工选择；许可见shared/rovai/LICENSE。
@@ -200,7 +201,7 @@ export function ExecutionAvatarRail({
       disabled={!edges.left}
       onClick={() => scrollByFour(-1)}
     ><Icon name="ChevronLeft" /></Button>
-    <ul ref={railRef} id={listId} className="m-0 flex list-none gap-[8px] overflow-x-auto p-0 [scrollbar-width:none]" aria-label={uiAttribute("员工执行过程入口")} onKeyDown={onKeyDown}>
+    <ul data-bot-list="" ref={railRef} id={listId} className="m-0 flex list-none gap-[8px] overflow-x-auto p-0 [scrollbar-width:none]" aria-label={uiAttribute("员工执行过程入口")} onKeyDown={onKeyDown}>
       {items.map(item => <li key={item.agentId} className="shrink-0">
         <Button
           ref={button => { if (button) buttons.current.set(item.agentId, button); else buttons.current.delete(item.agentId) }}
@@ -210,7 +211,7 @@ export function ExecutionAvatarRail({
           aria-pressed={selectedAgentId === item.agentId}
           aria-controls="agent-execution-drawer"
           aria-describedby={tooltipItem?.agentId === item.agentId ? tooltipId : undefined}
-          data-agent-id={item.agentId}
+          data-bot-zone="" data-agent-id={item.agentId}
           onPointerEnter={() => setHoveredAgentId(item.agentId)}
           onPointerLeave={() => setHoveredAgentId(null)}
           onFocus={event => {

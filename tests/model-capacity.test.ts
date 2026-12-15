@@ -12,6 +12,17 @@ const signal = () => new AbortController().signal
 const limited = () => Object.assign(new Error('provider limited'), { statusCode: 429 })
 
 describe('connection-wide model capacity', () => {
+  it('starts independent native calls without reserving a model-connection slot', async () => {
+    const lanes = new ModelCapacity(1), pending = barrier()
+    const started: number[] = []
+    const calls = [1, 2].map(id => lanes.run(undefined, signal(), async () => {
+      started.push(id)
+      await pending.promise
+    }))
+    try { expect(started).toEqual([1, 2]) }
+    finally { pending.release(); await Promise.all(calls) }
+  })
+
   it('shares slots across phases and conversations, while another connection remains independent', async () => {
     const capacity = new ModelCapacity(2), first = barrier(), started: string[] = []
     const run = (key: string, phase: string, hold = false) => capacity.run(key, signal(), async () => { started.push(phase); if (hold) await first.promise })

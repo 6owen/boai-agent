@@ -1,4 +1,11 @@
+<!-- [OUTPUT]: 2026-12-15 Codex、Claude 通过 Mastra ACP 回答原问题。Codex 仅向当前轮次补充，能力清单与未覆盖项见 ai-docs/implementation/2026-12-15-direct-mastra-acp.md。 -->
+<!-- [OUTPUT]: 2026-12-15 本机员工处理异常退出、公开摘要和空闲回收。历史批量核对、macOS 裁剪和隔离采样见 ai-docs/implementation/2026-12-15-direct-mastra-acp.md。 -->
+<!-- [OUTPUT]: 2026-12-15 本机员工直接接入 Mastra ACP。执行、恢复与验证见 ai-docs/implementation/2026-12-15-direct-mastra-acp.md。 -->
 <!--
+[OUTPUT]: 2026-12-14 员工定时指令进入独立话题。「立即运行」只发送本次，确认后续定时只走开关。显示改动免重复核对，跨日只补近 10 分钟内的最近一次。详情和回归见 ai-docs/implementation/2026-11-25-scheduled-employee-topics.md。
+[OUTPUT]: 2026-12-12桌面启动按需加载运行时和页面，消息及未读按会话查询。隔离测速入口为 scripts/benchmark-startup.cjs，复测和限制见 ai-docs/implementation/2026-12-12-instant-start.md。
+[OUTPUT]: 2026-12-11当前图片转交互头像技能按用户指定保存于.agent/skills/image-to-bot-avatar；固定原版Maker与已确认六态。
+[OUTPUT]: 2026-12-11数字员工接入Rin/Nadeshiko/Ram/Rem四角色与六态；手动/组织/团队创建分配新头像，旧配置仅显示映射；交付状态见头像实施记录。
 [OUTPUT]: 2026-11-30 21 款数字员工头像由仓库 generate-avatar Skill 离线导出。会话按员工状态选择 WebP，封面使用 PNG。
 [OUTPUT]: 2026-11-26 macOS arm64签名前裁剪DuckDB架构，安装包过滤暂停的语音引擎；实际对照归22组03。
 [OUTPUT]: 2026-11-25定时执行直达员工话题，与旧看板后台解耦；看板入口隐藏、前端保留，定时页面布局保持。
@@ -868,7 +875,7 @@
 - Rovai源码能直接复用就直接迁入，包含原生驱动、事件处理/存储查询、呈现组件和必要依赖；不只参考样式或自行重写简化版。技术栈不同先核对保留原模块复用的可能，必要移植记录来源和差异且保留原能力；不得为适配旧BOAI类型/策略裁剪事件、工具或会话能力，旧抽象不足时调整旧抽象。详见第13组11 §9。
 - 当前本机目标按[第13组10](ai-docs/spec/13.本机Agent员工运行时/10-员工一等公民与执行能力设计.md)与[11](ai-docs/spec/13.本机Agent员工运行时/11-Rovai对齐与本机执行纠偏.md)，实际实现和历史证据唯一归06。2026-10-11本轮只改文档，未按新目标修复运行代码。
 - 员工是一等公民，API/Mastra与本机Agent是其执行能力；全局连接管理资源，员工引用实际执行配置。切换引擎保持员工、聊天和成果身份，不静默回退另一模型。
-- Codex 当前走 app-server，本机登录且使用默认原生程序参数的新 Claude 话题走 Mastra ACP，已有话题按原引用恢复；各自管理原生执行循环、会话、工具和登录。废止本机必须模拟decision/chat/task/report/memory五阶段、普通聊天无工具、宿主工具桥唯一、任务临时线程和Claude仅兼容API连接的目标条件。CLI支持的显式API仍可选择。
+- Codex、Claude、Pi、OpenCode 员工对话共用 Mastra AcpAgent。各程序管理原生循环、历史、登录和工具，BOAI 保留员工、话题、授权与投递回执。外部扩展声明内置 ACP 驱动，另选可执行程序。单独连接测试、目录探测和旧测试仍可使用各程序原生协议。
 - 按实际原生权限模式接文件、命令、Skills、MCP、插件及内部子Agent，不统一关闭，也不擅自绕过审批或篡改原生模型工具模式。BOAI工具增量提供员工协作、产品资料和成果登记。
 - 本机登录由CLI管理，不复制token。扫描与保存不执行模型任务或安装程序；程序发现、协议连接、认证状态、真实业务能力分别说明。
 - 每名员工/会话的原生session独立，正常问答与文件任务连续使用兼容会话；Work记录真实任务，不是每次原生工具调用的先决条件。原生内部子Agent不自动成为BOAI员工。
@@ -1121,3 +1128,11 @@ L1 是 L2 的折叠，L2 是 L3 的折叠，L3 是代码逻辑的折叠。
 
 
 2026-10-27已启动三目标实现：[长任务执行与工作现场恢复](ai-docs/spec/27.长任务执行与工作现场恢复/README.md)与[语音输入实施](ai-docs/spec/19.应用插件架构/12-语音输入插件实施与验收.md)。默认持续执行，仅用户明确设额；新机制和默认关闭语音插件为独立分支源码候选，实际检查/原失败/未验范围分别见27组01第12节和19组12第7节。
+
+## 当前交互头像制作
+
+新增或转换 Jaciezyt 角色时，使用用户指定位置的 [image-to-bot-avatar](.agent/skills/image-to-bot-avatar/SKILL.md)。生图先产出形象，图片转头像再沿原版 Maker 拆层并接入 `packages/bot-avatar`。既有 `.agents/skills/generate-avatar` 只保留旧 Fluffy 离线流程，不用于当前实时头像。保持已确认六态；要求先看形象时按本次审阅顺序继续。
+
+## 设计系统目录
+
+修改界面先查 [DESIGN.md](ai-docs/design-system/DESIGN.md) 与 `pnpm dev:design`：`/components` 为共享预览，`/inventory` 为全部源码模块，`/foundations/tokens` 为明暗 Token 与工具类总表，`/icons` 为共享图标。新增公共样式先查语义 Token；变更共享规则同步源码、预览和实际使用页。

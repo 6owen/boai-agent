@@ -1,5 +1,5 @@
 /*
- * [OUTPUT]: 只读版本目录优先较新的实际握手观察；人工lastVerification独立，程序文件变化仍显示未知。
+ * [OUTPUT]: 版本目录复用未变程序的文件摘要，优先较新的实际握手观察。人工 lastVerification 独立，文件变化显示未知。
  * [INPUT]: Compiled application identity, installed Mastra metadata, original launch profiles and runtime plugin owner.
  * [OUTPUT]: Immutable compiled application identity plus current-file-checked program/package versions; absent build identity remains unknown.
  * [POS]: Read-only runtime inventory; never spawns an executable or calls a model.
@@ -17,7 +17,7 @@ const application = typeof __BOAI_APPLICATION_BUILD__ === 'undefined' ? null : _
 export async function runtimeVersions(profiles: LaunchProfiles, plugins: RuntimePlugins, agents: Pick<DigitalAgent, 'id' | 'executionBackend'>[]): Promise<RuntimeVersions> {
   const result: RuntimeVersions = { application: application ? { ...application, source: 'compiled-inputs' } : { version: null, inputHash: null, source: 'unknown' }, node: process.versions.node, mastra: { package: '@mastra/core', version: mastraPackage.version, source: 'installed-package' }, programs: [], plugins: [] }
   for (const profile of profiles.list().sort((a, b) => a.id.localeCompare(b.id))) {
-    const status = await profiles.status(profile.id)
+    const status = await profiles.status(profile.id, 'inventory')
     const verified = status.profile.verified, observed = status.profile.observedProgram
     const current = verified && observed && observed.checkedAt >= verified.checkedAt ? observed : verified
     result.programs.push({ profileId: profile.id, revision: profile.revision, protocol: profile.protocol ?? 'acp', employeeIds: agents.filter(agent => agent.executionBackend && 'profileId' in agent.executionBackend && agent.executionBackend.profileId === profile.id).map(agent => agent.id).sort(),

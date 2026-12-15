@@ -1,20 +1,14 @@
 /*
- * [INPUT]: 实际来源元数据、同名不同员工消息和原NativeConversationEngine行为入口。
+ * [INPUT]: 实际来源元数据、同名不同员工消息和原生员工行为入口。
  * [OUTPUT]: 引文/身份无损分层、原生草稿复核与复核失败不返回草稿。
  * [POS]: 人格反思输入与保存前边界；本机夹具不认证外部模型效果。
  * [PROTOCOL]: 修改同步 tests/.folder.md。
  */
-import { afterEach, expect, test } from 'vitest'
-import { mkdtemp, rm } from 'node:fs/promises'
-import { tmpdir } from 'node:os'
-import { join } from 'node:path'
+import { expect, test } from 'vitest'
 import { behaviorModelContext } from '../packages/runtime/src/modules/employees/behavior-context'
-import { NativeConversationEngine, type NativeConversationInput } from '../packages/runtime/src/adapters/native-conversation'
-import { ProductStore } from '../packages/runtime/src/adapters/storage/product-store'
+import { runNativeBehavior, type NativeConversationInput } from '../packages/runtime/src/adapters/native-conversation'
 import type { EngineContext } from '../packages/runtime/src/contracts'
 
-const roots: string[] = []
-afterEach(async () => { for (const root of roots.splice(0)) await rm(root, { recursive: true, force: true }) })
 function context(): EngineContext {
   return {
     agent: { id: 'bobo', name: 'same-name', role: 'core', instructions: 'Keep original personality.', color: '#000000', connectionId: '', modelId: '', skillIds: [], knowledgeIds: [], allowCommands: true, active: true, configVersion: 1 },
@@ -47,16 +41,16 @@ test('unknown and derived notes are not silently assigned to the diary writer', 
   expect(notes.every((item: any) => item.quotation === note.content)).toBe(true)
 })
 
-class CapturingNativeEngine extends NativeConversationEngine {
+class CapturingNativeEngine {
   readonly inputs: NativeConversationInput[] = []
-  constructor(store: ProductStore, private readonly replies: string[]) { super(store, 'fixture') }
+  constructor(private readonly replies: string[]) {}
+  runBehavior(ctx: EngineContext, input: Parameters<typeof runNativeBehavior>[1]) { return runNativeBehavior(ctx, input, this.conversation.bind(this)) }
   protected async conversation(context: EngineContext, input: NativeConversationInput) { this.inputs.push(input); await context.onUsage?.({ inputTokens: this.inputs.length * 10, outputTokens: 5 }); return { text: this.replies[this.inputs.length - 1] } }
 }
 
 test('native behavior reviews the unsaved draft with original sources and no BOAI product tools before returning it', async () => {
-  const root = await mkdtemp(join(tmpdir(), 'boai-reflection-native-')); roots.push(root)
   const draft = { decision: 'apply', reason: 'draft', reflection: '我已经做完了。', sourceMessageIds: [] }, final = { decision: 'apply', reason: 'reviewed', reflection: '用户还没有开始做，我觉得这个念头值得保留。', sourceMessageIds: [] }
-  const engine = new CapturingNativeEngine(new ProductStore(join(root, 'boai.sqlite')), [JSON.stringify(draft), JSON.stringify(final)])
+  const engine = new CapturingNativeEngine([JSON.stringify(draft), JSON.stringify(final)])
   const ctx = context(), usages: { inputTokens?: number; outputTokens?: number }[] = []
   ctx.onUsage = async usage => { usages.push(usage) }
   // BOAI does not impose the API call budget on native execution.
@@ -72,8 +66,7 @@ test('native behavior reviews the unsaved draft with original sources and no BOA
 })
 
 test('native invalid review fails instead of returning the unreviewed diary', async () => {
-  const root = await mkdtemp(join(tmpdir(), 'boai-reflection-native-')); roots.push(root)
-  const engine = new CapturingNativeEngine(new ProductStore(join(root, 'boai.sqlite')), [JSON.stringify({ decision: 'apply', reason: 'draft', reflection: '草稿', sourceMessageIds: [] }), 'not JSON'])
+  const engine = new CapturingNativeEngine([JSON.stringify({ decision: 'apply', reason: 'draft', reflection: '草稿', sourceMessageIds: [] }), 'not JSON'])
   await expect(engine.runBehavior(context(), { instruction: '反思', maxModelCalls: 4 })).rejects.toThrow()
   expect(engine.inputs).toHaveLength(2)
 })

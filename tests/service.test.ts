@@ -1,7 +1,8 @@
 /*
+ * [OUTPUT]: 选文回复在消息历史与员工输入中分别保留显示正文和引用上下文。
  * [OUTPUT]: 宿主执行与工具批准归 authorization；旧命令授权沿原事务与配置撤销。
  * [OUTPUT]: 用户手动改名在写入成功时使待生成标题的原请求失效，失败保留原状态和显式重试。
- * [OUTPUT]: 真实快照每次只扫描一次已加载消息，保留现有会话排序和已完成预览。
+ * [OUTPUT]: 真实快照只取一次逐会话摘要，禁止遍历全量消息，保留现有会话排序和已完成预览。
  * [OUTPUT]: 使用私有配置凭据的执行事件保持 JSON 类型和历史遮蔽文字。
  * [OUTPUT]: 连续成功聊天/任务与暂缓路径释放运行上下文，持久历史可查且清空后不残留活跃引用。
  * [OUTPUT]: 新消息在已取消的后台记忆适配器实际退出前开始；原优先级断言保持，测试失败也释放挂起调用。
@@ -116,6 +117,71 @@ afterEach(async () => {
   await Promise.all(roots.splice(0).map(root => rm(root, { recursive: true, force: true })))
 })
 
+it('keeps a live chat on its original model and runs the queued message on the selected provider', async () => {
+  const { service, engine, root, secrets } = await fixture()
+  const first = await configure(service), room = await conversation(service)
+  const second = await service.handle('saveConnection', { name: 'Second', provider: 'openai-compatible', baseUrl: 'http://localhost:1235/v1', defaultModel: 'second' }) as Connection
+  const before = await snapshot(service), employee = before.agents.find(value => value.id === 'researcher')!
+  const change = (connectionId: string, modelId: string) => service.handle('setAgentChatModel', {
+    id: employee.id, expectedConfigVersion: employee.configVersion,
+    selection: { executionBackend: { kind: 'mastra-model' }, connectionId, modelId, effort: 'auto' },
+  })
+  let release!: () => void
+  const held = new Promise<void>(resolve => { release = resolve })
+  engine.decisionHandler = async context => ({ action: 'reply', responseKind: 'chat', observedThroughSequence: context.participation!.observedThroughSequence })
+  engine.handler = async context => {
+    if (context.agent.modelId === 'test-model') await held
+    context.signal.throwIfAborted()
+    await context.onDelta(context.agent.modelId)
+  }
+  try {
+    await send(service, room, 'first', 'model-first')
+    await until(() => engine.contexts.length === 1)
+    await change(second.id, 'superseded')
+    await change(first.id, 'test-model')
+    expect((await snapshot(service)).pendingAgentModels?.researcher).toBeUndefined()
+    await change(second.id, 'superseded')
+    await change(second.id, 'second')
+    const busy = await snapshot(service)
+    expect(busy.pendingAgentModels?.researcher).toMatchObject({ connectionId: second.id, modelId: 'second' })
+    expect(busy.agents.find(value => value.id === employee.id)).toEqual(employee)
+    await send(service, room, 'next', 'model-next')
+  } finally { release() }
+  await idle(service, room, 2)
+  expect(engine.contexts.map(({ agent, connection }) => [agent.modelId, connection?.id])).toEqual([['test-model', first.id], ['second', second.id]])
+  expect((await detail(service, room)).runs.filter(run => run.phase === 'execution').map(run => run.status)).toEqual(['completed', 'completed'])
+  await service.close()
+  const reopened = new AppService({ dataPath: join(root, 'data'), engine, secrets, emit: () => {} })
+  services.push(reopened); await reopened.init()
+  const after = await snapshot(reopened)
+  expect(after.pendingAgentModels?.researcher).toBeUndefined()
+  expect(after.agents.find(value => value.id === employee.id)).toMatchObject({ connectionId: second.id, modelId: 'second', configVersion: employee.configVersion + 1, allowCommands: employee.allowCommands })
+  expect(after.agents.find(value => value.id === 'writer')).toEqual(before.agents.find(value => value.id === 'writer'))
+})
+
+it('applies the selected model after stopping a reply and accepts the next chat message', async () => {
+  const { service, engine } = await fixture()
+  const connection = await configure(service), room = await conversation(service)
+  const employee = (await snapshot(service)).agents.find(value => value.id === 'researcher')!
+  engine.decisionHandler = async context => ({ action: 'reply', responseKind: 'chat', observedThroughSequence: context.participation!.observedThroughSequence })
+  engine.handler = async context => {
+    if (context.agent.modelId === 'test-model') {
+      await new Promise<void>(done => context.signal.addEventListener('abort', () => done(), { once: true }))
+      context.signal.throwIfAborted()
+    }
+    await context.onDelta(context.agent.modelId)
+  }
+  await send(service, room, 'first', 'stop-model-first')
+  await until(() => engine.contexts.length === 1)
+  await service.handle('setAgentChatModel', { id: employee.id, expectedConfigVersion: employee.configVersion,
+    selection: { executionBackend: { kind: 'mastra-model' }, connectionId: connection.id, modelId: 'next-model', effort: 'auto' } })
+  await service.handle('cancelRun', { conversationId: room.id })
+  await send(service, room, 'continue', 'stop-model-next')
+  await idle(service, room, 2)
+  expect(engine.contexts.map(context => context.agent.modelId)).toEqual(['test-model', 'next-model'])
+  expect((await detail(service, room)).runs.filter(run => run.phase === 'execution').map(run => run.status)).toEqual(['cancelled', 'completed'])
+})
+
 describe('run context ownership', () => {
   it.each(['chat', 'task'] as const)('releases successful %s contexts without deleting durable history', async responseKind => {
     const { service, engine } = await fixture(); await configure(service, ['researcher'])
@@ -136,6 +202,24 @@ describe('run context ownership', () => {
 })
 
 describe('local product service', () => {
+  it('stores the reply excerpt separately and gives the employee the selected passage', async () => {
+    const { service, engine } = await fixture()
+    await configure(service)
+    const room = await conversation(service)
+    engine.decisionHandler = async context => ({ action: 'pass', observedThroughSequence: context.participation!.observedThroughSequence })
+    const source = await send(service, room, '第一段。\n第二段。\n第三段。', 'excerpt-source')
+    await idle(service, room, 0)
+    const input = { conversationId: room.id, content: '请解释', mentionIds: [], replyToMessageId: source.id, replyExcerpt: '第二段。\n第三段。', requestId: 'excerpt-reply' }
+    const reply = await service.handle('sendMessage', input) as Message
+    await idle(service, room, 0)
+    expect((await detail(service, room)).messages.find(message => message.id === reply.id)).toMatchObject({ content: input.content, replyExcerpt: input.replyExcerpt, replyToMessageId: source.id })
+    expect(engine.decisions.at(-1)?.messages.find(message => message.id === reply.id)?.content).toBe('请解释\n\n> 第二段。\n> 第三段。')
+    expect((await service.handle('sendMessage', input) as Message).id).toBe(reply.id)
+    await expect(service.handle('sendMessage', { ...input, replyExcerpt: '第一段。' })).rejects.toThrow('不同请求')
+    await expect(service.handle('sendMessage', { ...input, requestId: 'missing-source', replyToMessageId: undefined })).rejects.toThrow()
+    await expect(service.handle('sendMessage', { ...input, requestId: 'wrong-source', replyToMessageId: 'other-message' })).rejects.toThrow('不属于当前会话')
+  })
+
   it.each(['bobo', 'researcher'])('allows %s chat decisions and repeat feedback without granting execution tools', async agentId => {
     const { service, engine } = await fixture(); await configure(service, [agentId])
     engine.decisionHandler = async context => {
@@ -1630,13 +1714,15 @@ describe('local product service', () => {
     expect(state.conversations[1].lastMessageAt).toBe(oldMessage.createdAt)
     expect(state.conversations[2].lastMessageAt).toBeUndefined()
     const latest = await send(service, older, '现在的新消息', 'latest-message', []); await idle(service, older, 0)
-    const messages = (service as unknown as { messages: Map<string, Message> }).messages
-    const reads = vi.spyOn(messages, 'values')
+    const messages = service['messages']
+    const reads = vi.spyOn(messages, 'values'), heads = vi.spyOn(messages, 'heads')
     try {
       state = await snapshot(service)
-      expect(reads).toHaveBeenCalledTimes(1)
+      expect(reads).not.toHaveBeenCalled()
+      expect(heads).toHaveBeenCalledTimes(1)
+      expect(state.conversations.map(item => item.id)).toEqual([older.id, newer.id, empty.id])
       expect(state.conversations[0]).toMatchObject({ id: older.id, lastMessageAt: latest.createdAt, lastMessagePreview: '现在的新消息' })
-    } finally { reads.mockRestore() }
+    } finally { reads.mockRestore(); heads.mockRestore() }
   })
 
   it('keeps past greetings as history without counting them as a response in a new turn', async () => {

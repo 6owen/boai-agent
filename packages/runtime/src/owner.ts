@@ -1,10 +1,10 @@
 /*
  * [INPUT]: A canonical local profile and its sole desktop/headless runtime process.
- * [OUTPUT]: An OS-backed exclusive SQLite transaction and informational process identity.
+ * [OUTPUT]: An OS-backed exclusive transaction via the local SQLite driver and informational process identity.
  * [POS]: Runtime ownership only; no product tables, heartbeat takeover, PID killing or replay.
  * [PROTOCOL]: 变化同步Header与所属.folder.md。
  */
-import { createClient } from '@libsql/client'
+import { createClient } from '@libsql/client/sqlite3'
 import { constants } from 'node:fs'
 import { lstat, mkdir, open, readFile, realpath, rename, rm } from 'node:fs/promises'
 import { join } from 'node:path'

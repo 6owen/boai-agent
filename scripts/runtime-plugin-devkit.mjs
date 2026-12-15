@@ -105,8 +105,8 @@ export async function createPlugin(directory, options = {}) {
     const artifact = options.sdk ?? await exportSdk()
     // mkdir above reserves the target; copy children so cp does not reject that owned root as an existing destination.
     for (const name of await readdir(template)) {
-      if (['node_modules', 'package', 'vendor'].includes(name)) continue
-      await cp(join(template, name), join(target, name), { recursive: true, force: false, errorOnExist: true, filter: source => !['node_modules', 'package', 'vendor'].includes(basename(source)) })
+      if (['node_modules', 'package', 'vendor', 'text-inspector.mjs'].includes(name)) continue
+      await cp(join(template, name), join(target, name), { recursive: true, force: false, errorOnExist: true, filter: source => !['node_modules', 'package', 'vendor', 'text-inspector.mjs'].includes(basename(source)) })
     }
     await mkdir(join(target, 'vendor'))
     await copyFile(artifact.tarball, join(target, 'vendor', basename(artifact.tarball)))
@@ -114,7 +114,8 @@ export async function createPlugin(directory, options = {}) {
     const workspace = JSON.parse(await readFile(join(root, 'package.json'), 'utf8'))
     manifest.packageManager = workspace.packageManager
     manifest.devDependencies[artifact.name] = `file:./vendor/${basename(artifact.tarball)}`
-    for (const name of ['esbuild', 'typescript']) manifest.devDependencies[name] = workspace.devDependencies[name]
+    manifest.devDependencies['@agentclientprotocol/sdk'] = workspace.dependencies['@agentclientprotocol/sdk']
+    for (const name of ['esbuild', 'typescript', '@types/node']) manifest.devDependencies[name] = workspace.devDependencies[name]
     await writeFile(join(target, 'package.json'), json(manifest))
     return { directory: target, packageDirectory: join(target, 'package'), sdkVersion: artifact.version }
   } catch (error) {

@@ -1,4 +1,5 @@
 /*
+ * [OUTPUT]: 只有 MCP 数据源打开会话时才加载 MCPClient，其他来源及启动恢复不构建 MCP 传输。
  * [OUTPUT]: 数据源会话约束与脱敏规则归 source-session。
  * [OUTPUT]: 2026-11-24 第三阶段：MCPClient 接管连接/目录/执行/关闭；固定版本兼容层阻止未知副作用重放及重复目录。
  * [OUTPUT]: 2026-11-09 员工项目运行许可纳入本地源与MCP进程目录隔离。
@@ -18,12 +19,8 @@
  */
 import { mcpImages } from './mcp-media'
 import { summarizeMedia } from '../browser/media'
-import { noopObserve } from '@mastra/core/tools'
-import { standardSchemaToJSONSchema } from '@mastra/core/schema'
-import { MCPClient, getMcpCallToolContent, getMcpCallToolMeta } from '@mastra/mcp'
 import { AsyncLocalStorage } from 'node:async_hooks'
 import { randomUUID } from 'node:crypto'
-import { getDefaultEnvironment } from '@modelcontextprotocol/sdk/client/stdio.js'
 import type { OAuthClientProvider } from '@modelcontextprotocol/sdk/client/auth.js'
 import { z } from 'zod'
 import { opendir, lstat, realpath, mkdir, access } from 'node:fs/promises'
@@ -133,6 +130,11 @@ export async function openSourceSession(source: DataSource, credential: string, 
   // Transport mapping follows Craft server-builder.ts. SDK/session ownership is BOAI's.
   const config = source.mcp
   if (config.transport !== 'stdio' && config.authType === 'oauth' && !oauth) throw new Error('OAuth 数据源尚未授权')
+  const [{ MCPClient, getMcpCallToolContent, getMcpCallToolMeta }, { getDefaultEnvironment }, { noopObserve }, { standardSchemaToJSONSchema }] = await Promise.all([
+    import('@mastra/mcp'), import('@modelcontextprotocol/sdk/client/stdio.js'),
+    import('@mastra/core/tools'), import('@mastra/core/schema'),
+  ])
+  signal.throwIfAborted()
   const sessionSecrets = new Set<string>()
   const remember = (value: string) => { if (value) sessionSecrets.add(value) }
   const rememberTokens = async () => { if (oauth) for (const value of Object.values(await oauth.authProvider.tokens() ?? {})) if (typeof value === 'string') remember(value) }

@@ -1,0 +1,40 @@
+.app-toast.agent-update-toast[data-sonner-toast] { align-items: flex-start; }
+.agent-update-toast .connection-provider-icon,
+.agent-update-toast .connection-brand-icon {
+  width: 18px;
+  height: 18px;
+  padding: 0;
+  background-color: transparent;
+}
+.agent-update-toast span.connection-brand-icon { background-color: currentColor; }
+@layer components {
+  .app-toast.agent-update-toast[data-sonner-toast] [data-icon] {
+    flex-basis: 20px !important;
+    width: 20px !important;
+    height: 20px !important;
+    background: transparent;
+    box-shadow: none;
+  }
+  .app-toast.agent-update-toast[data-sonner-toast] [data-close-button] {
+    corner-shape: round;
+    position: absolute !important;
+    inset: -5px -5px auto auto !important;
+    background: var(--card) !important;
+    border-radius: 50% !important;
+    box-shadow: 0 0 0 1px var(--border) !important;
+  }
+}
+.agent-update-body { display: grid; gap: 8px; padding-top: 2px; }
+.agent-update-body .agent-update-action { justify-self: end; background: var(--foreground); color: var(--background); box-shadow: none; }
+.agent-update-body .agent-update-action:hover { opacity: .85; }
+.agent-update-progress { display: flex; align-items: center; gap: 12px; min-height: 16px; color: var(--foreground); font-variant-numeric: tabular-nums; }
+.agent-update-progress [data-slot=progress] { flex: 1; }
+.agent-update-progress [data-slot=progress-indicator] { border-radius: inherit; background: var(--foreground); }
+.agent-update-progress [data-slot=progress]:not([aria-valuenow]) [data-slot=progress-indicator] {
+  width: 32%;
+  animation: agent-update-slide 1.3s ease-in-out infinite alternate;
+}
+@keyframes agent-update-slide { from { transform: translateX(0); } to { transform: translateX(210%); } }
+@media (prefers-reduced-motion: reduce) {
+  .agent-update-progress [data-slot=progress-indicator] { animation: none !important; transition: none; }
+}

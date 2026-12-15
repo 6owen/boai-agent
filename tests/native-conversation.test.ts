@@ -1,4 +1,6 @@
 /*
+ * [OUTPUT]: 以 ACP 活动、媒体摘要、授权历史及原问题回执核对本机交互。
+ * [OUTPUT]: 在线会话连续两轮复用原进程，只在工具变化后重建。
  * [OUTPUT]: Claude 历史标记区分首段公开文字和后续独立正文。
  * [OUTPUT]: Mastra ACP Claude 的启动参数、模型别名和本机默认权限沿实际 SDK 回执核对。
  * [OUTPUT]: 内置浏览器命令沿 browser 模块的实现与类型，桌面、本机和 API 共用原合同。
@@ -30,7 +32,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import { mkdtemp, readFile, rm, realpath, writeFile, mkdir, copyFile, chmod, stat, readdir } from 'node:fs/promises'
 import { join, resolve } from 'node:path'
 import { tmpdir } from 'node:os'
-import { nativeFixture } from './fixtures/native-product'
+import { expectRestartedSession, nativeFixture } from './fixtures/native-product'
 import { createHash } from 'node:crypto'
 import { ProductStore } from '../packages/runtime/src/adapters/storage/product-store'
 import type { AutomationDefinition, AutomationOccurrence, Conversation, ConversationDetail, DigitalAgent, LaunchProfile, Message, Snapshot } from '../packages/shared/src/domain'
@@ -42,6 +44,8 @@ const disposals: (()=>Promise<void>)[]=[]
 afterEach(async()=>{for(const close of disposals.splice(0).reverse())await close()})
 describe.each(['codex', 'claude'] as const)('%s 原生员工', runtime => {
 const setup=()=>nativeFixture(runtime,disposals)
+// Codex references are valid only in the live ACP process. Claude persists its session.
+const afterRestart=runtime==='codex'?'thread/start':'thread/resume'
 
 it('keeps its native session across emotion changes but refreshes tools when personality features change', async () => {
  const f = await setup()
@@ -53,10 +57,14 @@ it('keeps its native session across emotion changes but refreshes tools when per
  expect((await f.wait(await f.send('继续交流'))).runs.every(run => run.status === 'completed')).toBe(true)
  const cwd = join(f.root, 'agents', agentId, 'workspace', 'sessions', f.chat.id, 'work')
  const requests = async () => (await readFile(join(cwd, 'native-thread-requests.jsonl'), 'utf8')).trim().split('\n').map(line => JSON.parse(line))
- expect((await requests()).map(item => item.method)).toEqual(['thread/start', 'thread/resume'])
+ expect((await requests()).map(item => item.method)).toEqual(['thread/start'])
+ const turns = async () => (await readFile(join(cwd, 'native-turn-requests.jsonl'), 'utf8')).trim().split('\n').map(line => JSON.parse(JSON.parse(line).input[0].text))
+ expect((await turns()).map(prompt => prompt.contextMode)).toEqual(['initial','incremental'])
+ expect((await turns())[1].messages.map((message: Message) => message.content)).toEqual(['继续交流'])
  expect(await f.service.handle('executeApplicationOperation', { operation: 'employees.configure', input: { agentId, expectedRevision: 1, config }, requestId: 'disable-state-tools' })).toMatchObject({ status: 'succeeded' })
  expect((await f.wait(await f.send('按关闭状态后的配置交流'))).runs.every(run => run.status === 'completed')).toBe(true)
- expect((await requests()).map(item => item.method)).toEqual(['thread/start', 'thread/resume', 'thread/start'])
+ expect((await requests()).map(item => item.method)).toEqual(['thread/start', 'thread/start'])
+ expect((await turns())[2].contextMode).toBe('initial')
 })
 
 it('preserves native permissions and explicit message cwd, then follows the employee default', async () => {
@@ -79,13 +87,13 @@ it('preserves native permissions and explicit message cwd, then follows the empl
  for(const cwd of [join(f.root,'agents',f.agent.id,'workspace','sessions',f.chat.id,'work'),outside]){
   const calls=(await readFile(join(cwd,'native-thread-requests.jsonl'),'utf8')).trim().split('\n').map(line=>JSON.parse(line))
   if(runtime==='codex'){
-   expect(calls[0].params).toMatchObject({cwd,sandbox:'workspace-write',approvalPolicy:'on-request'})
+   expect(calls[0].params).toMatchObject({cwd,config:{sandbox_mode:'workspace-write',approval_policy:'on-request'}})
    expect(calls[0].params).not.toHaveProperty('permissions')
-   const names=calls[0].params.dynamicTools.flatMap((entry:{tools?:{name:string}[]})=>(entry.tools??[]).map(tool=>tool.name))
+   const names=calls[0].mcpTools.map((tool:{name:string})=>tool.name)
    expect(names).not.toContain('request_directory');expect(names).toContain('publish_artifact')
   }else{
    const argv=calls[0].params.argv as string[]
-   expect(argv[argv.indexOf('--permission-mode')+1]).toBe('acceptEdits')
+   expect(calls[0].params.permissionMode).toBe('acceptEdits')
    expect(argv[argv.indexOf('--setting-sources')+1].split(',').sort()).toEqual(['local','project','user'])
    for(const flag of ['--settings','--strict-mcp-config','--dangerously-skip-permissions'])expect(argv).not.toContain(flag)
   }
@@ -106,8 +114,8 @@ it('preserves native permissions and explicit message cwd, then follows the empl
  expect(inheritedCalls).toHaveLength(2)
  expect((await readFile(join(outside,'native-thread-requests.jsonl'),'utf8')).trim().split('\n')).toHaveLength(1)
  const last=inheritedCalls.at(-1).params
- if(runtime==='codex'){expect(last).not.toHaveProperty('sandbox');expect(last).not.toHaveProperty('approvalPolicy')}
- else {expect(last.argv[last.argv.indexOf('--permission-mode')+1]).toBe('plan');expect(last.argv).not.toContain('--dangerously-skip-permissions');expect(last.argv).not.toContain('--settings')}
+ if(runtime==='codex'){expect(last.config).not.toHaveProperty('sandbox_mode');expect(last.config).not.toHaveProperty('approval_policy')}
+ else {expect(last.permissionMode).toBe('plan');expect(last.argv).not.toContain('--dangerously-skip-permissions');expect(last.argv).not.toContain('--settings')}
  const runCount=third.runs.length;await f.restart()
  expect((await f.detail()).runs).toHaveLength(runCount)
  expect((await f.service.handle('snapshot',undefined) as Snapshot).agents.find(agent=>agent.id===saved.id)?.directoryGrants).toEqual(inherited.directoryGrants)
@@ -141,7 +149,7 @@ it('reads knowledge through native product tools without Work and rebuilds the n
  expect(restarted.runs.every(run=>run.status==='completed'),JSON.stringify(restarted.runs.map(run=>({status:run.status,error:run.error})))).toBe(true);expect(restarted.workItems).toEqual([])
  const cwd=join(f.root,'agents',f.agent.id,'workspace','sessions',f.chat.id,'work')
  const requests=(await readFile(join(cwd,'native-thread-requests.jsonl'),'utf8')).trim().split('\n').map(line=>JSON.parse(line))
- expect(requests.map(request=>request.method)).toEqual(['thread/start','thread/resume','thread/start','thread/resume'])
+ expect(requests.map(request=>request.method)).toEqual(['thread/start','thread/start',afterRestart])
  const reads=(await readFile(join(cwd,'native-knowledge-reads.jsonl'),'utf8')).trim().split('\n').map(line=>JSON.parse(line))
  expect(reads.map(read=>read.content)).toEqual([first,first,second,second])
  expect(reads.every(read=>read.contentHash===createHash('sha256').update(read.content).digest('hex'))).toBe(true)
@@ -152,7 +160,7 @@ it('reads knowledge through native product tools without Work and rebuilds the n
  expect(copied.runs.every(run=>run.status==='completed')).toBe(true);expect(copied.workItems).toEqual([])
  const finalRequests=(await readFile(join(cwd,'native-thread-requests.jsonl'),'utf8')).trim().split('\n').map(line=>JSON.parse(line))
  const finalReads=(await readFile(join(cwd,'native-knowledge-reads.jsonl'),'utf8')).trim().split('\n').map(line=>JSON.parse(line))
- expect(finalRequests.map(request=>request.method)).toEqual(['thread/start','thread/resume','thread/start','thread/resume','thread/start'])
+ expect(finalRequests.map(request=>request.method)).toEqual(['thread/start','thread/start',afterRestart,'thread/start'])
  expect(finalReads.at(-1).content).toBe(second);expect(finalReads.at(-1).citation).not.toBe(finalReads.at(-2).citation)
  if(process.env.BOAI_REVIEW_RUN_DIR){
   const target=join(process.env.BOAI_REVIEW_RUN_DIR,`native-knowledge-${runtime}`);await mkdir(target,{recursive:true})
@@ -170,12 +178,12 @@ it.each(['read-only', 'ask', 'full-access'] as const)('saves whole %s permission
  const cwd=join(f.root,'agents',id,'workspace','sessions',f.chat.id,'work')
  const calls=(await readFile(join(cwd,'native-thread-requests.jsonl'),'utf8')).trim().split('\n').map(line=>JSON.parse(line))
  if(runtime==='codex') {
-  expect(calls[0].params).toMatchObject({sandbox:executionPermission==='full-access'?'danger-full-access':'read-only',approvalPolicy:executionPermission==='ask'?'on-request':'never'})
+  expect(calls[0].params.config).toMatchObject({sandbox_mode:executionPermission==='full-access'?'danger-full-access':'read-only',approval_policy:executionPermission==='ask'?'on-request':'never'})
  } else {
   const argv=calls[0].params.argv as string[]
-  expect(argv[argv.indexOf('--permission-mode')+1]).toBe(executionPermission==='full-access'?'bypassPermissions':executionPermission==='read-only'?'plan':'default')
-  // The SDK enables mode switching at startup. Its active mode controls whether a tool bypasses approval.
-  expect(argv).toContain('--allow-dangerously-skip-permissions')
+  expect(calls[0].params.permissionMode).toBe(executionPermission==='full-access'?'bypassPermissions':executionPermission==='read-only'?'plan':'default')
+  // ACP applies the selected mode through SDK control messages after startup.
+  expect(argv.includes('--allow-dangerously-skip-permissions')).toBe(executionPermission==='full-access')
   expect(argv).not.toContain('--dangerously-skip-permissions')
  }
  if(executionPermission==='read-only') {
@@ -291,7 +299,7 @@ it('reads images through the native browser tool without Work, then lazily claim
  expect(read.lease.workId).toBeUndefined();expect(write.lease.workId).toBe(second.workItems![0].id)
  expect(acquired.filter(lease=>lease.runId===write.lease.runId)).toHaveLength(2)
  const media=(await readFile(join(f.root,'agents',f.agent.id,'workspace','sessions',f.chat.id,'work','native-browser-media.jsonl'),'utf8')).trim().split('\n').map(line=>JSON.parse(line))
- expect(media).toHaveLength(2);expect(media.every(item=>item.type===(runtime==='codex'?'inputImage':'image') && item.hash===createHash('sha256').update(png).digest('hex') && item.bytes===png.length)).toBe(true)
+ expect(media).toHaveLength(2);expect(media.every(item=>item.type==='image' && item.hash===createHash('sha256').update(png).digest('hex') && item.bytes===png.length)).toBe(true)
  const store=new ProductStore(join(f.root,'boai.sqlite'));await store.init()
  try{
   const receipts=await store.load<{lease:{workId?:string};status:string;reply?:unknown}>('browserActions')
@@ -325,7 +333,7 @@ it('keeps an ordinary native turn above 16000 running through final reply and re
  await f.restart();expect((await f.detail()).runs.map(r=>r.id)).toEqual(first.runs.map(r=>r.id))
  const next=await f.wait(await f.send('继续普通聊天'))
  expect(next.runs.at(-1)?.status).toBe('completed')
- expect(next.runs.at(-1)?.backend?.sessionId).toBe(first.runs[0].backend?.sessionId)
+ expectRestartedSession(runtime, first.runs[0].backend?.sessionId,next.runs.at(-1)?.backend?.sessionId)
 })
 it('publishes native delivery Work above the former output cap without charging a BOAI budget',async()=>{
  const f=await setup(),detail=await f.wait(await f.send('NATIVE_HIGH_USAGE NATIVE_PUBLISH'))
@@ -344,7 +352,7 @@ it('does not let contradictory native usage override successful output and file 
 })
 it('allows a high-usage native question to receive material in the same run',async()=>{
  const f=await setup(),message=await f.send('NATIVE_HIGH_USAGE NATIVE_QUESTION NATIVE_READ_MATERIALS')
- await f.waitForMessages(message,state=>state.messages.some(m=>m.content==='这个文档针对什么产品？'))
+ await f.waitForMessages(message,state=>state.messages.some(m=>m.content.split('\n')[0]==='这个文档针对什么产品？'))
  const path=join(f.root,'high-usage-input.json');await writeFile(path,'{"source":"HIGH_USAGE_ORIGINAL_29653"}')
  const material=await f.service.handle('prepareMaterial',{conversationId:f.chat.id,path,requestId:crypto.randomUUID()}) as import('../packages/shared/src/domain').ConversationMaterial
  await f.service.handle('sendMessage',{conversationId:f.chat.id,content:'请读取这一份原件',mentionIds:[],requestId:crypto.randomUUID(),materialSelections:[{id:material.id,revision:material.revision}]})
@@ -362,12 +370,18 @@ it('keeps native tools and a persistent session; no private decision/report/memo
  expect(new Set(second.runs.map(r=>r.backend?.sessionId)).size).toBe(1)
  const cwd=join(f.root,'agents',f.agent.id,'workspace','sessions',f.chat.id,'work')
  const calls=(await readFile(join(cwd,'native-thread-requests.jsonl'),'utf8')).trim().split('\n').map(s=>JSON.parse(s))
- expect(calls.map(c=>c.method)).toEqual(['thread/start','thread/resume'])
- expect(calls[0].params).not.toHaveProperty('baseInstructions');expect(calls[0].params).not.toHaveProperty('tools');if(runtime === 'codex') {
-  expect(calls[0].params.dynamicTools[0].tools.some((t:any)=>t.name==='publish_artifact')).toBe(true)
-  expect(calls[0].params.dynamicTools[0].tools.find((t:any)=>t.name==='report_work').inputSchema.properties).not.toHaveProperty('userQuestion')
+ expect(calls.map(c=>c.method)).toEqual(['thread/start'])
+ expect(calls[0].params).not.toHaveProperty('baseInstructions')
+ expect(calls[0].params).not.toHaveProperty('tools')
+ const tools=calls[0].mcpTools as {name:string,inputSchema:{properties:object}}[]
+ expect(tools.some(tool=>tool.name==='publish_artifact')).toBe(true)
+ expect(tools.find(tool=>tool.name==='report_work')?.inputSchema.properties).toBeDefined()
+ expect(tools.find(tool=>tool.name==='report_work')!.inputSchema.properties).not.toHaveProperty('userQuestion')
+ if(runtime==='claude') {
+  const argv=calls[0].params.argv as string[]
+  expect(argv).toContain('--tools')
+  expect(argv[argv.indexOf('--tools')+1]).toBe('default')
  }
- else { expect(calls[0].params.argv).toContain('--mcp-config'); expect(calls[0].params.argv).not.toContain('--tools') }
  const turns=(await readFile(join(cwd,'native-turn-requests.jsonl'),'utf8')).trim().split('\n').map(s=>JSON.parse(JSON.parse(s).input[0].text))
  expect(turns[1].messages).toHaveLength(1);expect(turns[1].messages[0].content).toBe('继续讨论')
  await f.restart();expect((await f.detail()).runs).toHaveLength(second.runs.length)
@@ -383,12 +397,10 @@ it('keeps separate resumable native sessions for the main chat and an explicit t
   }) as Message
   expect(topicMessage.conversationId).not.toBe(f.chat.id)
   const waitRun = async (message: Message) => {
-    await expect.poll(async () => {
-      const view = await f.service.handle('getConversation', { id: message.conversationId }) as ConversationDetail
-      return view.runs.find(run => run.triggerMessageId === message.id)?.status
-    }).toBe('completed')
-    const view = await f.service.handle('getConversation', { id: message.conversationId }) as ConversationDetail
-    return view.runs.find(run => run.triggerMessageId === message.id)!.backend?.sessionId
+    const view = await f.wait(message)
+    const run = view.runs.find(run => run.triggerMessageId === message.id)!
+    expect(run.status, run.error).toBe('completed')
+    return run.backend?.sessionId
   }
   const topicSession = await waitRun(topicMessage)
   const mainSession = main.runs[0].backend?.sessionId
@@ -401,11 +413,14 @@ it('keeps separate resumable native sessions for the main chat and an explicit t
     employeeId: f.agent.id, content: '重启后继续主聊天', requestId: 'native-main-next',
   }) as Message
   expect(nextMain.conversationId).toBe(f.chat.id)
-  expect(await waitRun(nextMain)).toBe(mainSession)
+  const newMain = await waitRun(nextMain)
+  expectRestartedSession(runtime, mainSession, newMain)
   const nextTopic = await f.service.handle('sendMessage', {
     conversationId: topicMessage.conversationId, content: '重启后继续原话题', mentionIds: [], requestId: 'native-topic-next',
   }) as Message
-  expect(await waitRun(nextTopic)).toBe(topicSession)
+  const newTopic = await waitRun(nextTopic)
+  expectRestartedSession(runtime, topicSession, newTopic)
+  expect(newTopic).not.toBe(newMain)
 })
 it('publishes an actual file without a synthetic decision and deduplicates native tool requests',async()=>{
  const f=await setup(),d=await f.wait(await f.send('NATIVE_PUBLISH'))
@@ -415,14 +430,15 @@ it('publishes an actual file without a synthetic decision and deduplicates nativ
 })
 it('answers a native clarification as a normal message in the same turn',async()=>{
  const f=await setup(),m=await f.send('NATIVE_QUESTION');let d:ConversationDetail|undefined
- await expect.poll(async()=>{d=await f.detail();return d.messages.some(m=>m.content==='这个文档针对什么产品？')},{timeout:15000}).toBe(true)
+ await expect.poll(async()=>{d=await f.detail();return d.messages.some(m=>m.content.split('\n')[0]==='这个文档针对什么产品？')},{timeout:15000}).toBe(true)
  await expect.poll(async()=>((await f.service.handle('listNativeActions',{conversationId:f.chat.id,runId:d!.runs[0].id})) as NativeAction[]).some(a=>a.status==='pending')).toBe(true)
+ if(runtime==='claude')expect(d!.messages.find(m=>m.content.startsWith('这个文档针对什么产品？'))?.content).toContain('移动端')
  await f.send('白噪音小程序');d=await f.wait(m)
  expect(d.runs).toHaveLength(1);expect(d.messages.some(m=>m.content==='收到普通聊天回复：白噪音小程序')).toBe(true)
 })
 it.each(['正文和文本','只附原件'] as const)('delivers %s to the waiting native request once and preserves sources through restart',async kind=>{
  const f=await setup(),first=await f.send('NATIVE_QUESTION NATIVE_READ_MATERIALS')
- await f.waitForMessages(first,state=>state.messages.some(m=>m.content==='这个文档针对什么产品？'))
+ await f.waitForMessages(first,state=>state.messages.some(m=>m.content.split('\n')[0]==='这个文档针对什么产品？'))
  let action:NativeAction|undefined,runId=''
  await expect.poll(async()=>{runId=(await f.detail()).runs[0]?.id??'';if(!runId)return;action=(await f.service.handle('listNativeActions',{conversationId:f.chat.id,runId}) as NativeAction[])[0];return action?.status}).toBe('pending')
  const bytes=Buffer.from(kind==='正文和文本'?'源材料：甲方项目原文':'{"amount":731,"original":"文件原件"}'),path=join(f.root,kind==='正文和文本'?'request.md':'request.json')
@@ -444,12 +460,16 @@ it.each(['正文和文本','只附原件'] as const)('delivers %s to the waiting
  }
  await f.restart();expect((await f.detail()).runs).toHaveLength(1)
  const next=await f.wait(await f.send('继续，只回答当前消息'))
- expect(next.runs.at(-1)?.backend?.sessionId).toBe(d.runs[0].backend?.sessionId)
+ expectRestartedSession(runtime,d.runs[0].backend?.sessionId,next.runs.at(-1)?.backend?.sessionId)
  const prompt=JSON.parse(JSON.parse((await readFile(join(cwd,'native-turn-requests.jsonl'),'utf8')).trim().split('\n').at(-1)!).input[0].text)
- expect(prompt.messages.map((m:Message)=>m.content)).toEqual(['继续，只回答当前消息'])
+ const contents=prompt.messages.map((m:Message)=>m.content)
+ expect(contents.at(-1)).toBe('继续，只回答当前消息')
+ expect(contents.filter((text:string)=>text==='继续，只回答当前消息')).toHaveLength(1)
+ if(runtime==='claude')expect(contents).toHaveLength(1)
+ else expect(contents.filter((text:string)=>text==='NATIVE_QUESTION NATIVE_READ_MATERIALS')).toHaveLength(1)
  await f.service.handle('setMaterialAuthorization',{id:material.id,expectedRevision:material.revision,authorizedAgentIds:[]})
  const revoked=await f.wait(await f.send('来源撤权后的新消息'))
- expect(revoked.runs.at(-1)?.backend?.sessionId).not.toBe(d.runs[0].backend?.sessionId)
+ expect(revoked.runs.at(-1)?.backend?.sessionId).not.toBe(next.runs.at(-1)?.backend?.sessionId)
 })
 it('provides actual image and ordinary file bytes to native tools on the first turn',async()=>{
  const f=await setup(),files=[{name:'one.png',bytes:Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADElEQVR4nGNwmHAAAAKkAZGL4t77AAAAAElFTkSuQmCC','base64')},{name:'payload.json',bytes:Buffer.from('{"value":731}')}]
@@ -461,13 +481,13 @@ it('provides actual image and ordinary file bytes to native tools on the first t
  const reads=(await readFile(join(cwd,'native-material-reads.jsonl'),'utf8')).trim().split('\n').map(line=>JSON.parse(line))
  expect(reads.map(read=>read.bytes).sort()).toEqual(files.map(file=>file.bytes.toString('hex')).sort())
 })
-it.skipIf(runtime!=='claude')('records the initialized Claude model and selected alias without attributing unverified API or capacity metadata',async()=>{
+it.skipIf(runtime!=='claude')('preserves the selected Claude alias without inventing an ACP model receipt or capacity',async()=>{
  const f=await setup(),{id,configVersion,workspaceRef,memoryNamespace,policyVersion,...input}=f.agent
  await f.service.handle('saveAgent',{...input,id,expectedConfigVersion:configVersion,modelId:'alias-fixture'})
  const first=await f.wait(await f.send('NATIVE_METADATA'))
  const backend=first.runs[0].backend as any
- expect(first.runs[0].status).toBe('completed');expect(backend.modelId).toBe('fixture-main[1m]')
- expect(backend.selectedModelId).toBe('alias-fixture');expect(backend.modelIdSource).toBe('native-init')
+ expect(first.runs[0].status).toBe('completed');expect(backend.modelId).toBe('alias-fixture')
+ expect(backend.selectedModelId).toBe('alias-fixture');expect(backend.modelIdSource).toBeUndefined()
  expect(backend.reportedModelId).toBeUndefined()
  expect(backend.contextWindowTokens).toBeUndefined();expect(backend.contextWindowSource).toBeUndefined()
  expect(backend.nativeInfo?.commands).toBeUndefined()
@@ -485,7 +505,7 @@ it.skipIf(runtime!=='claude')('keeps executing when optional Claude model direct
 })
 it('does not release a native answer or keep an exported copy when its message transaction fails',async()=>{
  const f=await setup(),first=await f.send('NATIVE_QUESTION NATIVE_READ_MATERIALS')
- await f.waitForMessages(first,state=>state.messages.some(m=>m.content==='这个文档针对什么产品？'))
+ await f.waitForMessages(first,state=>state.messages.some(m=>m.content.split('\n')[0]==='这个文档针对什么产品？'))
  const runId=(await f.detail()).runs[0].id
  const path=join(f.root,'fault.json');await writeFile(path,'{"value":913}')
  const material=await f.service.handle('prepareMaterial',{conversationId:f.chat.id,path,requestId:crypto.randomUUID()}) as import('../packages/shared/src/domain').ConversationMaterial
@@ -504,7 +524,7 @@ it('does not release a native answer or keep an exported copy when its message t
 })
 it('cancels an active native run when newly answered material is revoked and removes only its tracked copy',async()=>{
  const f=await setup(),first=await f.send('NATIVE_QUESTION NATIVE_READ_MATERIALS NATIVE_WAIT')
- await f.waitForMessages(first,state=>state.messages.some(m=>m.content==='这个文档针对什么产品？'))
+ await f.waitForMessages(first,state=>state.messages.some(m=>m.content.split('\n')[0]==='这个文档针对什么产品？'))
  const path=join(f.root,'revoke.json');await writeFile(path,'{"actual":317}')
  const material=await f.service.handle('prepareMaterial',{conversationId:f.chat.id,path,requestId:crypto.randomUUID(),authorizedAgentIds:[f.agent.id]}) as import('../packages/shared/src/domain').ConversationMaterial
  await f.service.handle('sendMessage',{conversationId:f.chat.id,content:'使用附件',mentionIds:[],requestId:crypto.randomUUID(),materialSelections:[{id:material.id,revision:material.revision}]})
@@ -522,8 +542,8 @@ async function multipleNativeQuestions(content:string){
  const chat=await f.service.handle('createConversation',{kind:'group',title:'两个原生问题',agentIds:[f.agent.id,second.id]}) as Conversation
  const message=await f.service.handle('sendMessage',{conversationId:chat.id,content,mentionIds:[],requestId:crypto.randomUUID()}) as Message
  const detail=()=>f.service.handle('getConversation',{id:chat.id}) as Promise<ConversationDetail>
- await f.waitForMessages(message,current=>current.messages.filter(item=>item.content==='这个文档针对什么产品？').length===2)
- await expect.poll(async()=>(await detail()).messages.filter(m=>m.content==='这个文档针对什么产品？').length).toBe(2)
+ await f.waitForMessages(message,current=>current.messages.filter(item=>item.content.split('\n')[0]==='这个文档针对什么产品？').length===2)
+ await expect.poll(async()=>(await detail()).messages.filter(m=>m.content.split('\n')[0]==='这个文档针对什么产品？').length).toBe(2)
  await expect(f.service.handle('sendMessage',{conversationId:chat.id,content:'尚未选定回答对象',mentionIds:[],requestId:crypto.randomUUID()})).rejects.toThrow('多个原生问题')
  expect((await detail()).messages.some(m=>m.content==='尚未选定回答对象')).toBe(false)
  for(const employee of [f.agent,second])await f.service.handle('sendMessage',{conversationId:chat.id,content:'回答给'+employee.name,mentionIds:[employee.id],requestId:crypto.randomUUID()})
@@ -559,11 +579,11 @@ it('keeps an explicit user path intact for native tools even when it is not a BO
 it('refuses native operations when the user denies permission',async()=>{
  const f=await setup(),m=await f.send('NATIVE_APPROVAL');let runId='',action:NativeAction|undefined
  await expect.poll(async()=>{const d=await f.detail();runId=d.runs[0]?.id??'';if(!runId)return false;action=((await f.service.handle('listNativeActions',{conversationId:f.chat.id,runId}))as NativeAction[])[0];return action?.status},{timeout:15000}).toBe('pending')
- await f.service.handle('respondNativeAction',{conversationId:f.chat.id,runId,actionId:action!.id,response:{option:runtime === 'codex' ? 'decline' : 'deny'}})
+ await f.service.handle('respondNativeAction',{conversationId:f.chat.id,runId,actionId:action!.id,response:{option:runtime === 'codex' ? 'reject_once' : 'reject'}})
  const d=await f.wait(m);expect(d.messages.some(m=>m.content==='已拒绝，未执行')).toBe(true)
  await expect(readFile(join(f.root,'agents',f.agent.id,'workspace','sessions',f.chat.id,'work','permission-marker'))).rejects.toThrow()
 })
-it('resumes the same native session after confirmed cancellation without replaying the cancelled message',async()=>{
+it('continues the same topic after confirmed cancellation without replaying the cancelled message',async()=>{
  const f=await setup(),message=await f.send('NATIVE_WAIT'),before=await f.waitForMessages(message,detail=>detail.runs.some(run=>run.triggerMessageId===message.id&&run.backend?.inputAccepted===true))
  const original=before.runs.find(run=>run.triggerMessageId===message.id)!
  await f.service.handle('cancelRunExecution',{conversationId:f.chat.id,runId:original.id})
@@ -571,22 +591,29 @@ it('resumes the same native session after confirmed cancellation without replayi
  await f.restart()
  const next=await f.wait(await f.send('只读已有结果，不重跑上一轮命令'))
  const run=next.runs.at(-1)!
- expect(run.status,run.error).toBe('completed');expect(run.backend?.sessionId).toBe(original.backend?.sessionId)
+ expect(run.status,run.error).toBe('completed');expectRestartedSession(runtime, original.backend?.sessionId,run.backend?.sessionId)
  const cwd=join(f.root,'agents',f.agent.id,'workspace','sessions',f.chat.id,'work')
  const calls=(await readFile(join(cwd,'native-thread-requests.jsonl'),'utf8')).trim().split('\n').map(line=>JSON.parse(line))
- if(runtime==='codex')expect(calls.at(-1).method).toBe('thread/resume')
- else expect(calls.at(-1).params.argv).toContain('--resume')
+ expect(calls.map(call=>call.method)).toEqual(['thread/start',afterRestart])
+ const prompts=(await readFile(join(cwd,'native-turn-requests.jsonl'),'utf8')).trim().split('\n').map(line=>JSON.parse(JSON.parse(line).input[0].text))
+ expect(prompts).toHaveLength(2)
+ expect(prompts[1].messages.at(-1).content).toBe('只读已有结果，不重跑上一轮命令')
+ expect(prompts[1].messages.map((m:Message)=>m.content)).not.toContain('NATIVE_WAIT')
 })
-it('retains complete streamed output and unknown extensions, excluding private frames/signatures',async()=>{
+it('retains complete ACP activity output without storing private frames or unrecognized native extensions',async()=>{
  const f=await setup(),d=await f.wait(await f.send('NATIVE_LONG')),run=d.runs[0]
  expect(run.status,run.error).toBe('completed')
  const page=await f.service.handle('listExecutionEvidence',{conversationId:f.chat.id,runId:run.id}) as ExecutionEvidencePage
- expect(JSON.stringify(page)).not.toContain('private-reasoning');expect(page.items.some(e=>e.eventType==='runtime.native')).toBe(true)
+ expect(JSON.stringify(page)).not.toMatch(/private-reasoning|full extension/)
+ expect(page.items.some(e=>e.eventType==='activity.completed')).toBe(true)
  const big=page.items.find(e=>e.deferred)!;expect(big).toBeDefined()
  let text='',offset=0
  for(;;){const p=await f.service.handle('getExecutionContent',{conversationId:f.chat.id,runId:run.id,evidenceId:big.id,offset}) as {content:string;next?:number};text+=p.content;if(p.next===undefined)break;offset=p.next}
  const full=JSON.parse(text) as ExecutionEvidence
- expect(((full.payload as any).item.aggregatedOutput ?? (full.payload as any).item.result)).toBe('完整输出🌱'.repeat(30000));expect(full.canonical?.outcome).toBe('succeeded')
+ const {result}=(full.payload as {item:{result:unknown}}).item
+ const output=Array.isArray(result)?result.map(part=>part.text??part.content?.text).join(''):typeof result==='string'?result:(result as {formatted_output:string}).formatted_output
+ expect(output?.length).toBe('完整输出🌱'.length*30000)
+ expect(output).toBe('完整输出🌱'.repeat(30000));expect(full.canonical?.outcome).toBe('succeeded')
 })
 it('uses the ordinary revision message to publish the next fixed version and keeps original bytes',async()=>{
  const f=await setup(),first=await f.wait(await f.send('NATIVE_PUBLISH')),original=first.artifacts[0]
@@ -722,8 +749,40 @@ it('passes authorized attachments and revokes old input before reusing native co
 
 })
 
+it('keeps a private Codex form off the chat and does not persist the answer', async () => {
+ const f=await nativeFixture('codex',disposals)
+ const first=await f.send('NATIVE_QUESTION PRIVATE_FIELD')
+ const actions=async()=>{
+  const runId=(await f.detail()).runs[0]?.id
+  return runId ? await f.service.handle('listNativeActions',{conversationId:f.chat.id,runId}) as NativeAction[] : []
+ }
+ await expect.poll(async()=> (await actions())[0]?.status,{timeout:15000}).toBe('pending')
+ const [action]=await actions()
+ expect(action.questions?.[0].isSecret).toBe(true)
+ expect((await f.detail()).messages.some(m=>m.content.includes('这个文档针对什么产品'))).toBe(false)
+ await expect(f.send('不应转交')).rejects.toThrow('私密输入')
+ await f.service.handle('respondNativeAction',{conversationId:f.chat.id,runId:action.runId,actionId:action.id,response:{answers:{product:['synthetic-private-reply']}}})
+ const detail=await f.wait(first)
+ expect(detail.messages.some(m=>m.content==='私密回复已收到')).toBe(true)
+ await f.restart()
+ expect((await actions())[0]).toMatchObject({status:'answered',delivery:'submitted'})
+ expect(JSON.stringify([await actions(),await f.detail()])).not.toContain('synthetic-private-reply')
+})
+
+it.each([false,true])('keeps Codex choices pending until a valid answer, custom allowed %s', async custom => {
+ const f=await nativeFixture('codex',disposals)
+ const first=await f.send('NATIVE_QUESTION PICK_FIELD'+(custom?' ALLOW_CUSTOM':''))
+ await f.waitForMessages(first,d=>d.messages.some(m=>m.content.includes('移动端')))
+ if(!custom)await expect(f.send('其他产品')).rejects.toThrow('选项')
+ const answer=custom?'其他产品':'桌面端'
+ await f.send(answer)
+ const detail=await f.wait(first)
+ expect(detail.runs).toHaveLength(1)
+ expect(detail.messages.some(m=>m.content==='收到普通聊天回复：'+answer)).toBe(true)
+})
+
 it('preserves the actual Claude error result when the same process exits nonzero',async()=>{
  const f=await nativeFixture('claude',disposals)
  const detail=await f.wait(await f.send('NATIVE_NONZERO_RESULT'))
- expect(detail.runs.at(-1)).toMatchObject({status:'failed',error:'400 native tool schema rejected'})
+ expect(detail.runs.at(-1)).toMatchObject({status:'failed',error:expect.stringContaining('400 native tool schema rejected')})
 })

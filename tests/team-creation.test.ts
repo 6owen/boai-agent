@@ -1,4 +1,5 @@
 /*
+ * [OUTPUT]: 核对四角色循环分配、新旧头像ID校验及未知ID拒绝。
  * [OUTPUT]: 两条新团队方案路径共用宿主持久成员身份、头像、颜色和后端能力说明。
  * [OUTPUT]: 工作区模型与团队草稿复用历史 API 指纹，包括空模型拒绝及默认值。
  * [INPUT]: 真实 SQLite/AppService、隔离目录和团队严格合同。
@@ -14,8 +15,8 @@ import { ProductStore } from '../packages/runtime/src/adapters/storage/product-s
 import { resolveConnectionModel } from '../packages/runtime/src/modules/backends/model-binding'
 import type { Connection } from '@boai/shared/domain'
 import { TeamRepository, createDraftPlan } from '../packages/runtime/src/modules/teams/team-repository'
-import { avatarPresets } from '@boai/shared/domain/avatars'
-import { TEAM_PLANNER_VERSION, teamColors, teamCapabilityNotes, teamModelPlanSchema, teamPlannerOutputSchema, type TeamDraft, type TeamEditable } from '../packages/shared/src/domain/team-creation'
+import { avatarPresets, botAvatarPresets } from '@boai/shared/domain/avatars'
+import { TEAM_PLANNER_VERSION, teamColors, teamCapabilityNotes, teamMemberSchema, teamModelPlanSchema, teamPlannerOutputSchema, type TeamDraft, type TeamEditable } from '../packages/shared/src/domain/team-creation'
 import { AppService } from '../packages/runtime/src/service'
 import type { Method, Methods } from '../packages/shared/src/ipc'
 
@@ -37,8 +38,12 @@ test('assigns fresh draft member identities, ordered presets and the selected ba
   expect(native).toMatchObject({ generationId: 'second', capabilityNotes: teamCapabilityNotes('work', 'codex-local') })
   expect(new Set([...api.members, ...native.members].map(member => member.memberKey)).size).toBe(24)
   expect(api.members.map(({ name, avatarId, color }) => [name, avatarId, color])).toEqual(
-    plan.members.map((member, index) => [member.name, avatarPresets[index % avatarPresets.length].id, teamColors[index % teamColors.length]]),
+    plan.members.map((member, index) => [member.name, botAvatarPresets[index % botAvatarPresets.length].id, teamColors[index % teamColors.length]]),
   )
+  for (const { id } of [...avatarPresets, ...botAvatarPresets]) {
+    expect(teamMemberSchema.parse({ ...api.members[0], avatarId: id }).avatarId).toBe(id)
+  }
+  expect(teamMemberSchema.safeParse({ ...api.members[0], avatarId: 'unknown-character' }).success).toBe(false)
 })
 
 test('preserves the historical connection fingerprint for reopened team drafts', () => {

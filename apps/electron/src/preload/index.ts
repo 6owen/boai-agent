@@ -1,4 +1,6 @@
 /*
+ * [OUTPUT]: 主窗口的应用事件共用一个 IPC 监听器，各订阅独立取消，不向页面传递原始事件。
+ * [OUTPUT]: 主窗口提供机器性能与本机订阅额度两项只读查询。
  * [OUTPUT]: 主窗专用通知读取、已读与显式安装 Agent 更新。
  * [OUTPUT]: 2026-10-29 主窗专用updates桥接与事件，不扩大员工通用RPC。
  * [OUTPUT]: 2026-10-28 模型下载/取消/移除传递显式modelId及action。
@@ -20,10 +22,18 @@ import { contextBridge, ipcRenderer, webUtils } from 'electron'
 import type { AppEvent, DesktopApi, MaterialFileSourceInput } from '@boai/shared/ipc'
 import { MATERIAL_LIMITS } from '@boai/shared/domain/materials'
 
+const subscribers = new Set<(event: AppEvent) => void>()
+ipcRenderer.on('boai:event', (_event, value: AppEvent) => {
+  for (const notify of [...subscribers]) {
+    try { notify(value) } catch (error) { globalThis.reportError(error) }
+  }
+})
+
 const api: DesktopApi = {
   notifications: {
     snapshot: () => ipcRenderer.invoke('boai:notifications', 'snapshot'),
     read: ids => ipcRenderer.invoke('boai:notifications', 'read', ids),
+    checkAgentUpdate: id => ipcRenderer.invoke('boai:notifications', 'check-agent', id),
     installAgentUpdate: input => ipcRenderer.invoke('boai:notifications', 'install', input),
   },
   updates: {
@@ -43,6 +53,8 @@ const api: DesktopApi = {
     refine: input => ipcRenderer.invoke('boai:voice', 'refine', input),
     subscribe: listener => { const handler = (_event: Electron.IpcRendererEvent, value: import('@boai/voice-input-plugin/protocol').VoiceEvent) => listener(value); ipcRenderer.on('boai:voice-event', handler); return () => ipcRenderer.removeListener('boai:voice-event', handler) },
   },
+  getMachineUsage: () => ipcRenderer.invoke('boai:machine-usage'),
+  getPlanUsage: () => ipcRenderer.invoke('boai:plan-usage'),
   getDesktopLifecycle: () => ipcRenderer.invoke('boai:desktop-lifecycle'),
   exportDiagnostics: () => ipcRenderer.invoke('boai:export-diagnostics'),
   initialPlugins: ipcRenderer.sendSync('boai:plugins-initial'),
@@ -64,9 +76,9 @@ const api: DesktopApi = {
   selectClipboardMaterialFiles: () => ipcRenderer.invoke('boai:clipboard-material-files'),
   request: (method, input) => ipcRenderer.invoke('boai:request', { method, input }),
   subscribe(listener) {
-    const handler = (_event: Electron.IpcRendererEvent, value: AppEvent) => listener(value)
-    ipcRenderer.on('boai:event', handler)
-    return () => ipcRenderer.removeListener('boai:event', handler)
+    const notify = (value: AppEvent) => listener(value)
+    subscribers.add(notify)
+    return () => { subscribers.delete(notify) }
   },
 }
 contextBridge.exposeInMainWorld('boai', api)

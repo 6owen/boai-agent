@@ -11,7 +11,6 @@
  * [POS]: 自动化预算与执行容量的持久事务回归；不调用真实模型。
  * [PROTOCOL]: 一旦本文件变化，必须同步更新 Header，并上浮检查所属目录 .folder.md。
  */
-import { workBudgetDeadline } from '@boai/shared/domain/work'
 import { afterEach, expect, it } from 'vitest'
 import { mkdtemp, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
@@ -82,7 +81,7 @@ it('creates a usage ledger without default ceilings before any work exists and g
   const initial = await f.budget(first.occurrence.budgetId!)
   expect(initial).toMatchObject({ origin: first.origin, modelCalls: 0, runs: 0, usageIncomplete: false, accounting: 'model-calls-v1' })
   expect(initial.deadlineAt).toBe('')
-  expect(workBudgetDeadline(initial)).toBeUndefined()
+  expect(initial.deadlineAt).toBe('')
   await f.works.reserveAutomationCall(first.run, 'decision', 'decision')
   expect(await f.budget(initial.id)).toMatchObject({ modelCalls: 1, runs: 0, unknownCalls: 1, usageIncomplete: true })
   const current = (await f.repository.view()).occurrences[0]
@@ -107,12 +106,12 @@ it('reserves calls atomically across independent connections and does not charge
   await f.store.write([row('workBudgets', { ...budget, maxModelCalls: 2 })])
   const other = new WorkRepository(await f.connect())
   const competing = await Promise.allSettled([f.works.reserveAutomationCall(entry.run, 'a', 'decision'), other.reserveAutomationCall(entry.run, 'b', 'decision'), f.works.reserveAutomationCall(entry.run, 'c', 'decision')])
-  expect(competing.filter(result => result.status === 'fulfilled')).toHaveLength(2)
-  expect(competing.filter(result => result.status === 'rejected')).toHaveLength(1)
+  expect(competing.filter(result => result.status === 'fulfilled')).toHaveLength(3)
+  expect(competing.filter(result => result.status === 'rejected')).toHaveLength(0)
   const calls = await f.store.load<BudgetModelCall>('budgetModelCalls')
-  expect(calls).toHaveLength(2)
+  expect(calls).toHaveLength(3)
   await other.reserveAutomationCall(entry.run, calls[0].id, 'decision')
-  expect(await f.budget(budget.id)).toMatchObject({ modelCalls: 2, unknownCalls: 2 })
+  expect(await f.budget(budget.id)).toMatchObject({ modelCalls: 3, unknownCalls: 3 })
   await expect(other.reserveAutomationCall({ ...entry.run, id: 'other-run' }, calls[0].id, 'decision')).rejects.toThrow('标识')
 })
 it('shares one budget with roots/children, reports/retries and memory without adding turn or work totals again', async () => {
@@ -150,16 +149,16 @@ it('keeps missing usage unknown and accepts late/repeated receipts after stop wi
   await f.works.settleAutomationCall(entry.run.id, 'unknown', usage)
   expect(await f.store.load('budgetModelCalls')).toHaveLength(1)
 })
-it('ignores legacy automation deadlines while rejecting overspending before another request is reserved', async () => {
+it('ignores legacy automation deadlines and output limits while recording each request', async () => {
   const f = await fixture(), entry = await f.admit(), budget = { ...await f.budget(entry.occurrence.budgetId!), maxOutputTokens: 100 }
   await f.store.write([row('workBudgets', budget)])
   await f.works.reserveAutomationCall(entry.run, 'first', 'decision')
   await f.works.settleAutomationCall(entry.run.id, 'first', { inputTokens: 1, outputTokens: budget.maxOutputTokens, totalTokens: budget.maxOutputTokens + 1 })
-  await expect(f.works.reserveAutomationCall(entry.run, 'over-output', 'decision')).rejects.toThrow('上限')
+  await f.works.reserveAutomationCall(entry.run, 'over-output', 'decision')
   const current = await f.budget(budget.id)
   await f.store.write([row('workBudgets', { ...current, usage: {}, deadlineAt: new Date(0).toISOString() })])
   await f.works.reserveAutomationCall(entry.run, 'after-legacy-deadline', 'decision')
-  expect(await f.store.load('budgetModelCalls')).toHaveLength(2)
+  expect(await f.store.load('budgetModelCalls')).toHaveLength(3)
 })
 it('reacquires a released automation slot inside the wake transaction and cannot exceed two active occurrences', async () => {
   const f = await fixture(), waiting = await f.admit('waiting')
@@ -191,97 +190,7 @@ it('allows only one of two waiting occurrences to take the final slot across ind
   expect((await f.store.load<AutomationOccurrence>('automationOccurrences')).filter(o => ['admitted', 'running'].includes(o.status))).toHaveLength(2)
 })
 
-function renewalRecords(entry: Awaited<ReturnType<Awaited<ReturnType<typeof fixture>>['admit']>>, id: string) {
-  const message: Message = { ...entry.message, id: `human-${id}`, turnId: `turn-${id}`, senderId: 'user', senderName: '我', content: '继续未完成部分' }
-  const turn: import('../packages/shared/src/domain').DiscussionTurn = { id: message.turnId!, conversationId: message.conversationId, triggerMessageId: message.id, origin: entry.origin, status: 'queued', generation: 0, createdAt: message.createdAt, modelCalls: 0, publicMessages: 0 }
-  return [row('messages', message), row('turns', turn), row('requests', { id, fingerprint: id, messageId: message.id })]
-}
-async function exhaustedFixture() {
-  const f = await fixture(), entry = await f.admit()
-  await f.works.reserveAutomationCall(entry.run, 'old-unknown', 'decision')
-  const budget = { ...await f.budget(entry.occurrence.budgetId!), deadlineAt: new Date(0).toISOString(), maxOutputTokens: 0, maxModelCalls: 24, maxRuns: 8 }
-  await f.store.write([row('workBudgets', budget)])
-  const o = (await f.repository.updateOccurrence(entry.occurrence.id, entry.occurrence.stateVersion, { status: 'waiting_user', startedAt: new Date(0).toISOString() }))!
-  return { ...f, entry, before: budget, o }
-}
-it('grants an allowance once across independent writers, keeps unknown usage and links successive explicit renewals', async () => {
-  const f = await exhaustedFixture(), other = new WorkRepository(await f.connect())
-  const input = { expectedVersion: f.o.stateVersion, allowance: 'standard-v1' as const }
-  const results = await Promise.allSettled([f.works.renewAutomation(f.entry.origin, 'chat', input, renewalRecords(f.entry, 'grant-a')), other.renewAutomation(f.entry.origin, 'chat', input, renewalRecords(f.entry, 'grant-b'))])
-  expect(results.filter(r => r.status === 'fulfilled')).toHaveLength(1)
-  expect(results.filter(r => r.status === 'rejected')).toHaveLength(1)
-  const budget = await f.budget(f.before.id)
-  expect(budget).toMatchObject({ modelCalls: 1, unknownCalls: 1, usageIncomplete: true, runs: 0, maxModelCalls: f.before.maxModelCalls + 24, maxRuns: 16 })
-  expect(budget.renewals).toHaveLength(1)
-  expect(budget.renewals![0]).toMatchObject({ before: { deadlineAt: f.before.deadlineAt, maxModelCalls: f.before.maxModelCalls }, after: { maxModelCalls: f.before.maxModelCalls + 24 }, used: { modelCalls: 1, unknownCalls: 1 } })
-  expect((await f.store.load<Message>('messages')).filter(m => m.senderId === 'user')).toHaveLength(1)
-  // A late original request receipt still charges the same cumulative ledger, never the frozen grant snapshot.
-  await f.works.settleAutomationCall(f.entry.run.id, 'old-unknown', { inputTokens: 2, outputTokens: 3, totalTokens: 5 })
-  expect(await f.budget(budget.id)).toMatchObject({ usage: { totalTokens: 5 }, unknownCalls: 0, usageIncomplete: false })
-  const current = (await f.repository.view()).occurrences[0]
-  await f.store.write([row('workBudgets', { ...await f.budget(budget.id), deadlineAt: new Date(0).toISOString(), maxOutputTokens: 0 }), ...(await f.store.load<import('../packages/shared/src/domain').DiscussionTurn>('turns')).map(t => row('turns', { ...t, status: 'waiting_user' }))])
-  const waiting = (await f.repository.updateOccurrence(current.id, current.stateVersion, { status: 'waiting_user' }))!
-  await f.works.renewAutomation(f.entry.origin, 'chat', { ...input, expectedVersion: waiting.stateVersion }, renewalRecords(f.entry, 'second-grant'))
-  const renewed = await f.budget(budget.id)
-  expect(renewed.renewals).toHaveLength(2)
-  expect(renewed.renewals![1]).toMatchObject({ previousId: budget.renewals![0].id, used: { modelCalls: 1, usage: { totalTokens: 5 } }, before: { maxModelCalls: f.before.maxModelCalls + 24 }, after: { maxModelCalls: f.before.maxModelCalls + 48 } })
-})
-it.each(['capacity', 'commit', 'user-stop', 'restart', 'legacy', 'not-exhausted'] as const)('does not commit an allowance or message when %s rejects renewal', async blocker => {
-  const f = await exhaustedFixture()
-  if (blocker === 'capacity') await f.store.write(['a', 'b'].map(id => row('automationOccurrences', { ...f.o, id, automationId: id, conversationId: id, status: 'running' })))
-  if (blocker === 'user-stop') await f.store.write([row('automationOccurrences', { ...f.o, status: 'cancelled', cancellationCause: 'user', cancellationRequestedAt: new Date().toISOString() })])
-  if (blocker === 'restart') await f.repository.recover()
-  if (blocker === 'legacy') await f.store.write([row('workBudgets', { ...f.before, accounting: undefined })])
-  if (blocker === 'not-exhausted') await f.store.write([row('workBudgets', { ...f.before, deadlineAt: new Date(Date.now() + 60000).toISOString(), maxOutputTokens: 16000 })])
-  const before = await f.budget(f.before.id), transaction = f.store.transaction.bind(f.store)
-  if (blocker === 'commit') f.store.transaction = operation => transaction(tx => operation({ ...tx, put: async r => { if (r.collection === 'messages') throw new Error('renewal commit fault'); await tx.put(r) } }))
-  await expect(f.works.renewAutomation(f.entry.origin, 'chat', { expectedVersion: f.o.stateVersion, allowance: 'standard-v1' }, renewalRecords(f.entry, 'blocked'))).rejects.toThrow()
-  f.store.transaction = transaction
-  expect(await f.budget(f.before.id)).toEqual(before)
-  expect((await f.store.load<Message>('messages')).some(m => m.id === 'human-blocked')).toBe(false)
-  expect(await f.store.load('turns')).toEqual([])
-})
-it('continues the same parent and child after budget stop while preserving delivered work and old execution fences', async () => {
-  const f = await fixture(), entry = await f.admit()
-  const completed = await f.works.claim({ conversationId: 'chat', sourceMessageId: entry.message.id, agentId: 'lead', runId: 'done', intent: { ...intent, key: 'completed' }, origin: entry.origin })
-  await f.works.settle('done', { disposition: 'delivered', summary: '已有结果', evidence: [{ kind: 'answer', reference: '已有结果' }] }, { messageId: 'answer', content: '已有结果', artifactIds: [] })
-  const delivered = (await f.works.view('chat')).workItems.find(w => w.id === completed.id)!
-  const parent = await f.works.claim({ conversationId: 'chat', sourceMessageId: entry.message.id, agentId: 'lead', runId: 'parent', intent, origin: entry.origin })
-  const child = await f.works.delegate('parent', { ...intent, key: 'child', ownerAgentId: 'lead' })
-  await f.works.waitFor('parent', { dependencies: [{ workId: child.id, resultVersion: 1 }], nextStep: '汇总已有子结果' })
-  await f.works.settle('parent', { disposition: 'waiting', summary: '等待核查' }, { messageId: 'waiting', content: '等待核查', artifactIds: [] })
-  const before = await f.budget(entry.occurrence.budgetId!)
-  await f.works.cancelTree(parent.id, '预算到期', 'budget')
-  await f.store.write([row('workBudgets', { ...before, deadlineAt: new Date(0).toISOString(), maxOutputTokens: 0 })])
-  const o = (await f.repository.updateOccurrence(entry.occurrence.id, entry.occurrence.stateVersion, { status: 'cancelled', cancellationCause: 'budget', cancellationRequestedAt: new Date().toISOString() }))!
-  await f.works.renewAutomation(entry.origin, 'chat', { expectedVersion: o.stateVersion, allowance: 'standard-v1' }, renewalRecords(entry, 'continue-tree'))
-  const view = await f.works.view('chat'), childNow = view.workItems.find(w => w.id === child.id)!
-  expect(view.workItems.find(w => w.id === completed.id)).toEqual(delivered)
-  expect(view.workItems.find(w => w.id === parent.id)).toMatchObject({ id: parent.id, status: 'waiting', resultVersion: 1, nextStep: '汇总已有子结果' })
-  expect(childNow).toMatchObject({ status: 'ready', parentWorkId: parent.id, budgetId: before.id })
-  expect(view.workBudgets[0]).toMatchObject({ runs: before.runs, workItems: before.workItems, noProgress: before.noProgress })
-  expect(view.workWakes.find(w => w.id === child.wakeId)?.status).toBe('cancelled')
-  expect(childNow.wakeId).not.toBe(child.wakeId)
-  expect(await f.works.scheduleWake(childNow.wakeId!, 'child-next', [])).toBe(true)
-  await f.works.claim({ conversationId: 'chat', sourceMessageId: entry.message.id, agentId: 'lead', runId: 'child-next', intent: { ...intent, workId: child.id, expectedVersion: childNow.version }, wakeId: childNow.wakeId, origin: entry.origin })
-  await f.works.settle('child-next', { disposition: 'delivered', summary: '新子结果', evidence: [{ kind: 'answer', reference: '新子结果' }] }, { messageId: 'child-answer', content: '新子结果', artifactIds: [] })
-  expect((await f.works.view('chat')).workItems.find(w => w.id === parent.id)?.status).toBe('ready')
-  await expect(f.works.reserveCall('parent')).rejects.toThrow('执行权')
-  await expect(f.works.claim({ conversationId: 'chat', sourceMessageId: 'human-continue-tree', agentId: 'lead', runId: 'repeat', intent: { ...intent, key: 'completed' }, origin: entry.origin })).rejects.toThrow('delivered')
-})
-it.each(['unconfirmed-effect', 'manually-stopped-work'] as const)('does not use budget renewal to replay %s', async blocker => {
-  const f = await fixture(), entry = await f.admit()
-  const work = await f.works.claim({ conversationId: 'chat', sourceMessageId: entry.message.id, agentId: 'lead', runId: 'task', intent, origin: entry.origin })
-  if (blocker === 'unconfirmed-effect') { await f.works.markEffect('task'); await f.works.release('task', 'failed') }
-  else await f.works.cancelTree(work.id, '用户停止')
-  const before = { ...await f.budget(work.budgetId), deadlineAt: new Date(0).toISOString(), maxOutputTokens: 0 }
-  await f.store.write([row('workBudgets', before)])
-  const o = (await f.repository.updateOccurrence(entry.occurrence.id, entry.occurrence.stateVersion, { status: 'failed' }))!
-  await expect(f.works.renewAutomation(entry.origin, 'chat', { expectedVersion: o.stateVersion, allowance: 'standard-v1' }, renewalRecords(entry, 'unsafe'))).rejects.toThrow('核对')
-  expect(await f.budget(work.budgetId)).toEqual(before)
-})
-
-it.each(['native', 'mixed', 'api'] as const)('freezes %s automation scope and applies occurrence budget cancellation only to API-only execution', async scope => {
+it.each(['native', 'mixed', 'api'] as const)('retains %s usage scope and honors user cancellation', async scope => {
   const f = await fixture()
   const native = { id: 'lead', active: true, executionBackend: { kind: 'claude-local', profileId: 'profile' } }
   const api = { id: 'api', active: true, executionBackend: { kind: 'mastra-model' } }
@@ -291,12 +200,7 @@ it.each(['native', 'mixed', 'api'] as const)('freezes %s automation scope and ap
   let cancellations = 0
   const service = new AutomationService(f.store, '', { critical: op => op(), validate: () => 'permission', busy: () => false, dispatch: async () => { throw Error('must not replay') }, inspect: async () => undefined, cancel: async () => { cancellations++ }, changed: () => {}, notify: () => {} })
   cleanups.push(() => service.close())
-  await service.stop(entry.occurrence.id, '达到本次自动化的时间预算', 'budget')
-  expect(cancellations).toBe(scope === 'api' ? 1 : 0)
-  if (scope !== 'api') {
-    expect((await f.repository.view()).occurrences[0].status).toBe('running')
-    await service.stop(entry.occurrence.id)
-    expect(cancellations).toBe(1)
-    expect((await f.repository.view()).occurrences[0].cancellationCause).toBe('user')
-  }
+  await service.stop(entry.occurrence.id)
+  expect(cancellations).toBe(1)
+  expect((await f.repository.view()).occurrences[0].cancellationCause).toBe('user')
 })

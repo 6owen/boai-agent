@@ -1,4 +1,5 @@
 /*
+ * [OUTPUT]: 执行流用于在途任务与详情。历史任务缺失步骤时可在错误详情查看公开进展和工具记录。
  * [OUTPUT]: 明细和聊天步骤共用单个工具行，轻量投影展开时读取工具完整参数和结果。
  * [OUTPUT]: 聊天收起过程仍展示最新思考两行预览，点击按原证据读取全文；完整工具过程沿展开视图。
  * [OUTPUT]: 内部思考/工具组接受调用方默认展开值；聊天传false，详情保留原默认值与用户手动展开缓存。
@@ -101,14 +102,17 @@ function ExecutionItem({ item, evidence, run, defaultExpanded }: { item: Grouped
   if (item.kind === 'narration') return <ExecutionNarration preview={item.body} />
   if (item.kind === 'tool') return <ToolRow step={item.step} evidence={evidence} run={run} />
   if (item.kind === 'toolGroup') {
-    const presentation = toolActivityGroupPresentation(item.items, run.status === 'completed' ? 'succeeded' : run.status === 'waiting_approval' ? 'waiting' : run.status === 'interrupted' ? 'cancelled' : run.status, live)
+    const unsuccessful = !live && run.status !== 'completed'
+    const failed = item.items.filter(value => value.step.status === 'failed').length
+    const presentation = toolActivityGroupPresentation(item.items, run.status === 'completed' ? 'succeeded' : run.status === 'waiting_approval' ? 'waiting' : run.status === 'interrupted' ? 'cancelled' : run.status, live,
+      unsuccessful ? count => `${count} 个步骤${failed ? ` · ${failed} 个失败` : ''}` : undefined)
     return <ToolChips open={expanded} onOpenChange={setExpanded} title={`${presentation.primary}${presentation.currentTitle ? ` · ${presentation.currentTitle}` : ''}`}>
       {item.items.map(value => <ToolRow key={value.key} step={value.step} evidence={evidence} run={run} />)}
     </ToolChips>
   }
   if (item.kind === 'plan') return <div className="flex min-w-0 flex-col gap-2 text-sm leading-relaxed">{item.explanation && <MarkdownContent size="compact">{item.explanation}</MarkdownContent>}<ul className="m-0 flex list-none flex-col gap-1.5 p-0">{item.plan.map((step, index) => <li key={index} className="flex items-start gap-2">{step.status === 'completed' ? <Check className="mt-0.5 size-4 shrink-0" /> : step.status === 'inProgress' ? <LoaderCircle className="mt-0.5 size-4 shrink-0 animate-spin" /> : <span className="mt-1 size-3 shrink-0 rounded-full border border-border" />}<span className="min-w-0 break-words">{step.step}</span></li>)}</ul></div>
   if (item.kind === 'compaction') return <p className="m-0 text-xs text-muted-foreground">{item.compaction.phase === 'completed' ? '上下文整理完成' : '正在整理上下文'}</p>
-  if (item.kind === 'diagnostic') return <p className="m-0 text-xs text-muted-foreground">运行时正在重试 · {item.diagnostic.attempt}/{item.diagnostic.maxAttempts}</p>
+  if (item.kind === 'diagnostic') return <p className="m-0 text-xs text-muted-foreground">{live ? '运行时正在重试' : '重试记录'} · {item.diagnostic.attempt}/{item.diagnostic.maxAttempts}</p>
   return null
 }
 
@@ -159,6 +163,20 @@ function NativeRequest({ action, api, run, view }: { action: NativeAction; api: 
 }
 
 export type ExecutionView = 'rendered' | 'raw'
+
+export function RecordedProgress({ run }: { run: AgentRun }) {
+  const notes = run.progress?.filter(event => event.kind !== 'stage' && event.text.trim()) ?? []
+  if (!notes.length && !run.toolEvents.length) return null
+  return <section className="mt-2 grid min-w-0 gap-1.5 border-t border-border pt-2 text-sm wrap-anywhere">
+    <p className="m-0 text-xs text-muted-foreground">已记录的进展</p>
+    {notes.map(event => <p key={event.id} className="m-0 whitespace-pre-wrap">{event.text}</p>)}
+    {run.toolEvents.map(tool => <div key={tool.id}>
+      <span>{tool.name}</span>
+      <span className="ml-2 text-xs text-muted-foreground">{tool.status === 'running' ? '未完成' : statusLabel[tool.status]}</span>
+      {tool.detail && <p className="m-0 whitespace-pre-wrap text-muted-foreground">{tool.detail}</p>}
+    </div>)}
+  </section>
+}
 
 export function ExecutionFeed({ api, run, active, cache, view = 'rendered', presentation = 'detail', defaultExpanded = true, compact = false }: { compact?: boolean; api: DesktopApi; run: AgentRun; active: boolean; cache: ExecutionContentCache; view?: ExecutionView; presentation?: 'detail' | 'chat'; defaultExpanded?: boolean }) {
   const [events, setEvents] = useState<ExecutionEvidence[]>([]), [actions, setActions] = useState<NativeAction[]>([]), [error, setError] = useState(''), [revision, changed] = useState(0)
@@ -214,6 +232,6 @@ export function ExecutionFeed({ api, run, active, cache, view = 'rendered', pres
       ? <EvidenceRow api={api} event={item.evidence} events={events} run={run} active={active} working={run.status === 'running' && processEvents.at(-1)?.id === item.evidence.id} read={read} defaultExpanded={defaultExpanded} preview={presentation === 'chat'} />
       : <ExecutionItem item={item} evidence={events} run={run} defaultExpanded={defaultExpanded} />}</div>}</ExecutionVirtualList>}
     {presentation === 'detail' && !events.length && !error && !run.error && <p className="m-0 text-sm text-muted-foreground">{run.status === 'queued' ? '等待其他任务释放执行资源…' : run.status === 'running' ? '等待员工输出…' : '本次运行未记录工具或思考步骤。'}</p>}
-    {run.error && <details open={presentation === 'detail' && !events.length ? true : undefined} className="text-xs text-muted-foreground"><summary>错误详情</summary><pre className="whitespace-pre-wrap break-words">{run.error}</pre></details>}
+    {presentation === 'detail' && run.error && <details open={!events.length ? true : undefined} className="text-xs text-muted-foreground"><summary>错误详情</summary><pre className="whitespace-pre-wrap break-words">{run.error}</pre></details>}
   </div></ExecutionContentContext>
 }

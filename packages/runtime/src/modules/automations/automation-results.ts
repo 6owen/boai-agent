@@ -13,7 +13,7 @@
  * [POS]: 自动化结果的纯投影；不调用模型、不执行或恢复工具。
  * [PROTOCOL]: 一旦本文件变化，必须同步更新 Header，并上浮检查所属目录 .folder.md。
  */
-import { workBudgetExhausted, workEvidenceError } from '@boai/shared/domain/work'
+import { workEvidenceError } from '@boai/shared/domain/work'
 import { isNativeBackend } from '@boai/shared/domain/backends'
 import type { AgentRun, Artifact, AutomationOccurrence, AutomationOrigin, DiscussionTurn, DecisionRecord, Message, WorkBudget, WorkItem, WorkWake } from '@boai/shared/domain'
 import { publishedWorkQuestionMatches } from '@boai/shared/domain/inbox'
@@ -113,7 +113,7 @@ export function aggregateAutomation(o: AutomationOccurrence, input: Results): Pa
   return { ...(budgetScope ? { budgetScope } : {}), status, deliveryStatus, turnIds: [...turnIds], waitingTurnIds: waitingTurns.map(turn => turn.id), workIds: [...workIds], rootWorkIds: works.filter(work => !work.parentWorkId).map(work => work.id),
     runIds: [...runIds], resultMessageIds: messages.map(message => message.id), resultEvidence: evidence,
     modelCalls: budget?.modelCalls ?? turns.reduce((sum, turn) => sum + turn.modelCalls, 0), usage: budget?.usage ?? usage, usageIncomplete: budget?.usageIncomplete ?? true,
-    ...(budget ? { budget: { ...(budget.callUnit ? { callUnit: budget.callUnit } : {}), maxModelCalls: budget.maxModelCalls, maxRuns: budget.maxRuns, maxOutputTokens: budget.maxOutputTokens, runs: budget.runs, exhausted: workBudgetExhausted(budget), ...(budget.renewals ? { renewals: budget.renewals } : {}) } } : {}),
+    ...(budget ? { budget: { ...(budget.callUnit ? { callUnit: budget.callUnit } : {}), maxModelCalls: budget.maxModelCalls, maxRuns: budget.maxRuns, maxOutputTokens: budget.maxOutputTokens, runs: budget.runs, exhausted: false, ...(budget.renewals ? { renewals: budget.renewals } : {}) } } : {}),
     finishedAt: pending ? undefined : finishedAt,
     reason: o.cancellationRequestedAt ? o.reason : status === 'completed' ? undefined : turns.find(turn => turn.reason && !resumedTurns.has(turn.id))?.reason ?? works.find(work => ['blocked', 'failed', 'interrupted'].includes(work.status))?.outcome?.summary ?? (!pending && !completePlan ? '本次群分工尚未全部交付' : undefined) }
 }

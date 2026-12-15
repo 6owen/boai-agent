@@ -4,6 +4,9 @@ import type { ProductStore } from '../../adapters/storage/product-store'
 
 const cacheId = 'shared-prompt-cache'
 const collection = 'localAgentPreferences'
+export const disabledLocalAgentCollections = { profile: 'disabledLocalAgentProfiles', candidate: 'disabledLocalAgentCandidates' } as const
+type UsageTarget = keyof typeof disabledLocalAgentCollections
+
 export const agentSettingsKey = z.string().min(1).max(64_000)
 export const agentPreferenceChange = z.discriminatedUnion('kind', [
   z.object({ kind: z.literal('ttl'), value: z.enum(['default', '1h']) }).strict(),
@@ -15,16 +18,13 @@ const defaults: Cache = { promptCacheTtl: 'default', compactBeforeExpiry: true }
 
 export class LocalAgentSettings {
   constructor(private readonly store: ProductStore) {}
-  async disabledCandidates(): Promise<string[]> {
-    return await this.store.get<string[]>(collection, 'disabled-candidates') ?? []
+  disabledIds(target: UsageTarget) {
+    return this.store.load<string>(disabledLocalAgentCollections[target])
   }
-  async setCandidateEnabled(id: string, enabled: boolean) {
-    await this.store.transaction(async tx => {
-      const disabled = new Set(await tx.get<string[]>(collection, 'disabled-candidates'))
-      if (enabled) disabled.delete(id)
-      else disabled.add(id)
-      await tx.put({ collection, id: 'disabled-candidates', value: [...disabled] })
-    })
+  async setEnabled(target: UsageTarget, id: string, enabled: boolean) {
+    const key = { collection: disabledLocalAgentCollections[target], id }
+    if (enabled) await this.store.write([], [key])
+    else await this.store.write([{ ...key, value: id }])
   }
   async cache(): Promise<Cache> { return await this.store.get<Cache>(collection, cacheId) ?? defaults }
   async get(key: string): Promise<LocalAgentPreferences> {

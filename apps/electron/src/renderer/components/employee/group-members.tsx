@@ -1,4 +1,5 @@
 /*
+ * [OUTPUT]: 成员头像按宫格错开播放，悬停时仅当前成员跟随。
  * [OUTPUT]: Claude普通员工可在原群成员入口选择；核心组织群候选边界由调用方与宿主核对。
  * [OUTPUT]: 普通群支持API/本机Codex独立工作与分工等待；原消息共享预算逐请求保留计量，bobo组织群及本机自动化沿原授权与预算接入。
  * [OUTPUT]: 普通群候选包含API与本机Codex员工，旧ACP仍不参与自主群聊。
@@ -18,8 +19,8 @@ export function GroupMemberGrid({ members, disabled, onMemberClick, memberLabel,
   members: DigitalAgent[]; disabled: boolean; onMemberClick(id: string): void
   memberLabel(name: string): string; onAdd?(): void
 }) {
-  return <div className="group-member-grid">
-    {members.map(agent => <Button key={agent.id} type="button" variant="ghost" size="content" className="group-member-profile" aria-label={memberLabel(agent.name)} disabled={disabled} onClick={() => onMemberClick(agent.id)}>
+  return <div data-bot-list="" className="group-member-grid">
+    {members.map(agent => <Button data-bot-zone="" key={agent.id} type="button" variant="ghost" size="content" className="group-member-profile" aria-label={memberLabel(agent.name)} disabled={disabled} onClick={() => onMemberClick(agent.id)}>
       <Avatar name={agent.name} seed={agent.id} avatar={agent.avatar} color={agent.color} /><span>{agent.name}</span>
     </Button>)}
     {onAdd && <Button type="button" variant="ghost" size="content" className="group-member-profile group-member-add" aria-label="添加群成员" disabled={disabled} onClick={onAdd}><span className="group-member-add-icon"><Plus /></span><span>添加</span></Button>}

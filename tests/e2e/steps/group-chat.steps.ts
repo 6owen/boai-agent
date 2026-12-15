@@ -1,6 +1,8 @@
 /*
+ * [OUTPUT]: 聊天标题隐藏头像，最新员工回复保留整页视线，旧头像保留消息模式。
+ * [OUTPUT]: 选文引用先写入可取消的回复草稿，手动发送后显示同一引用样式。
  * [OUTPUT]: 原生鼠标选区可展开快捷发送；用原 IPC 核对消息来源与草稿。
- * [OUTPUT]: 单聊标题与消息头像打开同一员工资料，群聊拼图展开成员后查看个人资料。
+ * [OUTPUT]: 单聊和群聊从消息头像查看员工资料，群聊配置保留成员入口。
  * [OUTPUT]: 草稿往返后以真实全选/Backspace清空原子编辑器，原点名清空断言保留并核空正文/引用已移除；不以fill返回替代用户编辑结果。
  * [OUTPUT]: 命令完成不冒充交付同时核对原Work状态及该真实完成Run Card，旧任务卡不计当前覆盖。
  * [OUTPUT]: 共用定位辅助核对固定身份/焦点；运行定位限定右侧真实Card，避免虚拟容器同run属性重复；窄窗保持原严格不重叠关系，等待实际布局完成。
@@ -52,7 +54,7 @@ Then('群聊我的发言靠右员工靠左且文件归属明确', async ({ runti
   await expect(page.locator('.group-chat')).toBeVisible()
   await expect(page.locator('.chat-heading')).toHaveText('产品讨论组')
   await expect(page.locator('.chat-heading p')).toHaveCount(0)
-  await expect(page.locator('.chat-header-main .chat-header-avatar .group-avatar')).toBeVisible()
+  await expect(page.locator('.chat-header-main .chat-header-avatar')).toHaveCount(0)
   await expect(page.locator('.chat-header-actions .avatar')).toHaveCount(0)
   await expect(page.locator('.global-toolbar .toolbar-conversation-identity')).toHaveCount(0)
   await page.locator('.messages').evaluate(element => { element.scrollTop = 0 })
@@ -111,14 +113,13 @@ Then('父子工作记录与原消息文件保持对应', async ({ runtime, group
 })
 Then('引用点名草稿在切换会话后保留', async ({ runtime }) => {
   const page = runtime.page, input = page.getByRole('textbox', { name: '消息内容' })
-  await page.locator('#message-history-research').hover()
-  await page.locator('#message-history-research').hover()
+  await page.locator('#message-history-research .message-content').hover()
   await page.getByRole('button', { name: '引用 研究员 的消息', exact: true }).click()
   await openComposerMentions(page)
   await page.getByRole('option', { name: '@写手', exact: true }).click()
   await input.pressSequentially('请补充产品比较'); await input.press('Shift+Enter'); await input.press('x')
   const draft = await inputText(input); expect(draft).toContain('\n')
-  await page.getByRole('button', { name: /与研究员对话/ }).click()
+  await page.getByRole('navigation', { name: '会话列表' }).getByRole('button', { name: '研究员', exact: true }).click()
   await expect(page.locator('.chat-panel')).not.toHaveClass(/group-chat/)
   await expect(page.getByRole('button', { name: '选择模型', exact: true })).toBeVisible()
   await expect(page.locator('#message-history-direct-user .message-avatar')).toBeVisible()
@@ -269,12 +270,23 @@ Then('长表格和代码保持局部滚动且不会生成工作', async ({ runti
 Then('短消息工具条在旁边长消息工具条在角落', async ({ runtime }) => {
   const page = runtime.page
   const short = page.locator('#message-history-continuation'), long = page.locator('#message-history-research')
-  await short.hover()
+  const space = short.locator('.message-content-space'), tools = short.getByRole('toolbar')
+  const width = await space.evaluate(element => element.clientWidth)
+  await space.hover({ position: { x: width - 1, y: 4 } })
+  await expect(tools).toHaveCSS('opacity', '0')
+  await expect(short.locator('.message-meta time')).toHaveCSS('opacity', '0')
+  await short.locator('.message-content').hover()
+  await expect(tools).toHaveCSS('opacity', '1')
   await expect(short.locator('.message-content')).toHaveAttribute('data-toolbar-placement', 'beside')
   const smallCard = await short.locator('.message-card').boundingBox(), beside = await short.locator('.message-tools').boundingBox()
   expect(beside!.x).toBeGreaterThanOrEqual(smallCard!.x + smallCard!.width + 7)
+  await page.mouse.move(beside!.x - 4, beside!.y + beside!.height / 2)
+  await expect(tools).toHaveCSS('pointer-events', 'auto')
+  await tools.getByRole('button').first().hover()
+  await expect(tools).toHaveCSS('opacity', '1')
   await page.screenshot({ path: 'test-results/group-chat-toolbar-short.png', scale: 'css', animations: 'disabled' })
-  await long.hover()
+  await long.locator('.message-content').hover()
+  await expect(long.getByRole('toolbar')).toHaveCSS('opacity', '1')
   await expect(long.locator('.message-content')).toHaveAttribute('data-toolbar-placement', 'corner')
   const largeCard = await long.locator('.message-card').boundingBox(), corner = await long.locator('.message-tools').boundingBox()
   expect(Math.abs(corner!.x + corner!.width - largeCard!.x - largeCard!.width)).toBeLessThan(1)
@@ -283,12 +295,12 @@ Then('短消息工具条在旁边长消息工具条在角落', async ({ runtime 
 })
 Then('表情回应可选择撤销且重启后保留', async ({ runtime, groupDesign }) => {
   const page = runtime.page, row = page.locator('#message-history-note'), calls = groupDesign.fixture!.state.calls
-  await row.hover()
+  await row.locator('.message-content').hover()
   await row.getByRole('button', { name: '回应 写手 的消息', exact: true }).click()
   await expect(page.getByRole('heading', { name: '默认表情' })).toBeVisible()
   await page.getByRole('button', { name: '回应：赞', exact: true }).click()
   await expect(row.getByRole('button', { name: '取消赞回应，我', exact: true })).toBeVisible()
-  await row.hover()
+  await row.locator('.message-content').hover()
   await row.getByRole('button', { name: '回应 写手 的消息', exact: true }).click()
   await expect(page.getByRole('heading', { name: '最常使用' })).toBeVisible()
   await expect(page.locator('.message-emoji-picker')).toHaveCSS('opacity', '1')
@@ -305,7 +317,7 @@ Then('表情回应可选择撤销且重启后保留', async ({ runtime, groupDes
 })
 When('用户引用研究结论并点名写手发送确认', async ({ runtime }) => {
   const page = runtime.page, row = page.locator('#message-history-research')
-  await row.hover()
+  await row.locator('.message-content').hover()
   await row.getByRole('button', { name: '引用 研究员 的消息', exact: true }).click()
   await expect(page.locator('.reply-preview')).toContainText('回复 研究员')
   const close = await page.getByRole('button', { name: '取消引用', exact: true }).boundingBox(), text = await page.locator('.reply-preview>span').boundingBox()
@@ -326,7 +338,7 @@ Then('引用提及和正文在同一卡片中且复制可用', async ({ runtime,
   const sent = detail.messages.find(message => message.content === '这条结论我收到了。')!
   expect(sent.replyToMessageId).toBe('history-research'); expect(sent.mentionIds).toEqual(['writer'])
   await page.evaluate(() => Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText: async (text: string) => { (window as unknown as { copiedMessage: string }).copiedMessage = text } } }))
-  await row.hover()
+  await row.locator('.message-content').hover()
   await row.getByRole('button', { name: '复制 我 的消息', exact: true }).click()
   expect(await page.evaluate(() => (window as unknown as { copiedMessage: string }).copiedMessage)).toBe(sent.content)
   await page.screenshot({ path: 'test-results/group-chat-inline-reply.png', scale: 'css', animations: 'disabled' })
@@ -473,7 +485,7 @@ Then('快捷命令只填草稿或打开已有功能', async ({ runtime, groupDes
   await expect(commands.getByRole('menuitem')).toHaveCount(4)
   await page.keyboard.press('Escape')
   await page.keyboard.press('Escape')
-  await page.getByRole('button', { name: /与研究员对话/ }).click()
+  await page.getByRole('navigation', { name: '会话列表' }).getByRole('button', { name: '研究员', exact: true }).click()
   await input.fill('/')
   await expect(page.getByRole('option', { name: '/summarize', exact: true })).toBeVisible()
   await input.press('Escape'); await input.fill('@研究员')
@@ -494,7 +506,7 @@ Then('快捷命令只填草稿或打开已有功能', async ({ runtime, groupDes
 
 When('用户打开员工单聊并完成一轮真实回复', async ({ runtime, groupDesign }) => {
   const page = runtime.page, id = groupDesign.fixture!.direct.id
-  await page.getByRole('button', { name: /与研究员对话/ }).click()
+  await page.getByRole('navigation', { name: '会话列表' }).getByRole('button', { name: '研究员', exact: true }).click()
   await expect(page.getByRole('button', { name: '选择模型', exact: true })).toBeVisible()
   await expect(page.getByRole('textbox', { name: '消息内容' })).toHaveJSProperty('tagName', 'TEXTAREA')
   await page.getByRole('textbox', { name: '消息内容' }).fill('单聊统一交互验收')
@@ -511,6 +523,12 @@ When('用户打开员工单聊并完成一轮真实回复', async ({ runtime, gr
   expect(reply.runId).toBeTruthy(); expect(detail.workItems).toHaveLength(0)
   await expect(page.locator(`#message-${reply.id} .message-card`)).toBeVisible()
   await expect.poll(() => page.locator('.messages').evaluate(element => element.scrollHeight - element.scrollTop - element.clientHeight)).toBeLessThan(80)
+  await expect(page.locator('.chat-header:visible .chat-header-avatar')).toHaveCount(0)
+  if (!await page.evaluate(() => matchMedia('(prefers-reduced-motion: reduce)').matches)) {
+    await expect(page.locator('.messages .message-avatar bot-avatar[track="page"]')).toHaveCount(1)
+    await expect(page.locator(`#message-${reply.id} .message-avatar [data-avatar-mode="focus"] bot-avatar[track="page"]`)).toBeVisible()
+    await expect(page.locator('#message-history-direct-12 .message-avatar [data-avatar-mode="message"]')).toHaveCount(1)
+  }
 })
 
 Then('单聊头像资料和消息卡片与群聊保持一致', async ({ runtime, groupDesign }) => {
@@ -518,7 +536,7 @@ Then('单聊头像资料和消息卡片与群聊保持一致', async ({ runtime,
   const cardStyle = (card: Locator) => card.evaluate(element => { const style = getComputedStyle(element); return { padding: style.padding, radius: style.borderRadius, background: style.backgroundColor, shadow: style.boxShadow } })
   await page.locator('.conversation-list-container').getByRole('button', { name: /产品讨论组/ }).click()
   const groupStyle = await cardStyle(page.locator('#message-history-research .message-card'))
-  await page.getByRole('button', { name: /与研究员对话/ }).click()
+  await page.getByRole('navigation', { name: '会话列表' }).getByRole('button', { name: '研究员', exact: true }).click()
   const row = page.locator(`#message-${groupDesign.directReplyId}`)
   await row.scrollIntoViewIfNeeded()
   expect(await cardStyle(row.locator('.message-card'))).toEqual(groupStyle)
@@ -526,6 +544,13 @@ Then('单聊头像资料和消息卡片与群聊保持一致', async ({ runtime,
   expect(avatar!.x + avatar!.width).toBeLessThan(body!.x)
   const user = page.locator('#message-history-direct-user'), userAvatar = await user.locator('.message-avatar').boundingBox(), userBody = await user.locator('.message-main').boundingBox()
   expect(userAvatar!.x).toBeGreaterThanOrEqual(userBody!.x + userBody!.width)
+  const receipt = user.locator('.message-receipt'), tools = user.getByRole('toolbar')
+  await user.locator('.message-card').hover()
+  await expect(tools).toHaveCSS('opacity', '1')
+  await receipt.hover()
+  await expect(page.locator('[data-slot="tooltip-content"][data-open]')).toHaveText((await receipt.getAttribute('aria-label'))!)
+  await expect(tools).toHaveCSS('opacity', '0')
+  await expect(user.locator('.message-meta time')).toHaveCSS('opacity', '0')
   const snapshot = await page.evaluate(() => window.boai.request('snapshot', undefined)), agent = snapshot.agents.find(agent => agent.id === 'researcher')!
   await row.getByRole('button', { name: '查看 研究员 的资料', exact: true }).click()
   const popover = page.locator('.agent-info-popover[data-open]')
@@ -557,18 +582,11 @@ Then('单聊头像资料和消息卡片与群聊保持一致', async ({ runtime,
     await expect(trigger).toBeFocused()
   }
   await openConfiguration(row.getByRole('button', { name: '查看 研究员 的资料', exact: true }), 'researcher')
-  await openConfiguration(page.locator('.chat-header:visible').getByRole('button', { name: '查看 研究员 的资料', exact: true }), 'researcher')
+  await expect(page.locator('.chat-header:visible .chat-title')).toHaveText('研究员')
+  await expect(page.locator('.chat-header:visible .chat-header-avatar')).toHaveCount(0)
   await page.locator('.conversation-list-container').getByRole('button', { name: /产品讨论组/ }).click()
-  const groupAvatar = page.locator('.chat-header:visible').getByRole('button', { name: '查看 产品讨论组 的成员', exact: true })
-  await groupAvatar.click()
-  const members = page.getByRole('group', { name: '群聊成员', exact: true })
-  const member = members.getByRole('button', { name: '查看 写手 的资料', exact: true })
-  await member.click()
-  await expect(popover.getByRole('heading', { name: '写手', exact: true })).toBeVisible()
-  await page.keyboard.press('Escape')
-  await expect(member).toBeFocused()
-  await page.keyboard.press('Escape')
-  await expect(groupAvatar).toBeFocused()
+  await expect(page.locator('.chat-header:visible .chat-title')).toHaveText('产品讨论组')
+  await expect(page.locator('.chat-header:visible .chat-header-avatar')).toHaveCount(0)
   const writer = page.locator('#message-history-writer')
   await writer.scrollIntoViewIfNeeded()
   await openConfiguration(writer.getByRole('button', { name: '查看 写手 的资料', exact: true }), 'writer')
@@ -579,9 +597,9 @@ Then('单聊头像资料和消息卡片与群聊保持一致', async ({ runtime,
   await groupProfile.getByRole('button', { name: '查看 设计师 的资料', exact: true }).click()
   await expect(page.getByRole('textbox', { name: '员工名称', exact: true })).toHaveText('设计师')
   await page.getByRole('navigation', { name: '主导航' }).getByRole('button', { name: '会话', exact: true }).click()
-  await page.getByRole('button', { name: /与研究员对话/ }).click()
+  await page.getByRole('navigation', { name: '会话列表' }).getByRole('button', { name: '研究员', exact: true }).click()
   await row.scrollIntoViewIfNeeded()
-  await row.hover()
+  await row.locator('.message-content').hover()
   await expect(row.getByRole('toolbar', { name: '研究员 的消息操作', exact: true })).toHaveCSS('opacity', '1')
   expect(await row.locator('.message-tools button').evaluateAll(buttons => buttons.map(button => button.getAttribute('aria-label')))).toEqual(['回应 研究员 的消息', '引用 研究员 的消息', '复制 研究员 的消息', '查看 研究员 的执行过程'])
   await page.screenshot({ path: 'test-results/direct-chat-shared-messages.png', scale: 'css', animations: 'disabled' })
@@ -589,7 +607,7 @@ Then('单聊头像资料和消息卡片与群聊保持一致', async ({ runtime,
 
 Then('单聊表情引用复制与执行过程入口对应真实消息', async ({ runtime, groupDesign }) => {
   const page = runtime.page, row = page.locator(`#message-${groupDesign.directReplyId}`), id = groupDesign.fixture!.direct.id
-  await row.hover()
+  await row.locator('.message-content').hover()
   await row.getByRole('button', { name: '回应 研究员 的消息', exact: true }).click()
   await page.getByRole('button', { name: '回应：赞', exact: true }).click()
   await expect(row.getByRole('button', { name: '取消赞回应，我', exact: true })).toBeVisible()
@@ -598,19 +616,19 @@ Then('单聊表情引用复制与执行过程入口对应真实消息', async ({
   expect(message.reactions?.some(reaction => reaction.senderId === 'user' && reaction.emoji === '👍')).toBe(true)
   const input = page.getByRole('textbox', { name: '消息内容' })
   await input.fill('单聊保留草稿')
-  await row.hover()
+  await row.locator('.message-content').hover()
   await row.getByRole('button', { name: '引用 研究员 的消息', exact: true }).click()
   await expect(page.locator('.reply-preview')).toContainText(`回复 研究员：${message.content}`)
   await expect(input).toHaveValue('单聊保留草稿')
   await page.locator('.conversation-list-container').getByRole('button', { name: /产品讨论组/ }).click()
   await expect(page.locator('.reply-preview')).toHaveCount(0)
-  await page.getByRole('button', { name: /与研究员对话/ }).click()
+  await page.getByRole('navigation', { name: '会话列表' }).getByRole('button', { name: '研究员', exact: true }).click()
   await expect(input).toHaveValue('单聊保留草稿')
   await expect(page.locator('.reply-preview')).toContainText(message.content)
   await page.getByRole('button', { name: '取消引用', exact: true }).click()
   await expect(input).toHaveValue('单聊保留草稿')
   await page.evaluate(() => Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText: async (text: string) => { (window as unknown as { copiedMessage: string }).copiedMessage = text } } }))
-  await row.hover()
+  await row.locator('.message-content').hover()
   await row.getByRole('button', { name: '复制 研究员 的消息', exact: true }).click()
   expect(await page.evaluate(() => (window as unknown as { copiedMessage: string }).copiedMessage)).toBe(message.content)
   await row.getByRole('button', { name: '查看 研究员 的执行过程', exact: true }).click()
@@ -636,7 +654,7 @@ Then('单聊明暗窄窗中的资料浮层和工具条可操作', async ({ runti
     await expect(page.locator('.agent-info-popover[data-open]').getByRole('button', { name: '配置 Agent', exact: true })).toBeInViewport()
     expect(await page.locator('.agent-info-popover[data-open]').evaluate(element => { const rect = element.getBoundingClientRect(); return rect.left >= 0 && rect.right <= innerWidth && rect.top >= 0 && rect.bottom <= innerHeight })).toBe(true)
     await page.keyboard.press('Escape')
-    await row.hover()
+    await row.locator('.message-content').hover()
     for (const name of ['回应 研究员 的消息', '引用 研究员 的消息', '复制 研究员 的消息', '查看 研究员 的执行过程']) await expect(row.getByRole('button', { name, exact: true })).toBeInViewport()
     await row.getByRole('button', { name: '回应 研究员 的消息', exact: true }).click()
     await expect(page.locator('.message-emoji-picker>.reaction-grid').getByRole('button', { name: '回应：赞', exact: true })).toBeInViewport()
@@ -689,10 +707,12 @@ Then('选中片段可直接发送精简要求且保留输入草稿', async ({ ru
   await expect(toolbar).toHaveCount(0)
   const messages = () => page.evaluate(async id => (await window.boai.request('getConversation', { id })).messages
     .filter(message => message.senderType === 'user' && message.replyToMessageId === 'history-continuation')
-    .map(message => message.content), groupDesign.fixture!.group.id)
-  await expect.poll(messages).toEqual(['请精简这段话，保留关键信息。\n\n> 实际使用截图'])
+    .map(({ content, replyExcerpt }) => ({ content, replyExcerpt })), groupDesign.fixture!.group.id)
+  await expect.poll(messages).toEqual([{ content: '请精简这段话，保留关键信息。', replyExcerpt: '实际使用截图' }])
   await expect(draft).toHaveText('还在编辑的草稿')
-  await expect(page.locator('.message-row.user blockquote').last()).toHaveText('实际使用截图')
+  const row = page.locator('.message-row.user').filter({ hasText: '请精简这段话，保留关键信息。' })
+  await expect(row.locator('.quoted-message span')).toHaveText('实际使用截图')
+  await expect(row.locator('.message-bubble')).toHaveText('请精简这段话，保留关键信息。')
   await page.screenshot({ path: test.info().outputPath('sent-selection.png'), animations: 'disabled' })
 })
 
@@ -703,5 +723,36 @@ Then('在选文工具条输入自定义要求后回车只发送该片段', async
   await custom.getByRole('textbox', { name: '说明改动' }).press('Enter')
   await expect.poll(() => page.evaluate(async id => (await window.boai.request('getConversation', { id })).messages
     .filter(message => message.senderType === 'user' && message.replyToMessageId === 'history-continuation')
-    .map(message => message.content), groupDesign.fixture!.group.id)).toEqual(['用一句话概括\n\n> 实际使用截图'])
+    .map(({ content, replyExcerpt }) => ({ content, replyExcerpt })), groupDesign.fixture!.group.id)).toEqual([{ content: '用一句话概括', replyExcerpt: '实际使用截图' }])
+})
+
+Then('选文引用保留草稿并在手动发送后显示一条回复', async ({ runtime, groupDesign }) => {
+  const page = runtime.page
+  const draft = page.getByRole('textbox', { name: '消息内容', exact: true })
+  const body = '我想问这一段'
+  const sent = () => page.evaluate(async id => (await window.boai.request('getConversation', { id })).messages
+    .filter(message => message.senderType === 'user' && message.replyToMessageId === 'history-continuation')
+    .map(({ content, replyExcerpt }) => ({ content, replyExcerpt })), groupDesign.fixture!.group.id)
+  const quoteSelection = async () => {
+    const toolbar = await selectChatExcerpt(page)
+    await toolbar.getByRole('button', { name: '引用', exact: true }).click()
+    await expect(toolbar).toHaveCount(0)
+    await expect(page.locator('.reply-preview span')).toHaveText('回复 写手：实际使用截图')
+    await expect(draft).toBeFocused()
+    await expect(draft).toHaveText(body)
+    expect(await sent()).toEqual([])
+  }
+
+  await draft.fill(body)
+  await quoteSelection()
+  await page.getByRole('button', { name: '取消引用', exact: true }).click()
+  await expect(page.locator('.reply-preview')).toHaveCount(0)
+  await expect(draft).toHaveText(body)
+  await quoteSelection()
+  await draft.press('Enter')
+  await expect.poll(sent).toEqual([{ content: body, replyExcerpt: '实际使用截图' }])
+  const row = page.locator('.message-row.user').filter({ hasText: body })
+  await expect(row.locator('.message-card .quoted-message')).toHaveText('回复 写手：实际使用截图')
+  await expect(row.locator('.message-bubble')).toHaveText(body)
+  await expect(page.locator('.reply-preview')).toHaveCount(0)
 })

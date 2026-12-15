@@ -1,4 +1,5 @@
 /*
+ * [OUTPUT]: 群资料头像拼图使用同一悬停范围。
  * [OUTPUT]: 群成员使用基础配置同款头像宫格，点击打开对应员工配置。
  * [OUTPUT]: 就地编辑的fieldset清零默认外边距，标题和Card与只读分区保持相同宽度及左右边缘。
  * [INPUT]: 当前群聊/员工快照、版本化群配置IPC及页面草稿守卫。
@@ -90,7 +91,7 @@ export function GroupProfile({ api, snapshot, group, active, busy: externalBusy,
   return <>
     <div className="contact-document employee-form-layout" data-identity-saving={(pendingTitle || savingTitle) && !externalBusy && active ? '' : undefined}>
       <header className="contact-profile-heading">
-        <Button variant="ghost" size="content" className="contact-group-avatar" aria-label="配置群成员" disabled={locked || unconfirmed} onClick={() => navigate(() => setMembersOpen(true))}><GroupAvatar members={members} /></Button>
+        <Button variant="ghost" size="content" data-bot-zone="" className="contact-group-avatar" aria-label="配置群成员" disabled={locked || unconfirmed} onClick={() => navigate(() => setMembersOpen(true))}><GroupAvatar members={members} /></Button>
         <div className="contact-profile-identity"><ProfileText as="h1" label="群聊名称" value={form.title} placeholder="群聊名称" maxLength={200} disabled={externalBusy || !active || advancedOpen || unconfirmed || busy && !savingTitle} onChange={title => { const next = { ...current.current, title }; current.current = next; setForm(next) }} onBlur={() => { if (!unconfirmed && current.current.title !== baseline.current.title) setPendingTitle(true) }} /><Badge variant="secondary">群聊</Badge></div>
       </header>
       <div className="contact-profile-actions mb-6 flex flex-wrap gap-3"><Button disabled={locked} onClick={() => navigate(onMessage)}><MessageCircle />发消息</Button><Button variant="secondary" disabled={locked} onClick={() => navigate(() => onAdvancedChange(true))}><Settings />高级配置</Button></div>

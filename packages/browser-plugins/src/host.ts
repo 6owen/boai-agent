@@ -1,4 +1,5 @@
 /*
+ * [OUTPUT]: 浏览器 CLI 与对应浏览器实现一起在建立会话时加载。
  * [OUTPUT]: 2026-11-06 首次调用的foreground覆盖保存偏好；发现不启动浏览器，已启动会话拒绝换模式并保留页面。
  * [INPUT]: Upstream Mastra browser packages, a run identity and a host command callback.
  * [OUTPUT]: Original tools and owned lifecycle; failed close retries only unfinished browser/CLI/directory cleanup stages.
@@ -11,7 +12,7 @@ import { createRequire } from 'node:module'
 import { dirname, join } from 'node:path'
 import { tmpdir } from 'node:os'
 import { createHash } from 'node:crypto'
-import { BrowserCliHandler, type MastraBrowser } from '@mastra/core/browser'
+import type { MastraBrowser } from '@mastra/core/browser'
 import type { Tool } from '@mastra/core/tools'
 import { z } from 'zod'
 
@@ -55,6 +56,7 @@ function content(output: unknown, tool?: Tool<any, any>): BrowserContent[] {
 export async function createBrowserPluginSession(provider: Provider, config: BrowserConfig, threadId: string,
   execute: (command: string, cleanup?: boolean, runtimeWrites?: string[]) => Promise<unknown>): Promise<BrowserPluginSession> {
   const options = { headless: config.headless, executablePath: await executablePath(config.executablePath), scope: 'shared' as const }
+  const { BrowserCliHandler } = await import('@mastra/core/browser')
   const createBrowser = provider === 'agent-browser'
     ? (({ AgentBrowser }) => (headless: boolean): MastraBrowser => new AgentBrowser({ ...options, headless }))(await import('@mastra/agent-browser'))
     : (({ BrowserViewer }) => (headless: boolean): MastraBrowser => new BrowserViewer({ ...options, headless, cli: 'agent-browser' }))(await import('@mastra/browser-viewer'))

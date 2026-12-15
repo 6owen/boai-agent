@@ -1,4 +1,5 @@
 /*
+ * [OUTPUT]: 滚动真实技能行经过顶栏坐标，核对窗口拖拽声明与详情按钮行为。
  * [OUTPUT]: 右侧技能详情菜单提供共享打开方式和文件管理器定位。
  * [OUTPUT]: 本机技能全局检查图标紧靠搜索左侧并沿用前景色，导入/重新扫描留在更多菜单。
  * [OUTPUT]: 收藏分组展开与收起采样真实中间高度，并在拖拽/键盘移动后检查内容及重启顺序。
@@ -12,7 +13,7 @@
  */
 import { expect, type Page } from '@playwright/test'
 import { createBdd } from 'playwright-bdd'
-import { readFile, writeFile } from 'node:fs/promises'
+import { mkdir, readFile, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { test as base } from '../support/test'
 import { startLocalSkills, selectSkillsSection } from '../support/local-skills'
@@ -28,8 +29,45 @@ async function newGroup(page: Page) {
 Given('本机已有全局技能和插件但尚未向 BoAI 导入', async ({ runtime, localSkills }) => {
   const fixture = await startLocalSkills(runtime); localSkills.source = fixture.global; localSkills.document = fixture.document
 })
+Given('本机有超过一屏的技能', async ({ runtime }) => {
+  for (let index = 0; index < 32; index++) {
+    const name = `scroll-skill-${index}`
+    const dir = join(runtime.root, 'local-user', '.agents', 'skills', name)
+    await mkdir(dir, { recursive: true })
+    await writeFile(join(dir, 'SKILL.md'), `---\nname: ${name}\ndescription: Scroll fixture\n---\n# ${name}\n`)
+  }
+  await startLocalSkills(runtime)
+})
 When('从侧栏打开技能管理', async ({ runtime }) => {
   await selectSkillsSection(runtime.page, '全部技能')
+})
+Then('打开技能详情并滚动时仅顶栏控件排除窗口拖拽', async ({ runtime }) => {
+  const { page } = runtime
+  const toolbar = page.locator('.global-toolbar')
+  const list = page.getByRole('navigation', { name: '技能列表' })
+  const row = list.getByRole('button', { name: /agents-sdk Build AI/ })
+  await row.click()
+  const tabs = toolbar.getByRole('tablist', { name: '详情标签' })
+  await expect(tabs).toBeVisible()
+
+  // Scroll the selected row behind the toolbar, where its unclipped rectangle
+  // would punch a hole in the native drag region if it declared no-drag.
+  const centerY = await toolbar.evaluate(el => el.getBoundingClientRect().height / 2)
+  await row.evaluate((el, y) => {
+    const rect = el.getBoundingClientRect()
+    el.closest('.skills-list-scroll')!.scrollTop += rect.top + rect.height / 2 - y
+  }, centerY)
+  await expect.poll(() => row.evaluate((el, y) => {
+    const rect = el.getBoundingClientRect()
+    return rect.top <= y && rect.bottom >= y
+  }, centerY)).toBe(true)
+  await expect(row).toHaveCSS('app-region', 'none')
+  await expect(toolbar).toHaveCSS('app-region', 'drag')
+  await expect(tabs).toHaveCSS('app-region', 'no-drag')
+  const toggle = toolbar.getByRole('button', { name: '显示或隐藏详情' })
+  await expect(toggle).toHaveCSS('app-region', 'no-drag')
+  await toggle.click()
+  await expect(tabs).toHaveCount(0)
 })
 Then('技能详情菜单可选择系统打开方式和文件定位', async ({ runtime }) => {
   const page = runtime.page

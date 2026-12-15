@@ -1,4 +1,6 @@
 /*
+ * [OUTPUT]: 暂时隐藏已有会话和新话题标题左侧的头像，保留头像插槽供恢复。
+ * [INPUT]: 标题头像接收聊天页统一计算的会话动效与状态说明。
  * [OUTPUT]: 核心主聊标题显示员工名，只有话题等实际使用生成标题的聊天显示生成状态。
  * [OUTPUT]: 长话题标题可换至两行，弹层适应窗口宽度并仅纵向滚动。
  * [OUTPUT]: 标题栏话题 Popover 只显示当前员工可见的话题，沿正常会话导航。
@@ -18,7 +20,7 @@
  * [OUTPUT]: 导出ConversationHeaderLayout供渠道空态共用标题/操作栏，渐隐滚动与宽度规则沿共享聊天布局。
  * [OUTPUT]: 右侧渠道聊天通过headerActions注入列表Popover按钮；共用聊天标题/文件入口。
  * [OUTPUT]: 2026-10-14现行分离合同：员工主私聊右上角渠道入口，渠道详情保持只读来源与接入员工。
- * [OUTPUT]: bobo主聊天显示员工名，独立话题标题可在会话菜单中修改。
+ * [OUTPUT]: 员工主聊天显示当前通讯录姓名，独立话题标题可在会话菜单中修改。
  * [OUTPUT]: 标题左侧的状态头像打开员工资料或群成员，切换会话后收起。
  * [INPUT]: 最新会话、成员与活动、群组/员工配置、渠道与文件入口、标题编辑与清理回调、统一 DropdownMenu。
  * [OUTPUT]: 外部渠道通过会话操作查看渠道信息和接入员工。
@@ -29,8 +31,9 @@
 import { useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { cn } from 'cn'
 import type { Conversation, DigitalAgent, Resource } from '@boai/shared/domain'
-import type { ConversationView } from '@boai/shared/domain/reading'
+import type { ChatAvatarStatus } from './conversation-avatar'
 import { conversationSection, isChannelConversation, sortedConversations } from '@boai/shared/domain/conversation-list'
+import { conversationDisplayTitle } from '@/pages/conversations/presentation'
 import { isCoreConversation } from '@boai/shared/domain/core-agent'
 import { BookOpen, FolderOpen, List, MessageCircle, MoreHorizontal, Pencil, Settings, Trash2 } from '@/components/icons'
 import { Button } from '@/components/ui/button'
@@ -40,7 +43,7 @@ import { ConversationHistoryDialog } from './conversation-history-dialog'
 import { ChatHeaderAvatar } from './chat-header-avatar'
 
 interface Props {
-  conversation: Conversation; members: DigitalAgent[]; detail?: ConversationView | null; active: boolean; busy: boolean
+  conversation: Conversation; members: DigitalAgent[]; avatarStatus?: ChatAvatarStatus; active: boolean; busy: boolean
   resources: Resource[]; onConfigureAgent(agent: DigitalAgent): void
   onDetails(): void
   onEditTitle(conversation: Conversation): void
@@ -52,10 +55,13 @@ interface Props {
   headerActions?: ReactNode
 }
 
+// 暂时只在消息区播放员工头像。保留标题插槽，关闭时不挂载播放器和资料浮层。
+const showHeaderAvatar = false
+
 export function ConversationHeaderLayout({ title, titleGenerating, description, avatar, children }: { title: string; titleGenerating?: boolean; description?: string; avatar?: ReactNode; children?: ReactNode }) {
   return <header className="chat-header">
     <div className="chat-header-main">
-      {avatar}
+      {showHeaderAvatar && avatar}
       <div className="chat-heading"><h2 className={cn('chat-title', titleGenerating && 'w-fit shimmer')} aria-busy={titleGenerating || undefined}>{title}</h2>{description && <span className="field-hint">{description}</span>}</div>
     </div>
     <div className="chat-header-actions">{children}</div>
@@ -85,7 +91,7 @@ export function ConversationTopics({ conversation, conversations, messageTimes, 
   </Popover>
 }
 
-export function ConversationHeader({ conversation, members, resources, onConfigureAgent, detail, active, busy, onDetails, onEditTitle, onClear, onChannels, headerActions, onFiles, onKnowledge, onTasks }: Props) {
+export function ConversationHeader({ conversation, members, resources, onConfigureAgent, avatarStatus, active, busy, onDetails, onEditTitle, onClear, onChannels, headerActions, onFiles, onKnowledge, onTasks }: Props) {
   const [clearing, setClearing] = useState(false)
   const [menuOpen, setMenuOpen] = useState(false)
   const pendingAction = useRef<(() => void) | null>(null)
@@ -102,10 +108,10 @@ export function ConversationHeader({ conversation, members, resources, onConfigu
     action()
   }
   const coreMain = isCoreConversation(conversation) && conversation.employeeChat === 'main'
-  const title = coreMain ? members[0]?.name ?? conversation.title : conversation.title
+  const title = conversationDisplayTitle(conversation, members)
   return <>
     <ConversationHeaderLayout title={title} titleGenerating={!coreMain && conversation.titleGenerating}
-      avatar={<ChatHeaderAvatar key={conversation.id} resources={resources} onConfigureAgent={onConfigureAgent} members={members} group={conversation.kind === 'group' && !channel} title={title} detail={detail} overview={conversation.activity} active={active} />}>
+      avatar={<ChatHeaderAvatar key={conversation.id} resources={resources} onConfigureAgent={onConfigureAgent} members={members} group={conversation.kind === 'group' && !channel} title={title} status={avatarStatus} active={active} />}>
         {headerActions}
         <DropdownMenu open={menuOpen} onOpenChange={open => { if (open) pendingAction.current = null; setMenuOpen(open) }} onOpenChangeComplete={completeMenuClose}>
           <DropdownMenuTrigger render={<Button ref={trigger} variant="ghost" size="icon-sm" aria-label="会话操作" />}><MoreHorizontal /></DropdownMenuTrigger>

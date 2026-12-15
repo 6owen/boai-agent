@@ -1,4 +1,5 @@
 /*
+ * [OUTPUT]: 按已匹配的资源 ID 核对安装来源，新员工绑定不再逐项读取全部安装记录。
  * [OUTPUT]: 无远程来源的员工副本可按已记录localSkillId检查本机新版，沿原扫描/hash/取消，不接受调用者指定新来源。
  * [INPUT]: 用户选择的本地/远程来源、受管资源、SQLite 与宿主短临界区。
  * [OUTPUT]: 已保存员工的本机单技能来源/hash/版本冻结，副本、安装来源、员工授权与回执同事务；未知先只读核对，失败/重启 hash 安全清理。
@@ -8,7 +9,7 @@
  */
 import { createHash, randomUUID } from 'node:crypto'
 import { lstat, readdir, mkdir, rename, rm } from 'node:fs/promises'
-import { isAbsolute, join, relative, resolve, sep } from 'node:path'
+import { join, relative, sep } from 'node:path'
 import { z } from 'zod'
 import type { DigitalAgent, Resource } from '@boai/shared/domain'
 import type { BindLocalSkillInput, InstallSkillsInput, LocalSkill, PrepareLocalSkillBindingInput, SkillBindingPlan, SkillBindingReceipt, SkillCandidate, SkillDetail, SkillFileContent, SkillInstallation, SkillOperation, SkillScan, ScanSkillSourceInput, SkillSource } from '@boai/shared/domain/skills'
@@ -213,7 +214,6 @@ export class SkillManagement {
     const root = prepared.root
     if (!(await lstat(root)).isDirectory()) throw new Error('请选择包含 SKILL.md 的目录')
     const entries = new Map<string, PreparedCandidate>()
-    const installations = await this.store.load<SkillInstallation>('skillInstallations')
     let count = 0, bytes = 0
     const visit = async (path: string, depth: number): Promise<void> => {
       signal.throwIfAborted()
@@ -238,7 +238,7 @@ export class SkillManagement {
           } else {
             const matching = this.hooks.resources().filter(resource => resource.kind === 'skill' && resource.name === candidate.name && resource.ownerAgentId === ownerAgentId)
             for (const resource of matching) {
-              const installation = installations.find(value => value.resourceId === resource.id)
+              const installation = await this.store.get<SkillInstallation>('skillInstallations', resource.id)
               if (installation?.source.identity === prepared.source(path).identity && (await inspectResourceTree(resource.path, signal)).hash === tree.hash) { candidate.existingResourceId = resource.id; break }
             }
             if (ownerAgentId && matching.length && !candidate.existingResourceId) candidate.conflict = '员工专属目录已存在同名技能，请先处理现有版本'
@@ -287,15 +287,14 @@ export class SkillManagement {
       if (entry.candidate.error || !entry.candidate.contentHash) throw new Error(entry.candidate.error ?? '技能内容无效')
       if (await this.hooks.localSource(input.localSkillId) !== path) throw new Error('本机来源身份已变更，请重新扫描')
       this.hooks.bindingEmployee(input.agentId, input.expectedConfigVersion)
-      const installations = await this.store.load<SkillInstallation>('skillInstallations')
-      const localInstallation = installations.find(value => value.resourceId === input.localSkillId)
+      const localInstallation = await this.store.get<SkillInstallation>('skillInstallations', input.localSkillId)
       const source: SkillSource = localInstallation?.source ?? { kind: 'local', identity: hash(input.localSkillId), reason: '已发现的本机技能；未记录远程来源' }
       const warnings = [...entry.candidate.warnings]
       if (localInstallation && localInstallation.contentHash !== entry.candidate.contentHash) warnings.push('本机内容与已记录安装版本不同；绑定当前实际内容，不自动更新已有员工副本。')
       delete entry.candidate.existingResourceId; delete entry.candidate.conflict
       const matching = this.hooks.resources().filter(resource => resource.kind === 'skill' && resource.name === entry.candidate.name && resource.ownerAgentId === input.agentId)
       for (const resource of matching) {
-        const installation = installations.find(value => value.resourceId === resource.id)
+        const installation = await this.store.get<SkillInstallation>('skillInstallations', resource.id)
         if (installation?.localSkillId === input.localSkillId && installation.contentHash === entry.candidate.contentHash && installation.source.identity === source.identity && (await inspectResourceTree(resource.path)).hash === entry.candidate.contentHash) {
           entry.candidate.existingResourceId = resource.id; break
         }
@@ -324,7 +323,7 @@ export class SkillManagement {
   async bindLocal(input: BindLocalSkillInput): Promise<SkillBindingReceipt> {
     const fingerprint = hash(JSON.stringify([input.planId, input.localSkillId, input.agentId, input.expectedConfigVersion, input.contentHash]))
     const admitted = await this.hooks.critical(async () => {
-      const previous = await this.store.transaction(tx => tx.get<StoredOperation>('skillOperations', input.requestId))
+      const previous = await this.store.get<StoredOperation>('skillOperations', input.requestId)
       if (previous) {
         if (previous.cleared) throw new Error('技能绑定记录已清理，原请求不能再次提交')
         if (previous.kind !== 'binding' || !previous.binding || previous.fingerprint !== fingerprint) throw new Error('requestId 已用于不同技能绑定请求')
@@ -443,7 +442,7 @@ export class SkillManagement {
   async install(input: InstallSkillsInput): Promise<SkillOperation> {
     const fingerprint = hash(JSON.stringify([input.scanId, [...input.candidateIds].sort(), input.addToFavorites, ...(input.restoreCollections ? [true] : [])]))
     return this.hooks.critical(async () => {
-      const previous = await this.store.transaction(tx => tx.get<StoredOperation>('skillOperations', input.requestId))
+      const previous = await this.store.get<StoredOperation>('skillOperations', input.requestId)
       if (previous) {
         if (previous.fingerprint !== fingerprint) throw new Error('requestId 已用于不同安装请求')
         return this.view(previous)

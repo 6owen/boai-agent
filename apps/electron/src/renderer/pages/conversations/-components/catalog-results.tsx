@@ -1,4 +1,5 @@
 /*
+ * [OUTPUT]: 聊天结果使用轻量消息头像。
  * [OUTPUT]: 资源管理结果导航携已保存名称，数据源打开全局右侧配置标签。
  * [INPUT]: 当前bobo普通会话、已提交目录回执和全局管理导航。
  * [OUTPUT]: 真实回执按目标合并，并以独立员工消息行跟随对应轮次回复；隐藏停读、迟到隔离。
@@ -49,7 +50,7 @@ export function catalogResultsByMessage(items: CatalogResult[], detail: Pick<Con
 
 export function CatalogResults({ items, agent, onOpen }: { items: CatalogResult[]; agent?: DigitalAgent; onOpen(kind: 'skill' | 'source', id: string, name?: string): void }) {
   return <>{items.map(item => <article className="message-row agent" aria-label="资源操作结果" key={item.id}>
-    <div className="message-avatar"><Avatar name={agent?.name ?? 'bobo'} seed={CORE_AGENT_ID} avatar={agent?.avatar} color={agent?.color} /></div>
+    <div className="message-avatar"><Avatar mode="message" name={agent?.name ?? 'bobo'} seed={CORE_AGENT_ID} avatar={agent?.avatar} color={agent?.color} /></div>
     <div className="message-main"><Button variant="secondary" size="content" className="chat-artifact" disabled={!item.available || !item.targetId} onClick={() => onOpen(item.kind, item.targetId!, item.name)}>
       {item.kind === 'skill' ? <Zap /> : <Database />}<span className="chat-artifact-copy"><strong>{item.name}</strong><small>{item.removed ? '已删除' : item.status === 'running' ? '处理中' : item.status === 'cancelled' ? '已取消' : item.status === 'failed' || item.status === 'interrupted' ? '未完成' : item.kind === 'skill' ? '技能' : '数据源'}</small></span>
       {item.available && item.targetId && <span className="chat-artifact-open">打开</span>}

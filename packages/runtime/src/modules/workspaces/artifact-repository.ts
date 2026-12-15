@@ -1,4 +1,5 @@
 /*
+ * [OUTPUT]: 成果列表继续核验内容、来源与验收，只持久化变动的路径、状态或错误。
  * [OUTPUT]: 成果列表、失效清理与恢复错误归属在原事务或连接内按会话选取。
  * [OUTPUT]: 任务结果使用相同原文件/hash/来源校验但不写回路径或状态。
  * [OUTPUT]: 模型图片读取复用原成果核源/hash及同次字节快照，不增加路径或预览权限。
@@ -307,11 +308,19 @@ export class ArtifactRepository {
       const artifacts = (await tx.list<ArtifactVersion>('artifacts', { conversationId })).filter(known)
       for (const artifact of artifacts) {
         try {
-          const verified = await this.checked(tx, artifact, undefined, undefined, true, false, true); Object.assign(artifact, verified.artifact)
+          const verified = await this.checked(tx, artifact, undefined, undefined, true, false, true)
+          Object.assign(artifact, verified.artifact)
           if (artifact.contentStatus === 'ready') { delete artifact.contentError; await this.acceptanceInTransaction(tx, artifact.id, true) }
         }
-        catch (error) { artifact.contentStatus = 'unavailable'; artifact.contentError = errorText(error); await this.finishAcceptance(tx, artifact.id, 'unavailable', artifact.contentError) }
-        await tx.put(record('artifacts', artifact))
+        catch (error) {
+          const reason = errorText(error)
+          if (artifact.contentStatus !== 'unavailable' || artifact.contentError !== reason) {
+            artifact.contentStatus = 'unavailable'
+            artifact.contentError = reason
+            await tx.put(record('artifacts', artifact))
+          }
+          await this.finishAcceptance(tx, artifact.id, 'unavailable', reason)
+        }
       }
       return artifacts.map(clone)
     })

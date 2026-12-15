@@ -85,7 +85,7 @@ export function automationCommands(service: AutomationService, store: ProductSto
         const occurrence = await store.get<AutomationOccurrence>('automationOccurrences', input.occurrenceId)
         if (!occurrence || occurrence.automationId !== input.id) throw new Error('本次执行不属于所选计划')
       }
-      await service.stop(input.occurrenceId, undefined, 'user', undefined, { authorize: validateOccurrence, expectedStateVersion: input.expectedStateVersion })
+      await service.stop(input.occurrenceId, undefined, { authorize: validateOccurrence, expectedStateVersion: input.expectedStateVersion })
       return service.occurrence(input.occurrenceId)
     }
     const request = { requestId, expectedRevision: input.expectedRevision }

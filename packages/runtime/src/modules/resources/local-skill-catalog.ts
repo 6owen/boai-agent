@@ -1,4 +1,5 @@
 /*
+ * [OUTPUT]: 首次初始化只解析清单内的指定技能，与全量发现共用原件读取和来源身份。
  * [OUTPUT]: 本地更新时间取全局 CLI 安装记录，其他技能或记录缺失时取 SKILL.md 修改时间。
  * [OUTPUT]: 旧分发目录中的暂停TTS也不出现在内置技能目录；其他来源仍独立发现。
  * [OUTPUT]: 程序内置技能源只读发现，稳定命名空间独立于安装路径和用户同名技能。
@@ -29,6 +30,23 @@ const object = (value: unknown): Record<string, unknown> => value && typeof valu
 const missing = (error: unknown) => (error as NodeJS.ErrnoException).code === 'ENOENT'
 export const localSkillId = (identity: string) => `local:${createHash('sha256').update(identity).digest('hex')}`
 
+const builtinRoot = (path: string): Root => ({ path, source: 'builtin', label: 'BOAI 内置', namespace: 'boai-bundled' })
+
+async function readEntry(root: Root, directory: string, slug: string, canonical: string, installation?: Parameters<typeof lockSourceUrl>[0]): Promise<CatalogEntry> {
+  const file = await restrictedPath([canonical], join(canonical, 'SKILL.md'))
+  const { name, description } = parseSkillDocument(await boundedRead(file), { strictName: false })
+  const identity = root.namespace ? `${root.namespace}:${slug}` : canonical
+  const timestamp = typeof installation?.updatedAt === 'string' ? Date.parse(installation.updatedAt) : NaN
+  const skill: LocalSkill = {
+    id: localSkillId(identity), name, description, path: directory,
+    updatedAt: Number.isFinite(timestamp) ? timestamp : (await lstat(file)).mtimeMs,
+    slug: root.source === 'builtin' ? identity : root.pluginName ? `${root.pluginName}:${slug}` : slug,
+    source: root.source, sourceLabel: root.source === 'agent' ? `Agent (${root.label})` : root.label,
+    ...(root.pluginName ? { pluginName: root.pluginName } : {}),
+  }
+  return { skill, canonical, sourceUrl: installation ? lockSourceUrl(installation) : root.sourceUrl }
+}
+
 export class LocalSkillCatalogService {
   private entries = new Map<string, CatalogEntry>()
   private loading?: Promise<LocalSkillCatalog>
@@ -51,6 +69,14 @@ export class LocalSkillCatalogService {
     const value = await pending
     return revision === this.revision ? structuredClone(value) : this.list()
   }
+  async bundled(name: string) {
+    const root = this.options.bundledRoot
+    if (!root || !bundledManifest.skills.includes(name) || bundledManifest.disabledSkills.includes(name)) throw new Error(`默认技能已不再分发：${name}`)
+    const path = join(root, name)
+    const entry = await readEntry(builtinRoot(root), path, name, await restrictedPath([root], path))
+    this.entries.set(entry.skill.id, entry)
+    return entry
+  }
   private async discover(): Promise<LocalSkillCatalog> {
     const issues: LocalSkillCatalog['issues'] = []
     const issue = (path: string, message: string) => { if (issues.length < 100) issues.push({ path, message }) }
@@ -60,7 +86,7 @@ export class LocalSkillCatalogService {
     }
     const configRoot = this.home === homedir() ? process.env.XDG_CONFIG_HOME || join(this.home, '.config') : join(this.home, '.config')
     const roots: Root[] = [...agentPaths.map(path => ({ path: join(this.home, path), source: 'agent' as const, label: path.split('/')[0].slice(1) })), ...configPaths.map(path => ({ path: join(configRoot, path), source: 'agent' as const, label: path.split('/')[0] })), { path: join(this.codex, 'skills'), source: 'agent', label: 'Codex' }, { path: join(this.home, '.agents/skills'), source: 'global', label: '全局 (~/.agents/skills/)' }]
-    if (this.options.bundledRoot) roots.push({ path: this.options.bundledRoot, source: 'builtin', label: 'BOAI 内置', namespace: 'boai-bundled' })
+    if (this.options.bundledRoot) roots.push(builtinRoot(this.options.bundledRoot))
     // Read only the plugin switches; config values (including credentials) never enter a DTO or diagnostic.
     let plugins: Record<string, unknown> = {}
     try { plugins = object(parseToml(await boundedRead(join(this.codex, 'config.toml'))).plugins) }
@@ -103,25 +129,15 @@ export class LocalSkillCatalogService {
     const load = async (root: Root, directory: string, slug: string) => {
       let resolved = false
       try {
-        if (root.source === 'builtin') await restrictedPath([root.path], directory)
         if (root.source === 'builtin' && bundledManifest.disabledSkills.includes(slug)) return
-        const canonical = await realpath(directory); resolved = true
+        const canonical = await (root.source === 'builtin' ? restrictedPath([root.path], directory) : realpath(directory))
+        resolved = true
         const identity = root.namespace ? `${root.namespace}:${slug}` : canonical
         if (seen.has(identity)) return
         seen.add(identity)
         if (++visited > MAX_ENTRIES) return
-        const file = join(canonical, 'SKILL.md')
-        await restrictedPath([canonical], file)
-        const document = await boundedRead(file)
-        const metadata = parseSkillDocument(document, { strictName: false })
-        const qualified = root.source === 'builtin' ? `boai-bundled:${slug}` : root.pluginName ? `${root.pluginName}:${slug}` : slug
-        const id = localSkillId(root.namespace ? `${root.namespace}:${slug}` : canonical)
-        const installation = root.source === 'global' ? lockEntry?.(slug) : undefined
-        const recorded = installation?.updatedAt
-        const timestamp = typeof recorded === 'string' ? Date.parse(recorded) : NaN
-        const updatedAt = Number.isFinite(timestamp) ? timestamp : (await lstat(file)).mtimeMs
-        const skill: LocalSkill = { id, updatedAt, slug: qualified, name: metadata.name, description: metadata.description, path: directory, source: root.source, sourceLabel: root.source === 'agent' ? `Agent (${root.label})` : root.label, ...(root.pluginName ? { pluginName: root.pluginName } : {}) }
-        if (root.source !== 'agent' || !bySlug.has(qualified)) bySlug.set(qualified, { skill, canonical, sourceUrl: installation ? lockSourceUrl(installation) : root.sourceUrl })
+        const entry = await readEntry(root, directory, slug, canonical, root.source === 'global' ? lockEntry?.(slug) : undefined)
+        if (root.source !== 'agent' || !bySlug.has(entry.skill.slug)) bySlug.set(entry.skill.slug, entry)
       } catch (error) { if (!missing(error) || !resolved) issue(directory, error instanceof Error && !directory.endsWith('config.toml') ? error.message : '无法读取技能') }
     }
     const priority = { global: 0, plugin: 1, agent: 2, builtin: 3 }

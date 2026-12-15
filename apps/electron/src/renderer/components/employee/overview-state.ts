@@ -18,8 +18,8 @@
  */
 import type { AgentHome, DigitalAgent, LaunchProfile, LaunchProfileStatus, Snapshot } from '@boai/shared/domain'
 import { pluginGatewayProvider } from '@boai/shared/domain/plugin-model-source'
-import { assertClaudeGatewayVersion, claudeProvider } from '@boai/shared/domain/claude-provider'
-import { assertCodexGatewayVersion, codexGatewayProvider } from '@boai/shared/domain/codex-provider'
+import { claudeProvider } from '@boai/shared/domain/claude-provider'
+import { codexGatewayProvider } from '@boai/shared/domain/codex-provider'
 
 export interface EmployeeCapabilityFact { id: string; name: string; status: string; detail: string; skillId?: string }
 
@@ -43,7 +43,7 @@ export function employeeCapabilityFacts(agent: DigitalAgent, snapshot: Snapshot,
       ? `${profile.name} · 配置版本 ${profile.revision}。${checked!.detail} 原连接验证不能证明当前程序与登录依赖可用；请在配置中核对后明确测试。`
       : profile.verified
       ? `${profile.name} · 配置版本 ${profile.revision} · ${profile.verified.name} ${profile.verified.version}。验证仅覆盖当时的连接握手，实际任务仍需核验当前程序与权限。`
-      : `${profile.name} · 配置版本 ${profile.revision}。仅支持明确任务；尚无当前启动项的连接验证，配置修改后不能继续使用旧验证。当前资料不启动验证。`,
+      : `${profile.name} · 配置版本 ${profile.revision}。发送消息时会打开 ACP 会话。可在服务商设置中测试连接。`,
   }, { id: 'external-scope', name: '能力范围', status: '由外部程序管理', detail: 'BoAI 的技能、知识和记忆不会自动传给外部程序；当前资料不推断它的工具或模型能力。' }]
   const connection = snapshot.connections.find(item => item.id === agent.connectionId)
   const model = agent.modelId || connection?.defaultModel
@@ -53,12 +53,12 @@ export function employeeCapabilityFacts(agent: DigitalAgent, snapshot: Snapshot,
   if (agent.executionBackend?.kind === 'runtime-plugin') facts[1] = { id:'commands', name:'原生命令权限', status:'遵循本机 Agent 配置', detail:'由原生程序及其扩展管理权限。BOAI只接回实际提出的审批/输入请求；BOAI命令开关不限制原生工具。' }
   if (agent.executionBackend?.kind === 'claude-local') {
     let ready = false
-    try { claudeProvider(connection, agent.modelId); assertClaudeGatewayVersion(connection, profile?.verified?.version); ready = true } catch { /* This read-only view does not test a model. */ }
+    try { claudeProvider(connection, agent.modelId); ready = true } catch { /* This read-only view does not test a model. */ }
     facts.splice(1, 0, { id: 'model', name: 'Claude模型来源', status: profile?.useExistingLogin ? '使用本机配置' : ready ? '已配置' : '尚未配置', detail: profile?.useExistingLogin ? '模型来源由本机Claude配置决定；实际来源以本次运行证据为准。' : connection && model ? `${connection.name} · ${model}。由本机Claude调用，不额外使用API父模型；由原生Agent自主执行。` : '请在员工配置中选择兼容API连接和模型。' })
   }
   if (agent.executionBackend?.kind === 'codex-local') {
     let ready = false
-    try { codexGatewayProvider(connection, agent.modelId); assertCodexGatewayVersion(profile?.verified?.version); ready = true } catch { /* Read-only eligibility, not a model test. */ }
+    try { codexGatewayProvider(connection, agent.modelId); ready = true } catch { /* Read-only eligibility, not a model test. */ }
     facts.splice(1, 0, { id: 'model', name: 'Codex模型来源', status: !agent.connectionId ? '使用本机配置' : ready ? '已配置' : '尚未配置', detail: !agent.connectionId ? '模型来源由本机Codex配置决定；实际来源以本次运行证据为准。' : connection && model ? `${connection.name} · ${model}。由本机Codex调用；当前运行按Responses协议使用此网关。` : '原网关连接或模型不可用，请在员工配置中核对。' })
   }
   if (agent.executionBackend?.kind === 'runtime-plugin') {

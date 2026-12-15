@@ -1,10 +1,12 @@
 /*
+ * [OUTPUT]: 员工个人定时指令的范围判断由保存、授权、受理共用。
  * [INPUT]: 明确员工/群归属、保存的分工与当前持久聊天/员工身份。
  * [OUTPUT]: 分工依赖校验、保守旧归属推导与负责人可读的固定任务指令；不启动工作或调用模型。
  * [POS]: 自动化领域规则，共用现有Work执行而不建立另一套工作流引擎。
  * [PROTOCOL]: 一旦本文件变化，必须同步更新Header，并上浮检查所属目录.folder.md。
  */
 import { z } from 'zod'
+import { jsonSha256 } from '../../json-digest'
 import type { Conversation } from '@boai/shared/domain'
 import type { AutomationDefinition, AutomationInput, AutomationOwner } from '@boai/shared/domain/automations'
 
@@ -49,6 +51,16 @@ export function inferAutomationOwner(input: Pick<AutomationInput, 'conversationP
   if (!conversation || conversation.channel || conversation.mergedInto || conversation.purpose && conversation.purpose !== 'personal' || !conversation.agentIds.length || conversation.agentIds.some(id => !employeeIds.has(id))) return undefined
   if (conversation.kind === 'group') return { kind: 'group', conversationId: conversation.id }
   return conversation.agentIds.length === 1 ? { kind: 'employee', employeeId: conversation.agentIds[0] } : undefined
+}
+
+/** A confirmation is invalidated by edits to either the plan or its execution scope. */
+export function scheduleApproval(d: AutomationDefinition, fingerprint: string, requestId?: string) {
+  return jsonSha256([d.id, d.revision, fingerprint, requestId])
+}
+
+export function isEmployeeSchedule(d: AutomationInput) {
+  return !d.purpose && !d.employeeTask && !d.collaboration && d.taskKind !== 'monitor' && d.owner?.kind !== 'group' &&
+    d.conversationPolicy === 'new-conversation' && d.employeeIds?.length === 1
 }
 
 export function automationDispatchPrompt(definition: AutomationDefinition): string {

@@ -1,4 +1,5 @@
 /*
+ * [OUTPUT]: 未决回复恢复原选文与原正文。
  * [OUTPUT]: 项目目录与选择版本随原发送请求冻结；重启未知不继承新默认，损坏版本明确拒绝。
  * [OUTPUT]: 五状态独立任务会话、原计划授权/工具schema与稳定消息回执按最新用户合同验证。
  * [OUTPUT]: 当前轮次补充目标随原请求冻结，混合输入拒绝，重启unknown不自动重发。
@@ -10,10 +11,22 @@
  * [PROTOCOL]: 一旦本文件变化，必须同步更新Header，并上浮检查所属目录.folder.md。
  */
 import { describe, expect, it } from 'vitest'
-import { draftFingerprint, pendingMessageRequests, restorePendingMessageDrafts } from '../apps/electron/src/renderer/pages/conversations/message-send-state'
+import { draftFingerprint, matchingMessageSubmission, pendingMessageRequests, restorePendingMessageDrafts } from '../apps/electron/src/renderer/pages/conversations/message-send-state'
 import type { ChatDraft } from '../apps/electron/src/renderer/pages/conversations/presentation'
 
 describe('pending message identity', () => {
+  it('reuses only the same draft and target after a lost receipt', () => {
+    const draft: ChatDraft = { text: 'first', mentionIds: [] }
+    const submission = { requestId: 'first-id', status: 'unknown' as const, fingerprint: draftFingerprint(draft), input: { content: draft.text, mentionIds: [] } }
+    expect(matchingMessageSubmission({ ...draft, submission })).toBe(submission)
+    expect(matchingMessageSubmission({ ...draft, submission, text: '继续' })).toBeUndefined()
+    const steer = { runId: 'run', turnId: 'turn' }
+    expect(matchingMessageSubmission({ ...draft, submission }, steer)).toBeUndefined()
+    const supplement = { ...submission, input: { ...submission.input, steer } }
+    expect(matchingMessageSubmission({ ...draft, submission: supplement })).toBeUndefined()
+    expect(matchingMessageSubmission({ ...draft, submission: supplement }, steer)).toBe(supplement)
+  })
+
   it.each([undefined, 'external', 'employee-task'] as const)('keeps the original %s request rather than later edits or unsent drafts', kind => {
     const drafts = new Map<string, ChatDraft>([['chat', { text: '后来的编辑', mentionIds: [], submission: { kind, requestId: 'original', status: 'pending', fingerprint: 'frozen', input: { content: '原任务', mentionIds: [] } } }], ['unsent', { text: '未发送普通草稿', mentionIds: [] }]])
     const restored = restorePendingMessageDrafts(JSON.parse(JSON.stringify(pendingMessageRequests(drafts))))
@@ -118,4 +131,15 @@ it('keeps explicit managed mode by its revision and refuses corrupt project snap
   for (const patch of [{ expectedProjectRevision: -1 }, { expectedProjectRevision: '4' }, { workingDirectory: '' }, { workingDirectory: 42 }]) {
     expect(() => restorePendingMessageDrafts({ chat: { ...entry, input: { ...entry.input, ...patch } } })).toThrow('未决消息记录')
   }
+})
+
+it.each([undefined, 'employee-task', 'external'] as const)('restores a %s reply excerpt separately from editable text', kind => {
+  const input = { content: '请具体说明。', mentionIds: [], replyToMessageId: 'source', replyExcerpt: '第一行\n第二行' }
+  const entry = { schemaVersion: 2, kind: kind ?? 'message', requestId: 'quoted', input }
+  const restored = restorePendingMessageDrafts({ chat: entry })
+  const draft = restored.get('chat')!
+  expect(draft).toMatchObject({ text: input.content, replyId: 'source', replyExcerpt: input.replyExcerpt })
+  expect(pendingMessageRequests(restored)).toEqual({ chat: entry })
+  expect(draftFingerprint({ ...draft, replyExcerpt: '另一段' })).not.toBe(draft.submission?.fingerprint)
+  expect(() => restorePendingMessageDrafts({ chat: { ...entry, input: { ...input, replyToMessageId: undefined } } })).toThrow()
 })

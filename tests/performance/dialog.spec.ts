@@ -1,4 +1,5 @@
 /*
+ * [OUTPUT]: 定时任务用当前的执行记录弹窗测量，历史管理弹窗数据保留原含义。
  * [INPUT]: Fresh real Electron sessions, public contact/schedule/team dialogs.
  * [OUTPUT]: Counterbalanced cold, repeated and cross-page opening measurements.
  * [POS]: Opt-in first-open diagnosis; no model calls or visual baseline writes.
@@ -13,7 +14,7 @@ import { prepareGroupChat } from '../e2e/support/group-chat'
 import { buildInputHash } from '../../scripts/build-identity.mjs'
 
 type Kind = 'contacts' | 'schedules' | 'team'
-const labels = { contacts: '通讯录管理', schedules: '定时任务管理', team: '创建团队' }
+const labels = { contacts: '通讯录管理', schedules: '执行记录', team: '创建团队' }
 const output = resolve(process.env.BOAI_PERF_OUTPUT ?? '.local/frontend-performance/dialog')
 const orders: Kind[][] = [['contacts', 'contacts', 'schedules', 'schedules'], ['schedules', 'schedules', 'contacts', 'contacts'], ['team', 'contacts', 'schedules', 'contacts']]
 const selected = process.env.BOAI_DIALOG_ORDER === undefined ? orders : [orders[Number(process.env.BOAI_DIALOG_ORDER)]]
@@ -67,15 +68,15 @@ for (let batch = 0; batch < Number(process.env.BOAI_PERF_BATCHES ?? 3); batch++)
     for (const [index, kind] of order.entries()) {
       await page.getByRole('navigation', { name: '主导航', exact: true }).getByRole('button', { name: kind === 'schedules' ? '定时任务' : '通讯录', exact: true }).click()
       await settle(page)
-      if (kind === 'schedules') await page.getByRole('button', { name: '定时任务选项', exact: true }).click()
-      else await page.getByRole('complementary', { name: '通讯录列表', exact: true }).getByRole('button', { name: '新建', exact: true }).click()
-      await expect(page.getByRole('menuitem', { name: labels[kind], exact: true })).toBeVisible()
+      if (kind !== 'schedules') await page.getByRole('complementary', { name: '通讯录列表', exact: true }).getByRole('button', { name: '新建', exact: true }).click()
+      const trigger = page.getByRole(kind === 'schedules' ? 'button' : 'menuitem', { name: labels[kind], exact: true })
+      await expect(trigger).toBeVisible()
       const profile = process.env.BOAI_DIALOG_PROFILE === '1'
       if (profile) { await cdp.send('Profiler.enable'); await cdp.send('Profiler.start') }
       if (profile && index === 0) await cdp.send('Tracing.start', { categories: 'devtools.timeline,blink,cc,viz,gpu,skia,disabled-by-default-gpu.service,disabled-by-default-skia.gpu', transferMode: 'ReturnAsStream' })
       const before = await metrics()
       await page.evaluate(() => { performance.clearResourceTimings(); Object.assign((window as any).__dialogPerf, { armed: true, active: false, frames: [], firstPaint: null, transitions: [] }) })
-      await page.getByRole('menuitem', { name: labels[kind], exact: true }).click()
+      await trigger.click()
       const dialog = page.getByRole('dialog', { name: labels[kind], exact: true })
       await expect(dialog).toBeVisible()
       await settle(page)

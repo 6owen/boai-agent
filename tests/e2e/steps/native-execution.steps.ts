@@ -84,7 +84,7 @@ When('通过普通聊天让该原生员工交付并修订文件',async({runtime,
 Then('执行面板保留真实步骤而聊天没有流程卡片',async({runtime,nativeState:state})=>{
  const reply = state.detail.messages.filter(message => message.senderId === state.agent.id).at(-1)!
  const row = runtime.page.locator(`#message-${reply.id}`)
- await row.hover()
+ await row.locator('.message-content').hover()
  await row.getByRole('button', { name: `查看 ${state.agent.name} 的执行过程`, exact: true }).click()
  const panel=runtime.page.locator('#agent-execution-drawer')
  const run = panel.locator(`[data-execution-run-id="${reply.runId}"]`)

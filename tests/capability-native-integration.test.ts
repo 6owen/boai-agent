@@ -1,4 +1,5 @@
 /*
+ * [OUTPUT]: 通过同一 Codex 进程和 BOAI 的 MCP 工具核对技能绑定与失效。
  * [INPUT]: Production AppService/SQLite, isolated package files and a copied Codex stdio fixture.
  * [OUTPUT]: Real package skill consumption; source packages explicitly rejected pending safe native inventory; duplicate/unknown skills fail before turn/start; lifecycle/restart recheck ownership.
  * [POS]: WT2 native integration without live models, personal configuration or shared fixture mutations.
@@ -60,7 +61,7 @@ async function setup(pureSkill = false) {
   return send({id,result:{data:inventory.status??[],nextCursor:null}})
  }
 `
-  script = script.replace(" if(method==='config/read')", inventoryHandler + " if(method==='config/read')")
+  script = script.replace(" if(method==='skills/list')", inventoryHandler + " if(method==='skills/list')")
   script = script.replace(" let reply=await business(prompt,tool)??'普通回复'", `
  let capabilityReply
  if(prompt.messages.at(-1)?.content.includes('CAPABILITY_READ')){
@@ -152,7 +153,8 @@ it('consumes the original Skill service and refreshes native sessions only when 
     status: [{ name: 'nativeOther', pluginId: null, runtimeStatus: 'connected', httpOrigin: null, tools: {}, resources: [], resourceTemplates: [], authStatus: 'unsupported', toolsError: null }] })
   const before = await f.run()
   expect(before.run.status, before.run.error).toBe('completed')
-  expect((await f.requests()).filter(value => value.method === 'skills/list')).toEqual([])
+  // The adapter itself refreshes skills on startup, even without a package.
+  const baseline = (await f.requests()).filter(value => value.method === 'skills/list').length
   await f.installAndBind(); await f.enabled(true)
   const first = await f.run('CAPABILITY_READ')
   expect(first.run.status, first.run.error).toBe('completed')
@@ -166,9 +168,10 @@ it('consumes the original Skill service and refreshes native sessions only when 
   const calls = await f.requests()
   expect(calls.some(value => value.method === 'skills/list' && value.params.forceReload === true && value.params.cwds[0] === f.cwd)).toBe(true)
   expect(calls.some(value => value.method === 'mcpServerStatus/list')).toBe(false)
-  const thread = (await f.threads()).at(-1)!.params
-  expect(thread.config ?? {}).not.toHaveProperty('mcp_servers')
-  const names = thread.dynamicTools.flatMap((value: { tools: { name: string }[] }) => value.tools.map(tool => tool.name))
+  expect(calls.filter(value => value.method === 'skills/list').length).toBeGreaterThan(baseline + 1)
+  const thread = (await f.threads()).at(-1)!
+  expect(thread.params.config.mcp_servers).toEqual(['boai'])
+  const names = thread.mcpTools.map((tool: { name: string }) => tool.name)
   expect(names).toEqual(expect.arrayContaining(['publish_artifact', 'read_skill']))
   await f.enabled(true)
   const unchanged = await f.run()

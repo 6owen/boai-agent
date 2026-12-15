@@ -1,5 +1,5 @@
 /*
- * [OUTPUT]: 持久标识的 JSON 字节摘要使用共用编码，字段及顺序由本业务传入。
+ * [OUTPUT]: 发起授权、处理回调或刷新时才加载 MCP OAuth 客户端。持久标识的 JSON 字节摘要使用共用编码。
  * [INPUT]: Explicit source/revision authorization intents, the original SecretStore and MCP SDK OAuth 1.30.1.
  * [OUTPUT]: Source-scoped PKCE/loopback consent, encrypted credentials, noninteractive refresh, post-commit cleanup and queue-safe shutdown; no browser launch or account import.
  * [POS]: Source OAuth adapter; SourceService owns source configuration and actual tool authorization.
@@ -8,7 +8,7 @@
 import { jsonSha256 as digest } from '../../json-digest'
 import { randomBytes, timingSafeEqual } from 'node:crypto'
 import { createServer, type Server } from 'node:http'
-import { auth, type OAuthClientProvider, type OAuthDiscoveryState } from '@modelcontextprotocol/sdk/client/auth.js'
+import type { OAuthClientProvider, OAuthDiscoveryState } from '@modelcontextprotocol/sdk/client/auth.js'
 import { OAuthTokensSchema, type OAuthClientInformationMixed, type OAuthTokens } from '@modelcontextprotocol/sdk/shared/auth.js'
 import type { SecretStore } from '../../contracts'
 import type { SourceOAuthState, SourceOAuthStatus } from '@boai/shared/domain/sources'
@@ -122,6 +122,8 @@ export class SourceOAuth {
       const value: Authorization = { sourceId: input.sourceId, revision: input.revision, url: input.url, generation: authorizationId, redirectUrl, ...(clientMetadataUrl ? { clientMetadataUrl } : {}), ...(this.options.clientInformation ? { client: this.options.clientInformation } : {}), requestId: input.requestId, fingerprint, authorizationId, status: 'pending', deadline, state }
       try {
         await this.write(requestKey(authorizationId), value)
+        const { auth } = await import('@modelcontextprotocol/sdk/client/auth.js')
+        controller.signal.throwIfAborted()
         const provider = this.pendingProvider(authorizationId, controller.signal)
         await auth(provider, { serverUrl: input.url, fetchFn: this.oauthFetch(input, controller.signal, () => this.current(authorizationId), true) })
         return this.view(await this.current(authorizationId))
@@ -143,6 +145,7 @@ export class SourceOAuth {
     if (callback.error) return this.finish(authorizationId, 'failed', '服务未授予访问权限，请重新授权')
     const operation = (async () => {
       try {
+        const { auth } = await import('@modelcontextprotocol/sdk/client/auth.js')
         await this.validate(value, pending.controller.signal)
         await auth(this.pendingProvider(authorizationId, pending.controller.signal), { serverUrl: value.url, authorizationCode: callback.code!, fetchFn: this.oauthFetch(value, pending.controller.signal, () => this.current(authorizationId), true) })
         return await this.serial(value.sourceId, async () => {
@@ -264,6 +267,8 @@ export class SourceOAuth {
         if (!current.expiresAt || current.expiresAt > Date.now()) return
         try {
           if (!current.tokens?.refresh_token) throw required()
+          const { auth } = await import('@modelcontextprotocol/sdk/client/auth.js')
+          signal?.throwIfAborted()
           await auth(provider, { serverUrl: identity.url, fetchFn: this.transportFetch(identity, signal) })
         } catch { throw required() }
       })

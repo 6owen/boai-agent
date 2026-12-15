@@ -1,5 +1,10 @@
 // @vitest-environment jsdom
 /*
+ * [OUTPUT]: 个人头像快选复用四个角色的静态封面，保留毛绒预设与已选标记。
+ * [OUTPUT]: 核对单人头像、快选及预览列表的交互模式，减少动态时按明确选择播放。
+ * [OUTPUT]: 头像快选包含Rin/Nadeshiko与新Ram/Rem四角色，沿原保存路径。
+ * [OUTPUT]: Jaciezyt角色选择与六态交互的对应范围检查。
+ * [OUTPUT]: 核对本机 Agent 未选时的提示、菜单选项和选中结果。
  * [OUTPUT]: 员工头像在 Popover 直接应用，预览图标进入分栏 Dialog，确认后再保存。
  * [OUTPUT]: 联系人排序在保存回执前更新，保存失败恢复原顺序。
  * [OUTPUT]: 2026-11-09夹具移除已退役的通讯录工作区回调；本轮按用户要求未运行测试。
@@ -26,16 +31,21 @@ import { afterEach, beforeEach, expect, test, vi } from 'vitest'
 import type { AgentInput, DigitalAgent, Snapshot } from '../packages/shared/src/domain'
 import type { AppEvent, DesktopApi } from '../packages/shared/src/ipc'
 import { defaultAgentProfile } from '../packages/shared/src/domain/agent-profile'
+import { avatarPresets, botAvatarPresets } from '../packages/shared/src/domain/avatars'
+import { avatarPoster } from '@boai/bot-avatar/assets'
 import { GuardContext } from '../apps/electron/src/renderer/components/common'
 import { useEditorGuard } from '../apps/electron/src/renderer/components/common/use-editor-guard'
 import { AgentEditor } from '../apps/electron/src/renderer/components/employee/editors'
+import { AvatarPicker } from '../apps/electron/src/renderer/components/employee/avatar-picker'
 import { ApprovalCard } from '../apps/electron/src/renderer/pages/conversations/-components/chat-view'
 import { EmployeeProfile } from '../apps/electron/src/renderer/pages/contacts/employee-profile'
 import { ContactsPage } from '../apps/electron/src/renderer/pages/contacts'
 import { ContactList } from '../apps/electron/src/renderer/pages/contacts/contact-list'
 import { emptyContactList } from '../packages/shared/src/domain/contact-list'
+import { visibleAvatarViewport } from './fixtures/avatar-viewport'
 import { webSourceConfig } from './fixtures/web-search-server'
 import { SourcePicker } from '../apps/electron/src/renderer/pages/sources/source-picker'
+
 
 const agent = { id: 'alice', name: 'Alice', role: '研究员', instructions: '原工作方式', color: '#438b80', configVersion: 3, active: true, connectionId: 'api', modelId: '', executionBackend: { kind: 'mastra-model' }, skillIds: [], knowledgeIds: [], sourceIds: [], allowCommands: true } as DigitalAgent
 let root: Root, host: HTMLDivElement, request: ReturnType<typeof vi.fn<(method: string, input?: unknown) => Promise<unknown>>>, api: DesktopApi, committed: DigitalAgent
@@ -194,6 +204,49 @@ test('refreshes source availability while editing and discards a pending catalog
   expect(request.mock.calls).toHaveLength(reads)
 })
 
+test('can switch an existing employee from Pi to a discovered Codex and retain Pi if verification fails', async () => {
+  const piBackend = { kind: 'runtime-plugin', profileId: 'pi', pluginId: 'boai.runtime.pi', providerId: 'pi' } as const
+  committed = { ...agent, connectionId: '', executionBackend: piBackend }
+  const pi = { id: 'pi', name: 'Pi', protocol: 'runtime-plugin', args: [], useExistingLogin: true, runtimePlugin: { pluginId: piBackend.pluginId, providerId: 'pi' }, verified: { name: 'Pi' } }
+  const codex = { name: 'Codex', executable: '/bin/codex', protocol: 'codex-app-server', args: [], useExistingLogin: true }
+  let failTest = true
+  const original = request.getMockImplementation()!
+  request.mockImplementation(async (method, input) => {
+    if (method === 'listLaunchProfiles') return [pi]
+    if (method === 'listLaunchProfileModels') return []
+    if (method === 'scanLocalAgents') return { agents: [{ ...codex, candidateId: 'detected-codex', availability: 'available' }] }
+    if (method === 'prepareDetectedLocalAgent') return codex
+    if (method === 'testLaunchProfileDraft') {
+      if (failTest) throw new Error('Codex 验证失败')
+      return { name: 'Codex', version: '1' }
+    }
+    if (method === 'saveLaunchProfile') return { ...codex, id: 'verified-codex', verified: { name: 'Codex', version: '1' } }
+    return original(method, input)
+  })
+  await fixture()
+  await click('编辑模型与权限')
+  const chooseCodex = async () => {
+    await click('本机 Agent')
+    const option = [...document.querySelectorAll<HTMLElement>('[role="option"]')].find(item => item.textContent === 'Codex')
+    expect(option).toBeDefined()
+    await act(async () => { option!.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true })); option!.click() })
+  }
+  expect(request).toHaveBeenCalledWith('scanLocalAgents', undefined)
+  expect(request.mock.calls.some(([method]) => method === 'testLaunchProfileDraft')).toBe(false)
+  await chooseCodex()
+  expect(host.querySelector('[role="combobox"][aria-label="本机 Agent"]')?.textContent).toContain('Pi')
+  expect(request.mock.calls.some(([method]) => method === 'saveLaunchProfile' || method === 'saveAgent')).toBe(false)
+  failTest = false
+  await chooseCodex()
+  expect(request).toHaveBeenCalledWith('prepareDetectedLocalAgent', { global: true, candidateId: 'detected-codex' })
+  expect(request).toHaveBeenCalledWith('saveLaunchProfile', { ...codex, hostAccessAcknowledged: true })
+  expect(host.querySelector('[role="combobox"][aria-label="本机 Agent"]')?.textContent).toContain('Codex')
+  expect(button('保存').disabled).toBe(false)
+  expect(committed.executionBackend).toEqual(piBackend)
+  await act(async () => button('保存').click())
+  expect(committed.executionBackend).toEqual({ kind: 'codex-local', profileId: 'verified-codex' })
+})
+
 test('profile edits only the selected section and saves the original version without changing hidden permissions', async () => {
   const f = await fixture()
   expect(host.querySelectorAll('form[data-edit-form]')).toHaveLength(0)
@@ -333,21 +386,46 @@ test('identity typing and focus survive an in-flight save and the next blur save
   expect(button('高级配置').disabled).toBe(false)
 })
 
+test('personal picker offers static character portraits alongside the original presets', async () => {
+  const onChange = vi.fn()
+  await act(async () => root.render(h(AvatarPicker, {
+    personal: true, name: '我', value: { kind: 'bot', id: 'rem' }, onChange, onBusyChange: vi.fn(),
+  })))
+  await click('更换个人头像')
+  const grid = document.querySelector('[aria-label="内置头像"]')!
+  const options = [...grid.querySelectorAll('button')]
+  expect(options.map(option => option.getAttribute('aria-label'))).toEqual([...botAvatarPresets, ...avatarPresets].map(item => item.name))
+  for (const { id, name } of botAvatarPresets) {
+    const option = grid.querySelector(`[aria-label="${name}"]`)!
+    expect(option.querySelector('img')?.getAttribute('src')).toBe(avatarPoster(id))
+    expect(option.getAttribute('aria-pressed')).toBe(String(id === 'rem'))
+  }
+  expect(grid.querySelector('[data-bot-avatar], bot-avatar')).toBeNull()
+  expect(host.querySelector('.user-avatar img')?.getAttribute('src')).toBe(avatarPoster('rem'))
+  await click('拉姆')
+  expect(onChange).toHaveBeenCalledWith({ kind: 'bot', id: 'ram' })
+})
+
 test('quick picker applies the clicked employee preset and closes', async () => {
   committed.avatar = { kind: 'preset', id: 'fox' }
   await fixture()
   await click('更换员工头像')
   const grid = document.querySelector('[aria-label="快捷选择员工头像"]')!
-  expect(grid.querySelectorAll('button')).toHaveLength(21)
-  expect(grid.querySelector('[aria-label="小牛"]')?.getAttribute('aria-pressed')).toBe('true')
+  expect(host.querySelector('.contact-profile-heading [data-avatar-mode="focus"]')).not.toBeNull()
+  expect(grid.querySelectorAll('button')).toHaveLength(4)
+  expect(grid.querySelectorAll('[data-bot-zone] [data-avatar-mode="list"]')).toHaveLength(4)
+  expect(grid.querySelector('[aria-label="拉姆"]')).not.toBeNull()
+  expect(grid.querySelector('[aria-label="蕾姆"]')).not.toBeNull()
+  expect(grid.querySelector('[aria-label="Nadeshiko"]')?.getAttribute('aria-pressed')).toBe('true')
   expect(document.querySelector('[data-slot="dialog-overlay"]')).toBeNull()
-  await click('小老虎')
+  await click('Rin')
   await vi.waitFor(() => expect(document.querySelector('[aria-label="快捷选择员工头像"]')).toBeNull())
   expect(request.mock.calls.filter(([method]) => method === 'saveAgent')).toHaveLength(1)
-  expect(host.querySelector('.contact-profile-heading img')?.getAttribute('src')).toContain('cat-poster.png')
+  expect(host.querySelector('.contact-profile-heading [data-bot-avatar]')?.getAttribute('data-bot-avatar')).toBe('rin')
 })
 
 test('previews preset motion without saving until the employee applies the avatar', async () => {
+  visibleAvatarViewport()
   committed.avatar = { kind: 'preset', id: 'fox' }
   await fixture()
   await click('更换员工头像')
@@ -360,40 +438,44 @@ test('previews preset motion without saving until the employee applies the avata
   expect(sidebar.querySelector('.contact-manager-sidebar-heading [data-slot="dialog-title"] + button[aria-label="头像上传说明"]')).not.toBeNull()
   expect(sidebar.querySelector('button[aria-label="上传本地图片"]')?.getAttribute('data-size')).toBe('sm')
   expect(sidebar.querySelector('[aria-label="员工头像列表"]')).not.toBeNull()
+  expect(sidebar.querySelectorAll('[data-bot-zone] [data-avatar-mode="list"]')).toHaveLength(4)
+  expect(detail.querySelector('[data-avatar-mode="focus"]')).not.toBeNull()
   expect(popup.querySelector('[role="separator"][aria-label="调整员工头像列表宽度"]')).not.toBeNull()
   expect(detail.querySelector('h2, [role="heading"]')).toBeNull()
   expect(detail.querySelector('[role="tablist"][data-slot="tabs-list"]')).not.toBeNull()
-  await click('小兔子')
+  await click('Rin')
   await act(async () => popup.querySelector<HTMLButtonElement>('[data-slot="dialog-close"]')!.click())
   await vi.waitFor(() => expect(document.querySelector('.employee-avatar-picker')).toBeNull())
   expect(request.mock.calls.some(([method]) => method === 'saveAgent')).toBe(false)
   await click('更换员工头像')
   await click('预览员工头像')
-  const src = () => document.querySelector('[aria-label="头像预览"] img')?.getAttribute('src')
-  expect(src()).toContain('/preview/fox-poster.png') // The fixture requests reduced motion.
+  const src = () => document.querySelector('[aria-label="头像预览"] [data-avatar-state]')?.getAttribute('data-avatar-state')
+  expect(src()).toBe('still') // The fixture requests reduced motion.
   expect(button('使用此头像').getAttribute('data-variant')).toBe('default')
   await act(async () => button('使用此头像').click())
   await vi.waitFor(() => expect(document.querySelector('.employee-avatar-picker')).toBeNull())
   expect(request.mock.calls.some(([method]) => method === 'saveAgent')).toBe(false)
   await click('更换员工头像')
   await click('预览员工头像')
-  await click('小老虎')
+  await click('Rin')
   await click('播放动画')
-  expect(src()).toContain('/preview/cat-idle.webp')
+  expect(src()).toBe('idle')
   expect(document.querySelector('[aria-label="头像预览"] filter')).toBeNull()
   for (const [label, file] of [['思考', 'thinking'], ['工作', 'working'], ['等待', 'waiting'], ['受阻', 'blocked'], ['完成', 'done']]) {
     await act(async () => button(label).click())
     expect(button(label).getAttribute('aria-selected')).toBe('true')
-    expect(src()).toContain(`/preview/cat-${file}.webp`)
+    expect(src()).toBe(file)
   }
   await click('停止动画')
-  expect(src()).toContain('/preview/cat-poster.png')
-  expect(document.querySelectorAll('[aria-label="员工头像列表"] img[src*="/motion/"][src*="-poster.png"]')).toHaveLength(21)
+  expect(src()).toBe('still')
+  expect(document.querySelectorAll('[aria-label="员工头像列表"] [data-bot-avatar]')).toHaveLength(4)
+  expect(document.querySelector('[aria-label="员工头像列表"] [aria-label="拉姆"]')).not.toBeNull()
+  expect(document.querySelector('[aria-label="员工头像列表"] [aria-label="蕾姆"]')).not.toBeNull()
   expect(request.mock.calls.some(([method]) => method === 'saveAgent')).toBe(false)
   await act(async () => button('使用此头像').click())
   expect(request.mock.calls.filter(([method]) => method === 'saveAgent')).toHaveLength(1)
-  expect(request).toHaveBeenCalledWith('saveAgent', expect.objectContaining({ expectedConfigVersion: 3, avatar: { kind: 'preset', id: 'cat' } }))
-  expect(host.querySelector('.contact-profile-heading img')?.getAttribute('src')).toContain('cat-poster.png')
+  expect(request).toHaveBeenCalledWith('saveAgent', expect.objectContaining({ expectedConfigVersion: 3, avatar: { kind: 'bot', id: 'rin' } }))
+  expect(host.querySelector('.contact-profile-heading [data-bot-avatar]')?.getAttribute('data-bot-avatar')).toBe('rin')
   expect(button('保存')).toBeUndefined()
   expect(host.textContent).not.toContain('基本信息')
 })
@@ -462,6 +544,28 @@ test('inline cancellation preserves the draft until explicit discard without sub
   expect(host.querySelector('textarea')).toBeNull()
   expect(host.textContent).toContain('原工作方式')
   expect(request.mock.calls.some(([method]) => method === 'saveAgent')).toBe(false)
+})
+
+test('shows the local Agent prompt only on the empty trigger and lists the actual profiles', async () => {
+  const original = request.getMockImplementation()!
+  const profiles = [
+    { id: 'claude', name: 'Claude', protocol: 'claude-cli', verified: { name: 'Claude' } },
+    { id: 'pi', name: 'Pi', protocol: 'runtime-plugin', runtimePlugin: { pluginId: 'pi', providerId: 'pi' }, verified: { name: 'Pi' } },
+  ]
+  request.mockImplementation((method, input) => method === 'listLaunchProfiles' ? Promise.resolve(profiles) : original(method, input))
+  await fixture()
+  await click('编辑模型与权限')
+  await click('运行方式')
+  const local = [...document.querySelectorAll<HTMLElement>('[role="option"]')].find(option => option.textContent === '本机 Agent')!
+  await act(async () => { local.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true })); local.click() })
+  const trigger = host.querySelector<HTMLButtonElement>('[role="combobox"][aria-label="本机 Agent"]')!
+  expect(trigger.querySelector('[data-slot="select-value"]')?.textContent).toBe('请选择本机 Agent')
+  await act(async () => trigger.click())
+  const menu = document.getElementById(trigger.getAttribute('aria-controls')!)!
+  const options = [...menu.querySelectorAll<HTMLElement>('[role="option"]')]
+  expect(options.map(option => option.textContent)).toEqual(['Claude', 'Pi'])
+  await act(async () => { options[1].dispatchEvent(new PointerEvent('pointerdown', { bubbles: true })); options[1].click() })
+  expect(trigger.querySelector('[data-slot="select-value"]')?.textContent).toBe('Pi')
 })
 
 test('switching sections discards only after confirmation and advanced configuration excludes basic fields', async () => {
@@ -676,11 +780,11 @@ test('independent knowledge changes preserve instruction and directory drafts wh
 })
 
 
-test.each(['codex-local', 'claude-local'] as const)('native %s directory view explains native ownership without an API allowlist editor', async kind => {
+test.each(['codex-local', 'claude-local'] as const)('native %s directory view shows BOAI directory grants and allows editing them', async kind => {
   committed={...agent,executionBackend:{kind,profileId:'native'},directoryGrants:[{path:'/coding',access:'read-write'}],directoryRevision:1}
   await act(async()=>root.render(h(AgentEditor,{api,snapshot:snapshot(),agent:committed,section:'directories',onClose(){},onSaved:async()=>{}})))
-  expect(host.textContent).toContain('本机 Agent 使用自身的目录、工具和审批配置')
-  expect(button('添加授权目录')).toBeUndefined()
+  expect(host.textContent).toContain('/coding')
+  expect(button('添加授权目录')).toBeDefined()
   expect(host.textContent).not.toContain('接入中')
   expect(request.mock.calls.some(([method])=>method==='chooseEmployeeDirectory'||method==='saveAgent')).toBe(false)
 })

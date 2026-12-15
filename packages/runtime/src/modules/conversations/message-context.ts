@@ -1,10 +1,17 @@
 /*
  * [INPUT]: Host-authorized messages, conversation identity and optional current-turn identity.
- * [OUTPUT]: Ordered completed conversation text, current/history partitions and stable source records consumed by both kinds of employee.
+ * [OUTPUT]: Ordered completed conversation text, current/history partitions and stable source records and employee input including selected reply text.
  * [POS]: Conversation evidence contract; callers control visibility, scope and memory persistence.
  * [PROTOCOL]: Update this header and the conversations directory map when changing source projections.
  */
 import type { Message } from '@boai/shared/domain'
+
+/** Keep the chat body separate from the selected passage until building employee input. */
+export function messageContentWithExcerpt(message: Pick<Message, 'content' | 'replyExcerpt'>) {
+  if (!message.replyExcerpt) return message.content
+  const quote = message.replyExcerpt.split(/\r?\n/).map(line => '> ' + line).join('\n')
+  return message.content ? message.content + '\n\n' + quote : quote
+}
 
 /** Callers authorize the input. Keep every completed nonempty message from the requested conversation. */
 export function contextWindow(messages: Message[], conversationId: string) {

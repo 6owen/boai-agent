@@ -5,5 +5,31 @@
  * [PROTOCOL]: 修改时同步Header与所属目录.folder.md。
  */
 import { Button } from '@boai/ui/button'
-import { Empty, EmptyHeader, EmptyMedia, EmptyTitle, EmptyDescription, EmptyContent } from '@boai/ui/empty'
-export default function EmptyExample() { return <Empty><EmptyHeader><EmptyMedia variant="icon">◇</EmptyMedia><EmptyTitle>还没有项目</EmptyTitle><EmptyDescription>从一个小项目开始整理工作。</EmptyDescription></EmptyHeader><EmptyContent><Button onClick={event => { event.currentTarget.textContent = '已点击创建（示例）' }}>创建项目</Button></EmptyContent></Empty> }
+import {
+  Empty,
+  EmptyHeader,
+  EmptyMedia,
+  EmptyTitle,
+  EmptyDescription,
+  EmptyContent,
+} from '@boai/ui/empty'
+export default function EmptyExample() {
+  return (
+    <Empty>
+      <EmptyHeader>
+        <EmptyMedia variant="icon">◇</EmptyMedia>
+        <EmptyTitle>还没有项目</EmptyTitle>
+        <EmptyDescription>从一个小项目开始整理工作。</EmptyDescription>
+      </EmptyHeader>
+      <EmptyContent>
+        <Button
+          onClick={(event) => {
+            event.currentTarget.textContent = '已点击创建（示例）'
+          }}
+        >
+          创建项目
+        </Button>
+      </EmptyContent>
+    </Empty>
+  )
+}

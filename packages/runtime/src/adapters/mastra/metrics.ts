@@ -1,4 +1,5 @@
 /*
+ * [OUTPUT]: 用量页可按起始时间批量读取指定运行的指标。
  * [OUTPUT]: 官方存储导出器继承宿主安装的日志器，CLI stdout 保留服务协议。
  * [OUTPUT]: 宿主 Trace、官方存储 Trace 与执行事件通过统一的结构化观测序列化保留 JSON 字段类型。
  * [OUTPUT]: 2026-11-24 第三阶段：官方 Durable Agent/Session.steer、Workspace 文件工具、LocalSandbox 进程和原生 Trace；授权及发布保留业务适配。
@@ -67,19 +68,21 @@ export class MastraMetrics {
       shutdown: async () => { try { await native.shutdown() } finally { this.exporters.delete(native) } },
     }
   }
-  async calls(runIds?: string[]): Promise<ModelMetricCall[]> {
+  async calls(runIds?: string[], since?: Date): Promise<ModelMetricCall[]> {
     const store = await (await this.storage()).getStore('observability')
     const rows: MetricRecord[] = []
-    const filters: MetricsFilter[] = runIds ? [...new Set(runIds)].map(runId => ({ runId })) : [{}]
-    if (runIds) filters.push({ threadId: '' })
-    for (const filter of filters) {
-    for (let page = 0; ; page++) {
-      const result = await store!.listMetrics({ filters: { ...filter, name: ['mastra_model_duration_ms', 'mastra_model_total_input_tokens', 'mastra_model_total_output_tokens', 'mastra_model_input_cache_read_tokens', 'mastra_model_input_cache_write_tokens', 'mastra_model_output_reasoning_tokens'] }, pagination: { page, perPage: 100 }, orderBy: { field: 'timestamp', direction: 'ASC' } })
-      rows.push(...result.metrics)
-      if (!result.pagination?.hasMore) break
-    }
-    }
+    const filters: MetricsFilter[] = since ? [{ timestamp: { start: since } }] : runIds ? [...new Set(runIds)].map(runId => ({ runId })) : [{}]
+    if (runIds && !since) filters.push({ threadId: '' })
     const retained = runIds && new Set(runIds)
+    for (const filter of filters) {
+      for (let page = 0; ; page++) {
+        const result = await store!.listMetrics({ filters: { ...filter, name: ['mastra_model_duration_ms', 'mastra_model_total_input_tokens', 'mastra_model_total_output_tokens', 'mastra_model_input_cache_read_tokens', 'mastra_model_input_cache_write_tokens', 'mastra_model_output_reasoning_tokens'] }, pagination: { page, perPage: 100 }, orderBy: { field: 'timestamp', direction: 'ASC' } })
+        for (const row of result.metrics) {
+          if (!since || !retained || (row.runId && retained.has(row.runId))) rows.push(row)
+        }
+        if (!result.pagination?.hasMore) break
+      }
+    }
     return projectModelMetrics(rows).filter(call => !retained || call.scope === 'utility' || retained.has(call.runId))
   }
   async traces(conversationId: string, runIds: string[]): Promise<StoredTraceSpan[]> {

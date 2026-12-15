@@ -1,4 +1,5 @@
 /*
+ * [OUTPUT]: 启动共用一次已核验的员工源文件读取。仅追加技能时保留提示词哈希和待恢复标记。
  * [OUTPUT]: 记忆文件复用记忆域派生闭包；按实际日期分组保留旧投影与外部修改。
  * [OUTPUT]: 日期与时区计算沿 shared/domain/calendar。
  * [OUTPUT]: contexts 按共享场景表编译员工来源与状态；默认通信场景由工作区装配统一选择。
@@ -50,6 +51,7 @@ function memoryBody(entries: MemoryEntry[], daily = false) {
   }
   return projected.join('\n') + (projected.length < entries.length ? '\n此视图仅显示部分条目，完整记忆请在应用中查看。\n' : '')
 }
+interface SourceFile { name: string; content: string; hash: string }
 interface Manifest { version: 1; hashes: Record<string, string>; configVersion: number; updatedAt: string }
 interface PendingUpdate { name: AgentSourceName; oldHash: string; nextHash: string; oldVersion: number }
 
@@ -115,19 +117,16 @@ export class WorkspaceService {
       if (!await exists(join(root, 'SOUL.md'))) await this.atomic(join(root, 'SOUL.md'), initialSoul ?? defaultSoul(agent))
       for (const folder of ['memory', 'skills', 'private', 'sessions']) await mkdir(join(root, folder), { recursive: true })
     }
-    const registered = initialized ? await this.manifest(agent.id) : undefined
-    for (const [name, content] of Object.entries(promptSourceDefaults)) if (!registered?.hashes[name] && !await exists(join(root, name))) await this.atomic(join(root, name), content)
+    const registered = await this.manifest(agent.id)
+    for (const [name, content] of Object.entries(promptSourceDefaults)) if (!registered.hashes[name] && !await exists(join(root, name))) await this.atomic(join(root, name), content)
     agent.workspaceRef = `agents/${agent.id}/workspace`; agent.memoryNamespace = `employee:${agent.id}`; agent.policyVersion = 2
-    if (initialized) {
-      const previous = await this.manifest(agent.id)
-      if (previous.configVersion > agent.configVersion) {
-        // A host interruption can occur after the manifest commit but before SQLite is updated.
-        agent.configVersion = previous.configVersion
-        try {
-          const rules = await this.source(agent.id, 'AGENTS.md')
-          if (digest(rules) === previous.hashes['AGENTS.md']) agent.instructions = rules
-        } catch { /* Surface source errors in the employee's file diagnostics. */ }
-      }
+    if (registered.configVersion > agent.configVersion) {
+      // A host interruption can occur after the manifest commit but before SQLite is updated.
+      agent.configVersion = registered.configVersion
+      try {
+        const rules = await this.source(agent.id, 'AGENTS.md')
+        if (digest(rules) === registered.hashes['AGENTS.md']) agent.instructions = rules
+      } catch { /* Surface source errors in the employee's file diagnostics. */ }
     }
     const pendingPath = join(this.state(agent.id), 'pending-update.json')
     let recovered = false
@@ -145,27 +144,48 @@ export class WorkspaceService {
         await rename(pendingPath, join(this.state(agent.id), `update-conflict-${randomUUID()}.json`))
       }
     }
-    if (initialized && !recovered) await this.reconcile(agent).catch(() => false)
-    await this.commit(agent)
+    // Keep a single verified view for reconciliation, the manifest and the default-file upgrades.
+    const sources = await this.sources(agent.id, true)
+    if (initialized && !recovered && sources.length === sourceNames.length) this.reconcileSources(agent, registered, sources)
+    await this.commitSources(agent, registered, sources)
     if (!initialized) await this.regenerate(agent, { entries: [], epoch: 0, namespace: `employee:${agent.id}:profile` })
+    return sources
+  }
+  private async sources(agentId: string, allowInvalid = false) {
+    const files = await Promise.all(sourceNames.map(async name => {
+      try {
+        const content = await this.source(agentId, name)
+        return { name, content, hash: digest(content) }
+      } catch (error) {
+        // Missing or invalid files stay visible in diagnostics and fail this employee's run.
+        if (!allowInvalid) throw error
+      }
+    }))
+    return files.filter(file => file !== undefined)
+  }
+  private reconcileSources(agent: DigitalAgent, manifest: Manifest, sources: SourceFile[]) {
+    if (sources.every(file => manifest.hashes[file.name] === file.hash)) return false
+    agent.configVersion++
+    agent.instructions = sources.find(file => file.name === 'AGENTS.md')!.content
+    return true
+  }
+  private async commitSources(agent: DigitalAgent, manifest: Manifest, sources?: SourceFile[]) {
+    if (agent.configVersion !== manifest.configVersion || sources?.some(file => file.hash !== manifest.hashes[file.name])) {
+      for (const file of sources ?? []) manifest.hashes[file.name] = file.hash
+      manifest.configVersion = agent.configVersion; manifest.updatedAt = new Date().toISOString()
+      await this.atomic(join(this.state(agent.id), 'bootstrap-manifest.json'), JSON.stringify(manifest, null, 2))
+    }
+    if (sources) await rm(join(this.state(agent.id), 'pending-update.json'), { force: true })
+  }
+  // A skill binding increments the version, but must never acknowledge unrelated edits on disk.
+  async commitBindings(agent: DigitalAgent) {
+    await this.commitSources(agent, await this.manifest(agent.id))
   }
   async commit(agent: DigitalAgent) {
-    const manifest = await this.manifest(agent.id)
-    for (const name of sourceNames) {
-      try { manifest.hashes[name] = digest(await this.source(agent.id, name)) }
-      catch { /* Invalid sources remain visible in file diagnostics and fail only this employee's run. */ }
-    }
-    manifest.configVersion = agent.configVersion; manifest.updatedAt = new Date().toISOString()
-    await this.atomic(join(this.state(agent.id), 'bootstrap-manifest.json'), JSON.stringify(manifest, null, 2))
-    await rm(join(this.state(agent.id), 'pending-update.json'), { force: true })
+    await this.commitSources(agent, await this.manifest(agent.id), await this.sources(agent.id, true))
   }
   async reconcile(agent: DigitalAgent): Promise<boolean> {
-    const manifest = await this.manifest(agent.id)
-    const rules = await this.source(agent.id, 'AGENTS.md'), soul = await this.source(agent.id, 'SOUL.md')
-    let changed = manifest.hashes['AGENTS.md'] !== digest(rules) || manifest.hashes['SOUL.md'] !== digest(soul)
-    for (const name of sourceNames) if (manifest.hashes[name] !== digest(await this.source(agent.id, name))) changed = true
-    if (changed) { agent.configVersion++; agent.instructions = rules }
-    return changed
+    return this.reconcileSources(agent, await this.manifest(agent.id), await this.sources(agent.id))
   }
   async save(agent: DigitalAgent, name: AgentSourceName, content: string, expectedHash: string) {
     if (!isAgentSourceName(name)) throw new Error('只能编辑已登记的员工提示词源文件')
@@ -252,6 +272,7 @@ export class WorkspaceService {
   /** Remove only unchanged host projections; source/personality/work files remain independent. */
   async invalidateMemoryViews(agentId: string): Promise<string[]> {
     const manifest = await this.manifest(agentId), conflicts: string[] = []
+    const count = Object.keys(manifest.hashes).length
     for (const [key, expected] of Object.entries(manifest.hashes)) {
       if (!/^(?:sessions\/[a-zA-Z0-9_-]{1,200}\/)?(?:MEMORY\.md|USER\.md|memory\/\d{4}-\d{2}-\d{2}\.md)$/.test(key)) continue
       const path = join(this.root(agentId), key); await this.safe(path)
@@ -262,6 +283,7 @@ export class WorkspaceService {
       }
       delete manifest.hashes[key]
     }
+    if (count === Object.keys(manifest.hashes).length) return conflicts
     manifest.updatedAt = new Date().toISOString()
     await this.atomic(join(this.state(agentId), 'bootstrap-manifest.json'), JSON.stringify(manifest, null, 2))
     return conflicts

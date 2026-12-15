@@ -1,6 +1,6 @@
 /*
  * [INPUT]: 产品讨论组中写手的消息和其中的六个字。
- * [OUTPUT]: 用真实鼠标拖选正文片段，展示聊天选文浮层。
+ * [OUTPUT]: 等待字体与悬停布局就绪后用真实鼠标拖选正文片段，展示聊天选文浮层。
  * [POS]: 会话行为场景与 PR 截图共用的操作。
  * [PROTOCOL]: 一旦本文件变化，必须同步更新 Header 与所属目录 .folder.md。
  */
@@ -12,6 +12,8 @@ export async function selectChatExcerpt(page: Page) {
   await paragraph.evaluate(element => element.scrollIntoView({ block: 'nearest', behavior: 'instant' }))
   await expect(paragraph).toBeInViewport()
   await expect(paragraph).toBeVisible()
+  await paragraph.hover()
+  await page.evaluate(() => document.fonts.ready.then(() => undefined))
   const points = await paragraph.evaluate(element => {
     const text = element.firstChild!
     const excerpt = '实际使用截图'

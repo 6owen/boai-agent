@@ -1,4 +1,7 @@
 /*
+ * [OUTPUT]: 当前与历史来源按身份合并后分批核对，每条原文只算一次摘要，动作按运行查询。
+ * [OUTPUT]: ACP 投递前登记 submitted，受理时一起保存本轮和原生会话身份。复用已查出的动作记录。
+ * [OUTPUT]: 新消息独立投递，旧运行状态仅用于选择原生会话与防止自动重投同一输入。
  * [OUTPUT]: 原生恢复键沿用原数据，受理的执行会话身份单独核对，续聊和补充输入共享存储键。
  * [OUTPUT]: 持久标识的 JSON 字节摘要使用共用编码，字段及顺序由本业务传入。
  * [OUTPUT]: 已授权会话消息的窗口、当前轮及身份投影归 conversations；模型角色/图片装配归 API 适配器。
@@ -19,7 +22,8 @@ import type { EngineContext } from '../contracts'
 import type { ProductStore } from './storage/product-store'
 import type { RecordTransaction } from './storage/product-store'
 import { decisionMessageData, visibleMessages } from '../modules/conversations/message-context'
-import type { Message, ConversationMaterial, MaterialReadRef } from '@boai/shared/domain'
+import type { AgentRun, Message, ConversationMaterial, MaterialReadRef } from '@boai/shared/domain'
+import { sameBackendBinding } from '@boai/shared/domain/backends'
 import { isMaterialReadRevisionValid, isConversationMaterialVisible } from '@boai/shared/domain/materials'
 
 const sourceHash = (message: Message | undefined) => digest(message ? { ...decisionMessageData(message), status: message.status, materialIds: message.materialIds, materialSources: message.materialSources } : null)
@@ -49,6 +53,12 @@ function chatSessionKey(runtime: string, agentId: string, conversationId: string
   const key = [agentId, conversationId, 'chat']
   if (storageNamespace(runtime) === 'plugin') key.push(runtime)
   return digest(key)
+}
+
+function hasUncertainDelivery(session: Session, run: AgentRun | undefined) {
+  if (session.deliveryState === 'unknown') return true
+  const unfinished = session.state === 'pending' || (session.state === 'interrupted' && session.runtime?.startsWith('plugin-') && run?.status !== 'cancelled')
+  return unfinished && (session.deliveryState === 'submitted' || session.deliveryState === 'accepted' || run?.backend?.inputAccepted === true)
 }
 
 /** Accepted live input joins the session's source fence in the message transaction. */
@@ -86,6 +96,9 @@ export class NativeSessions {
     const id = chatSessionKey(this.runtime, context.agent.id, context.conversation.id)
     return this.store.transaction(async tx => {
       const previous = await tx.get<Session>(collection, id)
+      const messages = context.nativeSourceIds ? context.messages.filter(message => message.status === 'completed' && message.content.trim()).sort((a, b) => a.sequence - b.sequence) : visibleMessages(context)
+      const trigger = messages.find(message => message.id === context.triggerMessageId)
+      let interruptedAlternate: Session | undefined
       let alternate: { session: Session; runtime: string; createdAt: string } | undefined
       for (const otherCollection of ['codexSessions', 'claudeSessions', 'pluginSessions']) {
         const candidates = await tx.relatedIds(otherCollection, { conversationId: context.conversation.id })
@@ -93,21 +106,34 @@ export class NativeSessions {
           if (otherCollection === collection && candidateId === id) continue
           const candidate = await tx.get<Session>(otherCollection, candidateId)
           if (!candidate || candidate.agentId !== context.agent.id || candidate.conversationId !== context.conversation.id) continue
-          const run = await tx.get<import('@boai/shared/domain').AgentRun>('runs', candidate.runId)
-          if (candidate.deliveryState === 'unknown' || candidate.state === 'pending' && (candidate.deliveryState === 'submitted' || candidate.deliveryState === 'accepted' || run?.backend?.inputAccepted === true)) throw new Error('另一原生运行的输入投递或执行结果仍未知；不能通过切换执行能力重放')
-          if (run && ['running', 'waiting_approval', 'queued'].includes(run.status)) throw new Error('另一原生会话仍有活动执行，不能切换执行能力')
+          const run = await tx.get<AgentRun>('runs', candidate.runId)
+          if (hasUncertainDelivery(candidate, run) || (run && run.status !== 'completed')) {
+            if (!trigger || candidate.inputMessageIds.includes(trigger.id) || run?.triggerMessageId === trigger.id)
+              throw new Error('另一原生运行已提交此输入，不能自动重复投递')
+            interruptedAlternate = candidate
+          }
           if (candidate.state === 'completed' && (!alternate || (run?.createdAt ?? '') > alternate.createdAt)) alternate = { session: candidate, runtime: candidate.runtime ?? otherCollection.replace(/Sessions$/, ''), createdAt: run?.createdAt ?? '' }
         }
       }
-      const messages = context.nativeSourceIds ? context.messages.filter(message => message.status === 'completed' && message.content.trim()).sort((a, b) => a.sequence - b.sequence) : visibleMessages(context)
       // Hash the actual attributed input, not only prose: changing an author or
       // reply target invalidates the old transcript just like changing its text.
       const sources = messages.map(message => ({ id: message.id, hash: digest(decisionMessageData(message)) }))
       const authorized = new Set(context.nativeSourceIds ?? messages.map(message => message.id))
-      const rawSources = context.nativeSourceIds ? await Promise.all(sources.map(async source => ({ id: source.id, hash: sourceHash(await tx.get<Message>('messages', source.id)) }))) : undefined
-      const oldRaw = previous?.rawSources ? await Promise.all(previous.rawSources.map(async source => authorized.has(source.id) && sourceHash(await tx.get<Message>('messages', source.id)) === source.hash)) : undefined
-      const previousRun = previous && await tx.get<import('@boai/shared/domain').AgentRun>('runs', previous.runId)
-      const runActions = previous ? (await tx.list<import('@boai/shared/domain/execution').NativeAction>('nativeActions')).filter(action => action.runId === previous.runId) : []
+      // Read overlapping old/new sources once, inside the same writer snapshot.
+      // Bound each result set so long chats do not retain all original bodies twice.
+      const ids = new Set(context.nativeSourceIds ? sources.map(source => source.id) : [])
+      for (const source of previous?.rawSources ?? []) if (authorized.has(source.id)) ids.add(source.id)
+      const hashes = new Map<string, string>()
+      const keys = [...ids]
+      for (let i = 0; i < keys.length; i += 256) {
+        for (const message of await tx.list<Message>('messages', { ids: keys.slice(i, i + 256) })) {
+          hashes.set(message.id, sourceHash(message))
+        }
+      }
+      const rawSources = context.nativeSourceIds ? sources.map(({ id }) => ({ id, hash: hashes.get(id) ?? sourceHash(undefined) })) : undefined
+      const oldRaw = previous?.rawSources?.every(source => authorized.has(source.id) && hashes.get(source.id) === source.hash)
+      const previousRun = previous && await tx.get<AgentRun>('runs', previous.runId)
+      const runActions = previous ? await tx.list<import('@boai/shared/domain/execution').NativeAction>('nativeActions', { runId: previous.runId }) : []
       const previousActions = runActions.filter(action => action.kind === 'input' && action.status === 'answered')
       const savedReply = previousRun?.messageId && authorized.has(previousRun.messageId) ? await tx.get<Message>('messages', previousRun.messageId) : undefined
       const replyCandidates = savedReply ? [savedReply] : messages
@@ -121,37 +147,28 @@ export class NativeSessions {
       })) : undefined
       // Explicit cancellation may continue only after the driver and product
       // tools exited and the original native input was actually accepted.
-      const cancelled = previous?.state === 'interrupted' && previousRun?.status === 'cancelled'
-        && previousRun.backend?.kind === `${this.runtime}-local` && previousRun.backend.inputAccepted === true
-        && !!previous.threadId && previousRun.backend.sessionId === (previous.acceptedSessionId ?? previous.threadId)
-        && !!previous.turnId && (this.runtime !== 'codex' || previousRun.backend.turnId === previous.turnId)
+      const backend = previousRun?.backend
+      const pluginBinding = backend?.kind === 'runtime-plugin' && sameBackendBinding(backend, context.agent.executionBackend)
+      const cancelled = (previous?.state === 'interrupted' || pluginBinding && previous?.state === 'pending' && previous.deliveryState === 'unknown')
+        && previousRun?.status === 'cancelled' && (pluginBinding || backend?.kind === `${this.runtime}-local`) && backend?.inputAccepted === true
+        && !!previous.threadId && backend.sessionId === (previous.acceptedSessionId ?? previous.threadId)
+        && !!previous.turnId && (this.runtime === 'claude' || backend.turnId === previous.turnId)
         && runActions.every(action => action.status === 'answered' && action.delivery === 'submitted')
       const completed = previous?.state === 'completed' && (this.runtime === 'codex' ? !!previous.turnId : !!previous.completedInvocationId && previous.completedInvocationId === previous.runId) && !!previousReply
       const valid = !context.nativeHandoff && previous?.sourceVersion === 2 && !previous.resumeInvalidated && (completed || cancelled) && !!previous.threadId && canResume(previous.threadId) && previous.fingerprint === fingerprint
         && previous.agentId === context.agent.id && previous.conversationId === context.conversation.id
         && (!!context.nativeSourceIds || (previous.memories ?? []).every(source => memories.some(memory => memory.id === source.id && memory.hash === source.hash)))
         && (oldMaterials ? oldMaterials.every(Boolean) : (previous.materials ?? []).every(source => materials.some(material => material.id === source.id && material.hash === source.hash)))
-        && (oldRaw ? oldRaw.every(Boolean) : previous.sources.every(source => sources.some(current => current.id === source.id && current.hash === source.hash)))
+        && (oldRaw ?? previous.sources.every(source => sources.some(current => current.id === source.id && current.hash === source.hash)))
         && previousActions.every(action => action.delivery === 'submitted')
-      // Changing cwd/provider or rebuilding context must never bypass a possibly
-      // consumed input. An explicitly stopped, accepted turn is handled above.
-      const unknown = previous && !cancelled && (previous.deliveryState === 'unknown'
-        || previous.state === 'pending' && (previous.deliveryState === 'submitted' || previous.deliveryState === 'accepted' || previousRun?.backend?.inputAccepted === true)
-        || runActions.some(action => action.delivery === 'unknown'))
-      // The retired Claude reader raised this error only after result + idle.
-      // Migrate on a new user message; never submit older queue entries to the current agent.
-      const originalInput = unknown ? messages.find(message => message.id === previousRun?.triggerMessageId) : undefined
-      const freshInput = originalInput && messages.find(message => message.id === context.triggerMessageId && message.senderType === 'user' && message.sequence > originalInput.sequence)
-      const resultSource = previousRun?.backend?.contextWindowSource
-      const migrateClaudeResult = unknown && this.runtime === 'claude' && previous?.state === 'pending'
-        && previousRun?.status === 'failed' && previousRun.error === 'Claude 关闭输入后未退出'
-        && previousRun.backend?.kind === 'claude-local' && previousRun.backend.inputAccepted === true
-        && previousRun.backend.sessionId === previous.threadId && previous.turnId === previousRun.id
-        && resultSource?.event === 'result.modelUsage' && resultSource.runId === previousRun.id && resultSource.sessionId === previous.threadId
-        && !context.continuation && !context.nativeHandoff && runActions.every(action => action.status === 'answered' && action.delivery === 'submitted')
-        && freshInput
-      if (!valid && unknown && !migrateClaudeResult) throw new Error('原生输入投递或执行结果仍未知；请先核对原运行，不能通过切换目录或新会话重放')
-      if (previousRun && ['running', 'waiting_approval', 'queued'].includes(previousRun.status)) throw new Error('原生会话仍有活动执行，不能切换或重建')
+      const runUnfinished = previousRun !== undefined && previousRun.status !== 'completed'
+      const previousUnfinished = previous && (previous.state !== 'completed' || runUnfinished || hasUncertainDelivery(previous, previousRun))
+      const previousTrigger = !!previous && (previous.inputMessageIds.includes(context.triggerMessageId ?? '') || previousRun?.triggerMessageId === context.triggerMessageId && !!context.triggerMessageId)
+      if (previous && (hasUncertainDelivery(previous, previousRun) || (runUnfinished && previous.state === 'completed') || previousRun?.status === 'cancelled' || runActions.some(action => action.delivery === 'unknown'))
+        && (previousTrigger || !trigger)) throw new Error('原生输入投递或执行结果仍未知，不能自动重复投递同一输入')
+      const interrupted = previousUnfinished ? previous : interruptedAlternate
+      const newTrigger = interrupted ? trigger : undefined
+      const historyIds = new Set(interrupted?.sources.map(source => source.id))
       const transitionSource = previous ?? alternate?.session
       if (transitionSource && !valid) {
         const reason = !previous ? 'runtime-changed' : context.nativeHandoff ? 'explicit-handoff'
@@ -171,16 +188,16 @@ export class NativeSessions {
       // Record its product identity without injecting its text as new user input.
       const knownIds = valid ? new Set([...previous.sources.map(source => source.id), ...(previousReply ? [previousReply.id] : [])]) : new Set<string>()
       if (valid && context.nativeSourceIds) {
-        const actions = await tx.list<import('@boai/shared/domain/execution').NativeAction>('nativeActions')
-        for (const action of actions) if (action.runId === previous.runId && action.status === 'answered' && action.responseMessageId) knownIds.add(action.responseMessageId)
+        for (const action of runActions) if (action.status === 'answered' && action.responseMessageId) knownIds.add(action.responseMessageId)
         for (const message of messages) if (message.runId === previous.runId && message.senderId === context.agent.id) knownIds.add(message.id)
       }
-      const added = migrateClaudeResult ? [migrateClaudeResult] : messages.filter(message => !knownIds.has(message.id))
+      const added = newTrigger ? [newTrigger] : messages.filter(message => !knownIds.has(message.id))
       const merge = <T extends { id: string }>(old: T[] | undefined, fresh: T[]) => [...new Map([...(valid ? old ?? [] : []), ...fresh].map(value => [value.id, value])).values()]
       const session: Session = { id, conversationId: context.conversation.id, agentId: context.agent.id, sourceVersion: 2, runtime: this.runtime, fingerprint, workingDirectory: context.workingDirectory, runId: context.runId, state: 'pending', deliveryState: 'prepared', memories, materials: merge(previous?.materials, materials), sources: merge(previous?.sources, sources), rawSources: rawSources ? merge(previous?.rawSources, rawSources) : undefined, materialRefs: merge(previous?.materialRefs, context.materialRefs ?? []), inputMessageIds: added.map(message => message.id) }
       await tx.put({ collection, id, value: session })
       return { session, threadId: valid ? previous.threadId : undefined,
         messages: added,
+        history: newTrigger && !valid ? messages.filter(message => message.conversationId === context.conversation.id && message.sequence < newTrigger.sequence && historyIds.has(message.id)) : undefined,
         priorReply: valid && previousReply ? { messageId: previousReply.id, ...(this.runtime === 'codex' ? { nativeTurnId: previous.turnId } : { hostRunId: previous.completedInvocationId }) } : undefined }
     })
   }
@@ -188,7 +205,8 @@ export class NativeSessions {
     const collection = this.collection
     await this.store.transaction(async tx => {
       const current = await tx.get<Session>(collection, session.id)
-      if (!current || current.runId !== session.runId || current.resumeInvalidated) throw new Error('本机会话已清理、恢复失效或被新运行替代')
+      if (current && current.runId !== session.runId) return // A later turn owns the resumable reference.
+      if (!current || current.resumeInvalidated) throw new Error('本机会话已清理或恢复失效')
       await tx.put({ collection, id: session.id, value: { ...current, ...changes } })
     })
   }

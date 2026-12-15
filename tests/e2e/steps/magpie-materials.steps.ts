@@ -118,8 +118,8 @@ Given('隔离桌面已连接实际Magpie图片模型', async ({ runtime, magpieM
 })
 When('用户选择无思考并从附件菜单添加原图片', async ({ runtime, magpieMaterialState: state }) => {
   await runtime.page.getByRole('button', { name: '选择模型', exact: true }).click()
-  await runtime.page.getByRole('menuitem', { name: /推理强度/ }).hover()
-  await runtime.page.getByRole('menuitemradio', { name: '无思考', exact: true }).click()
+  await runtime.page.getByRole('combobox', { name: '推理强度' }).click()
+  await runtime.page.getByRole('option', { name: '无思考', exact: true }).click()
   await expect.poll(() => runtime.page.evaluate(async id => (await window.boai.request('snapshot', undefined)).agents.find(agent => agent.id === id)?.thinkingLevel, state.agentId!)).toBe('none')
   await runtime.page.keyboard.press('Escape')
   await nextMaterialDialog(runtime, { path: state.file! })

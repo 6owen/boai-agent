@@ -1,4 +1,5 @@
 /*
+ * [OUTPUT]: 语音模型共享固定的 Silero、Sherpa 与 Whisper 许可清单，保留各模型的原顺序、地址与校验值。
  * [OUTPUT]: Qwen3-ASR-0.6B INT8固定ModelScope提交/上游SHA256与Apache许可，显式下载后才可选。
  * [OUTPUT]: 2026-10-28 SenseVoiceSmall、Whisper Tiny/Base多语言INT8目录及独立资源/许可固定校验。
  * [INPUT]: Pinned SenseVoice/Whisper/Qwen3 INT8, Silero VAD and complete upstream license artifacts.
@@ -9,8 +10,28 @@
 import { voiceModelLanguages, type VoiceModelId, type VoiceLanguage } from '@boai/shared/plugins/voice-input'
 
 export const voiceModelRevision = 'sensevoice-20240717-silero-066409f3-v1'
+const sileroAssets = [
+  {
+    "name": "silero-vad.onnx",
+    "url": "https://raw.githubusercontent.com/snakers4/silero-vad/066409f3d9db45a30d21dfcbf9147826ffdd7052/src/silero_vad/data/silero_vad.onnx",
+    "bytes": 2327524,
+    "sha256": "1a153a22f4509e292a94e67d6f9b85e8deb25b4988682b7e174c65279d8788e3"
+  },
+  {
+    "name": "SILERO-LICENSE.txt",
+    "url": "https://raw.githubusercontent.com/snakers4/silero-vad/066409f3d9db45a30d21dfcbf9147826ffdd7052/LICENSE",
+    "bytes": 1075,
+    "sha256": "2e63e9a38b6e8fc0c7bc37ce174caca1862870856c6daf5697cfb785e925520b"
+  }
+] as const
+
 export const voiceModelAssets = [
-  {"name": "FUNASR-MODEL-LICENSE.txt", "url": "https://raw.githubusercontent.com/modelscope/FunASR/58830eca4012644aac0c3218c3ccc7d98f003fda/MODEL_LICENSE", "bytes": 5306, "sha256": "7dba975a2069691db4992b0592d70828b330d2f8a30a71450f4e152a554e84f8"},
+  {
+    "name": "FUNASR-MODEL-LICENSE.txt",
+    "url": "https://raw.githubusercontent.com/modelscope/FunASR/58830eca4012644aac0c3218c3ccc7d98f003fda/MODEL_LICENSE",
+    "bytes": 5306,
+    "sha256": "7dba975a2069691db4992b0592d70828b330d2f8a30a71450f4e152a554e84f8"
+  },
   {
     "name": "model.int8.onnx",
     "url": "https://huggingface.co/csukuangfj/sherpa-onnx-sense-voice-zh-en-ja-ko-yue-2024-07-17/resolve/2365baeacb507f821a0c8120fcee3d484dba7a07/model.int8.onnx",
@@ -29,18 +50,7 @@ export const voiceModelAssets = [
     "bytes": 71,
     "sha256": "221c6df10b0931a5629adad671ea48fb7747e034c414b6d2bfa275bc3dd4ea17"
   },
-  {
-    "name": "silero-vad.onnx",
-    "url": "https://raw.githubusercontent.com/snakers4/silero-vad/066409f3d9db45a30d21dfcbf9147826ffdd7052/src/silero_vad/data/silero_vad.onnx",
-    "bytes": 2327524,
-    "sha256": "1a153a22f4509e292a94e67d6f9b85e8deb25b4988682b7e174c65279d8788e3"
-  },
-  {
-    "name": "SILERO-LICENSE.txt",
-    "url": "https://raw.githubusercontent.com/snakers4/silero-vad/066409f3d9db45a30d21dfcbf9147826ffdd7052/LICENSE",
-    "bytes": 1075,
-    "sha256": "2e63e9a38b6e8fc0c7bc37ce174caca1862870856c6daf5697cfb785e925520b"
-  },
+  ...sileroAssets,
   {
     "name": "SENSEVOICE-LICENSE.txt",
     "url": "https://raw.githubusercontent.com/FunAudioLLM/SenseVoice/586bbdb2b052f4fe19322581825228b6810a9fb3/LICENSE",
@@ -60,6 +70,22 @@ export interface VoiceModelDefinition {
   assets: readonly VoiceModelAsset[]
   engine: 'sensevoice' | 'whisper' | 'qwen3'
 }
+const sherpaLicense = {
+  "name": "SHERPA-ONNX-LICENSE.txt",
+  "url": "https://raw.githubusercontent.com/k2-fsa/sherpa-onnx/2505cca5d7d5806bf3bdbd1db717100123fac005/LICENSE",
+  "bytes": 11358,
+  "sha256": "cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30"
+} as const
+const whisperSupport = [
+  ...sileroAssets,
+  {
+    "name": "WHISPER-LICENSE.txt",
+    "url": "https://raw.githubusercontent.com/openai/whisper/86098128c0b4f24f0e2aa2994de830614b474227/LICENSE",
+    "bytes": 1063,
+    "sha256": "b5d65a59060e68c4ff940e1eddfa6f94b2d68fdf58ed7f4dd57721c997e35e9d"
+  },
+  sherpaLicense,
+] as const
 const whisperAssets = {
   tiny: [
     {
@@ -80,30 +106,7 @@ const whisperAssets = {
       "bytes": 816730,
       "sha256": "b34b360dbb493e781e479794586d661700670d65564001f23024971d1f2fa126"
     },
-    {
-      "name": "silero-vad.onnx",
-      "url": "https://raw.githubusercontent.com/snakers4/silero-vad/066409f3d9db45a30d21dfcbf9147826ffdd7052/src/silero_vad/data/silero_vad.onnx",
-      "bytes": 2327524,
-      "sha256": "1a153a22f4509e292a94e67d6f9b85e8deb25b4988682b7e174c65279d8788e3"
-    },
-    {
-      "name": "SILERO-LICENSE.txt",
-      "url": "https://raw.githubusercontent.com/snakers4/silero-vad/066409f3d9db45a30d21dfcbf9147826ffdd7052/LICENSE",
-      "bytes": 1075,
-      "sha256": "2e63e9a38b6e8fc0c7bc37ce174caca1862870856c6daf5697cfb785e925520b"
-    },
-    {
-      "name": "WHISPER-LICENSE.txt",
-      "url": "https://raw.githubusercontent.com/openai/whisper/86098128c0b4f24f0e2aa2994de830614b474227/LICENSE",
-      "bytes": 1063,
-      "sha256": "b5d65a59060e68c4ff940e1eddfa6f94b2d68fdf58ed7f4dd57721c997e35e9d"
-    },
-    {
-      "name": "SHERPA-ONNX-LICENSE.txt",
-      "url": "https://raw.githubusercontent.com/k2-fsa/sherpa-onnx/2505cca5d7d5806bf3bdbd1db717100123fac005/LICENSE",
-      "bytes": 11358,
-      "sha256": "cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30"
-    }
+    ...whisperSupport,
   ],
   base: [
     {
@@ -124,30 +127,7 @@ const whisperAssets = {
       "bytes": 816730,
       "sha256": "b34b360dbb493e781e479794586d661700670d65564001f23024971d1f2fa126"
     },
-    {
-      "name": "silero-vad.onnx",
-      "url": "https://raw.githubusercontent.com/snakers4/silero-vad/066409f3d9db45a30d21dfcbf9147826ffdd7052/src/silero_vad/data/silero_vad.onnx",
-      "bytes": 2327524,
-      "sha256": "1a153a22f4509e292a94e67d6f9b85e8deb25b4988682b7e174c65279d8788e3"
-    },
-    {
-      "name": "SILERO-LICENSE.txt",
-      "url": "https://raw.githubusercontent.com/snakers4/silero-vad/066409f3d9db45a30d21dfcbf9147826ffdd7052/LICENSE",
-      "bytes": 1075,
-      "sha256": "2e63e9a38b6e8fc0c7bc37ce174caca1862870856c6daf5697cfb785e925520b"
-    },
-    {
-      "name": "WHISPER-LICENSE.txt",
-      "url": "https://raw.githubusercontent.com/openai/whisper/86098128c0b4f24f0e2aa2994de830614b474227/LICENSE",
-      "bytes": 1063,
-      "sha256": "b5d65a59060e68c4ff940e1eddfa6f94b2d68fdf58ed7f4dd57721c997e35e9d"
-    },
-    {
-      "name": "SHERPA-ONNX-LICENSE.txt",
-      "url": "https://raw.githubusercontent.com/k2-fsa/sherpa-onnx/2505cca5d7d5806bf3bdbd1db717100123fac005/LICENSE",
-      "bytes": 11358,
-      "sha256": "cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30"
-    }
+    ...whisperSupport,
   ],
 } as const
 
@@ -163,7 +143,7 @@ const qwen3Assets: readonly VoiceModelAsset[] = [
   { name: 'vocab.json', url: `${qwen3ModelSource}/tokenizer/vocab.json`, bytes: 2776833, sha256: 'ca10d7e9fb3ed18575dd1e277a2579c16d108e32f27439684afa0e10b1440910' },
   { name: 'tokenizer_config.json', url: `${qwen3ModelSource}/tokenizer/tokenizer_config.json`, bytes: 12487, sha256: '4942d005604266809309cabc9f4e9cb89ce855d59b14681fdc0e1cc62ea26c4c' },
   { name: 'QWEN3-ASR-LICENSE.txt', url: qwen3LicenseUrl, bytes: 11343, sha256: 'a44a6081c73ad75f0255bb2bb5cab74ef1829565a895a24e53a4f11290ab7655' },
-  ...whisperAssets.tiny.filter(asset => ['silero-vad.onnx', 'SILERO-LICENSE.txt', 'SHERPA-ONNX-LICENSE.txt'].includes(asset.name)),
+  ...sileroAssets, sherpaLicense,
 ]
 
 export const voiceModelCatalog: readonly VoiceModelDefinition[] = [

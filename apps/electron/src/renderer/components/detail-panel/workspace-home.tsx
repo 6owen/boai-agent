@@ -1,4 +1,5 @@
 /*
+ * [OUTPUT]: 任务入口读取共享开关，不引用隐藏看板的实现。
  * [OUTPUT]: 2026-11-25 隐藏旧任务工具卡片，保留终端、知识资料和浏览器入口。
  * [INPUT]: 原会话成员、明确员工选择、原任务/知识导航及终端/浏览器宿主接口。
  * [OUTPUT]: 工具卡片固定60px，文字/图标使用共享Button default中号尺寸且字重normal；沿全局Card细边缘，原终端创建与迟到隔离保持。
@@ -15,7 +16,7 @@ import { SelectField } from '@/components/ui/select-field'
 import { ContactProfileSection } from '@/components/employee/profile-card'
 import { errorText } from '@/components/common'
 import { notify as toast } from '@boai/ui/sonner'
-import { EMPLOYEE_TASK_BOARD_ENABLED } from './employee-tasks-panel'
+import { EMPLOYEE_TASK_BOARD_ENABLED } from '../app-shell/employee-task-navigation'
 
 export function WorkspaceHome({ api, snapshot, active, conversationId, employeeId, onTasks, onKnowledge, onTerminal }: {
   api: DesktopApi; snapshot: Snapshot; active: boolean; conversationId: string; employeeId?: string

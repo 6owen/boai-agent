@@ -83,13 +83,13 @@ it('tests a real session without sending inference and never presents saved logi
   expect((await fixture('unknown-version')).profile.verified?.version).toBe('0.160.0') // Current contract probes protocol capabilities instead of a release allowlist.
 })
 
-it('loads canonical native models without submitting inference and still rejects changed or unverified programs', async () => {
+it('reads canonical models and the default directly from Codex without a saved probe or inference', async () => {
   const input = await fixture('version-161')
   expect(input.profile.verified?.version).toBe('0.161.0')
   expect(await listCodexModels(input)).toEqual(['gpt-6.1-sol'])
-  expect(await listCodexModelCatalog(input)).toEqual([{ value: 'gpt-6.1-sol', displayName: 'Protocol fixture', supportedEffortLevels: ['low', 'high'], supportsEffort: true }])
+  expect(await listCodexModelCatalog(input)).toEqual([{ value: 'gpt-6.1-sol', displayName: 'Protocol fixture', isDefault: true, supportedEffortLevels: ['low', 'high'], supportsEffort: true }])
   await expect(readFile(join(input.cwd, 'turn-requests.txt'))).rejects.toThrow()
-  await expect(listCodexModels({ ...input, profile: { ...input.profile, verified: undefined } })).rejects.toThrow('请先测试')
+  expect(await listCodexModels({ ...input, profile: { ...input.profile, verified: undefined } })).toEqual(['gpt-6.1-sol'])
   expect(await listCodexModels({ ...input, profile: { ...input.profile, verified: { ...input.profile.verified!, version: '0.159.3' } } })).toEqual(['gpt-6.1-sol'])
   await expect(listCodexModels(await fixture('model-catalog-repeat'))).rejects.toThrow('游标没有推进')
 })

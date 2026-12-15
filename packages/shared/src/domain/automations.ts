@@ -1,4 +1,5 @@
 /*
+ * [OUTPUT]: 桌面核对员工定时授权时只返回本次确认标识与面向用户的范围，不包含凭据。
  * [OUTPUT]: 会话队列和调度准入使用同一持久顺序；执行器容量单独判断。
  * [OUTPUT]: 执行状态沿 shared/domain/automations 的完整状态或在途判断读取。
  * [OUTPUT]: 单次日程持久保存唯一UTC时间点与消费身份，计划保留历史且手动试运行不消费未来预约。
@@ -115,6 +116,20 @@ export interface AutomationInput {
   notificationPolicy?: AutomationNotificationPolicy
   taskKind?: 'report' | 'monitor'
   monitor?: AutomationMonitorPolicy
+}
+
+export interface AutomationReview {
+  approval: string
+  onceApproval?: string
+  legacy: boolean
+  employee: string
+  connection: string
+  model: string
+  permission?: import('./execution').ExecutionPermission
+  skills: number
+  sources: number
+  knowledge: number
+  directories: number
 }
 
 export interface AutomationDefinition extends Omit<AutomationInput, 'id' | 'expectedRevision' | 'requestId'> {

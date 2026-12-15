@@ -97,8 +97,7 @@ export async function listCodexModels(input: Pick<CodexPhaseInput, 'profile' | '
   return (await listCodexModelCatalog(input)).map(model => model.value)
 }
 
-export async function listCodexModelCatalog(input: Pick<CodexPhaseInput, 'profile' | 'cwd' | 'privateHome' | 'signal'>, discovered = false): Promise<NonNullable<NativeAgentInfo['models']>> {
-  if (!discovered && !input.profile.verified) throw new Error('请先测试当前 Codex 连接')
+export async function listCodexModelCatalog(input: Pick<CodexPhaseInput, 'profile' | 'cwd' | 'privateHome' | 'signal'>): Promise<NonNullable<NativeAgentInfo['models']>> {
   const { client } = await CodexClient.start({ ...input, native: true })
   try {
     const models = new Map<string, NonNullable<NativeAgentInfo['models']>[number]>()
@@ -111,7 +110,7 @@ export async function listCodexModelCatalog(input: Pick<CodexPhaseInput, 'profil
         const model = typeof value.model === 'string' ? value.model : value.id
         if (typeof model === 'string' && validModelId(model)) {
           const levels = Array.isArray(value.supportedReasoningEfforts) ? value.supportedReasoningEfforts.flatMap(entry => { const effort = entry && typeof entry === 'object' ? (entry as Record<string, unknown>).reasoningEffort : undefined; return typeof effort === 'string' && effort.length > 0 && effort.length <= 40 ? [effort] : [] }) : undefined
-          models.set(model, { ...models.get(model), value: model, ...(typeof value.displayName === 'string' ? { displayName: value.displayName } : {}), ...(levels ? { supportedEffortLevels: [...new Set(levels)], supportsEffort: levels.length > 0 } : {}) })
+          models.set(model, { ...models.get(model), value: model, ...(value.isDefault === true ? { isDefault: true } : {}), ...(typeof value.displayName === 'string' ? { displayName: value.displayName } : {}), ...(levels ? { supportedEffortLevels: [...new Set(levels)], supportsEffort: levels.length > 0 } : {}) })
         }
       }
       if (!result.nextCursor) return [...models.values()]

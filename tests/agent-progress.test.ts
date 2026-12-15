@@ -6,7 +6,7 @@
  * [POS]: Targeted runtime regressions, no external model or Electron launch.
  * [PROTOCOL]: Update Header and tests/.folder.md when changed.
  */
-import { newWorkBudget, workBudgetExhausted } from '@boai/shared/domain/work'
+import { newWorkBudget } from '@boai/shared/domain/work'
 import { expect, it } from 'vitest'
 import { ProgressMonitor } from '../packages/runtime/src/modules/contexts/progress-monitor'
 import { upgradeWorkExecutionAllowance } from '../packages/runtime/src/modules/collaboration/work-budget'
@@ -67,14 +67,12 @@ it('discards an incomplete step so later complete observations remain usable', (
   expect(monitor.candidate()?.observations.map(row => row.id)).toEqual(['later-0', 'later-1', 'later-2'])
   expect(monitor.pauseRequested).toBe(false)
 })
-it('preserves unknown historical limits at startup, archives them on explicit continue and never resets usage', () => {
+it('archives historical limits at startup and preserves measured usage', () => {
   const budget = { ...newWorkBudget('budget'), limitAuthority: undefined, maxModelCalls: 24, modelCalls: 200, deadlineAt: '2020-01-01', usage: { outputTokens: 1234 } }
-  const before = structuredClone(budget); upgradeWorkExecutionAllowance(budget); expect(budget).toEqual(before)
-  upgradeWorkExecutionAllowance(budget, true)
-  expect(budget).toMatchObject({ maxModelCalls: null, modelCalls: 200, deadlineAt: '', usage: { outputTokens: 1234 }, legacyLimits: { limits: { maxModelCalls: 24 }, reason: 'unverified-origin' } })
-  expect(workBudgetExhausted(budget)).toBe(false)
+  upgradeWorkExecutionAllowance(budget)
+  expect(budget).toMatchObject({ maxModelCalls: null, modelCalls: 200, deadlineAt: '', usage: { outputTokens: 1234 }, legacyLimits: { limits: { maxModelCalls: 24 }, reason: 'retired-limit' } })
   const explicit = { ...newWorkBudget('explicit'), limitAuthority: { kind: 'user' as const, requestId: 'receipt', messageId: 'user-message', version: 1 }, maxModelCalls: 0 }
-  upgradeWorkExecutionAllowance(explicit, true); expect(workBudgetExhausted(explicit)).toBe(true)
+  upgradeWorkExecutionAllowance(explicit); expect(explicit.maxModelCalls).toBeNull()
 })
 it('projects confirmed files separately from failed tools, unknown effects and a plan', () => {
   const scene = JSON.parse(workingScene({

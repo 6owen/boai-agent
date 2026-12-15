@@ -1,0 +1,176 @@
+diff --git a/dist/index.js b/dist/index.js
+--- a/dist/index.js
++++ b/dist/index.js
+@@ -22081,6 +22081,9 @@
+   let connection = rpc.createMessageConnection(reader, writer);
+   connection.listen();
+-  codex.on("exit", (_) => {
++  codex.on("exit", (code) => {
+     connection.dispose();
++    // A turn can already have an ID and still be waiting for notifications.
++    // End the stdio bridge on loss of this server, except during a planned restart.
++    if (!codex.restartingForProvider) process.exit(code || 1);
+   });
+   return { connection, process: codex };
+@@ -23893,5 +23896,5 @@
+         this.sessionState.currentTurnId = notification.params.turn.id;
+         await this.flushPendingErrors();
+-        return null;
++        return { sessionUpdate: "session_info_update", _meta: { codex: { activeTurnId: notification.params.turn.id, userAgent: this.sessionState.codexUserAgent } } };
+       case "turn/completed":
+         await this.flushPendingPlanUpdates();
+@@ -23952,5 +23955,5 @@
+       case "item/reasoning/textDelta":
+         this.completeRetryIncidentOnTurnProgress();
+-        return this.createReasoningDeltaEvent(notification.params);
++        return null; // Only public summary deltas belong in the employee feed.
+       case "item/reasoning/summaryPartAdded":
+         this.completeRetryIncidentOnTurnProgress();
+@@ -24217,5 +24220,5 @@
+   }
+   createCompletedReasoningEvent(item) {
+-    const parts = item.summary.length > 0 ? item.summary : item.content;
++    const parts = item.summary;
+     const text = parts.filter((part) => part.length > 0).join("\n\n");
+     if (text.length === 0) {
+@@ -25342,5 +25345,5 @@
+     try {
+       const context = this.createMcpElicitationContext(params);
+-      if (this.shouldUseAcpElicitation(params)) {
++      if (!context.isToolApproval && this.shouldUseAcpElicitation(params)) {
+         const response2 = await this.connection.request(
+           methods.client.elicitation.create,
+@@ -25396,5 +25399,5 @@
+   async requestUserInputElicitation(params) {
+     const request = this.buildUserInputRequest(params);
+-    if (params.autoResolutionMs === null) {
++    if (params.autoResolutionMs == null) {
+       return await this.connection.request(
+         methods.client.elicitation.create,
+@@ -25544,4 +25547,6 @@
+       _meta: {
+         codex: {
++          // Older client SDKs strip property-level extension fields.
++          questions: params.questions.map(({ id, isSecret, isOther, options }) => ({ id, isSecret, other: isOther && options?.length ? userInputOtherFieldId(id, questionIds) : void 0 })),
+           autoResolutionMs: params.autoResolutionMs
+         }
+@@ -27021,4 +27026,5 @@
+     });
+     this.configPath = response?.codexHome ?? null;
++    this.codexUserAgent = response?.userAgent;
+   }
+   getHomePath() {
+@@ -27332,7 +27338,8 @@
+     };
+   }
+-  async newSession(request) {
++  async newSession(request, beforeThread) {
+     const additionalDirectories = readAdditionalDirectories(request.cwd, request.additionalDirectories, request._meta);
+-    await this.refreshSkills(request.cwd, additionalDirectories);
++    const skills = await this.refreshSkills(request.cwd, additionalDirectories);
++    if (beforeThread) await beforeThread(skills);
+     const response = await this.codexClient.threadStart({
+       config: await this.createSessionConfig(request.cwd, additionalDirectories, request.mcpServers),
+@@ -27340,4 +27347,8 @@
+       cwd: request.cwd
+     });
++    const expected = this.getModelProvider();
++    if (expected?.startsWith("boai_gateway_") && (response.modelProvider !== expected || response.model !== this.config.model)) {
++      throw RequestError.invalidRequest(void 0, "Codex 返回的模型或来源与选择的连接不一致");
++    }
+     const codexModels = await this.fetchAvailableModels();
+     if (codexModels.length === 0) {
+@@ -27490,5 +27501,5 @@
+       this.skillExtraRoots = skillExtraRoots;
+     }
+-    await this.codexClient.listSkills({
++    return this.codexClient.listSkills({
+       cwds: [cwd, ...additionalRoots],
+       forceReload: true
+@@ -27829,4 +27840,5 @@
+       threadId: params.threadId,
+       expectedTurnId: params.turnId,
++      clientUserMessageId: params.clientUserMessageId,
+       input: buildPromptItems(params.prompt)
+     });
+@@ -28809,5 +28821,13 @@
+     let result;
+     if (request.params) {
+-      result = await this.connection.sendRequest(request.method, request.params);
++      try {
++        result = await this.connection.sendRequest(request.method, request.params);
++      } catch (error) {
++        // Preserve the failing protocol stage, never forward arbitrary provider details.
++        if ((request.method === "initialize" || request.method === "thread/start") && (error.code === -32601 || error.code === -32602)) {
++          throw new RequestError(error.code, "Codex " + request.method + (error.code === -32601 ? " 不支持此方法" : " 参数不兼容"));
++        }
++        throw error;
++      }
+     } else {
+       result = await this.connection.sendRequest(request.method);
+@@ -30771,5 +30791,7 @@
+     } else {
+       logger.log(`Create new session...`);
+-      sessionMetadata = await this.runWithProcessCheck(() => this.codexAcpClient.newSession(request));
++      // Reuse the connector's skill refresh before opening the thread.
++      const beforeThread = request._meta?.boaiSkillCheck === true ? (skills) => this.connection.request("_boai/skillsBeforeThread", skills) : void 0;
++      sessionMetadata = await this.runWithProcessCheck(() => this.codexAcpClient.newSession(request, beforeThread));
+     }
+     const { sessionId, currentModelId, models } = sessionMetadata;
+@@ -30800,4 +30822,5 @@
+       agentMode: AgentMode.getInitialAgentMode(),
+       collaborationMode: sessionMetadata.collaborationMode,
++      codexUserAgent: this.codexAcpClient.codexUserAgent,
+       currentTurnId: null,
+       lastTokenUsage: null,
+@@ -31107,4 +31130,5 @@
+     const previous = state.connection;
+     const exited = previous.process.exitCode === null ? once(previous.process, "exit") : Promise.resolve();
++    previous.process.restartingForProvider = true;
+     previous.process.stdin.end();
+     const forceKill = setTimeout(() => {
+@@ -31336,4 +31360,13 @@
+     const sessionState = this.getSessionState(params.sessionId);
+     this.assertSteerInputSupported(params, sessionState);
++    // A host-targeted supplement must never fall back to starting a new turn.
++    if (params.expectedTurnId) {
++      if (sessionState.currentTurnId !== params.expectedTurnId) throw RequestError.invalidRequest("The original turn has ended");
++      const ack = await this.runWithProcessCheck(() => this.codexAcpClient.steerTurn({
++        threadId: params.sessionId, turnId: params.expectedTurnId, prompt: params.prompt, clientUserMessageId: params.clientUserMessageId
++      }));
++      if (ack.turnId !== params.expectedTurnId) throw RequestError.invalidRequest("Unexpected turn receipt");
++      return { outcome: "injected", turnId: ack.turnId };
++    }
+     const turnId = await this.getSteerableTurnId(sessionState);
+     if (turnId) {
+@@ -31482,4 +31515,6 @@
+     return {
+       sessionId,
++      expectedTurnId: params.expectedTurnId,
++      clientUserMessageId: params.clientUserMessageId,
+       prompt
+     };
+@@ -31623,4 +31658,5 @@
+       agentMode: AgentMode.getInitialAgentMode(),
+       collaborationMode: sessionMetadata.collaborationMode,
++      codexUserAgent: this.codexAcpClient.codexUserAgent,
+       currentTurnId: null,
+       lastTokenUsage: null,
+@@ -31823,5 +31859,5 @@
+   }
+   createReasoningUpdates(item) {
+-    const parts = item.summary.length > 0 ? item.summary : item.content;
++    const parts = item.summary;
+     const messageId = item.id;
+     return parts.map((text) => createAgentTextThoughtChunk(text, messageId));
+@@ -32918,5 +32954,9 @@
+     return codexAcpServer;
+   };
+-  agent({ name: package_default.name }).onConnect((connection) => {
++  agent({ name: package_default.name }).onRequest("_boai/sessionSkills", external_exports.object({ sessionId: external_exports.string() }), ({ params }) => {
++    const server = getAgent();
++    const session = server.getSessionState(params.sessionId);
++    return server.codexAcpClient.listSkills({ cwds: [session.cwd], forceReload: true });
++  }).onConnect((connection) => {
+     const agent2 = createAgent(connection.client);
+     codexAcpServer = agent2;

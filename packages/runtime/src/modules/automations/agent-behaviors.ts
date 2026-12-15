@@ -1,4 +1,5 @@
 /*
+ * [OUTPUT]: 工作流身份由 schedule-policy 定义，无需提前装载时钟。
  * [OUTPUT]: 持久标识的 JSON 字节摘要使用共用编码，字段及顺序由本业务传入。
  * [OUTPUT]: 能力包撤回按员工取消并等待实际行为退出，终态记录不替代任务Promise。
  * [OUTPUT]: 仅笔记日期可反思；沿真实版本化笔记来源保存日记/成长/心情，删除失效且不伪造聊天。
@@ -13,7 +14,8 @@ import { jsonSha256 as digest } from '../../json-digest'
 import { defaultAgentProfile, normalizeAgentProfile, primaryPersonalityRoom, deleteAgentBehaviorHistorySchema, clearAgentBehaviorHistorySchema, type AgentBehaviorHistoryCleanup, type AgentBehaviorDefinition, type AgentBehaviorRun, type AgentProfile, type AgentPersonalityState } from '@boai/shared/domain/agent-profile'
 import type { DigitalAgent, Conversation, Message } from '@boai/shared/domain'
 import type { ProductStore } from '../../adapters/storage/product-store'
-import { BEHAVIOR_WORKFLOW, type NativeSchedules } from './native-schedules'
+import type { NativeSchedules } from './native-schedules'
+import { BEHAVIOR_WORKFLOW } from './schedule-policy'
 import { memoryStatus, memoryUseScope } from '../memory/memory-policy'
 import { isCoreAgent } from '@boai/shared/domain/core-agent'
 import { PERSONALITY_HEARTBEAT, hasPersonalityActivity, personalityKinds, personalityBehavior, personalityDue, reflectionRooms } from './personality-policy'

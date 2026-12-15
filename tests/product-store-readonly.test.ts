@@ -1,5 +1,5 @@
 /*
- * [OUTPUT]: 清理所用主键投影保留写入顺序和空范围，限定到实际集合。
+ * [OUTPUT]: 全量和批量主键查询按写入顺序，启动批次过大沿原读取，整集合及消息页无需临时排序，未读首项和计数命中同一索引。
  * [OUTPUT]: 资料及成果按会话保留写入顺序、事务可见性与旧记录隔离。
  * [OUTPUT]: 关闭期间拒绝迟到读写并等待原事务完成，重复关闭幂等且已提交内容仍可只读核对。
  * [INPUT]: 真实SQLite、持有中的写事务、已核验正文索引和独立取证连接。
@@ -13,12 +13,46 @@ import { mkdtemp, rm, stat } from 'node:fs/promises'
 import { join } from 'node:path'
 import { tmpdir } from 'node:os'
 import { ProductStore } from '../packages/runtime/src/adapters/storage/product-store'
+import { conversationMessagesSql, firstUnreadCompletionSql, unreadCompletionCountSql } from '../packages/runtime/src/modules/conversations/reading-sql'
 import { SEARCH_INDEX_CLOCK_COLLECTION, SEARCH_INDEX_COLLECTION } from '../packages/runtime/src/modules/conversations/search-index-sql'
 
 const roots: string[] = [], stores: Pick<ProductStore, 'close'>[] = []
 afterEach(async () => {
   await Promise.all(stores.splice(0).map(store => store.close()))
   await Promise.all(roots.splice(0).map(root => rm(root, { recursive: true, force: true })))
+})
+
+test('falls back to individual rows only for an oversized startup batch and preserves pending input', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'boai-message-batch-')); roots.push(root)
+  const store = new ProductStore(join(root, 'data.sqlite')); stores.push(store); await store.init()
+  const rows = [{ id: 'b', status: 'completed' }, { id: 'a', nativeSteering: { delivery: 'accepted' } }, { id: 'c', status: 'streaming' }]
+  await store.write(rows.map(value => ({ collection: 'messages', id: value.id, value })))
+  const execute = vi.spyOn(store['client'], 'execute')
+  try {
+    execute.mockRejectedValueOnce(Object.assign(new Error('batch too large'), { code: 'SQLITE_TOOBIG' }))
+    expect(await store.loadInitialMessages()).toEqual({ entries: rows, pending: rows.slice(1) })
+    execute.mockRejectedValueOnce(new Error('unexpected read error'))
+    await expect(store.loadInitialMessages()).rejects.toThrow('unexpected read error')
+    expect(execute).toHaveBeenCalledTimes(3)
+  } finally { execute.mockRestore() }
+})
+
+test('seeks message pages and unread completions by room without sorting the history', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'boai-page-plan-')); roots.push(root)
+  const store = new ProductStore(join(root, 'data.sqlite')); stores.push(store); await store.init()
+  const page = { conversationId: 'chat', limit: 2 }, cursor = { sequence: 25, id: 'msg' }
+  const unread = { conversationId: 'chat', epoch: 2, boundary: 1, sparseSeen: [5, 9] }
+  const check = async (query: { sql: string; args: (string | number)[] }, index: string) => {
+    const plan = await store['client'].execute({ ...query, sql: 'EXPLAIN QUERY PLAN ' + query.sql })
+    const operations = plan.rows.map(row => String(row.detail)).join('\n')
+    expect(operations).toContain('USING INDEX ' + index + ' (<expr>=?')
+    expect(operations).not.toMatch(/TEMP B-TREE FOR ORDER BY/i)
+  }
+  for (const options of [page, { ...page, before: cursor }, { ...page, after: cursor }]) {
+    await check(conversationMessagesSql(options), 'conversation_message_page')
+  }
+  await check(firstUnreadCompletionSql(unread), 'conversation_unread_page')
+  await check(unreadCompletionCountSql(unread), 'conversation_unread_page')
 })
 
 test('returns only stored primary keys in insertion order for full or restricted cleanup scopes', async () => {
@@ -29,6 +63,24 @@ test('returns only stored primary keys in insertion order for full or restricted
   expect(await store.recordIds('agents')).toEqual(ids)
   expect(await store.recordIds('agents', ['first', 'absent', 'second', 'first'])).toEqual(ids.slice(0, 2))
   expect(await store.recordIds('agents', [])).toEqual([])
+  await store.transaction(async tx => {
+    expect(await tx.list('agents', { ids: [] })).toEqual([])
+    const selected = await tx.list<{ id: string }>('agents', { ids: ['first', 'absent', 'second', 'first'] })
+    expect(selected.map(agent => agent.id)).toEqual(ids.slice(0, 2))
+    await tx.put({ collection: 'agents', id: 'extra', value: { id: 'extra' } })
+    expect(await tx.list('agents', { ids: ['extra'] })).toEqual([{ id: 'extra' }])
+    await tx.remove('agents', 'extra')
+    expect(await tx.list('agents', { ids: ['extra'] })).toEqual([])
+  })
+  const driver = (store as unknown as { client: Client }).client
+  const execute = vi.spyOn(driver, 'execute')
+  try {
+    expect((await store.load<{ id: string }>('agents')).map(agent => agent.id)).toEqual(ids)
+    const query = execute.mock.calls.at(-1)?.[0] as InStatement
+    if (typeof query === 'string') throw new Error('Expected bound collection')
+    const plan = await driver.execute({ ...query, sql: 'EXPLAIN QUERY PLAN ' + query.sql })
+    expect(plan.rows.map(row => row.detail).join('\n')).not.toMatch(/TEMP B-TREE FOR ORDER BY/i)
+  } finally { execute.mockRestore() }
 })
 
 test.each(['artifacts', 'materials'])('scopes %s to the same records and order inside and outside a write transaction', async collection => {

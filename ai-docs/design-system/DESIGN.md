@@ -1,4 +1,7 @@
 <!--
+[OUTPUT]: 开发启动与设计站共用生命周期和实际端口。
+[OUTPUT]: 基础组件单项登记、实际尺度及原生文档面板规则。
+[OUTPUT]: 项目主题变量、Carbon/Solar 功能图标与可视组件预览规则；源码清单保持原文外链。
 [INPUT]: BOAI共享tokens/ui、现有组件与用户要求的设计语言文档；事实基线c38c629d，2026-10-22。
 [OUTPUT]: 供开发者和Agent使用的BOAI视觉与交互指南；已登记公开页面、DESIGN.md与Agent索引，数值表以Token目录为准。
 [POS]: BOAI Design公开指南源；原则与使用规则在此，实际数值仍由packages/tokens拥有。
@@ -8,7 +11,7 @@
 
 BOAI是面向日常工作和Agent协作的界面。设计语言以中性色、紧凑布局、细边缘、轻高光和就近操作为基础。内容决定层级，组件保持熟悉且稳定的形状。
 
-本指南定义如何沿用BOAI的外观与交互，不代替组件API和Token源码。数值表是2026-10-22源码基线的说明快照；实际默认值从`@boai/tokens`生成，预览中的字号或主题调整不改变这些默认值。公开组件入口与示例见组件索引；包仍为工作区预览，未发布到 npm。
+本指南定义如何沿用BOAI的外观与交互，不代替组件API和Token源码。本指南内的简表是说明快照；实际默认值从`@boai/tokens`生成，预览中的字号或主题调整不改变这些默认值。公开组件入口与示例见组件索引；包仍为工作区预览，未发布到 npm。
 
 ## 1. 视觉原则
 
@@ -59,6 +62,10 @@ UI注释使用`--text-ui-caption`，次级信息使用`--text-ui-secondary`，�
 需要测试中文、英文长单词、代码和字号上限。单行标题可以省略，但完整名称应有可访问的获取方式；多行内容优先自然换行，代码和宽表格在自身区域滚动。
 
 ## 4. 组件表面
+
+### 界面图标
+
+桌面界面的功能图标统一使用 Carbon 或 Solar，通过 `@boai/ui/icons` 复用。引入第三方组件时，将其自带的 Lucide 图标替换为对应的 Carbon 或 Solar 图形。给已有控件添加动效时沿用原图标。
 
 ### 按钮与输入
 
@@ -128,7 +135,7 @@ Composer保留多行输入、左右操作区域、附件与模型/权限等插�
 
 ## 8. 文档站与响应式
 
-Fumadocs负责文档布局、导航、搜索、目录和MDX渲染；正文中的组件、示例与模式使用BOAI共享实现。保留用户选择的Fumadocs默认圆角，同时使BOAI示例使用自己的语义Token。
+Fumadocs负责文档布局、导航、搜索、目录和MDX渲染；文档表格、代码块、Cards、Tabs 和 Accordions 使用 Fumadocs 默认实现；视觉样张与交互示例使用 BOAI 共享实现。保留用户选择的Fumadocs默认圆角，同时使BOAI示例使用自己的语义Token。
 
 窄屏采用适合阅读的流式布局，表格/代码可以局部横向滚动。示例需要同时支持浅色、深色、字号变化和长文本；浮层继承所属示例的主题和字体，不能串到相邻预览。网站窄屏可读不等于桌面产品新增了手机端支持。
 
@@ -145,3 +152,24 @@ Fumadocs负责文档布局、导航、搜索、目录和MDX渲染；正文中的
 修改视觉值应回到Token真源，修改组件样式应回到共享组件/皮肤。文档、示例、CSS与JSON输出同步更新；生成文件不是第二个编辑入口。新展示必须对应真实导出和实际交互，说明尚未支持的范围。
 
 本指南以BOAI源码为依据。组织方式参考第三方[design-bites的Vercel设计分析](https://github.com/educlopez/design-bites/blob/754ddd2934531744e841bf1fd95194b16dc28d21/design-mds/vercel.com/DESIGN.md)；该文件是自动提取与分析结果，并非Vercel官方规范。Vercel官方系统见[Geist](https://vercel.com/geist/introduction)。本文没有引入Vercel的颜色、尺寸或品牌规则。
+
+
+## 11. 全量目录与维护入口
+
+文档壳采用 Fumadocs 官方 Spacious Layout：`fumadocs-ui` 固定别名到 `@fumadocs/base-ui@16.17.7`，布局和页面分别从 `layouts/spacious`、`layouts/spacious/page` 导入，样式额外加载 `css/generated/spacious.css`。桌面正文在侧栏旁的圆角面板内滚动；移动端使用官方导航。组件预览仍直接消费共享 BOAI UI。
+
+先查[基础组件](/components)、[页面组件](/patterns)、[完整组件索引](/inventory.json)和[设计 Token 总表](/foundations/tokens)。源码清单覆盖共享 UI、Electron renderer、文件浏览器和画板插件的 TSX 值导出模块，兼容入口单独标注；分组预览与仅索引模块分别显示。图标从[共享离线图标库](/icons)发现。
+
+Token 表只展示 `packages/tokens/src` 生成的 `foundation.css` 中实际项目全局变量，默认打开颜色分类；其他主题分组可切换查看。浅色与深色并列，支持复制完整主题 CSS。Tailwind 默认色阶、重复映射与组件局部声明不进入此表；工具类作为语义变量的用法提示，完整扫描保留在原始索引。
+
+基础组件与页面组件总览使用 Fumadocs Cards 展示真实交互样例，详情提供源码和依赖。无法独立渲染的桌面模块仍仅索引，分组样例数不等于独立组件数。图标总览按实际标识去重，用简洁卡片显示图形和完整名称，点击复制调用。
+
+新增公开组件仍在 `catalog.json` 登记职责分类 `layer`（基础组件 / 页面组件）与演示分组，目标页面的 `section` 与职责一致；源码索引、图标名称及 Token 值由 `scripts/design-inventory.mjs` 重新发现。组件修改同步实际页面与预览，不以索引覆盖冒充独立交互验收。`pnpm dev` 自动启动设计站；独立入口 `pnpm dev:design`，默认 http://127.0.0.1:45193（占用时顺延，头像菜单跟随实际地址）；静态站点用 `pnpm build:design` 生成。完整机器清单为 `/inventory.json`，可读导出为 `/inventory-export.md`。
+
+顶部 `/DESIGN.md` 与 `/llms.txt` 为独立 UTF-8 原文入口。DESIGN.md 不进入页面树或全文搜索，不再渲染 `/design` 阅读页；旧地址转向原文。总览展示实际视觉样张，颜色和排版来自当前主题及共享变量。静态预览使用 `pnpm preview:design`；部署服务为 Markdown 与纯文本声明 `text/plain; charset=utf-8`。
+
+## 目录的组件粒度与尺度样张
+
+基础组件按项目使用的 shadcn 组件逐项登记，例如 Badge、Separator、Tabs 和 Breadcrumb 各自有独立页面。TabsList、TabsTrigger 等同一组件的子部件仍归 Tabs。项目封装和业务组合归页面组件；两个总览使用紧凑预览，完整状态与源码在详情中查看。
+
+字体页直接比较 text-xs、sm、base、lg 等实际字号；圆角与阴影页比较项目主题的 rounded-* 和 shadow-* 映射。同值档位保持原值，不人为制造区别。文档壳保留 Fumadocs 默认 Tabs 和代码块样式。

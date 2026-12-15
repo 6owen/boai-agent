@@ -1,4 +1,6 @@
 /*
+ * [OUTPUT]: 员工显示信息的修改计数只由宿主维护，不计入定时指令权限。
+ * [OUTPUT]: 消息可记录回复原文中的选中片段。
  * [OUTPUT]: Claude 执行可标记存在聊天中可展示的中间步骤。
  * [OUTPUT]: 2026-11-24 第三阶段：AgentRun 增加官方 Controller 当前轮补充能力的展示元信息。
  * [OUTPUT]: 会话视图可标记当前确有标题生成活动。
@@ -83,12 +85,16 @@ import type { AutomationOrigin } from './automations'
 export * from './automations'
 import type { ExecutionBackend } from './backends'
 export * from './backends'
+export { chatModelForAgent, chatSelection } from './chat-model'
 export * from './work'
 export * from './work-views'
 import type { WorkIntent, WorkItem, WorkBudget, WorkDisposition, WorkDraft, WorkWake } from './work'
 export type Provider = 'openai' | 'anthropic' | 'openai-compatible'
+export const connectionPresetIds = ['openai-compatible', 'deepseek', 'magpie', 'openai', 'anthropic', 'gemini', 'aihubmix', 'moonshot', 'zai-coding', 'kimi-coding', 'opencode-go', 'openrouter', 'azure-openai'] as const
+export type ConnectionPresetId = typeof connectionPresetIds[number]
 export * from './model-gateway'
 export interface Connection {
+  providerPreset?: ConnectionPresetId
   gateway?: import('./model-gateway').ModelGateway
   revision?: number
   api?: 'chat' | 'responses'
@@ -101,6 +107,7 @@ export interface Connection {
   hasApiKey: boolean
 }
 export interface ConnectionInput {
+  providerPreset?: ConnectionPresetId
   gateway?: import('./model-gateway').ModelGateway
   expectedRevision?: number
   api?: 'chat' | 'responses'
@@ -120,6 +127,8 @@ export interface DigitalAgent {
   defaultProjectDirectoryRequested?: string
   /** Host-only count of default-location edits that do not change an existing execution configuration. */
   projectDefaultChanges?: number
+  /** Host-maintained saves that affected only presentation or made no changes. */
+  presentationChanges?: number
   /** Host-validated template provenance; never copied account or core authority. */
   templateOrigin?: { templateId: string; version: string }
   /** Absent keeps legacy access; an explicit list opts into employee directory authorization. */
@@ -154,7 +163,7 @@ export interface DigitalAgent {
   memoryNamespace?: string
   policyVersion?: number
 }
-export type AgentInput = Omit<DigitalAgent, 'id' | 'defaultProjectDirectoryRequested' | 'projectDefaultChanges' | 'templateOrigin' | 'configVersion' | 'directoryRevision' | 'workspaceRef' | 'memoryNamespace' | 'policyVersion' | 'creationSource' | 'systemRole'> & { templateId?: string; templateVersion?: string; id?: string; expectedConfigVersion?: number; expectedDirectoryRevision?: number; initialSoul?: string }
+export type AgentInput = Omit<DigitalAgent, 'id' | 'defaultProjectDirectoryRequested' | 'projectDefaultChanges' | 'presentationChanges' | 'templateOrigin' | 'configVersion' | 'directoryRevision' | 'workspaceRef' | 'memoryNamespace' | 'policyVersion' | 'creationSource' | 'systemRole'> & { templateId?: string; templateVersion?: string; id?: string; expectedConfigVersion?: number; expectedDirectoryRevision?: number; initialSoul?: string }
 export interface Resource {
   knowledge?: import('./knowledge').KnowledgeContent
   id: string
@@ -262,6 +271,8 @@ export interface Message {
   turnId?: string
   mentionIds?: string[]
   replyToMessageId?: string
+  /** Visible text selected from the source message when composing a reply. */
+  replyExcerpt?: string
   createdAt: string
 }
 export interface ToolEvent {
@@ -343,7 +354,15 @@ export interface Approval {
 export interface EmployeeCommandPermission { id: string; agentId: string; revision: string; grantedAt: string }
 export interface Artifact extends ArtifactExtension {
   conversationId?: string; materialSources?: MaterialReadRef[]; name: string; path: string; size: number; id?: string; ownerAgentId?: string; runId?: string; sourcePath?: string; publishedAt?: string }
+/** A complete next-turn choice. Permissions and credentials are resolved by the host. */
+export interface ChatModelSelection {
+  executionBackend: ExecutionBackend
+  connectionId: string
+  modelId: string
+  effort: string
+}
 export interface Snapshot {
+  pendingAgentModels?: Record<string, ChatModelSelection>
   commandPermissions?: EmployeeCommandPermission[]
   userProfile?: LocalUserProfile
   agents: DigitalAgent[]

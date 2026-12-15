@@ -457,11 +457,6 @@
       "development": "./src/plugins/voice-input.ts",
       "default": "./src/plugins/voice-input.ts"
     },
-    "./domain/schedule-list": {
-      "types": "./src/domain/schedule-list.ts",
-      "development": "./src/domain/schedule-list.ts",
-      "default": "./src/domain/schedule-list.ts"
-    },
     "./ipc/notifications": "./src/ipc/notifications.ts",
     "./ipc/app-updates": {
       "types": "./src/ipc/app-updates.ts",
@@ -496,6 +491,7 @@
     "remark-parse": "11.0.0",
     "unified": "11.0.5",
     "zod": "4.6.5",
-    "@boai/canvas-plugin": "workspace:*"
+    "@boai/canvas-plugin": "workspace:*",
+    "@boai/bot-avatar": "workspace:*"
   }
 }

@@ -1,4 +1,6 @@
 /*
+ * [OUTPUT]: Pi 回执及 Unicode 分隔符必须完整到达原轮次。
+ * [OUTPUT]: Pi/OpenCode 停止后同一会话的新输入、旧版 Pi 未知投递记录恢复。
  * [OUTPUT]: 实际原生子进程在明确业务cwd执行，不同cwd不续用旧会话。
  * [INPUT]: Production AppService, isolated Pi/ACP processes and real product tool bridge.
  * [OUTPUT]: Continuous employee chat, automatic CLI leases, files, approvals, unknown/restart and disable/stop integration.
@@ -6,21 +8,34 @@
  * [PROTOCOL]: Update tests/.folder.md and fixture map with changes.
  */
 import { afterEach, describe, expect, test } from 'vitest'
-import { mkdtemp, realpath, copyFile, chmod, rm, readFile, cp, writeFile } from 'node:fs/promises'
+import { mkdtemp, realpath, copyFile, chmod, rm, readFile, mkdir, writeFile } from 'node:fs/promises'
 import { join, resolve } from 'node:path'
 import { tmpdir } from 'node:os'
 import { ProductStore } from '../packages/runtime/src/adapters/storage/product-store'
 import { AppService } from '../packages/runtime/src/service'
+import type { ExecutionEvidencePage } from '../packages/shared/src/domain/execution'
 import type { Conversation, ConversationDetail, DigitalAgent, LaunchProfile, Message } from '../packages/shared/src/domain'
-import type { RuntimePluginCatalog } from '../packages/shared/src/plugins/runtime-catalog'
+import { bundledRuntimePlugins, type RuntimePluginCatalog } from '../packages/shared/src/plugins/runtime-catalog'
 import { verifyCliEnvironment, verifyWorkingDirectory } from './fixtures/cli-environment'
 const cleanup: (()=>Promise<void>)[]=[]
 afterEach(async()=>{for(const close of cleanup.splice(0).reverse())await close()})
-async function setup(provider: 'pi'|'opencode', independentModule = false) {
- const root=await realpath(await mkdtemp(join(tmpdir(),'boai-plugin-chat-'))), options={dataPath:root,engine:{run:async()=>{throw new Error('Plugins must not call Mastra')},test:async()=>''},secrets:{get:async()=>undefined,set:async()=>{},delete:async()=>{}},emit:()=>{}}
+async function setup(provider: 'pi'|'opencode', external?: 'module' | 'acp') {
+ const root=await realpath(await mkdtemp(join(tmpdir(),'boai-plugin-chat-'))), options={dataPath:root,engine:{run:async()=>{throw new Error('ACP must not call the API employee engine')},test:async()=>''},secrets:{get:async()=>undefined,set:async()=>{},delete:async()=>{}},emit:()=>{}}
  let service=new AppService(options);cleanup.push(async()=>{await service.close();await rm(root,{recursive:true,force:true})});await service.init()
- const pluginId=independentModule?'example.runtime.pi':`boai.runtime.${provider}`
- if(independentModule){const pack=join(root,'independent-package');await cp(resolve('dist/runtime-plugin-packages/pi'),pack,{recursive:true});const manifest=JSON.parse(await readFile(join(pack,'manifest.json'),'utf8'));manifest.id=pluginId;await writeFile(join(pack,'manifest.json'),JSON.stringify(manifest));await service.installRuntimePlugin(pack,0)}
+ const pluginId=external?'example.runtime.fixture':`boai.runtime.${provider}`
+ if (external) {
+  const pack = join(root, 'independent-package')
+  await mkdir(pack)
+  const manifest = structuredClone(bundledRuntimePlugins[provider === 'pi' ? 0 : 1])
+  manifest.id = pluginId
+  delete manifest.contributions[0].nativeSourceIdentity
+  delete manifest.contributions[0].modelSource
+  if (external === 'module') manifest.contributions[0].driver = { kind: 'module', entry: 'pi.mjs' }
+  await writeFile(join(pack, 'manifest.json'), JSON.stringify(manifest))
+  await writeFile(join(pack, 'pi.mjs'), 'throw Error("untrusted module executed")')
+  await writeFile(join(pack, 'LICENSE'), 'Fixture')
+  await service.installRuntimePlugin(pack, 0)
+ }
  const catalog=await service.handle('listRuntimePlugins',undefined) as RuntimePluginCatalog, item=catalog.plugins.find(item=>item.manifest.id===pluginId)!
  expect(item).toBeDefined()
  const executable=join(root,provider+'.mjs');await copyFile(resolve('tests/fixtures/plugin-native.mjs'),executable);await chmod(executable,0o700);await copyFile(resolve('tests/fixtures/native-business.mjs'),join(root,'native-business.mjs'))
@@ -34,6 +49,28 @@ async function setup(provider: 'pi'|'opencode', independentModule = false) {
  const work=join(root,'agents',agent.id,'workspace','sessions',chat.id,'work')
  return {root,profile,agent,chat,detail,send,wait,work,get service(){return service},restart:async()=>{await service.close();service=new AppService(options);await service.init()}}
 }
+test('retains the selected ACP approval policy and BOAI directory grants when a Pi employee is reopened', async () => {
+  const f = await setup('pi')
+  const directoryGrants = [{ path: f.root, access: 'read-only' as const }]
+  const { configVersion, workspaceRef, memoryNamespace, policyVersion, ...definition } = f.agent
+  await f.service.handle('saveAgent', { ...definition, expectedConfigVersion: configVersion, directoryGrants, executionPermission: 'read-only' })
+  await f.restart()
+  const snapshot = await f.service.handle('snapshot', undefined) as import('../packages/shared/src/domain').Snapshot
+  expect(snapshot.agents.find(agent => agent.id === f.agent.id)).toMatchObject({ executionPermission: 'read-only', directoryGrants })
+})
+
+test('Pi reports model-specific levels and receives the saved chat effort on its next launch', async () => {
+  const f = await setup('pi')
+  const catalog = await f.service.handle('getLaunchProfileModelCatalog', { id: f.profile.id })
+  expect(catalog).toContainEqual({ value: 'test/fixture', displayName: 'Fixture', isDefault: true, supportedEffortLevels: ['off', 'low', 'high', 'max'] })
+  await f.service.handle('setAgentChatModel', { id: f.agent.id, expectedConfigVersion: f.agent.configVersion,
+    selection: { executionBackend: f.agent.executionBackend!, connectionId: '', modelId: '', effort: 'high' } })
+  const message = await f.send('你好')
+  const detail = await f.wait(message)
+  expect(detail.runs.find(run => run.triggerMessageId === message.id)?.status).toBe('completed')
+  expect(await readFile(join(f.work, 'pi-thinking.txt'), 'utf8')).toBe('high')
+})
+
 test('restarts an existing bundled Pi binding after a package update and applies model visibility to both pickers', async () => {
   const f = await setup('pi')
   await f.service.close()
@@ -56,10 +93,64 @@ test('restarts an existing bundled Pi binding after a package update and applies
   expect(await f.service.handle('getLaunchProfileModelCatalog', { id: profile.id, includeHidden: true })).toHaveLength(models.length)
 }, 60000)
 
+test('an existing Pi conversation with an accepted but unknown legacy receipt can send again after restart', async () => {
+  const f = await setup('pi')
+  const original = await f.send('PLUGIN_WAIT')
+  await expect.poll(async () => (await f.detail()).runs.at(-1)?.backend?.inputAccepted, { timeout: 20000 }).toBe(true)
+  const run = (await f.detail()).runs.at(-1)!
+  await f.service.handle('stopNativeExecution', { conversationId: f.chat.id, runId: run.id })
+  expect((await f.wait(original)).runs.at(-1)?.status).toBe('cancelled')
+  await f.service.close()
+  const db = new ProductStore(join(f.root, 'boai.sqlite'))
+  await db.init()
+  try {
+    const [session] = await db.load<{ id: string; runId: string }>('pluginSessions')
+    expect(session.runId).toBe(run.id)
+    await db.write([{ collection: 'pluginSessions', id: session.id, value: { ...session, threadId: undefined, state: 'pending', deliveryState: 'unknown' } }])
+  } finally { await db.close() }
+  await f.restart()
+  const followup = await f.send('继续')
+  const result = (await f.wait(followup)).runs.at(-1)!
+  expect(result.status, result.error).toBe('completed')
+  const frames = (await readFile(join(f.work, 'plugin-submissions.jsonl'), 'utf8')).trim().split('\n').map(line => JSON.parse(line))
+  expect(frames).toHaveLength(2)
+  expect(frames[1].input.messages.map((m: Message) => m.id)).toEqual([followup.id])
+  expect(frames[1].input.conversationHistory.messages.map((m: Message) => m.id)).toContain(original.id)
+}, 60000)
+
 test('requires external provider packages to declare an ACP executable', async () => {
-  await expect(setup('pi', true)).rejects.toThrow('内置 ACP 驱动')
+  await expect(setup('pi', 'module')).rejects.toThrow('内置 ACP 驱动')
+})
+test('runs an installed ACP declaration without importing files from the package', async () => {
+  const f = await setup('opencode', 'acp')
+  const run = (await f.wait(await f.send('external program'))).runs.at(-1)!
+  expect(run.status, run.error).toBe('completed')
+  expect(run.backend).toMatchObject({ pluginId: 'example.runtime.fixture', inputAccepted: true })
+  const frames = (await readFile(join(f.work, 'plugin-submissions.jsonl'), 'utf8')).trim().split('\n')
+  expect(frames).toHaveLength(1)
 })
 describe.each(['pi','opencode'] as const)('%s runtime plugin',provider=>{
+ test('stops and then completes a new message in the same conversation', async () => {
+   const f = await setup(provider)
+   const first = await f.send('PLUGIN_WAIT')
+   await expect.poll(async () => (await f.detail()).runs.at(-1)?.backend?.inputAccepted, { timeout: 20000 }).toBe(true)
+   const stopped = (await f.detail()).runs.at(-1)!
+   if (provider === 'pi') await expect.poll(async () => {
+     const page = await f.service.handle('listExecutionEvidence', { conversationId: f.chat.id, runId: stopped.id }) as ExecutionEvidencePage
+     return page.items.some(event => event.eventType === 'agent.text.block' && (event.payload as { text?: string }).text === '正在处理\u2028完整行\u2029下一段')
+   }, { timeout: 4000 }).toBe(true)
+   await f.service.handle('stopNativeExecution', { conversationId: f.chat.id, runId: stopped.id })
+   expect((await f.wait(first)).runs.at(-1)?.status).toBe('cancelled')
+   const followup = await f.send('继续')
+   const result = (await f.wait(followup)).runs.at(-1)!
+   expect(result.status, result.error).toBe('completed')
+   const frames = (await readFile(join(f.work, 'plugin-submissions.jsonl'), 'utf8')).trim().split('\n').map(line => JSON.parse(line))
+   expect(frames).toHaveLength(2)
+   expect(frames[1].input.messages.map((m: Message) => m.id)).toEqual([followup.id])
+   if (frames[1].input.contextMode === 'initial') {
+     expect(frames[1].input.conversationHistory.messages.map((m: Message) => m.id)).toContain(first.id)
+   }
+ }, 60000)
  test('uses the explicit working directory and renews its session when it changes',async()=>{
   await verifyWorkingDirectory(await setup(provider),cleanup)
  },60000)
@@ -101,6 +192,12 @@ describe.each(['pi','opencode'] as const)('%s runtime plugin',provider=>{
  test('unknown after a side effect is retained over restart with zero replay',async()=>{
   const f=await setup(provider),first=await f.wait(await f.send('PLUGIN_UNKNOWN'));expect(first.runs.at(-1)?.status).toBe('failed')
   await f.restart();await f.restart();expect(await readFile(join(f.work,'plugin-effects.txt'),'utf8')).toBe('once\n');expect((await f.detail()).runs).toHaveLength(1)
+  const fresh=await f.send('fresh followup'),followup=await f.wait(fresh)
+  const frames=(await readFile(join(f.work,'plugin-submissions.jsonl'),'utf8')).trim().split('\n').map(line=>JSON.parse(line))
+  expect(frames).toHaveLength(2)
+  expect(frames[1].input.messages.map((message: Message)=>message.id)).toEqual([fresh.id])
+  expect(followup.runs.at(-1)?.status, followup.runs.at(-1)?.error).toBe('completed')
+  expect(await readFile(join(f.work,'plugin-effects.txt'),'utf8')).toBe('once\n')
  },60000)
  test('disable drains the current execution; new calls are blocked and stop waits for process release',async()=>{
   const f=await setup(provider),message=await f.send('PLUGIN_WAIT')

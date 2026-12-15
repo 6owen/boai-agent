@@ -1,6 +1,6 @@
 /*
  * [OUTPUT]: Composer知识引用真实受理/持久化与工具读取；错误归属、旧版本/hash、未共享、解绑和外改在消息提交前拒绝。
- * [OUTPUT]: 自动化新会话跨重启沿员工知识授权，拒绝他人资料；移除使原计划失效，重新保存后无知识工具、旧触发不重放。
+ * [OUTPUT]: 自动化新会话跨重启沿员工知识授权，拒绝他人资料；移除使原计划失效，普通保存不续权，确认本次运行后无知识工具、旧触发不重放。
  * [OUTPUT]: 资料引用随异路径备份恢复仍按当前受管副本核验；旧路径不读、原授权不扩大、零模型重放。
  * [OUTPUT]: 实际知识读取引用持久化与重启，更新/同字节替换/外改/撤权/清空拒绝旧引用。
  * [OUTPUT]: 群共享/成员/资料解绑及内容更新期间的实际读取与迟到发布失效回归。
@@ -720,8 +720,8 @@ it('uses retained employee knowledge across automation conversations and restart
       }
     } catch (error) { failure = error; throw error }
   }
-  const execute = async (current: AppService, requestId: string) => {
-    const accepted = await current.handle('runAutomation', { id: plan.id, requestId }) as AutomationOccurrence
+  const execute = async (current: AppService, requestId: string, approval?: string) => {
+    const accepted = await current.handle('runAutomation', { id: plan.id, requestId, approval }) as AutomationOccurrence
     await vi.waitFor(async () => {
       if (failure) throw failure
       expect((await current.handle('getConversation', { id: accepted.conversationId }) as ConversationDetail).turns?.[0]?.status).toBe('completed')
@@ -750,9 +750,13 @@ it('uses retained employee knowledge across automation conversations and restart
   const skipped = await reopened.service.handle('runAutomation', { id: plan.id, requestId: 'knowledge-stale-authorization' }) as AutomationOccurrence
   expect(skipped).toMatchObject({ status: 'skipped', attentionReason: 'authorization', runIds: [] })
   expect(reopened.engine.calls).toBe(callsBeforeSkipped)
-  await reopened.service.handle('saveAutomation', { ...planInput, id: plan.id, expectedRevision: plan.revision })
+  const saved = await reopened.service.handle('saveAutomation', { ...planInput, id: plan.id, expectedRevision: plan.revision }) as AutomationDefinition
+  expect(saved.authorizedFingerprint).toBe(plan.authorizedFingerprint)
+  const requestId = 'knowledge-after-removal'
+  const review = await reopened.service.handle('reviewAutomation', { id: plan.id, revision: saved.revision, requestId }) as { knowledge: number; onceApproval: string }
+  expect(review.knowledge).toBe(0)
   reopened.engine.handler = handler(false)
-  const removed = await execute(reopened.service, 'knowledge-after-removal')
+  const removed = await execute(reopened.service, requestId, review.onceApproval)
   expect(removed.view.messages.filter(message => message.senderType === 'agent').at(-1)?.knowledgeSources ?? []).toEqual([])
   expect(observations.map(item => item.content)).toEqual([added.content, added.content, undefined])
   expect(await readFile(added.path, 'utf8')).toBe(added.content)

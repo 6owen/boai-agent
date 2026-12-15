@@ -1,8 +1,9 @@
 /*
+ * [OUTPUT]: 员工头像默认使用列表表情，单人、群拼图和消息可选各自的视线与播放策略，上传图片保持静态。
+ * [OUTPUT]: 员工头像保留 Jaciezyt 原生大小与外沿光带，只有上传图片保留裁切；旧配置仅显示适配。
  * [OUTPUT]: ResourcePicker可提供独立详情入口，查看不切换勾选；网关就绪沿公开标识/真实凭据核对。
  * [OUTPUT]: Magpie本机公开标识和远程密钥分别判断已配置状态。
  * [OUTPUT]: 操作/加载/校验错误统一Sonner，页面不插入报错DOM；重试/核对等操作保持独立可用。
- * [OUTPUT]: 员工头像按显示尺寸选择素材，六态使用原始 WebP，解码失败回退同一预设的 PNG。
  * [INPUT]: React、图标、语义外观 token 与共享领域类型、统一 UI 基础组件与 Sonner 操作提示。
  * [OUTPUT]: useMutation和旧Banner错误统一使用Sonner，不渲染内联报错；状态提示与恢复操作独立保留，共用字段/头像/编辑框架与未保存守卫。
  * [POS]: apps/electron/src/renderer/components/common/index.tsx。
@@ -16,7 +17,11 @@ import { createContext, cloneElement, isValidElement, useCallback, useId, useCon
 import { ArrowRight, LoaderCircle, X } from '@/components/icons/index'
 import type { Connection, Resource } from '@boai/shared/domain'
 import type { AgentAvatar } from '@boai/shared/domain/avatars'
-import { avatarSource, type AvatarMotionState, type AvatarResolution } from '@/assets/avatars'
+import { type AvatarMotionState, type AvatarResolution } from '@/assets/avatars'
+import { BotAvatar, type AvatarMode } from '@boai/bot-avatar/react'
+import { resolveBotAvatarId } from '@boai/bot-avatar'
+import { avatarPoster } from '@boai/bot-avatar/assets'
+import { defaultAvatar } from '@boai/shared/domain/avatars'
 import { ErrorToast, showErrorToast } from './error-feedback'
 export { ErrorToast, showErrorToast } from './error-feedback'
 
@@ -35,15 +40,16 @@ export function useDirty(value: unknown) {
   useEffect(() => () => guard.setDirty(false), [guard.setDirty])
   return () => { initial.current = serialized; guard.setDirty(false) }
 }
-export function Avatar({ name, color = colors[0], small = false, avatar, seed = name, motion, resolution }: {
-  name: string; color?: string; small?: boolean; avatar?: AgentAvatar; seed?: string; motion?: AvatarMotionState; resolution?: AvatarResolution
+export function Avatar({ name, color = colors[0], small = false, avatar, seed = name, motion, mode = motion ? 'focus' : 'list', playing, explicitPlay }: {
+  name: string; color?: string; small?: boolean; avatar?: AgentAvatar; seed?: string; motion?: AvatarMotionState; mode?: AvatarMode; playing?: boolean; resolution?: AvatarResolution; explicitPlay?: boolean
 }) {
-  const source = avatarSource(avatar, seed, motion, resolution)
+  const id = resolveBotAvatarId(avatar?.kind === 'image' ? defaultAvatar(seed) : avatar?.id ?? defaultAvatar(seed))
+  const source = avatar?.kind === 'image' ? avatar.dataUrl : undefined
   const [failedSource, setFailedSource] = useState<string | null>(null)
   const failed = failedSource === source
-  return <span className={`avatar${small ? ' small' : ''}`} style={{ background: avatar?.kind === 'image' && !failed ? `${color}18` : 'transparent', '--avatar-color': color } as CSSProperties} aria-hidden="true">
-    <img src={failed ? avatarSource(avatar?.kind === 'image' ? undefined : avatar, seed, undefined, resolution) : source}
-      alt="" draggable={false} onError={() => setFailedSource(source)} />
+  return <span className={`avatar${small ? ' small' : ''}`} style={{ background: source && !failed ? `${color}18` : 'transparent', overflow: source ? undefined : 'visible', '--avatar-color': color } as CSSProperties} aria-hidden="true">
+    {source ? <img src={failed ? avatarPoster(id) : source} alt="" draggable={false} onError={() => setFailedSource(source)} />
+      : <BotAvatar id={id} mode={mode} state={motion} playing={playing} explicitPlay={explicitPlay} />}
   </span>
 }
 export function Banner({ children, kind = 'error', onClose }: { children: ReactNode; kind?: 'error' | 'notice'; onClose?: () => void }) {

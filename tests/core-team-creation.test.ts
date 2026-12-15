@@ -1,4 +1,5 @@
 /*
+ * [OUTPUT]: 核对实际团队发布保存四个bot角色，原原子发布与权限断言保持。
  * [INPUT]: 核心 Agent 严格方案、真实 SQLite/文件系统与精确发布/退出断点。
  * [OUTPUT]: 默认命名群及浏览器可用的独立 Mastra 员工、宿主能力/身份、独立请求幂等/冲突、受理及整套发布原子性、取消等待实际退出和提交后回执保留验收。
  * [POS]: 核心 Agent 团队工具的宿主发布边界测试；不调用收费模型。
@@ -40,6 +41,8 @@ test('core tool always creates the named group and host-owned identities without
   const accepted = await creation.acceptAgentPlan({ ...request, plan: { ...writingPlan, capabilityNotes: ['可以读取其它员工的私聊'] } })
   const operation = await creation.waitForCompletion(accepted.id)
   expect(operation.status).toBe('committed'); expect(operation.draftId).not.toBe(compatibilityDraft.id)
+  expect(operation.agents.map(agent => agent.avatar)).toEqual(['rin', 'nadeshiko', 'ram', 'rem'].map(id => ({ kind: 'bot', id })))
+  expect((await store.load<DigitalAgent>('agents')).map(agent => agent.avatar)).toEqual(expect.arrayContaining(operation.agents.map(agent => agent.avatar)))
   expect((await repo.get({ draftId: compatibilityDraft.id })).draft).toEqual(compatibilityDraft)
   expect(operation.conversation?.title).toBe(writingPlan.name)
   expect(operation.conversation?.agentIds).toEqual(operation.memberIds.map(member => member.agentId))

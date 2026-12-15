@@ -1,4 +1,5 @@
 /*
+ * [OUTPUT]: 同会话补充回执未知不会单独阻断原回复。保留撤权和记忆证据核对。
  * [OUTPUT]: 删除、纠正、替代与来源失效共用 memory-policy 的派生闭包。
  * [OUTPUT]: 仅笔记日期可反思；沿真实版本化笔记来源保存日记/成长/心情，删除失效且不伪造聊天。
  * [OUTPUT]: 召回选择与发布共用忘记屏障，同一被纠正消息的其他条目在输入前过滤。
@@ -292,9 +293,13 @@ export class MemoryRepository {
     if (!tracked && (epoch?.invalidationEpoch ?? 0) !== (view.invalidationEpoch ?? 0)) return false
     const allowed = (entry: MemoryEntry) => memoryAllowed(entry, { agentId: recall.agentId!, conversationId: recall.conversationId, contextRefs: recall.contextRefs, sourceAllowed: () => true, conversationRestricted: () => false })
     const messageValid = async (id: string, required = false) => {
-      const message = await tx.get<{ status: string; runId?: string }>('messages', id)
+      const message = await tx.get<{ status: string; runId?: string; conversationId: string; senderType: string; nativeSteering?: { delivery: string } }>('messages', id)
       if (!message) return !required
-      if (message.status !== 'completed') return false
+      // A lost supplement receipt cannot invalidate the original request. Keep
+      // its revocation checks above publication, never use it as memory evidence.
+      const unconfirmed = required && message.senderType === 'user' && message.conversationId === recall.conversationId
+        && message.status === 'failed' && message.nativeSteering?.delivery === 'unknown'
+      if (message.status !== 'completed' && !unconfirmed) return false
       if (!message.runId) return true
       const snapshot = await tx.get<{ invalidated?: boolean }>('snapshots', message.runId)
       return !!snapshot && !snapshot.invalidated

@@ -1,4 +1,5 @@
 /*
+ * [OUTPUT]: 存储概览可读取运行中的工作终端与静态预览。
  * [INPUT]: Authorized workspace directory, terminal owner and explicit preview command.
  * [OUTPUT]: Real loopback static/development servers and lifecycle, with preview-owned bounded read-only process diagnostics.
  * [POS]: Sidebar preview service; no remote URL proxy or automatic package installation.
@@ -41,6 +42,14 @@ export class PreviewService {
     return { directory: root, staticIndex, scripts: Object.entries(scripts).filter(([name, command]) => ['dev', 'start', 'preview'].includes(name) && typeof command === 'string').map(([name, command]) => ({ name, command })) }
   }
   list(scope: TerminalScope) { return [...this.previews.values()].filter(p => p.info.employeeId === scope.employeeId && p.info.conversationId === scope.conversationId).map(p => this.status(p.info.id)) }
+  backgroundProcesses() {
+    const rows = this.terminals.list().filter(info => info.status !== 'exited')
+      .map(({ id, title, employeeId, conversationId }) => ({ id, title, employeeId, conversationId }))
+    for (const { info, server } of this.previews.values()) {
+      if (server?.listening) rows.push({ id: info.id, title: '静态网页预览', employeeId: info.employeeId, conversationId: info.conversationId })
+    }
+    return rows
+  }
   status(id: string) {
     const item = this.previews.get(id)
     if (!item) throw new Error('预览不存在或服务已重启')

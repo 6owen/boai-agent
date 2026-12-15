@@ -1,4 +1,5 @@
 /*
+ * [OUTPUT]: 原生表单限制选项随请求保存。
  * [OUTPUT]: 聊天可按修订分页取得公开正文与工具摘要，保留原序号。
  * [OUTPUT]: Claude 会话可在原生回复前独立确认本轮输入提交。
  * [OUTPUT]: 工具观察保存首次started/terminal时刻；旧记录不推算，重复terminal不延长已闭合区间。
@@ -55,7 +56,7 @@ export type NativeActionOption = { id: string; label: string }
 export type NativeActionInput = {
   id: string; method: string; title: string; detail: unknown
   kind: 'approval' | 'input'; options: NativeActionOption[]
-  questions?: { id: string; header?: string; question: string; options?: { label: string; description?: string }[]; isSecret?: boolean }[]
+  questions?: { id: string; header?: string; question: string; options?: { label: string; description?: string }[]; isSecret?: boolean; optionsOnly?: boolean }[]
 }
 export type NativeAction = NativeActionInput & {
   runId: string; conversationId: string; agentId: string; createdAt: string
@@ -67,7 +68,7 @@ export type NativeActionResponse = { option?: string; answers?: Record<string, s
 export type NativeAgentInfo = {
   skills?: string[]
   plugins?: { name: string; source?: string; version?: string }[]
-  models?: { value: string; displayName?: string; description?: string; supportsEffort?: boolean; supportedEffortLevels?: string[] }[]
+  models?: { value: string; displayName?: string; description?: string; isDefault?: boolean; supportsEffort?: boolean; supportedEffortLevels?: string[] }[]
   commands?: { name: string; description?: string; argumentHint?: string }[]
   agents?: { name: string; description?: string; model?: string }[]
   tools?: string[]

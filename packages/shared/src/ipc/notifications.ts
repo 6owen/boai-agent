@@ -8,9 +8,12 @@ export interface AgentUpdate {
   profileId: string
   profileRevision: number
   name: string
+  provider?: 'codex' | 'claude' | 'pi' | 'opencode'
   currentVersion: string
   latestVersion?: string
   blocked?: string
+  downloadPercent?: number
+  error?: string
   phase?: 'installing' | 'verifying' | 'failed'
 }
 
@@ -47,5 +50,6 @@ export interface NotificationSnapshot {
 export interface NotificationsApi {
   snapshot(): Promise<NotificationSnapshot>
   read(ids: string[]): Promise<void>
+  checkAgentUpdate(profileId: string): Promise<AgentUpdate | undefined>
   installAgentUpdate(input: AgentUpdateRequest): Promise<void>
 }
