@@ -1,3 +1,4 @@
+# [OUTPUT]: Pi ACP 严格按 LF 读取消息。Codex ACP 同进程能力核验、定向补充、来源检查和表单兼容见 runtime-plugins 补丁。
 # [OUTPUT]: Codex ACP 1.6.0 只转发公开推理摘要，在下游意外退出时关闭桥接进程，保留主动换源。
 # [OUTPUT]: Mastra ACP 和 Claude ACP 连接器使用上游发布包。
 # [INPUT]: BOAI pnpm workspace、固定版本依赖及补丁。
@@ -13,6 +14,7 @@ onlyBuiltDependencies:
   - esbuild
 
 patchedDependencies:
+  pi-acp@0.0.35: packages/runtime-plugins/pi-acp-0.0.35.patch
   '@agentclientprotocol/codex-acp@1.6.0': packages/runtime-plugins/codex-acp-1.6.0.patch
   '@bot-avatar/core@0.1.1': packages/bot-avatar/@bot-avatar__core@0.1.1.patch
   skills@1.9.0: apps/electron/src/main/skills@1.9.0.patch

@@ -1,4 +1,5 @@
 /*
+ * [OUTPUT]: 群组接入前核对本机员工的可执行文件。
  * [OUTPUT]: 本轮消息、材料和可复用来源共享一次授权与遗忘检查，交给 turn-messages 投影。
  * [OUTPUT]: 所有本机员工直连 Mastra ACP，按话题管理连接，产品回执沿原会话。
  * [OUTPUT]: 个人定时指令核对实际执行版本、凭据引用和目录授权。仅显示编辑不影响投递。
@@ -120,6 +121,8 @@ import { deleteHistoryRecord, recoverHistoryDeletions } from './modules/automati
 import { automationCommands, automationListSchema } from './modules/automations/automation-commands'
 import { aggregateAutomation, belongsToOccurrence } from './modules/automations/automation-results'
 import type { AutomationInput, AutomationDefinition, AutomationOrigin, AutomationOccurrence } from '@boai/shared/domain/automations'
+import { assertUnchangedProgram } from './modules/backends/program'
+import { CLAUDE_PROGRAM_LIMIT } from './adapters/claude/policy'
 import { resolveClaudeRuntime, resolveCodexRuntime, resolveEmployeeRuntime } from './modules/backends/runtime-config'
 import { localAgentSettingsKey } from '@boai/shared/domain/local-configs'
 import { LocalAgentSettings, agentSettingsKey, agentPreferenceChange } from './modules/backends/local-agent-preferences'
@@ -3330,6 +3333,9 @@ export class AppService {
         if (!previous?.agentIds.includes(agent.id) || operation?.status !== 'committed' || operation.groupConversationId !== previous.id || operation.groupCleared) fail('请由 bobo 发起群协作；普通建群不能添加核心助手')
       }
       if (input.kind === 'group' && agent.executionBackend?.kind === 'runtime-plugin') { const profile = this.profiles.get(agent.executionBackend.profileId); resolvePluginRuntime(agent, profile, this.connections.get(agent.connectionId)); this.runtimePlugins.resolve(profile.runtimePlugin!) }
+      if (input.kind === 'group' && (agent.executionBackend?.kind === 'claude-local' || agent.executionBackend?.kind === 'codex-local')) {
+        assertUnchangedProgram(this.profiles.get(agent.executionBackend.profileId), CLAUDE_PROGRAM_LIMIT)
+      }
       if (input.kind === 'group' && agent.executionBackend?.kind === 'claude-local') {
         resolveClaudeRuntime(agent, this.profiles.get(agent.executionBackend.profileId), this.connections.get(agent.connectionId))
       }

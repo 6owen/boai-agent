@@ -1,5 +1,6 @@
 #!/usr/bin/env node
 /*
+ * [OUTPUT]: Pi text contains Unicode line and paragraph separators within a single RPC frame.
  * [INPUT]: Isolated Pi RPC or ACP stdio requests; ACP separates instructions and JSON without relying on JSON key order.
  * [OUTPUT]: Optional isolated gateway redaction cases, native lifecycle and tool side effects, Pi session JSONL.
  * [POS]: Runtime plugin protocol fixture shared by module and Electron tests.
@@ -49,7 +50,8 @@ async function prompt(frame, input) {
  if(pi){send({type:'response',id:frame.id,command:'prompt',success:true});send({type:'agent_start'});send({type:'turn_start'})}
  const delta = value => pi ? send({type:'message_update',assistantMessageEvent:{type:'text_delta',contentIndex:0,delta:value}}) : send({jsonrpc:'2.0',method:'session/update',params:{sessionId:session.id,update:{sessionUpdate:'agent_message_chunk',content:{type:'text',text:value}}}})
  if(pi)send({type:'message_start',message:{role:'assistant'}})
- delta('正在处理\u2028完整行')
+ const progress = '正在处理\u2028完整行\u2029下一段'
+ delta(progress)
  if(content.includes('PLUGIN_WAIT'))return
  if(content.includes('PLUGIN_ACTION')) {
   const id=randomUUID(), result=await new Promise(resolve=>{callbacks.set(id,resolve);if(pi)send({type:'extension_ui_request',id,method:'confirm',title:'原生权限核对',message:'允许夹具操作？'});else send({jsonrpc:'2.0',id,method:'session/request_permission',params:{sessionId:session.id,toolCall:{toolCallId:'permission',title:'原生权限核对'},options:[{optionId:'yes',kind:'allow_once',name:'允许'},{optionId:'no',kind:'reject_once',name:'拒绝'}]}})})
@@ -58,7 +60,7 @@ async function prompt(frame, input) {
  let text = gatewayTest ? process.env.BOAI_PI_GATEWAY_API_KEY ?? 'Legacy native response' : await business(data,tool) ?? `插件回复 ${session.messages.length}`
  if(content.includes('PLUGIN_PUBLISH')){await writeFile('plugin.md','# 插件成果\n');await tool('publish_artifact',{path:'plugin.md'});text='插件文件已交付'}
  if(pi){
-  send({type:'message_end',message:{role:'assistant',stopReason:'stop',content:[{type:'text',text:'正在处理\u2028完整行'}]}})
+  send({type:'message_end',message:{role:'assistant',stopReason:'stop',content:[{type:'text',text:progress}]}})
   send({type:'message_start',message:{role:'assistant'}});delta(text)
   const final = {role:'assistant',stopReason:'stop',content:[{type:'text',text}]}
   send({type:'message_end',message:final});send({type:'agent_end',willRetry:false,messages:[final]});send({type:'agent_settled'})

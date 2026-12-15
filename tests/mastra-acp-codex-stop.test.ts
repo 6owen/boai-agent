@@ -1,4 +1,6 @@
 /*
+ * [OUTPUT]: 安装的 Codex 在首次输出前确认同轮补充，停止后仅提交新消息。
+ * [PROTOCOL]: 变化同步 Header 和 .folder.md。
  * [INPUT]: Installed Codex and Pi CLIs, isolated native configuration and a loopback Responses fixture.
  * [OUTPUT]: A new user message completes in the same BOAI chat after a stop before first output.
  */
@@ -80,7 +82,16 @@ for (const provider of ['codex', 'pi'] as const) {
       await expect.poll(async () => (await findRun(first))?.error ?? prompts.length, { timeout: 45000 }).toBe(1)
       const pending = (await findRun(first))!
       expect(pending.backend?.sessionInputSubmitted).toBe(true)
-      if (provider === 'codex') expect(pending.backend?.inputAccepted).not.toBe(true)
+      if (provider === 'codex') {
+        expect(pending.backend?.inputAccepted).not.toBe(true)
+        await expect.poll(async () => (await findRun(first))?.backend?.canSteer).toBe(true)
+        const turnId = (await findRun(first))!.backend!.turnId!
+        expect(turnId).not.toBe(pending.id)
+        const steer = { runId: pending.id, turnId }
+        const supplement = await service.handle('sendMessage', { conversationId: chat.id, content: randomUUID(), mentionIds: [], requestId: randomUUID(), steer }) as Message
+        expect(supplement.nativeSteering).toEqual({ ...steer, delivery: 'submitted' })
+        expect((await detail()).runs).toHaveLength(1)
+      }
       expect(prompts[0]).toContain(original)
       expect((await detail()).messages.some(m => m.senderId === employee.id && m.content.trim())).toBe(false)
       await service.handle('stopNativeExecution', { conversationId: chat.id, runId: pending.id })

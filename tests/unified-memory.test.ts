@@ -2,7 +2,7 @@
  * [OUTPUT]: 实际AppService记忆装配保持用户原文与保存时间/内容主体边界，不虚构事件时间。
  * [INPUT]: 真实 AppService/SQLite/工作区和无工具可控模型，独立持久目录。
  * [OUTPUT]: 双向即时接续、员工隔离/范围收紧、忘记发布门禁/清理冲突、纠正/临时失效与重启/备份回归；真实运行只随实际使用来源清理失效，无关清空继续交付且派生回复保持可用。
- * [OUTPUT]: 真实AppService持有重新汇报时新增派生回复的相关/无关清理门禁、持久获知来源与后续传播；可控时钟超过30秒仍沿用户显式Work绝对期限，不续期、不增加额度或重放执行。
+ * [OUTPUT]: 真实AppService持有重新汇报时新增派生回复的相关/无关清理门禁、持久获知来源与后续传播；旧工作期限仅保留为历史记录，跨期限后仍可主动停止汇报，不重放执行。
  * [POS]: T2 宿主验收，读取实际 EngineContext 和文件，普通聊天不产生 Work。
  * [PROTOCOL]: 一旦本文件变化，必须同步更新 Header，并上浮检查所属目录 .folder.md。
  */
@@ -111,7 +111,7 @@ test.each([false, true])('UM report actual new input source cleared=%s fences la
     expect((await store.load<{ id: string; invalidated?: boolean }>('snapshots')).find(value => value.id === execution!.runId)?.invalidated).toBe(true)
   }
 })
-test.each([false, true])('UM report uses an explicit original absolute work deadline exceeded=%s rather than a separate thirty-second timeout', async exceeded => {
+test.each(['before', 'after', 'stop'] as const)('UM report preserves the retired deadline without timing out, with explicit stop still effective (%s)', async mode => {
   const { service, engine, direct } = await setup()
   const { works, store } = service as unknown as { works: WorkRepository; store: ProductStore }
   const claim = works.claim.bind(works)
@@ -138,13 +138,18 @@ test.each([false, true])('UM report uses an explicit original absolute work dead
     const before = (await detail(service, direct)).workBudgets![0]
     const remaining = Date.parse(before.deadlineAt) - Date.now()
     expect(remaining).toBeGreaterThan(31_000)
-    await vi.advanceTimersByTimeAsync(exceeded ? remaining + 1 : 31_000)
-    expect(report!.signal.aborted).toBe(exceeded)
+    await vi.advanceTimersByTimeAsync(mode === 'before' ? 31_000 : remaining + 1)
+    expect(Date.now() > Date.parse(before.deadlineAt)).toBe(mode !== 'before')
+    expect(report!.signal.aborted).toBe(false)
+    if (mode === 'stop') {
+      await service.handle('cancelRunExecution', { conversationId: direct.id, runId: execution!.runId })
+      expect(report!.signal.aborted).toBe(true)
+    }
     finishReport()
-    await vi.waitFor(async () => expect((await detail(service, direct)).runs.find(run => run.id === execution!.runId)?.status).toBe(exceeded ? 'cancelled' : 'completed'))
+    await vi.waitFor(async () => expect((await detail(service, direct)).runs.find(run => run.id === execution!.runId)?.status).toBe(mode === 'stop' ? 'cancelled' : 'completed'))
     const after = await detail(service, direct)
-    expect(after.messages.some(message => message.content === '原预算中的完整汇报。')).toBe(!exceeded)
-    expect(after.workBudgets![0]).toMatchObject({ deadlineAt: before.deadlineAt, maxModelCalls: before.maxModelCalls, modelCalls: before.modelCalls })
+    expect(after.messages.some(message => message.content === '原预算中的完整汇报。')).toBe(mode !== 'stop')
+    expect(after.workBudgets![0]).toMatchObject({ deadlineAt: before.deadlineAt, limitAuthority: before.limitAuthority, maxModelCalls: before.maxModelCalls, modelCalls: before.modelCalls })
     expect(engine.contexts).toHaveLength(1)
   } finally { vi.useRealTimers() }
 })

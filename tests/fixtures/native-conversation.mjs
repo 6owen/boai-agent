@@ -1,5 +1,6 @@
 #!/usr/bin/env node
 /*
+ * [OUTPUT]: 模拟精确轮次的补充回执、私密输入和限定选项。
  * [OUTPUT]: Use the employee MCP server supplied by Codex ACP for BOAI tools.
  * [OUTPUT]: 响应 Codex ACP 建立会话时请求的技能列表及模型推理选项，升级后的会话沿实际适配器验证。
  * [OUTPUT]: 提供明确最终阶段及分段文本用于核验回复预览。
@@ -67,8 +68,8 @@ createInterface({input:process.stdin}).on('line',async line=>{
   if(!active || active.threadId!==params.threadId)return send({id,error:{code:-32602,message:'active turn mismatch'}})
   const text=params.input[0].text
   if(text.includes('DROP_STEER')){await writeFile('steer-effect','once');process.exit(3)}
-  if(text.includes('REJECT_STEER'))return send({id,error:{code:-32602,message:'steer rejected'}})
-  send({id,result:{turnId:params.expectedTurnId}})
+  if(text.includes('REJECT_STEER')){send({id,error:{code:-32602,message:'steer rejected'}});active.resolve('继续原任务');return}
+  send({id,result:{turnId:text.includes('WRONG_STEER')?'different':params.expectedTurnId}})
   active.resolve(text)
   return
  }
@@ -118,10 +119,14 @@ createInterface({input:process.stdin}).on('line',async line=>{
  if(prompt.messages.at(-1)?.content.includes('NATIVE_QUESTION')){
   if(text.includes('NATIVE_DELAYED_QUESTION')&&prompt.members?.find(member=>member.id===prompt.employeeId)?.name==='第二位提问员工')await new Promise(resolve=>setTimeout(resolve,1200))
   if(text.includes('NATIVE_HIGH_USAGE'))ev('thread/tokenUsage/updated',{tokenUsage:{last:{inputTokens:10,outputTokens:29653,totalTokens:29663},total:{inputTokens:10,outputTokens:29653,totalTokens:29663}}})
-  const answer=await ask('item/tool/requestUserInput',{threadId,turnId,itemId:'question',questions:[{id:'product',question:'这个文档针对什么产品？'}]})
+  const secret=text.includes('PRIVATE_FIELD'),choice=text.includes('PICK_FIELD')
+  const answer=await ask('item/tool/requestUserInput',{threadId,turnId,itemId:'question',autoResolutionMs:null,questions:[{
+   id:'product',question:'这个文档针对什么产品？',isSecret:secret,
+   ...(choice?{isOther:text.includes('ALLOW_CUSTOM'),options:[{label:'移动端',description:'手机应用'},{label:'桌面端',description:'电脑应用'}]}:{})
+  }]})
   const content=answer.result.answers.product.answers.join(' ')
   if(text.includes('NATIVE_READ_MATERIALS'))await consumeNativeMaterials(content)
-  reply='收到普通聊天回复：'+content
+  reply=secret?(content==='synthetic-private-reply'?'私密回复已收到':'输入不符'):'收到普通聊天回复：'+content
  }
  else if(text.includes('NATIVE_READ_MATERIALS'))await consumeNativeMaterials(text)
  if(text.includes('NATIVE_WAIT')) await new Promise(resolve => setTimeout(resolve,5000))

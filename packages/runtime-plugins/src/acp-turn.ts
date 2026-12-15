@@ -1,4 +1,5 @@
 /*
+ * [OUTPUT]: 按 Claude 消息 ID 分开说明与最终回复，保留 Codex 流式命令输出。
  * [INPUT]: Public Mastra ACP session events and the active employee turn.
  * [OUTPUT]: Preserve Codex commentary and the active turn's reported context limit.
  * [PROTOCOL]: Update Header and .folder.md on change.
@@ -28,7 +29,7 @@ export async function requestAcpPermission(services: RuntimeServices, request: P
 }
 
 export async function streamAcpTurn(agent: AcpAgent, services: RuntimeServices, requestId: string, text: string,
-  accept: () => Promise<void>, nativeToolName?: (meta: Record<string, unknown> | null | undefined) => string | undefined, pi = false) {
+  accept: () => Promise<void>, nativeToolName?: (meta: Record<string, unknown> | null | undefined) => string | undefined, pi = false, messageIds?: (string | null | undefined)[]) {
   // pi-acp emits a local inventory as an assistant chunk before the turn starts.
   // Only the running turn may acknowledge input or publish text.
   let contextWindowTokens: number | undefined
@@ -38,6 +39,8 @@ export async function streamAcpTurn(agent: AcpAgent, services: RuntimeServices, 
     if (blockKind === 'agent_thought_chunk') await services.emit({ type: 'reasoning.delta', id: requestId + ':' + block, delta: '' })
   }
   const tools = new Map<string, { name: string; input?: unknown; parentId?: string }>()
+  const outputs = new Map<string, string>()
+  let messageId: string | null | undefined
   const spawned = new Map<string, string>()
   for await (const event of agent.connection.promptStream(text)) {
     services.signal.throwIfAborted()
@@ -53,7 +56,8 @@ export async function streamAcpTurn(agent: AcpAgent, services: RuntimeServices, 
     const kind = event.type === 'text' ? 'text' : commentary ? 'commentary' : update?.sessionUpdate
     if (kind !== 'commentary' && kind !== 'text' && kind !== 'agent_thought_chunk' && kind !== 'tool_call' && kind !== 'tool_call_update') continue
     await accept()
-    if (kind !== blockKind) {
+    const nextId = event.type === 'text' ? messageIds?.shift() : undefined
+    if (kind !== blockKind || nextId && messageId && nextId !== messageId) {
       await finishReasoning()
       block++
       blockKind = kind
@@ -62,6 +66,7 @@ export async function streamAcpTurn(agent: AcpAgent, services: RuntimeServices, 
     }
     const id = requestId + ':' + block
     if (event.type === 'text') {
+      messageId = nextId
       answer += event.text
       await services.emit({ type: 'message.delta', id, delta: event.text })
     } else if (update?.sessionUpdate === 'agent_thought_chunk' && update.content.type === 'text') {
@@ -81,8 +86,15 @@ export async function streamAcpTurn(agent: AcpAgent, services: RuntimeServices, 
       const tool = { ...(parentId ? { parentId } : {}), name: nativeToolName?.(update._meta) ?? previous?.name ?? update.title ?? update.kind ?? 'Tool', input: update.rawInput ?? previous?.input }
       tools.set(update.toolCallId, tool)
       const done = update.status === 'completed' || update.status === 'failed'
+      const terminal = (update._meta?.terminal_output_delta ?? update._meta?.terminal_output) as { data?: unknown } | undefined
+      if (typeof terminal?.data === 'string') outputs.set(update.toolCallId, (outputs.get(update.toolCallId) ?? '') + terminal.data)
+      const output = update.rawOutput ?? update.content
+      const streamed = outputs.get(update.toolCallId)
+      if (done) outputs.delete(update.toolCallId)
+      const result = streamed && output && typeof output === 'object' && 'formatted_output' in output && !output.formatted_output
+        ? { ...output, formatted_output: streamed } : output ?? streamed
       await services.emit({ type: done ? 'tool.completed' : previous ? 'tool.updated' : 'tool.started',
-        id: update.toolCallId, ...tool, ...(done ? { output: update.rawOutput ?? update.content, failed: update.status === 'failed' } : {}) })
+        id: update.toolCallId, ...tool, ...(done ? { output: result, failed: update.status === 'failed' } : {}) })
       if (tool.name === 'mcp__boai__send_message' && update.status === 'completed') answer = ''
     }
   }

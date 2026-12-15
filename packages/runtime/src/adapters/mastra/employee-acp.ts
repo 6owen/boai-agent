@@ -1,4 +1,5 @@
 /*
+ * [OUTPUT]: 核对 Codex 技能与握手，按原轮次登记补充输入，等待回答期间暂停补充。
  * [OUTPUT]: Keep the opt-in one-hour prompt cache alive through idle compaction.
  * [INPUT]: Verified employee identity, current request and provider launch parameters.
  * [OUTPUT]: One ACP submission and its correlated product receipts, without another model call.
@@ -11,6 +12,7 @@ import { actionSchema, eventSchema } from '../plugins/validation'
 import { adapterEntry, type AcpOptions } from '@boai/runtime-plugins/mastra-acp'
 import { AcpLiveTopics } from './live-topics'
 import { claudeAcpOptions } from '../claude/mastra-acp'
+import { inspectCodexSkills, skillIdentity } from '../codex/capability-inventory'
 import { codexGatewaySource } from '../codex/gateway-source'
 import { mkdir } from 'node:fs/promises'
 import { jsonSha256 } from '../../json-digest'
@@ -19,7 +21,7 @@ import { employeeEnvironment } from '@boai/shared/cli/employee-environment'
 import { claudeProvider } from '@boai/shared/domain/claude-provider'
 import { executionPermissionNativeOptions } from '@boai/shared/domain/execution'
 import type { EngineContext } from '../../contracts'
-import { inspectProgram } from '../../modules/backends/program'
+import { assertUnchangedProgram } from '../../modules/backends/program'
 import { workingDirectoryTarget } from '../../modules/workspaces/working-directory'
 import type { NativeConversationInput } from '../native-conversation'
 import { nativeToolContent } from '../native-tool-result'
@@ -29,8 +31,7 @@ import { CLAUDE_PROGRAM_LIMIT } from '../claude/policy'
 
 function builtInOptions(context: EngineContext, input: NativeConversationInput, claude: boolean) {
   const profile = context.runtimeProfile!, directory = context.runtimeDirectory!
-  const program = inspectProgram(profile.executable, CLAUDE_PROGRAM_LIMIT, 'unchanged')
-
+  const program = assertUnchangedProgram(profile, CLAUDE_PROGRAM_LIMIT)
   const connection = claude && profile.useExistingLogin ? undefined : context.connection
   const provider = !claude || profile.useExistingLogin ? undefined : claudeProvider(connection, context.agent.modelId)
   if (provider && !context.apiKey) throw new Error('Claude 显式 API 连接缺少凭据')
@@ -59,15 +60,23 @@ function builtInOptions(context: EngineContext, input: NativeConversationInput, 
   }
 
   const launchEnv = employeeEnvironment(env)
+  const checkSkills = !claude && !!context.assertNativeCapabilities
+  const cwd = directory.cwd
   const launchOptions: AcpOptions = claude ? claudeAcpOptions({ env: launchEnv, modeId: options?.claudePermissionMode, thinkingOptionId: options?.effort, modelId }) : {
     codex: true,
+    codexSkillIdentity: checkSkills ? async (data, signal) => {
+      const skills = await inspectCodexSkills(async () => data, { cwd, signal })
+      if (!skills.complete) throw new Error('无法核验 Codex 原生技能归属')
+      return skillIdentity(skills)
+    } : undefined,
     async configure(session, _url, executable) {
       if (session.resumeRef) throw new Error('此 Codex ACP 会话已关闭，请重新打开话题')
       return { command: process.execPath, args: [adapterEntry('@agentclientprotocol/codex-acp')], reference: 'boai-codex-acp:live:',
+        session: checkSkills ? { _meta: { boaiSkillCheck: true } } : undefined,
         env: { ...launchEnv, CODEX_PATH: await executable(codexArgs), ELECTRON_RUN_AS_NODE: '1' } }
     },
   }
-  return { launchOptions, modelId, connection, signature: [program.hash, options, claude ? launchEnv : profile.codexHome],
+  return { launchOptions, modelId, connection, signature: [program.hash, options, checkSkills, claude ? launchEnv : profile.codexHome],
     launch: { executable: program.path, runtime: profile.runtime, args: profile.args, ...directory, modelId,
       executionPermission: options?.useNativePermissions ? undefined : context.agent.executionPermission, config: {} } }
 }
@@ -96,12 +105,15 @@ export async function runEmployeeAcp(context: EngineContext, input: NativeConver
   }
   const controller = new AbortController()
   const signal = AbortSignal.any([context.signal, controller.signal])
-  let sessionId: string
+  let sessionId: string, nativeTurnId: string | undefined
+  let unregister: (() => void) | undefined
+  let pendingInputs = 0
   const update = async (event: RuntimeEvent) => {
     if (event.type === 'input.accepted') {
       if (event.requestId !== context.runId || !sessionId) throw new Error('ACP 输入回执与本轮不匹配')
-      await input.onSubmitted(sessionId, event.requestId)
-      await context.onNativeExecution?.({ sessionId, turnId: event.requestId, inputAccepted: true })
+      const turnId = nativeTurnId ?? event.requestId
+      await input.onSubmitted(sessionId, turnId)
+      await context.onNativeExecution?.({ sessionId, turnId, inputAccepted: true })
     } else if (event.type === 'action.resumed') await context.onNativeActionSubmitted?.(event.actionId)
     else await projectRuntimeOutput(context, event)
   }
@@ -125,7 +137,14 @@ export async function runEmployeeAcp(context: EngineContext, input: NativeConver
       signal.throwIfAborted()
       if (request.kind === 'approval' && launch.executionPermission === 'read-only') return {}
       if (!context.requestNativeAction) throw new Error('当前执行未接入原生交互')
-      return context.requestNativeAction({ ...(plugin ? actionSchema.parse(clean(request)) : clean(request)), method: kind }, signal)
+      const action = { ...(plugin ? actionSchema.parse(clean(request)) : request), method: kind }
+      if (!unregister || request.kind !== 'input') return context.requestNativeAction(action, signal)
+      try {
+        if (++pendingInputs === 1) await context.onNativeExecution?.({ canSteer: false })
+        return await context.requestNativeAction(action, signal)
+      } finally {
+        if (--pendingInputs === 0 && !signal.aborted) await context.onNativeExecution?.({ canSteer: true })
+      }
     },
   }
   try {
@@ -143,6 +162,13 @@ export async function runEmployeeAcp(context: EngineContext, input: NativeConver
       options: launchOptions, input: sessionInput, retain: !plugin && !input.ephemeral,
       extendedCache: context.localAgentCache?.promptCacheTtl === '1h',
     }, { services, abort: reason => { controller.abort(reason); input.cancelProducts?.() } }, async opened => {
+      if (kind === 'codex' && context.assertNativeCapabilities) {
+        if (!opened.readSkills) throw new Error('缺少 Codex 原生技能归属清单')
+        const skills = await inspectCodexSkills(opened.readSkills, { cwd: directory.cwd, signal })
+        skills.complete &&= skillIdentity(skills) === opened.initialSkills
+        // No read-only proof of all active MCP sources. Do not start a discovery manager.
+        await context.assertNativeCapabilities({ owner: 'codex-local', skills, sources: { complete: false, items: [] } })
+      }
       sessionId = opened.sessionId
       await input.onSession(sessionId, { resumeRef: opened.resumeRef ?? null })
       await context.onNativeExecution?.({ sessionId, ...(modelId ? { selectedModelId: modelId } : {}),
@@ -152,7 +178,16 @@ export async function runEmployeeAcp(context: EngineContext, input: NativeConver
       const answer = await opened.submit({ requestId: context.runId, text: input.prompt, images: input.images }, async () => {
         signal.throwIfAborted()
         await context.onNativeExecution?.({ sessionId, sessionInputSubmitted: true })
-      }, kind === 'codex' && context.onReplyPreview ? text => context.onReplyPreview?.(redact(text)) : undefined)
+      }, kind === 'codex' && context.onReplyPreview ? text => context.onReplyPreview?.(redact(text)) : undefined,
+      async (turnId, send, userAgent) => {
+        signal.throwIfAborted()
+        nativeTurnId = turnId
+        const version = userAgent?.match(/^(?:boai_agent|Codex Desktop|codex_cli_rs|codex-cli|codex|codex-acp)[ /](\d+\.\d+\.\d+(?:[-+][\w.-]+)?)/i)?.[1]
+        if (version) await context.onNativeProgram?.({ name: 'Codex', version, protocolVersion: 2, checkedAt: new Date().toISOString() })
+        signal.throwIfAborted()
+        if (!input.ephemeral) unregister = context.registerNativeSteering?.(send)
+        await context.onNativeExecution?.({ turnId, canSteer: !!unregister })
+      })
       if (kind === 'codex' && answer.contextWindowTokens) await context.onNativeExecution?.({ contextWindowTokens: answer.contextWindowTokens })
       const text = redact(answer.text)
       await context.onDelta(text)
@@ -176,6 +211,7 @@ export async function runEmployeeAcp(context: EngineContext, input: NativeConver
     if (secret && error instanceof Error && error.message.includes(secret)) throw new Error(redact(error.message))
     throw error
   } finally {
+    unregister?.()
     plugin?.release()
   }
 }

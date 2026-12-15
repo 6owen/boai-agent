@@ -1,4 +1,5 @@
 /*
+ * [OUTPUT]: 群组接入与启动前按已保存的程序路径和摘要检查。
  * [OUTPUT]: 已核对的原生程序可按文件身份复用有界摘要，全局发现可复用未变文件，显式测试重新读取。
  * [INPUT]: ACP 命令或绝对路径、PATH/标准安装目录及本机程序文件。
  * [OUTPUT]: 不执行程序的命令查找与身份核验；发现/绝对路径均使用调用方明确上限，默认200MiB保持。
@@ -24,6 +25,11 @@ export function programSearchPaths() {
 }
 
 type ProgramIdentity = { path: string; hash: string; runtime?: 'node' }
+export function assertUnchangedProgram(profile: { executable: string; executableHash: string }, maxBytes: number) {
+  const program = inspectProgram(profile.executable, maxBytes, 'unchanged')
+  if (program.path !== profile.executable || program.hash !== profile.executableHash) throw new Error('本机程序已变化，请重新保存并测试')
+  return program
+}
 const recentPrograms = new Map<string, { stamp: string; identity: ProgramIdentity }>()
 const maxRecentPrograms = 16
 

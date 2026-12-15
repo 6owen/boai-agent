@@ -1,4 +1,5 @@
 /*
+ * [OUTPUT]: 核对实际 config.model、同进程复用、来源拒绝和表单脱敏。
  * [OUTPUT]: 受管原生来源经私有合成凭据办理含布尔值的问题，保持原回复归属。
  * [INPUT]: Gateway source/credential contracts and production AppService with an isolated native Codex fixture.
  * [OUTPUT]: Explicit Responses/source contracts using a version-file fixture, with confirmed gateway version and no replay.
@@ -58,11 +59,11 @@ async function managedCodex(credential?: string) {
   disposals.push(() => rm(root, { recursive: true, force: true }))
   const executable = join(root, 'codex.mjs'), observations = join(root, 'source-observations.jsonl')
   let cli = await readFile(resolve('tests/fixtures/native-conversation.mjs'), 'utf8')
-  cli = cli.replace("model:'fixture'}})", "model:params.model??'fixture',modelProvider:params.model==='mismatch'?'wrong-provider':params.modelProvider}})")
-  cli = cli.replace("await appendFile('native-thread-requests.jsonl'", `await appendFile(${JSON.stringify(observations)},JSON.stringify({method,model:params.model,provider:params.modelProvider,threadId:params.threadId,keyIsPublic:process.env.BOAI_CODEX_GATEWAY_API_KEY==='magpie-boai'})+'\\n'); await appendFile('native-thread-requests.jsonl'`)
+  cli = cli.replace("model:'fixture'}})", "model:params.config?.model??'fixture',modelProvider:params.config?.model==='mismatch'?'wrong-provider':params.modelProvider}})")
+  cli = cli.replace("await appendFile('native-thread-requests.jsonl'", `await appendFile(${JSON.stringify(observations)},JSON.stringify({method,model:params.config?.model,provider:params.modelProvider,threadId:params.threadId,keyIsPublic:process.env.BOAI_CODEX_GATEWAY_API_KEY==='magpie-boai'})+'\\n'); await appendFile('native-thread-requests.jsonl'`)
   cli = cli.replace("await appendFile('native-turn-requests.jsonl'", `await appendFile(${JSON.stringify(observations)},JSON.stringify({method,threadId:params.threadId})+'\\n'); await appendFile('native-turn-requests.jsonl'`)
-  if (credential) cli = cli.replace("itemId:'question',questions:", "itemId:'question',fixtureFlag:true,questions:")
-    .replace("question:'这个文档针对什么产品？'", "question:'诊断依据 key=true',isSecret:false")
+  if (credential) cli = cli.replace("itemId:'question',autoResolutionMs:null,questions:", "itemId:'question',fixtureFlag:true,questions:")
+    .replace("question:'这个文档针对什么产品？'", "question:'诊断依据 key=true'")
   await writeFile(executable, cli); await chmod(executable, 0o700)
   await writeFile(join(root, 'native-version.txt'), '0.162.1')
   await copyFile(resolve('tests/fixtures/native-business.mjs'), join(root, 'native-business.mjs'))
@@ -102,7 +103,7 @@ test('production Codex binds default model/provider, rejects source mismatch bef
   const rejected = await send(); expect(rejected.status).toBe('failed'); expect(rejected.error).toContain('来源')
   const lines = (await readFile(observations, 'utf8')).trim().split('\n'), rows = lines.map(line => JSON.parse(line))
   expect(rows.filter(row => row.method === 'turn/start')).toHaveLength(3)
-  expect(rows.filter(row => row.keyIsPublic)).toHaveLength(4); expect(f.apiCalls()).toBe(0)
+  expect(rows.filter(row => row.keyIsPublic)).toHaveLength(3); expect(f.apiCalls()).toBe(0)
   service = await f.restart()
   expect((await readFile(observations, 'utf8')).trim().split('\n')).toEqual(lines)
   const retained = await service.handle('getConversation', { id: chat.id }) as ConversationDetail
@@ -121,7 +122,7 @@ test('delivers a private-source native question with structural flags and a reda
     action = actions[0]
     return action?.status ?? run.status
   }, { timeout: 10000 }).toBe('pending')
-  expect(action!.detail).toMatchObject({ fixtureFlag: true })
+  expect(action!.detail).toEqual({ mode: 'form' })
   expect(action!.questions).toMatchObject([{ id: 'product', isSecret: false, question: '诊断依据 key=[已隐藏凭据]' }])
   const detail = await service.handle('getConversation', { id: chat.id }) as ConversationDetail
   expect(detail.messages.filter(m => m.senderType === 'agent').map(m => m.content)).toContain('诊断依据 key=[已隐藏凭据]')
