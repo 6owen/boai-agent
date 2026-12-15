@@ -1,0 +1,30 @@
+diff --git a/dist/index.js b/dist/index.js
+--- a/dist/index.js
++++ b/dist/index.js
+@@ -54,4 +54,3 @@
+ // src/pi-rpc/process.ts
+ import { spawn } from "child_process";
+-import * as readline from "readline";
+ import crossSpawn from "cross-spawn";
+@@ -99,6 +98,5 @@
+   constructor(child) {
+     this.child = child;
+-    const rl = readline.createInterface({ input: child.stdout });
+-    rl.on("line", (line) => {
++    const onLine = (line) => {
+       if (!line.trim()) return;
+       let msg;
+@@ -116,5 +114,13 @@
+       }
+       for (const h of this.eventHandlers) h(msg);
++    };
++    // Pi RPC uses NDJSON. Node 24 readline also splits valid JSON strings at U+2028/U+2029.
++    let tail = "";
++    child.stdout.setEncoding("utf8").on("data", (chunk) => {
++      const lines = (tail + chunk).split("\n");
++      tail = lines.pop();
++      for (const line of lines) onLine(line);
+     });
++    child.stdout.on("end", () => { if (tail) onLine(tail); });
+     child.on("exit", (code, signal) => {
+       const err = new Error(`pi process exited (code=${code}, signal=${signal})`);

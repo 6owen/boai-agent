@@ -1,4 +1,5 @@
 /*
+ * [OUTPUT]: 复用本机技能核验，按同一工作目录比对线程前后清单摘要。
  * [OUTPUT]: 两个原生后端沿共同清单字段、指纹和整次读取的技能预算，采样范围及失败语义归各自协议。
  * [INPUT]: The actual Codex app-server process and execution cwd, sampled before and after thread start/resume.
  * [OUTPUT]: Bounded effective skill hashes with a stable pre-thread baseline; MCP ownership remains unproved until a read-only runtime inventory is available.
@@ -29,11 +30,15 @@ export async function readCodexCapabilityConfig(client: Pick<CodexClient, 'reque
 
 /** Force the actual process to discover enabled skills; then hash bounded real trees without running package files. */
 export async function readCodexCapabilitySkills(client: Pick<CodexClient, 'request'>, input: { cwd: string; signal?: AbortSignal }): Promise<NativeCapabilityInventory['skills']> {
+  return inspectCodexSkills(() => client.request('skills/list', { cwds: [input.cwd], forceReload: true }), input)
+}
+
+export async function inspectCodexSkills(read: () => Promise<Record<string, unknown>>, input: { cwd: string; signal?: AbortSignal }) {
   const result: NativeCapabilityInventory['skills'] = { complete: false, items: [] }
   input.signal?.throwIfAborted()
   if (!isInventoryLabel(input.cwd) || !isAbsolute(input.cwd)) return result
   try {
-    const response = await client.request('skills/list', { cwds: [input.cwd], forceReload: true })
+    const response = await read()
     input.signal?.throwIfAborted()
     if (!Array.isArray(response.data) || response.data.length !== 1) return result
     const entry = inventoryRecord(response.data[0])
@@ -67,7 +72,7 @@ export async function readCodexCapabilitySkills(client: Pick<CodexClient, 'reque
   } catch { input.signal?.throwIfAborted() }
   return result
 }
-const skillIdentity = (skills: NativeCapabilityInventory['skills']) => serializeInventory(skills.items.map(item => serializeInventory(item)).sort())
+export const skillIdentity = (skills: NativeCapabilityInventory['skills']) => inventoryFingerprint(skills.items.map(item => serializeInventory(item)).sort())
 
 /** Keep this result in memory and immediately check ownership before turn/start. An opaque config fence alone is insufficient. */
 export async function collectCodexCapabilityInventory(client: Pick<CodexClient, 'request'>, input: { cwd: string; threadId: string; signal?: AbortSignal; configBeforeThread?: CodexCapabilityConfig; skillsBeforeThread?: NativeCapabilityInventory['skills'] }): Promise<NativeCapabilityInventory> {

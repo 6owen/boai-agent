@@ -1,4 +1,5 @@
 /*
+ * [OUTPUT]: Pi 回执及 Unicode 分隔符必须完整到达原轮次。
  * [OUTPUT]: Pi/OpenCode 停止后同一会话的新输入、旧版 Pi 未知投递记录恢复。
  * [OUTPUT]: 实际原生子进程在明确业务cwd执行，不同cwd不续用旧会话。
  * [INPUT]: Production AppService, isolated Pi/ACP processes and real product tool bridge.
@@ -12,6 +13,7 @@ import { join, resolve } from 'node:path'
 import { tmpdir } from 'node:os'
 import { ProductStore } from '../packages/runtime/src/adapters/storage/product-store'
 import { AppService } from '../packages/runtime/src/service'
+import type { ExecutionEvidencePage } from '../packages/shared/src/domain/execution'
 import type { Conversation, ConversationDetail, DigitalAgent, LaunchProfile, Message } from '../packages/shared/src/domain'
 import { bundledRuntimePlugins, type RuntimePluginCatalog } from '../packages/shared/src/plugins/runtime-catalog'
 import { verifyCliEnvironment, verifyWorkingDirectory } from './fixtures/cli-environment'
@@ -133,6 +135,10 @@ describe.each(['pi','opencode'] as const)('%s runtime plugin',provider=>{
    const first = await f.send('PLUGIN_WAIT')
    await expect.poll(async () => (await f.detail()).runs.at(-1)?.backend?.inputAccepted, { timeout: 20000 }).toBe(true)
    const stopped = (await f.detail()).runs.at(-1)!
+   if (provider === 'pi') await expect.poll(async () => {
+     const page = await f.service.handle('listExecutionEvidence', { conversationId: f.chat.id, runId: stopped.id }) as ExecutionEvidencePage
+     return page.items.some(event => event.eventType === 'agent.text.block' && (event.payload as { text?: string }).text === '正在处理\u2028完整行\u2029下一段')
+   }, { timeout: 4000 }).toBe(true)
    await f.service.handle('stopNativeExecution', { conversationId: f.chat.id, runId: stopped.id })
    expect((await f.wait(first)).runs.at(-1)?.status).toBe('cancelled')
    const followup = await f.send('继续')

@@ -1,4 +1,5 @@
 /*
+ * [OUTPUT]: 验证长驻 ACP 夹具无法继承宿主或单轮 CLI 凭据。
  * [OUTPUT]: NATIVE_PPT通过真实产品工具创建、审阅和发布PPT，供原生调用数与无BOAI预算核对。
  * [OUTPUT]: NATIVE_CWD回报实际子进程cwd，供同目录续用/不同目录新会话验证。
  * [OUTPUT]: 原生子进程使用实际CLI查询原消息、发布及重复核对，身份/owner拒绝和工具回执均不保存token。
@@ -42,6 +43,7 @@ export async function business(prompt,tool){
  }
  if(prompt.messages.at(-1)?.content==='NATIVE_CWD') return 'NATIVE_CWD_RESULT '+JSON.stringify({cwd:process.cwd()})
  const work=prompt.currentWork,text=prompt.messages.map(m=>m.content).join('\n')+'\n'+(work?.scope??'')
+ if(prompt.messages.at(-1)?.content.includes('NATIVE_QUESTION NATIVE_CLI_') && (process.env.BOAI_SERVER_TOKEN || process.env.BOAI_SECRET_INTERNAL || process.env.BOAI_CLI_EMPLOYEE_RUN!=='unavailable'))throw Error('live ACP process received a CLI credential')
  const cliOrganization=prompt.messages.at(-1)?.content.match(/^NATIVE_CLI_ORGANIZATION (.+)$/m)
  if(cliOrganization){
   const {entry}=JSON.parse(cliOrganization[1]),run=promisify(execFile)

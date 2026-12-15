@@ -27,7 +27,7 @@ overrides:
 
 patchedDependencies:
   '@agentclientprotocol/codex-acp@1.6.0':
-    hash: d3516de441afc50fef22f501ce21834c97e8944ce6e765459877c363cdb85b87
+    hash: dcbce79e03c2d88c114c0ca9dbb4e44516afe4ffa7279dea5bfd6f9307ea830f
     path: packages/runtime-plugins/codex-acp-1.6.0.patch
   '@bot-avatar/core@0.1.1':
     hash: d4781a08c29ce581e4c89caac1e8e04fb8b1bac274fdf9018d813376470da1cf
@@ -35,6 +35,9 @@ patchedDependencies:
   '@pierre/diffs@1.0.10':
     hash: 389aac33b5e4b5b8ac36ffa7cfa8ed3ba894c8daccc2fc587f6dae5337a56e6c
     path: apps/electron/src/renderer/components/common/lody/pierre-diffs-host.patch
+  pi-acp@0.0.35:
+    hash: f08d22b6b3251544b7ae3a015cd2adde4a34ae07278cb3f6311fdece05ccd073
+    path: packages/runtime-plugins/pi-acp-0.0.35.patch
   react-aria@3.53.1:
     hash: 83c459db55839595f6215d24b8f5757cbd5726450a4446c8a634464f9611547a
     path: apps/electron/src/renderer/components/ui/react-aria@3.53.1.patch
@@ -51,7 +54,7 @@ importers:
         version: 0.115.0(@anthropic-ai/sdk@0.104.2(zod@4.6.5))(@modelcontextprotocol/sdk@1.30.1(zod@4.6.5))(@modelcontextprotocol/server@2.0.0)
       '@agentclientprotocol/codex-acp':
         specifier: 1.6.0
-        version: 1.6.0(patch_hash=d3516de441afc50fef22f501ce21834c97e8944ce6e765459877c363cdb85b87)
+        version: 1.6.0(patch_hash=dcbce79e03c2d88c114c0ca9dbb4e44516afe4ffa7279dea5bfd6f9307ea830f)
       '@agentclientprotocol/sdk':
         specifier: 1.5.0
         version: 1.5.0(zod@4.6.5)
@@ -258,7 +261,7 @@ importers:
         version: 6.3.289
       pi-acp:
         specifier: 0.0.35
-        version: 0.0.35
+        version: 0.0.35(patch_hash=f08d22b6b3251544b7ae3a015cd2adde4a34ae07278cb3f6311fdece05ccd073)
       pptxgenjs:
         specifier: 4.0.1
         version: 4.0.1
@@ -856,7 +859,7 @@ importers:
         version: 0.115.0(@anthropic-ai/sdk@0.104.2(zod@3.25.76))(@modelcontextprotocol/sdk@1.30.1(zod@3.25.76))(@modelcontextprotocol/server@2.4.0)
       '@agentclientprotocol/codex-acp':
         specifier: 1.6.0
-        version: 1.6.0(patch_hash=d3516de441afc50fef22f501ce21834c97e8944ce6e765459877c363cdb85b87)
+        version: 1.6.0(patch_hash=dcbce79e03c2d88c114c0ca9dbb4e44516afe4ffa7279dea5bfd6f9307ea830f)
       '@agentclientprotocol/sdk':
         specifier: 1.5.0
         version: 1.5.0(zod@3.25.76)
@@ -871,7 +874,7 @@ importers:
         version: 0.4.5(@mastra/core@1.71.0(bufferutil@4.1.0)(express@5.2.1)(zod-to-json-schema@3.25.2(zod@3.25.76))(zod@3.25.76))(zod@3.25.76)
       pi-acp:
         specifier: 0.0.35
-        version: 0.0.35
+        version: 0.0.35(patch_hash=f08d22b6b3251544b7ae3a015cd2adde4a34ae07278cb3f6311fdece05ccd073)
 
   packages/shared:
     dependencies:
@@ -8731,7 +8734,7 @@ snapshots:
       - '@modelcontextprotocol/sdk'
       - '@modelcontextprotocol/server'
 
-  '@agentclientprotocol/codex-acp@1.6.0(patch_hash=d3516de441afc50fef22f501ce21834c97e8944ce6e765459877c363cdb85b87)':
+  '@agentclientprotocol/codex-acp@1.6.0(patch_hash=dcbce79e03c2d88c114c0ca9dbb4e44516afe4ffa7279dea5bfd6f9307ea830f)':
     dependencies:
       '@agentclientprotocol/sdk': 1.5.0(zod@4.6.5)
       diff: 9.0.0
@@ -15480,7 +15483,7 @@ snapshots:
 
   pend@1.2.0: {}
 
-  pi-acp@0.0.35:
+  pi-acp@0.0.35(patch_hash=f08d22b6b3251544b7ae3a015cd2adde4a34ae07278cb3f6311fdece05ccd073):
     dependencies:
       '@agentclientprotocol/sdk': 0.26.0(zod@3.25.76)
       cross-spawn: 7.0.6

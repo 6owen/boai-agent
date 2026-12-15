@@ -1,4 +1,5 @@
 /*
+ * [OUTPUT]: 在 Mastra 原连接处理表单、核对同进程技能、限定 Codex 原轮次补充。
  * [INPUT]: Selected program, ACP options and current employee tool authority.
  * [OUTPUT]: Observe the direct child closing so an idle topic can release its MCP server immediately.
  * [OUTPUT]: A connected Mastra AcpAgent, per-turn callbacks and cleanup.
@@ -13,6 +14,7 @@ import { mkdtemp, rm, writeFile } from 'node:fs/promises'
 import type { AcpAgent, CreateACPToolOptions } from '@mastra/acp'
 import type { RuntimeServices, RuntimeSessionInput, RuntimeSubmission } from '@boai/runtime-plugin-sdk'
 import { requestAcpPermission, streamAcpTurn } from './acp-turn'
+import { requestAcpInput } from './acp-input'
 import { toolServer } from './tool-server'
 
 const host = createRequire(import.meta.url)
@@ -35,6 +37,7 @@ export type AcpOptions = {
   guard?: string
   pi?: boolean
   codex?: boolean
+  codexSkillIdentity?: (data: Record<string, unknown>, signal: AbortSignal) => Promise<string>
   requireClaudeToolId?: boolean
   nativeToolName?: Parameters<typeof streamAcpTurn>[5]
   configure(input: RuntimeSessionInput, toolUrl: string | undefined,
@@ -45,6 +48,17 @@ export async function openAcpSession(services: RuntimeServices, options: AcpOpti
   const { launch, signal } = services
   let exited: Promise<void> | undefined
   let agent: AcpAgent | undefined, bridge: Awaited<ReturnType<typeof toolServer>> | undefined
+  let initialSkills: string | undefined
+  // Mastra 0.4.5 exposes no wrapper for ACP extension methods. Use only its
+  // existing SDK connection and the pinned Codex bridge's scoped methods.
+  function codexExtension(method: '_session/steering' | '_boai/sessionSkills', params: object) {
+    signal.throwIfAborted()
+    const sdk = (agent?.connection as unknown as { connection?: { extMethod(name: string, params: object): Promise<Record<string, unknown>> } } | undefined)?.connection
+    if (!sdk?.extMethod || !options.codex || !agent?.connection.sessionId) throw new Error('Codex ACP 扩展不可用')
+    return sdk.extMethod(method, { sessionId: agent.connection.sessionId, ...params })
+  }
+  let beginTurn: ((turnId: string, userAgent?: string) => void) | undefined
+  let messageIds: (string | null | undefined)[] | undefined
   let preview: ((delta: string) => void) | undefined
   let acceptTurn: (() => Promise<void>) | undefined
   let timer: NodeJS.Timeout | undefined, wrapper: string | undefined
@@ -90,13 +104,36 @@ export async function openAcpSession(services: RuntimeServices, options: AcpOpti
     signal.throwIfAborted()
     agent = new AcpAgent({
       id: 'boai-employee', description: 'BOAI employee', command, args,
-      cwd: launch.cwd, env, model: config.model, initialize: { clientCapabilities: {} },
+      cwd: launch.cwd, env, model: config.model, initialize: { clientCapabilities: options.codex || options.requireClaudeToolId ? { elicitation: { form: {} } } : {} },
       session: { mcpServers: bridge ? [{ type: 'http', name: 'boai', url: bridge.url, headers: [] }] : [], ...config.session },
       createClient: client => ({
+        async extMethod(method, params) {
+          if (method !== '_boai/skillsBeforeThread' || !options.codexSkillIdentity || initialSkills || agent?.connection.sessionId) throw new Error('未请求的 ACP 扩展')
+          initialSkills = await options.codexSkillIdentity(params, signal)
+          return {}
+        },
+        async unstable_createElicitation(request) {
+          if (!(options.codex || options.requireClaudeToolId) || !acceptTurn || signal.aborted || request.mode !== 'form' ||
+            !('sessionId' in request) || request.sessionId !== agent?.connection.sessionId || !request.toolCallId) return { action: 'cancel' }
+          const accept = acceptTurn
+          try {
+            await accept()
+            if (accept !== acceptTurn || signal.aborted) return { action: 'cancel' }
+            return await requestAcpInput(services, request, !!options.codex)
+          } catch (error) {
+            if (signal.aborted) return { action: 'cancel' }
+            throw error
+          }
+        },
         sessionUpdate: notification => {
           const { update, sessionId } = notification
           if (!agent?.connection.sessionId || sessionId === agent.connection.sessionId) {
+            if (messageIds && update.sessionUpdate === 'agent_message_chunk' && update.content.type === 'text') messageIds.push(update.messageId)
             notifiedSession = sessionId
+            if (beginTurn && update.sessionUpdate === 'session_info_update' && sessionId === agent?.connection.sessionId) {
+              const meta = update._meta?.codex as { activeTurnId?: string; userAgent?: string } | undefined
+              if (typeof meta?.activeTurnId === 'string' && meta.activeTurnId) beginTurn(meta.activeTurnId, meta.userAgent)
+            }
             if (update.sessionUpdate === 'usage_update') used = update.used
             // Read the phase before Mastra flattens message chunks into text.
             // Keep commentary in the ordered event stream, outside the answer.
@@ -147,23 +184,41 @@ export async function openAcpSession(services: RuntimeServices, options: AcpOpti
     signal.throwIfAborted()
     const sessionId = agent.connection.sessionId
     if (!sessionId || (config.expectedSession && config.expectedSession !== sessionId)) throw new Error('ACP 未确认所请求的会话')
-    return { sessionId, models, submit, closeSession, compactableUsage, compact,
+    return { sessionId, models, ...(initialSkills ? { initialSkills, readSkills: () => codexExtension('_boai/sessionSkills', {}) } : {}), submit, closeSession, compactableUsage, compact,
       get connected() { return !!agent?.connection.sessionId && (!child || child.exitCode === null && child.signalCode === null) },
       finishTurn: () => bridge?.drain(), ...(!input.ephemeral && config.reference ? { resumeRef: config.reference + sessionId } : {}) }
   } catch (error) { await closeSession(); throw error }
-  async function submit(input: RuntimeSubmission, onSubmitted?: () => Promise<void>, onPreview?: (text: string) => void): Promise<{ text: string; contextWindowTokens?: number }> {
+  async function submit(input: RuntimeSubmission, onSubmitted?: () => Promise<void>, onPreview?: (text: string) => void,
+    onTurn?: (id: string, send: (messageId: string, text: string) => Promise<void>, userAgent?: string) => Promise<void>): Promise<{ text: string; contextWindowTokens?: number }> {
     if (!agent || closed || maintenance || acceptTurn) throw new Error('ACP 话题尚未就绪')
     signal.throwIfAborted()
     let receipt: Promise<void> | undefined
-    acceptTurn = () => receipt ??= Promise.resolve().then(() => services.emit({ type: 'input.accepted', requestId: input.requestId }))
+    let ready: Promise<void> | undefined
+    const accept = () => receipt ??= Promise.resolve(ready).then(() => services.emit({ type: 'input.accepted', requestId: input.requestId }))
+    acceptTurn = accept
+    if (options.codex && onTurn) beginTurn = (turnId, userAgent) => {
+      beginTurn = undefined
+      ready = onTurn(turnId, async (messageId, text) => {
+        signal.throwIfAborted()
+        if (acceptTurn !== accept) throw new Error('原轮次已结束')
+        const ack = await codexExtension('_session/steering', {
+          expectedTurnId: turnId, clientUserMessageId: messageId, prompt: [{ type: 'text', text }],
+        })
+        if (ack.outcome !== 'injected' || ack.turnId !== turnId) throw new Error('补充输入未获得原轮次确认')
+      }, userAgent)
+      void ready.catch(disconnect)
+    }
+    // Mastra emits text without its ACP messageId. Keep IDs in stream order
+    // to distinguish Claude narration from a subsequent final message.
+    if (options.requireClaudeToolId) messageIds = []
     let partial = ''
     if (onPreview) preview = delta => { partial += delta; onPreview(partial) }
     bridge?.beginTurn(input.requestId)
     try {
       await onSubmitted?.()
       signal.throwIfAborted()
-      return await streamAcpTurn(agent, services, input.requestId, prefix + input.text, acceptTurn, options.nativeToolName, options.pi)
-    } finally { preview = undefined; acceptTurn = undefined; bridge?.endTurn() }
+      return await streamAcpTurn(agent, services, input.requestId, prefix + input.text, acceptTurn, options.nativeToolName, options.pi, messageIds)
+    } finally { messageIds = undefined; beginTurn = undefined; preview = undefined; acceptTurn = undefined; bridge?.endTurn(); await ready }
   }
   function compactableUsage() { return compactCommand && notifiedSession === agent?.connection.sessionId ? used : 0 }
   async function compact(signal: AbortSignal) {

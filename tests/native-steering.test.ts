@@ -1,4 +1,5 @@
 /*
+ * [OUTPUT]: 拒绝、丢失或错轮回执不重投，提问期间不允许补充。
  * [INPUT]: Real AppService/SQLite and isolated Codex stdio fixture.
  * [OUTPUT]: Current-turn steering, exact target, idempotence, loss and restart contracts; no model calls.
  * [POS]: Native input integration regression.
@@ -62,6 +63,7 @@ it('delivers once into the original turn, preserves sources/session and never sc
   const detail = await f.wait(f.original)
   expect(detail.runs).toHaveLength(1)
   expect(detail.runs[0].status, detail.runs[0].error).toBe('completed')
+  expect(detail.runs[0].backend?.canSteer).toBe(false)
   expect(detail.messages.find(message => message.senderType === 'agent')?.content).toContain(f.input.content)
   expect(await f.calls()).toEqual([expect.objectContaining({ threadId: f.run.backend!.sessionId, expectedTurnId: f.input.steer.turnId, clientUserMessageId: first.id, input: [{ type: 'text', text: f.input.content, text_elements: [] }] })])
   expect(await f.service.handle('sendMessage', f.input)).toEqual(first)
@@ -89,7 +91,7 @@ it('rejects stale turn, wrong room/recipient, and mixed input before creating a 
   await expect(f.service.handle('sendMessage', { ...f.input, requestId: crypto.randomUUID() })).rejects.toThrow('原生轮次')
   expect(await f.calls()).toHaveLength(1)
 })
-it.each(['DROP_STEER', 'REJECT_STEER'])('records %s as unconfirmed and never retries or turns it into a new task', async marker => {
+it.each(['DROP_STEER', 'REJECT_STEER', 'WRONG_STEER'])('records %s as unconfirmed and never retries or turns it into a new task', async marker => {
   const f = await setup(), input = { ...f.input, content: marker }
   const message = await f.service.handle('sendMessage', input) as Message
   expect(message).toMatchObject({ status: 'failed', nativeSteering: { delivery: 'unknown' } })
@@ -97,6 +99,8 @@ it.each(['DROP_STEER', 'REJECT_STEER'])('records %s as unconfirmed and never ret
   expect(detail.runs).toHaveLength(1)
   expect(await f.service.handle('sendMessage', input)).toEqual(message)
   expect(await f.calls()).toHaveLength(1)
+  if (marker !== 'DROP_STEER') expect(detail.runs[0].status, detail.runs[0].error).toBe('completed')
+  expect((await readFile(join(f.cwd, 'native-turn-requests.jsonl'), 'utf8')).trim().split('\n')).toHaveLength(1)
   await f.restart()
   expect(await f.service.handle('sendMessage', input)).toEqual(message)
   expect(await f.calls()).toHaveLength(1)
@@ -130,6 +134,7 @@ it('keeps a pending native question on the original answer path instead of treat
   const f = await nativeFixture('codex', disposals), original = await f.send('NATIVE_QUESTION')
   const detail = await f.waitForMessages(original, value => value.messages.some(message => message.senderType === 'agent' && message.content.includes('这个文档针对什么产品')))
   const run = detail.runs.find(value => value.triggerMessageId === original.id)!
+  expect(run.backend?.canSteer).toBe(false)
   await expect(f.service.handle('sendMessage', { conversationId: f.chat.id, content: '不要偷答问题', mentionIds: [], requestId: crypto.randomUUID(), steer: { runId: run.id, turnId: run.backend!.turnId! } })).rejects.toThrow('批准或提问')
   expect((await f.detail()).messages.filter(message => message.senderType === 'user')).toHaveLength(1)
   await f.send('产品是BOAI')

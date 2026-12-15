@@ -1,5 +1,6 @@
 #!/usr/bin/env node
 /*
+ * [OUTPUT]: 按 Claude 的提问、思考增量与原生图片格式输出。
  * [OUTPUT]: Claude SDK initialize over stdin consumes MCP servers and settings for live ACP turns.
  * [OUTPUT]: Models the SDK in-memory settings overlay for subsequent employee shell tools.
  * [OUTPUT]: 兼容 Claude SDK 的内联 MCP 配置、原生会话 ID、最终 assistant 消息及标准错误结果。
@@ -55,7 +56,7 @@ const ask=async(name,input)=>{
 const tool=async(name,input,id=randomUUID())=>{
  emit({type:'assistant',message:{id:randomUUID(),content:[{type:'tool_use',id,name:'mcp__boai__'+name,input}]}})
  const result=await request('tools/call',{name,arguments:input,_meta:{'claudecode/toolUseId':id}})
- emit({type:'user',message:{content:[{type:'tool_result',tool_use_id:id,content:result.content,is_error:result.isError}]}})
+ emit({type:'user',message:{content:[{type:'tool_result',tool_use_id:id,content:result.content.map(part=>part.type==='image'?{type:'image',source:{type:'base64',media_type:part.mimeType,data:part.data}}:part),is_error:result.isError}]}})
  if(result.isError)throw Error(result.content[0].text)
  return name==='browser_tool'?result.content:JSON.parse(result.content[0].text)
 }
@@ -77,7 +78,7 @@ createInterface({input:process.stdin}).on('line',async line=>{
    emit({type:'control_response',response:{subtype:'success',request_id:frame.request_id,response:{}}})
    return
   }
-  emit({type:'control_response',response:{subtype:'success',request_id:frame.request_id,response:arg('--model')==='missing-meta-fixture'?{mcp_servers_applied:!!mcp}:{mcp_servers_applied:!!mcp,models:[{value:'alias-fixture',displayName:'fixture-main[1m]',description:'Public native model'}],commands:[{name:'native-command',description:'Public command'}],agents:[{name:'native-worker',description:'Public agent'}],account:{token:'PRIVATE_ACCOUNT_TOKEN'},pid:process.pid}}});return
+  emit({type:'control_response',response:{subtype:'success',request_id:frame.request_id,response:arg('--model')==='missing-meta-fixture'?{mcp_servers_applied:!!mcp,models:[],commands:[],agents:[]}:{mcp_servers_applied:!!mcp,models:[{value:'alias-fixture',displayName:'fixture-main[1m]',description:'Public native model'}],commands:[{name:'native-command',description:'Public command'}],agents:[{name:'native-worker',description:'Public agent'}],account:{token:'PRIVATE_ACCOUNT_TOKEN'},pid:process.pid}}});return
  }
  if(frame.type!=='user')return
  // The ACP adapter may also start a discovery query without sending a user turn.
@@ -94,7 +95,8 @@ createInterface({input:process.stdin}).on('line',async line=>{
  emit({type:'system',subtype:'session_state_changed',state:'working'})
  const id=randomUUID(),stream=event=>emit({type:'stream_event',event})
  stream({type:'message_start',message:{id,model:'fixture',usage:{input_tokens:text.includes('NATIVE_CONFLICTING_USAGE')?1000:10,cache_creation_input_tokens:0,cache_read_input_tokens:0,output_tokens:0}}})
- stream({type:'content_block_start',index:0,content_block:{type:'thinking',thinking:'先检查'}})
+ stream({type:'content_block_start',index:0,content_block:{type:'thinking',thinking:''}})
+ stream({type:'content_block_delta',index:0,delta:{type:'thinking_delta',thinking:'先检查'}})
  stream({type:'content_block_delta',index:0,delta:{type:'thinking_delta',thinking:'输入'}})
  stream({type:'content_block_delta',index:0,delta:{type:'signature_delta',signature:'private-reasoning-must-not-persist'}})
  stream({type:'content_block_stop',index:0})
@@ -124,7 +126,7 @@ createInterface({input:process.stdin}).on('line',async line=>{
  if(prompt.messages.at(-1)?.content.includes('NATIVE_QUESTION')){
   if(text.includes('NATIVE_DELAYED_QUESTION')&&prompt.members?.find(member=>member.id===prompt.employeeId)?.name==='第二位提问员工')await new Promise(resolve=>setTimeout(resolve,1200))
   if(text.includes('NATIVE_HIGH_USAGE'))stream({type:'message_delta',usage:{output_tokens:29653}})
-  const answer=await ask('AskUserQuestion',{questions:[{question:'这个文档针对什么产品？'}]})
+  const answer=await ask('AskUserQuestion',{questions:[{question:'这个文档针对什么产品？',header:'产品',multiSelect:false,options:[{label:'移动端',description:'手机应用'},{label:'桌面端',description:'电脑应用'}]}]})
   const content=answer.updatedInput.answers['这个文档针对什么产品？']
   if(text.includes('NATIVE_READ_MATERIALS'))await consumeNativeMaterials(content)
   reply='收到普通聊天回复：'+content

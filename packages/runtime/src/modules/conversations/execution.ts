@@ -1,4 +1,5 @@
 /*
+ * [OUTPUT]: 原生限定选项先校验再受理，错误回复不消耗问题。
  * [OUTPUT]: Claude 思考块记录原生开始与内容确认的观察时刻。首次明确started/terminal时刻独立持久化，重复事件保持原区间，旧证据不猜开始时间。
  * [OUTPUT]: 正文与思考块按稳定身份累积text，重复快照覆盖原块而非追加重复内容。
  * [OUTPUT]: 2026-10-12消息回答可组合原事务，接受/提交/未知分别记录；多候选和私密输入不误入普通等待队列，重启不重放。
@@ -99,7 +100,13 @@ export class ExecutionRepository {
     const action = await tx.get<NativeAction>('nativeActions', id)
     if (!action || action.status !== 'pending') throw new Error('原生请求已被回答或中断')
     if (action.kind === 'approval' && !action.options.some(option => option.id === response.option)) throw new Error('批准选项不属于此请求')
-    if (action.kind === 'input' && action.questions?.some(question => !response.answers?.[question.id]?.length)) throw new Error('请回答原生请求的问题')
+    if (action.kind === 'input') for (const question of action.questions ?? []) {
+      const answers = response.answers?.[question.id]
+      if (!answers?.length) throw new Error('请回答原生请求的问题')
+      if (question.optionsOnly && (answers.length !== 1 || !question.options?.some(option => option.label === answers[0]))) {
+        throw new Error('请回复原生问题中的一个选项')
+      }
+    }
     const persisted = action.questions?.some(question => question.isSecret) ? undefined : response
     await tx.put({ collection: 'nativeActions', id, value: { ...action, status: 'answered', response: persisted, responseMessageId, delivery: 'accepted' } })
     return async () => {

@@ -1,4 +1,5 @@
 /*
+ * [OUTPUT]: 工具权限变化时重新选择会话，连接与能力核验通过后登记调用。
  * [INPUT]: Authorized employee context, product store and an ACP submission.
  * [OUTPUT]: Employee prompt, approved tools, handoff and delivery receipts. No provider lifecycle.
  * [POS]: Product-side preparation shared by all local agents.
@@ -32,8 +33,8 @@ export interface NativeConversationInput {
 type Send = (context: EngineContext, input: NativeConversationInput) => Promise<{ text: string }>
 
 function checkCapabilities(context: EngineContext, runtime: string) {
-  if (!context.assertNativeCapabilities || runtime.startsWith('plugin-')) return
-  if (runtime === 'codex') throw new Error('Codex ACP 尚未提供可核验的原生能力清单')
+  // Codex checks its live skill inventory on the same connection before submit.
+  if (!context.assertNativeCapabilities || runtime === 'codex' || runtime.startsWith('plugin-')) return
   throw new Error('Claude 员工驱动尚未提供技能包和 MCP 的同进程归属清单，无法核验已绑定的原生能力包')
 }
 
@@ -74,7 +75,7 @@ export async function runNativeConversation(store: ProductStore, runtime: string
   checkCapabilities(context, runtime)
   const { createNativeProducts } = await import('./native-products')
   context.signal.throwIfAborted()
-  const fingerprint = digest(['native-conversation-v2', ...(context.capabilityPackageFingerprint ? ['capability-packages-v1', context.capabilityPackageFingerprint] : []), ...(context.workingDirectory ? ['business-cwd-v1', context.runtimeDirectory?.cwd] : []), launchProfileConfiguration(context.runtimeProfile), context.connection, context.agent.modelId, context.agent.nativeOptions, (context.agent.configVersion - (context.agent.projectDefaultChanges ?? 0)), context.bootstrap?.hashes, context.bootstrap?.promptEvidence?.capabilityHash, context.memory?.invalidationEpoch, context.environment?.knowledge.map(version => [version.resource.id, version.hash, version.resource.path, version.resource.knowledge?.copyId, version.resource.knowledge?.revision]), ...(runtime === 'claude' && !context.runtimeProfile?.useExistingLogin && context.connection?.gateway ? ['claude-magpie-source-v1'] : []), ...(runtime === 'codex' && context.connection?.gateway ? ['codex-magpie-source-v1'] : [])])
+  const fingerprint = digest(['native-conversation-v2', ...(context.manageAutomation ? ['manage-automation'] : []), ...(context.nativeBrowserSession ? ['browser-tool'] : []), ...(context.capabilityPackageFingerprint ? ['capability-packages-v1', context.capabilityPackageFingerprint] : []), ...(context.workingDirectory ? ['business-cwd-v1', context.runtimeDirectory?.cwd] : []), launchProfileConfiguration(context.runtimeProfile), context.connection, context.agent.modelId, context.agent.nativeOptions, (context.agent.configVersion - (context.agent.projectDefaultChanges ?? 0)), context.bootstrap?.hashes, context.bootstrap?.promptEvidence?.capabilityHash, context.memory?.invalidationEpoch, context.environment?.knowledge.map(version => [version.resource.id, version.hash, version.resource.path, version.resource.knowledge?.copyId, version.resource.knowledge?.revision]), ...(runtime === 'claude' && !context.runtimeProfile?.useExistingLogin && context.connection?.gateway ? ['claude-magpie-source-v1'] : []), ...(runtime === 'codex' && context.connection?.gateway ? ['codex-magpie-source-v1'] : [])])
   await context.idleCompaction?.cancel(context.agent.id, context.conversation.id)
   const { session, threadId, messages, priorReply, history } = await sessions.begin(context, fingerprint, canResume)
   const publicReplies: { messageId: string; content: string }[] = []
@@ -105,7 +106,6 @@ export async function runNativeConversation(store: ProductStore, runtime: string
   const releaseCliTools = context.registerCliTools?.(products.tools.map(tool => ({ ...tool, effect: ['boai_catalog', 'boai_receipt', 'inspect_knowledge', 'search_knowledge', 'read_knowledge', 'inspect_data_source', 'inspect_web_search', 'call_web_search', 'select_web_search', 'read_messages'].includes(tool.name) ? 'read' : 'write', observed: true })))
   let submitted = false, interrupted = false, handoffPrepared = false, transportStarted = false
   try {
-    if (context.modelCallId) await context.onModelCallStarted?.(context.modelCallId, 'chat', context.agent.nativeOptions?.effort)
     const newIds = new Set(messages.map(message => message.id))
     const nativeInstructions = [context.personality ? stateToolInstructions : '', context.application ? applicationInstructions : '', !context.application && (context.manageSkills || context.manageDataSources) ? catalogManagementInstructions : '', (context.conversation.automationCreation || context.conversation.sourceCreation) ? boboResponseInstructions(context) : '', context.bootstrap?.baseInstructions ?? context.bootstrap?.instructions ?? `You are ${context.agent.name}. ${context.agent.role}\n${context.agent.instructions}`,
       'You are an independent employee in BOAI, an IM collaboration product. Handle the current message using your native tools, skills, MCP servers, plugins and agents with the selected native permission policy. Ask clarification as an ordinary chat reply, and continue on the next message. Explain observable progress in commentary. Keep private reasoning private. Do not describe internal runtime IDs in public replies.',
@@ -130,6 +130,7 @@ export async function runNativeConversation(store: ProductStore, runtime: string
       images: context.materialImages?.filter(image => newIds.has(image.messageId)).map(image => image.dataUrl) ?? [],
       cancelProducts: () => productController.abort(new Error('原生插件已退出')),
       onSession: async (sessionId, options = {}) => {
+        if (context.modelCallId) await context.onModelCallStarted?.(context.modelCallId, 'chat', context.agent.nativeOptions?.effort)
         const resumeRef = options.resumeRef === undefined ? sessionId : options.resumeRef
         if (resumeRef) await sessions.update(session, { threadId: resumeRef })
         await context.nativeHandoff?.bindSession(sessionId)

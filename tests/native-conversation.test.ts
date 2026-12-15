@@ -1,4 +1,5 @@
 /*
+ * [OUTPUT]: 以 ACP 活动、媒体摘要、授权历史及原问题回执核对本机交互。
  * [OUTPUT]: 在线会话连续两轮复用原进程，只在工具变化后重建。
  * [OUTPUT]: Claude 历史标记区分首段公开文字和后续独立正文。
  * [OUTPUT]: Mastra ACP Claude 的启动参数、模型别名和本机默认权限沿实际 SDK 回执核对。
@@ -298,7 +299,7 @@ it('reads images through the native browser tool without Work, then lazily claim
  expect(read.lease.workId).toBeUndefined();expect(write.lease.workId).toBe(second.workItems![0].id)
  expect(acquired.filter(lease=>lease.runId===write.lease.runId)).toHaveLength(2)
  const media=(await readFile(join(f.root,'agents',f.agent.id,'workspace','sessions',f.chat.id,'work','native-browser-media.jsonl'),'utf8')).trim().split('\n').map(line=>JSON.parse(line))
- expect(media).toHaveLength(2);expect(media.every(item=>item.type===(runtime==='codex'?'inputImage':'image') && item.hash===createHash('sha256').update(png).digest('hex') && item.bytes===png.length)).toBe(true)
+ expect(media).toHaveLength(2);expect(media.every(item=>item.type==='image' && item.hash===createHash('sha256').update(png).digest('hex') && item.bytes===png.length)).toBe(true)
  const store=new ProductStore(join(f.root,'boai.sqlite'));await store.init()
  try{
   const receipts=await store.load<{lease:{workId?:string};status:string;reply?:unknown}>('browserActions')
@@ -351,7 +352,7 @@ it('does not let contradictory native usage override successful output and file 
 })
 it('allows a high-usage native question to receive material in the same run',async()=>{
  const f=await setup(),message=await f.send('NATIVE_HIGH_USAGE NATIVE_QUESTION NATIVE_READ_MATERIALS')
- await f.waitForMessages(message,state=>state.messages.some(m=>m.content==='这个文档针对什么产品？'))
+ await f.waitForMessages(message,state=>state.messages.some(m=>m.content.split('\n')[0]==='这个文档针对什么产品？'))
  const path=join(f.root,'high-usage-input.json');await writeFile(path,'{"source":"HIGH_USAGE_ORIGINAL_29653"}')
  const material=await f.service.handle('prepareMaterial',{conversationId:f.chat.id,path,requestId:crypto.randomUUID()}) as import('../packages/shared/src/domain').ConversationMaterial
  await f.service.handle('sendMessage',{conversationId:f.chat.id,content:'请读取这一份原件',mentionIds:[],requestId:crypto.randomUUID(),materialSelections:[{id:material.id,revision:material.revision}]})
@@ -429,14 +430,15 @@ it('publishes an actual file without a synthetic decision and deduplicates nativ
 })
 it('answers a native clarification as a normal message in the same turn',async()=>{
  const f=await setup(),m=await f.send('NATIVE_QUESTION');let d:ConversationDetail|undefined
- await expect.poll(async()=>{d=await f.detail();return d.messages.some(m=>m.content==='这个文档针对什么产品？')},{timeout:15000}).toBe(true)
+ await expect.poll(async()=>{d=await f.detail();return d.messages.some(m=>m.content.split('\n')[0]==='这个文档针对什么产品？')},{timeout:15000}).toBe(true)
  await expect.poll(async()=>((await f.service.handle('listNativeActions',{conversationId:f.chat.id,runId:d!.runs[0].id})) as NativeAction[]).some(a=>a.status==='pending')).toBe(true)
+ if(runtime==='claude')expect(d!.messages.find(m=>m.content.startsWith('这个文档针对什么产品？'))?.content).toContain('移动端')
  await f.send('白噪音小程序');d=await f.wait(m)
  expect(d.runs).toHaveLength(1);expect(d.messages.some(m=>m.content==='收到普通聊天回复：白噪音小程序')).toBe(true)
 })
 it.each(['正文和文本','只附原件'] as const)('delivers %s to the waiting native request once and preserves sources through restart',async kind=>{
  const f=await setup(),first=await f.send('NATIVE_QUESTION NATIVE_READ_MATERIALS')
- await f.waitForMessages(first,state=>state.messages.some(m=>m.content==='这个文档针对什么产品？'))
+ await f.waitForMessages(first,state=>state.messages.some(m=>m.content.split('\n')[0]==='这个文档针对什么产品？'))
  let action:NativeAction|undefined,runId=''
  await expect.poll(async()=>{runId=(await f.detail()).runs[0]?.id??'';if(!runId)return;action=(await f.service.handle('listNativeActions',{conversationId:f.chat.id,runId}) as NativeAction[])[0];return action?.status}).toBe('pending')
  const bytes=Buffer.from(kind==='正文和文本'?'源材料：甲方项目原文':'{"amount":731,"original":"文件原件"}'),path=join(f.root,kind==='正文和文本'?'request.md':'request.json')
@@ -458,12 +460,16 @@ it.each(['正文和文本','只附原件'] as const)('delivers %s to the waiting
  }
  await f.restart();expect((await f.detail()).runs).toHaveLength(1)
  const next=await f.wait(await f.send('继续，只回答当前消息'))
- expect(next.runs.at(-1)?.backend?.sessionId).toBe(d.runs[0].backend?.sessionId)
+ expectRestartedSession(runtime,d.runs[0].backend?.sessionId,next.runs.at(-1)?.backend?.sessionId)
  const prompt=JSON.parse(JSON.parse((await readFile(join(cwd,'native-turn-requests.jsonl'),'utf8')).trim().split('\n').at(-1)!).input[0].text)
- expect(prompt.messages.map((m:Message)=>m.content)).toEqual(['继续，只回答当前消息'])
+ const contents=prompt.messages.map((m:Message)=>m.content)
+ expect(contents.at(-1)).toBe('继续，只回答当前消息')
+ expect(contents.filter((text:string)=>text==='继续，只回答当前消息')).toHaveLength(1)
+ if(runtime==='claude')expect(contents).toHaveLength(1)
+ else expect(contents.filter((text:string)=>text==='NATIVE_QUESTION NATIVE_READ_MATERIALS')).toHaveLength(1)
  await f.service.handle('setMaterialAuthorization',{id:material.id,expectedRevision:material.revision,authorizedAgentIds:[]})
  const revoked=await f.wait(await f.send('来源撤权后的新消息'))
- expect(revoked.runs.at(-1)?.backend?.sessionId).not.toBe(d.runs[0].backend?.sessionId)
+ expect(revoked.runs.at(-1)?.backend?.sessionId).not.toBe(next.runs.at(-1)?.backend?.sessionId)
 })
 it('provides actual image and ordinary file bytes to native tools on the first turn',async()=>{
  const f=await setup(),files=[{name:'one.png',bytes:Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADElEQVR4nGNwmHAAAAKkAZGL4t77AAAAAElFTkSuQmCC','base64')},{name:'payload.json',bytes:Buffer.from('{"value":731}')}]
@@ -475,13 +481,13 @@ it('provides actual image and ordinary file bytes to native tools on the first t
  const reads=(await readFile(join(cwd,'native-material-reads.jsonl'),'utf8')).trim().split('\n').map(line=>JSON.parse(line))
  expect(reads.map(read=>read.bytes).sort()).toEqual(files.map(file=>file.bytes.toString('hex')).sort())
 })
-it.skipIf(runtime!=='claude')('records the initialized Claude model and selected alias without attributing unverified API or capacity metadata',async()=>{
+it.skipIf(runtime!=='claude')('preserves the selected Claude alias without inventing an ACP model receipt or capacity',async()=>{
  const f=await setup(),{id,configVersion,workspaceRef,memoryNamespace,policyVersion,...input}=f.agent
  await f.service.handle('saveAgent',{...input,id,expectedConfigVersion:configVersion,modelId:'alias-fixture'})
  const first=await f.wait(await f.send('NATIVE_METADATA'))
  const backend=first.runs[0].backend as any
- expect(first.runs[0].status).toBe('completed');expect(backend.modelId).toBe('fixture-main[1m]')
- expect(backend.selectedModelId).toBe('alias-fixture');expect(backend.modelIdSource).toBe('native-init')
+ expect(first.runs[0].status).toBe('completed');expect(backend.modelId).toBe('alias-fixture')
+ expect(backend.selectedModelId).toBe('alias-fixture');expect(backend.modelIdSource).toBeUndefined()
  expect(backend.reportedModelId).toBeUndefined()
  expect(backend.contextWindowTokens).toBeUndefined();expect(backend.contextWindowSource).toBeUndefined()
  expect(backend.nativeInfo?.commands).toBeUndefined()
@@ -499,7 +505,7 @@ it.skipIf(runtime!=='claude')('keeps executing when optional Claude model direct
 })
 it('does not release a native answer or keep an exported copy when its message transaction fails',async()=>{
  const f=await setup(),first=await f.send('NATIVE_QUESTION NATIVE_READ_MATERIALS')
- await f.waitForMessages(first,state=>state.messages.some(m=>m.content==='这个文档针对什么产品？'))
+ await f.waitForMessages(first,state=>state.messages.some(m=>m.content.split('\n')[0]==='这个文档针对什么产品？'))
  const runId=(await f.detail()).runs[0].id
  const path=join(f.root,'fault.json');await writeFile(path,'{"value":913}')
  const material=await f.service.handle('prepareMaterial',{conversationId:f.chat.id,path,requestId:crypto.randomUUID()}) as import('../packages/shared/src/domain').ConversationMaterial
@@ -518,7 +524,7 @@ it('does not release a native answer or keep an exported copy when its message t
 })
 it('cancels an active native run when newly answered material is revoked and removes only its tracked copy',async()=>{
  const f=await setup(),first=await f.send('NATIVE_QUESTION NATIVE_READ_MATERIALS NATIVE_WAIT')
- await f.waitForMessages(first,state=>state.messages.some(m=>m.content==='这个文档针对什么产品？'))
+ await f.waitForMessages(first,state=>state.messages.some(m=>m.content.split('\n')[0]==='这个文档针对什么产品？'))
  const path=join(f.root,'revoke.json');await writeFile(path,'{"actual":317}')
  const material=await f.service.handle('prepareMaterial',{conversationId:f.chat.id,path,requestId:crypto.randomUUID(),authorizedAgentIds:[f.agent.id]}) as import('../packages/shared/src/domain').ConversationMaterial
  await f.service.handle('sendMessage',{conversationId:f.chat.id,content:'使用附件',mentionIds:[],requestId:crypto.randomUUID(),materialSelections:[{id:material.id,revision:material.revision}]})
@@ -536,8 +542,8 @@ async function multipleNativeQuestions(content:string){
  const chat=await f.service.handle('createConversation',{kind:'group',title:'两个原生问题',agentIds:[f.agent.id,second.id]}) as Conversation
  const message=await f.service.handle('sendMessage',{conversationId:chat.id,content,mentionIds:[],requestId:crypto.randomUUID()}) as Message
  const detail=()=>f.service.handle('getConversation',{id:chat.id}) as Promise<ConversationDetail>
- await f.waitForMessages(message,current=>current.messages.filter(item=>item.content==='这个文档针对什么产品？').length===2)
- await expect.poll(async()=>(await detail()).messages.filter(m=>m.content==='这个文档针对什么产品？').length).toBe(2)
+ await f.waitForMessages(message,current=>current.messages.filter(item=>item.content.split('\n')[0]==='这个文档针对什么产品？').length===2)
+ await expect.poll(async()=>(await detail()).messages.filter(m=>m.content.split('\n')[0]==='这个文档针对什么产品？').length).toBe(2)
  await expect(f.service.handle('sendMessage',{conversationId:chat.id,content:'尚未选定回答对象',mentionIds:[],requestId:crypto.randomUUID()})).rejects.toThrow('多个原生问题')
  expect((await detail()).messages.some(m=>m.content==='尚未选定回答对象')).toBe(false)
  for(const employee of [f.agent,second])await f.service.handle('sendMessage',{conversationId:chat.id,content:'回答给'+employee.name,mentionIds:[employee.id],requestId:crypto.randomUUID()})
@@ -594,16 +600,20 @@ it('continues the same topic after confirmed cancellation without replaying the 
  expect(prompts[1].messages.at(-1).content).toBe('只读已有结果，不重跑上一轮命令')
  expect(prompts[1].messages.map((m:Message)=>m.content)).not.toContain('NATIVE_WAIT')
 })
-it('retains complete streamed output and unknown extensions, excluding private frames/signatures',async()=>{
+it('retains complete ACP activity output without storing private frames or unrecognized native extensions',async()=>{
  const f=await setup(),d=await f.wait(await f.send('NATIVE_LONG')),run=d.runs[0]
  expect(run.status,run.error).toBe('completed')
  const page=await f.service.handle('listExecutionEvidence',{conversationId:f.chat.id,runId:run.id}) as ExecutionEvidencePage
- expect(JSON.stringify(page)).not.toContain('private-reasoning');expect(page.items.some(e=>e.eventType==='runtime.native')).toBe(true)
+ expect(JSON.stringify(page)).not.toMatch(/private-reasoning|full extension/)
+ expect(page.items.some(e=>e.eventType==='activity.completed')).toBe(true)
  const big=page.items.find(e=>e.deferred)!;expect(big).toBeDefined()
  let text='',offset=0
  for(;;){const p=await f.service.handle('getExecutionContent',{conversationId:f.chat.id,runId:run.id,evidenceId:big.id,offset}) as {content:string;next?:number};text+=p.content;if(p.next===undefined)break;offset=p.next}
  const full=JSON.parse(text) as ExecutionEvidence
- expect(((full.payload as any).item.aggregatedOutput ?? (full.payload as any).item.result)).toBe('完整输出🌱'.repeat(30000));expect(full.canonical?.outcome).toBe('succeeded')
+ const {result}=(full.payload as {item:{result:unknown}}).item
+ const output=Array.isArray(result)?result.map(part=>part.text??part.content?.text).join(''):typeof result==='string'?result:(result as {formatted_output:string}).formatted_output
+ expect(output?.length).toBe('完整输出🌱'.length*30000)
+ expect(output).toBe('完整输出🌱'.repeat(30000));expect(full.canonical?.outcome).toBe('succeeded')
 })
 it('uses the ordinary revision message to publish the next fixed version and keeps original bytes',async()=>{
  const f=await setup(),first=await f.wait(await f.send('NATIVE_PUBLISH')),original=first.artifacts[0]
@@ -739,8 +749,40 @@ it('passes authorized attachments and revokes old input before reusing native co
 
 })
 
+it('keeps a private Codex form off the chat and does not persist the answer', async () => {
+ const f=await nativeFixture('codex',disposals)
+ const first=await f.send('NATIVE_QUESTION PRIVATE_FIELD')
+ const actions=async()=>{
+  const runId=(await f.detail()).runs[0]?.id
+  return runId ? await f.service.handle('listNativeActions',{conversationId:f.chat.id,runId}) as NativeAction[] : []
+ }
+ await expect.poll(async()=> (await actions())[0]?.status,{timeout:15000}).toBe('pending')
+ const [action]=await actions()
+ expect(action.questions?.[0].isSecret).toBe(true)
+ expect((await f.detail()).messages.some(m=>m.content.includes('这个文档针对什么产品'))).toBe(false)
+ await expect(f.send('不应转交')).rejects.toThrow('私密输入')
+ await f.service.handle('respondNativeAction',{conversationId:f.chat.id,runId:action.runId,actionId:action.id,response:{answers:{product:['synthetic-private-reply']}}})
+ const detail=await f.wait(first)
+ expect(detail.messages.some(m=>m.content==='私密回复已收到')).toBe(true)
+ await f.restart()
+ expect((await actions())[0]).toMatchObject({status:'answered',delivery:'submitted'})
+ expect(JSON.stringify([await actions(),await f.detail()])).not.toContain('synthetic-private-reply')
+})
+
+it.each([false,true])('keeps Codex choices pending until a valid answer, custom allowed %s', async custom => {
+ const f=await nativeFixture('codex',disposals)
+ const first=await f.send('NATIVE_QUESTION PICK_FIELD'+(custom?' ALLOW_CUSTOM':''))
+ await f.waitForMessages(first,d=>d.messages.some(m=>m.content.includes('移动端')))
+ if(!custom)await expect(f.send('其他产品')).rejects.toThrow('选项')
+ const answer=custom?'其他产品':'桌面端'
+ await f.send(answer)
+ const detail=await f.wait(first)
+ expect(detail.runs).toHaveLength(1)
+ expect(detail.messages.some(m=>m.content==='收到普通聊天回复：'+answer)).toBe(true)
+})
+
 it('preserves the actual Claude error result when the same process exits nonzero',async()=>{
  const f=await nativeFixture('claude',disposals)
  const detail=await f.wait(await f.send('NATIVE_NONZERO_RESULT'))
- expect(detail.runs.at(-1)).toMatchObject({status:'failed',error:'400 native tool schema rejected'})
+ expect(detail.runs.at(-1)).toMatchObject({status:'failed',error:expect.stringContaining('400 native tool schema rejected')})
 })

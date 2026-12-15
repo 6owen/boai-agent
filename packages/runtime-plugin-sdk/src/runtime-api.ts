@@ -1,4 +1,5 @@
 /*
+ * [OUTPUT]: 声明原生问题的私密输入和限定选项。
  * [INPUT]: Stored manifest identities, launch metadata and local ACP callbacks.
  * [OUTPUT]: Tool events may carry the current turn’s parent tool call ID.
  * [OUTPUT]: Data types only. Version is retained for previously exported manifests.
@@ -29,7 +30,7 @@ export type RuntimeEvent =
   | { type: 'action.resumed'; actionId: string }
   | { type: 'message.delta' | 'reasoning.delta'; id: string; delta: string }
   | { type: 'tool.started' | 'tool.updated' | 'tool.completed'; id: string; parentId?: string; name: string; input?: unknown; output?: unknown; failed?: boolean }
-export interface RuntimeAction { id: string; kind: 'approval' | 'input'; title: string; detail: unknown; options: { id: string; label: string }[]; questions?: { id: string; question: string; options?: { label: string; description?: string }[] }[] }
+export interface RuntimeAction { id: string; kind: 'approval' | 'input'; title: string; detail: unknown; options: { id: string; label: string }[]; questions?: { id: string; question: string; isSecret?: boolean; optionsOnly?: boolean; options?: { label: string; description?: string }[] }[] }
 export interface RuntimeServices {
   launch: RuntimeLaunch
   signal: AbortSignal

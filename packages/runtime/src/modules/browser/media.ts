@@ -1,4 +1,5 @@
 /*
+ * [OUTPUT]: 处理 Claude 的 media_type 图片，执行证据只留摘要。
  * [OUTPUT]: 内置浏览器命令沿 browser 模块的实现与类型，桌面、本机和 API 共用原合同。
  * [OUTPUT]: Agent Desktop 可选插件接线；默认关闭、独立于旧computer-use，调用沿员工权限及真实图片。
  * [OUTPUT]: 独立浏览器插件参数在持久Trace/历史中隐藏，原始内存调用与工具名称保持。
@@ -29,7 +30,7 @@ export function summarizeMedia(value: unknown): unknown {
   if (typeof record.command === 'string' && Array.isArray(record.args)) record = { ...record, args: '[desktop input omitted]' }
   if (['agent-browser', 'browser-viewer'].includes(String(record.provider)) && typeof record.tool === 'string' && 'arguments' in record) record = { ...record, arguments: '[browser input omitted]' }
   if (typeof record.command === 'string') record = { ...record, command: redactBrowserCommand(record.command) }
-  const mime = typeof record.mimeType === 'string' ? record.mimeType : typeof record.mediaType === 'string' ? record.mediaType : undefined
+  const mime = typeof record.mimeType === 'string' ? record.mimeType : typeof record.mediaType === 'string' ? record.mediaType : typeof record.media_type === 'string' ? record.media_type : undefined
   if ((record.type === 'image-data' || record.type === 'file-data' || mime?.startsWith('image/')) && typeof record.data === 'string') return { ...Object.fromEntries(Object.entries(record).filter(([key]) => key !== 'data').map(([key,item]) => [key,summarizeMedia(item)])), ...mediaSummary(record.data,mime) }
   if (record.type === 'image' && (typeof record.image === 'string' || record.image instanceof Uint8Array)) return { type: 'image', ...mediaSummary(record.image,mime) }
   return Object.fromEntries(Object.entries(record).map(([key,item]) => [key,summarizeMedia(item)]))
