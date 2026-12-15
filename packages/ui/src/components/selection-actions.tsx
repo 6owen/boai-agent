@@ -1,6 +1,6 @@
 /*
  * [OUTPUT]: 2026-10-20文字尺寸与行高接入共享字体角色，随外观设置即时缩放。
- * [OUTPUT]: 消息模式提供引用、五项快捷指令及自定义发送。
+ * [OUTPUT]: 消息模式沿用全局 soft-card 细边框，提供引用、五项快捷指令及自定义发送。
  * [INPUT]: Beautiful UI SelectionActions原版操作条、Button/iconoir/foundation；宿主真实选区和请求。
  * [OUTPUT]: 保留原版横向展开/输入切换与动效；24px按钮；员工Select作为同排动作，无位置/员工下方表单。
  * [POS]: @boai/ui共享实现；原归属： 直接迁用registry源（原件与差异见reviews/2026-10-15-file-selection-popover/upstream）；仅移除演示与模拟执行，接入Base UI定位/真实状态并隔离token。
@@ -138,7 +138,9 @@ function SelectionActionsBar({ prompt, onPromptChange, onAction, onQuote, disabl
   };
   const hasPrompt = prompt.trim().length > 0;
   return <div ref={barRef} data-selection-actions-bar
-    className="flex h-[32px] w-fit max-w-[calc(100vw-48px)] items-center justify-center gap-0.5 overflow-hidden rounded-full bg-bui-surface p-[4px] font-sans font-normal text-bui-ink shadow-bui-overlay"
+    className={`flex h-[32px] w-fit max-w-[calc(100vw-48px)] items-center justify-center gap-0.5 overflow-hidden font-sans font-normal text-bui-ink ${
+      onQuote ? "soft-card p-[3px]" : "rounded-full bg-bui-surface p-[4px] shadow-bui-overlay"
+    }`}
     style={{ width: mode === "idle" && hasPrompt && typingWidth ? typingWidth : undefined, animation: "bui-pop-in 220ms cubic-bezier(0.23,1,0.32,1) both" }}>
     <div ref={contentRef} className="flex w-fit shrink-0 items-center justify-center gap-0.5" style={{ width: mode === "idle" && hasPrompt && typingWidth ? typingWidth - 8 : undefined }}>
       {mode === "thinking" && <span role="status" className="inline-flex h-[24px] items-center gap-1.5 whitespace-nowrap px-2.5 text-[length:var(--text-ui-control)] font-normal text-bui-ink-2">
@@ -295,7 +297,9 @@ function SelectionActionsBar({ prompt, onPromptChange, onAction, onQuote, disabl
                     aria-label={onQuote ? "发送选文要求" : "发送文件修改"}
                     disabled={disabled || !hasPrompt}
                     onClick={() => run(prompt.trim())}
-                    className="flex size-[24px] shrink-0 items-center justify-center rounded-full bg-bui-ink text-bui-surface transition-[opacity,transform] duration-200 active:scale-[0.94]"
+                    className={`flex size-[24px] shrink-0 items-center justify-center rounded-full transition-[opacity,transform] duration-200 active:scale-[0.94] ${
+                      onQuote ? "bg-primary text-primary-foreground" : "bg-bui-ink text-bui-surface"
+                    }`}
                   >
                     {icons.send}
                   </button>
