@@ -16246,7 +16246,7 @@
         "reviews/2026-10-19-alma-personality/2026-10-20-侧栏终端预览与桌面活动日报.md",
         "reviews/2026-10-19-alma-personality/workspace-activity-workflow.json"
       ],
-      "implementationNote": "§11.57前台窗口本地OCR/来源日报/缓存和清理已接，默认关闭；受控非空来源与真实模型空记录通过，实际屏幕OCR及非空模型日报质量未认证。"
+      "implementationNote": "2026-12-16 暂停新增桌面采集并隐藏设置入口，日报技能只使用已有记录。§11.57 前台窗口本地 OCR、来源日报、缓存和清理已接，原先默认关闭。受控非空来源与真实模型空记录通过，实际屏幕OCR及非空模型日报质量未认证。"
     },
     {
       "name": "discord",

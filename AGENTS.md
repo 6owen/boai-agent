@@ -1,3 +1,4 @@
+<!-- [OUTPUT]: 2026-12-16 设置收敛插件与网页检索，暂停桌面采集并移除备份页。缓存范围和验收见 ai-docs/implementation/2026-12-16-settings-capabilities.md。 -->
 <!-- [OUTPUT]: 2026-12-15 Codex、Claude 通过 Mastra ACP 回答原问题。Codex 仅向当前轮次补充，能力清单与未覆盖项见 ai-docs/implementation/2026-12-15-direct-mastra-acp.md。 -->
 <!-- [OUTPUT]: 2026-12-15 本机员工处理异常退出、公开摘要和空闲回收。历史批量核对、macOS 裁剪和隔离采样见 ai-docs/implementation/2026-12-15-direct-mastra-acp.md。 -->
 <!-- [OUTPUT]: 2026-12-15 本机员工直接接入 Mastra ACP。执行、恢复与验证见 ai-docs/implementation/2026-12-15-direct-mastra-acp.md。 -->

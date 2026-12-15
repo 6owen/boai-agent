@@ -1,4 +1,5 @@
 /*
+ * [OUTPUT]: 从同一份插件配置解析浏览器权限及检索服务，配置异常时停用。
  * [OUTPUT]: 数据源会话约束与脱敏规则归 source-session。
  * [OUTPUT]: 插件配置共用v1/v2解析；DeepSeek草稿测试有界、脱敏并复核插件状态，不写连接或密钥。
  * [INPUT]: ProductStore, vault, application plugin settings and explicit search settings.
@@ -12,6 +13,7 @@ import { z } from 'zod'
 import type { DigitalAgent } from '@boai/shared/domain'
 import { webSearchProvider, type DataSource, type SourceCall, type SourceSummary } from '@boai/shared/domain/sources'
 import { saveWebSearchServiceSchema, saveWebSearchDefaultSchema, webSearchDefaultSchema, testWebSearchDraftSchema, searchConnection, searchPluginId, searchProviders, type WebSearchServiceConfig, type WebSearchSettings, type WebSearchPreference } from '@boai/shared/domain/web-search'
+import { APPLICATION_BROWSER_PLUGIN_ID } from '@boai/shared/plugins/browser-tools'
 import { readPluginSettingsSchema } from '@boai/shared/plugins/types'
 import type { SecretStore } from '../../contracts'
 import type { ProductStore } from '../../adapters/storage/product-store'
@@ -73,8 +75,11 @@ export class WebSearchService {
     } catch (error) {
       if ((error as NodeJS.ErrnoException).code === 'ENOENT') return new Set<string>()
       // Match PluginSettingsStore's fail-closed behavior without blocking unrelated employee chats.
-      return new Set(searchProviders.map(provider => searchPluginId(provider.id)))
+      return new Set([APPLICATION_BROWSER_PLUGIN_ID, ...searchProviders.map(provider => searchPluginId(provider.id))])
     }
+  }
+  async browserEnabled() {
+    return !(await this.disabledPlugins()).has(APPLICATION_BROWSER_PLUGIN_ID)
   }
   private view(source: DataSource, disabled: Set<string>): WebSearchServiceConfig {
     const provider = webSearchProvider(source)
@@ -83,7 +88,7 @@ export class WebSearchService {
   }
   async settings(): Promise<WebSearchSettings> {
     const disabled = await this.disabledPlugins()
-    return { ...structuredClone(this.defaults), services: this.connections.list().map(source => this.view(source, disabled)) }
+    return { ...structuredClone(this.defaults), browserEnabled: !disabled.has(APPLICATION_BROWSER_PLUGIN_ID), services: this.connections.list().map(source => this.view(source, disabled)) }
   }
   async save(input: unknown) {
     const value = saveWebSearchServiceSchema.parse(input)
@@ -96,6 +101,7 @@ export class WebSearchService {
     await this.hooks.critical(async () => {
       if (this.defaults.revision !== value.expectedRevision) throw new Error('网页检索设置已变化，请刷新后重试')
       if (value.default.mode === 'service') await this.assertAvailable(value.default.serviceId)
+      else if (!await this.browserEnabled()) throw new Error('员工使用 BOAI 浏览器的权限已关闭')
       const next = { revision: this.defaults.revision + 1, default: value.default }
       await this.store.write([{ collection: 'webSearchSettings', id: 'default', value: next }]); this.defaults = next
     })
@@ -122,9 +128,15 @@ export class WebSearchService {
     const preference = agent.webSearch
     return preference?.mode !== 'disabled' && !(preference && 'allowedServiceIds' in preference && preference.allowedServiceIds && !preference.allowedServiceIds.includes(id))
   }
-  async summaries(agent: DigitalAgent) {
+  async capabilities(agent: DigitalAgent) {
     const disabled = await this.disabledPlugins()
-    return this.connections.allSummaries().filter(source => this.authorized(agent, source.id) && !disabled.has(searchPluginId(source.webSearchProvider!)))
+    return {
+      browserEnabled: !disabled.has(APPLICATION_BROWSER_PLUGIN_ID),
+      services: this.connections.allSummaries().filter(source => this.authorized(agent, source.id) && !disabled.has(searchPluginId(source.webSearchProvider!))),
+    }
+  }
+  async summaries(agent: DigitalAgent) {
+    return (await this.capabilities(agent)).services
   }
   private async assertAvailable(id: string) {
     const source = this.connections.get(id), provider = webSearchProvider(source)
@@ -147,7 +159,7 @@ export class WebSearchService {
     const value = testWebSearchDraftSchema.parse(input)
     const validate = async () => {
       signal.throwIfAborted()
-      if ((await this.disabledPlugins()).has(searchPluginId(value.provider))) throw new Error('网页检索插件已停用，请先在插件管理中启用')
+      if ((await this.disabledPlugins()).has(searchPluginId(value.provider))) throw new Error('网页检索插件已停用，请先在「网页检索」中启用')
       signal.throwIfAborted()
     }
     await validate()

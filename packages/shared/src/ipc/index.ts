@@ -1,4 +1,5 @@
 /*
+ * [OUTPUT]: 主窗口可请求统计或清理 HTTP 缓存并读取前后字节数。
  * [OUTPUT]: 定时任务核对、仅本次投递及恢复后续计划分开确认，移除标签偏好接口。
  * [OUTPUT]: 定义本机存储报告请求和分类明细。
  * [OUTPUT]: 主窗只读接口返回机器资源与订阅周期的剩余额度。
@@ -497,6 +498,7 @@ export interface DesktopApi {
   /** Trusted main-window-only voice bridge; absent from employee and external RPC. */
   voice?: import('../plugins/voice-input').VoiceApi
   getDesktopLifecycle?(): Promise<import('./desktop').DesktopLifecycle>
+  httpCache?(action: 'size' | 'clear'): Promise<{ before: number; bytes: number }>
   exportDiagnostics?(): Promise<string | null>
   initialPlugins?: PluginSettingsSnapshot
   initialAppearance?: AppearanceSnapshot

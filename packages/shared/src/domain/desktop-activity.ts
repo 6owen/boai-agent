@@ -1,9 +1,13 @@
 /*
+ * [OUTPUT]: 设置入口和采集共享同一个暂停开关。
  * [INPUT]: Opt-in local foreground-window OCR and source-checked report snapshots.
  * [OUTPUT]: Platform-neutral capture/OCR capabilities, source-bound paginated session details and activity/report contracts.
  * [POS]: Shared application and desktop activity UI types.
  * [PROTOCOL]: Update Header and owning .folder.md when changed.
  */
+// 暂停桌面活动入口和采集。恢复时同时核对 AI 事件授权及日报生成。
+export const DESKTOP_ACTIVITY_ENABLED = false
+
 export interface ActivitySettings {
   revision: number; enabled: boolean; intervalSeconds: number; retentionDays: number; excludedApps: string[]
   saveScreenshots: boolean; enableInputMonitor: boolean; enableOcr: boolean; ocrLanguages: string[]; ocrEveryN: number

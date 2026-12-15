@@ -1,4 +1,5 @@
 /*
+ * [OUTPUT]: 从高级项管理本机扩展。
  * [INPUT]: Real Electron, isolated native fixtures and independent local plugin packages.
  * [OUTPUT]: User-facing scan/test/save, chat/artifact, CAS install/disable/restart/uninstall evidence.
  * [POS]: Runtime plugin desktop BDD; no real provider calls.
@@ -56,6 +57,7 @@ Given('插件桌面有待安装的独立ACP声明包',async({runtime})=>{
  const path=join(runtime.root,'declaration-package');await mkdir(path)
  await writeFile(join(path,'manifest.json'),JSON.stringify({...bundledRuntimePlugins[1],id:'example.runtime.acp',name:'独立ACP包'}));await writeFile(join(path,'LICENSE.txt'),'Offline fixture package')
  await runtime.start();await settings(runtime,'插件')
+ await runtime.page.getByRole('button',{name:'本机 Agent 扩展',exact:true}).click()
  await runtime.app.evaluate(({dialog},path)=>{dialog.showOpenDialog=async()=>({canceled:false,filePaths:[path]})},path)
 })
 When('用户安装并停用该运行时插件',async({runtime})=>{
@@ -66,6 +68,7 @@ When('用户安装并停用该运行时插件',async({runtime})=>{
 })
 Then('重启后停用保持且卸载保留其他插件',async({runtime})=>{
  await runtime.restart();await settings(runtime,'插件')
+ await runtime.page.getByRole('button',{name:'本机 Agent 扩展',exact:true}).click()
  const row=runtime.page.locator('[data-application-plugin="example.runtime.acp"]');await expect(row.getByRole('switch')).not.toBeChecked();await row.getByRole('button',{name:'卸载',exact:true}).click();await expect(row).toHaveCount(0)
- await expect(runtime.page.locator('[data-application-plugin]')).toHaveCount(8);await runtime.reviewNativeCheckpoint('独立包卸载后原插件保持')
+ await expect(runtime.page.locator('[data-application-plugin]')).toHaveCount(11);await runtime.reviewNativeCheckpoint('独立包卸载后原插件保持')
 })

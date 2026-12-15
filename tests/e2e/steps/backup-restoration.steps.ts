@@ -1,4 +1,5 @@
 /*
+ * [OUTPUT]: 验证备份入口已移除并通过原接口验证取消、导出和恢复。
  * [OUTPUT]: 设置入口沿本人菜单的其他配置二级菜单选择模型连接，原业务断言保持。
  * [OUTPUT]: 模型连接从本人菜单“其他配置”进入，原行为断言保持。
  * [INPUT]: 原Desktop/成果协议/材料选择和实际公开IPC，真实备份原件及RESTORE说明。
@@ -75,26 +76,27 @@ Given('隔离聊天已有真实材料成果记忆规则和未来计划', async (
   await runtime.reviewData('备份前原事实', { detail: state.before, memory: state.memory, agent: state.agent, plan: saved.plan, protocolCalls: state.calls })
 })
 
-When('我取消一次备份再从数据与备份界面实际导出', async ({ runtime, backupState: state }) => {
+When('我确认设置已移除备份入口并通过原接口取消和导出备份', async ({ runtime, backupState: state }) => {
   const page = runtime.page
   await page.getByRole('button', { name: '我的菜单', exact: true }).click()
   await page.getByRole('menuitem', { name: '其他配置', exact: true }).click()
   await page.getByRole('menuitem', { name: '服务商', exact: true }).click()
-  await page.getByRole('button', { name: '数据与备份', exact: true }).click()
+  await page.getByRole('button', { name: '存储', exact: true }).click()
+  await expect(page.getByRole('button', { name: '数据与备份', exact: true })).toHaveCount(0)
+  await expect(page.getByRole('button', { name: '导出备份', exact: true })).toHaveCount(0)
   await runtime.app.evaluate(({ dialog }) => {
     const original = dialog.showOpenDialog
     Object.assign(globalThis, { __boaiBackupCancelled: false })
     dialog.showOpenDialog = (async () => { dialog.showOpenDialog = original; Object.assign(globalThis, { __boaiBackupCancelled: true }); return { canceled: true, filePaths: [] } }) as typeof dialog.showOpenDialog
   })
-  await page.getByRole('button', { name: '导出备份', exact: true }).click()
+  expect(await page.evaluate(() => window.boai.request('exportBackup', undefined))).toBeNull()
   await expect.poll(() => runtime.app.evaluate(() => (globalThis as unknown as { __boaiBackupCancelled: boolean }).__boaiBackupCancelled)).toBe(true)
-  await expect(page.getByRole('button', { name: '导出备份', exact: true })).toBeEnabled()
   expect(await readdir(state.exports!)).toEqual([])
   await expect(page.locator('[data-sonner-toast]').filter({ hasText: '备份已导出' })).toHaveCount(0)
   await nextMaterialDialog(runtime, { path: state.exports! })
-  await page.getByRole('button', { name: '导出备份', exact: true }).click()
-  await expect(page.getByText(/^备份已导出：/)).toBeVisible({ timeout: 30_000 })
+  const destination = await page.evaluate(() => window.boai.request('exportBackup', undefined))
   const names = await readdir(state.exports!); expect(names).toHaveLength(1)
+  expect(destination).toBe(join(state.exports!, names[0]))
   state.backup = join(state.exports!, names[0])
   const manifest = JSON.parse(await readFile(join(state.backup, 'backup.json'), 'utf8'))
   expect(manifest).toMatchObject({ version: 2, credentialsIncluded: false, appearanceIncluded: true, automationRestorePolicy: 'paused', agentBehaviorRestorePolicy: 'paused', nativeAgentRestorePolicy: 'fresh-session' })
@@ -105,8 +107,8 @@ When('我取消一次备份再从数据与备份界面实际导出', async ({ ru
   expect(original.connections.find(connection => connection.id === state.connectionId)?.hasApiKey).toBe(true)
   expect(original.plan?.enabled).toBe(true)
   await runtime.reviewFile('实际GUI导出恢复说明', join(state.backup, 'RESTORE.txt'))
-  await runtime.reviewData('实际GUI导出清单', manifest)
-  await runtime.reviewCheckpoint('实际数据与备份导出成功')
+  await runtime.reviewData('实际接口导出清单', manifest)
+  await runtime.reviewCheckpoint('存储设置不再包含备份入口')
 })
 
 When('按恢复说明移到新目录并移走原数据和外部材料', async ({ runtime, backupState: state }) => {

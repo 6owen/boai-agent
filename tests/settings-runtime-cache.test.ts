@@ -1,5 +1,6 @@
 // @vitest-environment jsdom
 /*
+ * [OUTPUT]: 收起扩展及隐藏页面停止刷新。
  * [INPUT]: Runtime plugin settings component with controlled desktop reads and clock.
  * [OUTPUT]: Confirmed catalog survives remount; polling stops for hidden settings and filtered categories.
  * [POS]: Renderer cache integration regression, without Electron or native plugin execution.
@@ -21,7 +22,7 @@ beforeEach(() => {
   host = document.createElement('div'); document.body.append(host); root = createRoot(host)
 })
 afterEach(async () => { await act(async () => root.unmount()); host.remove(); client.api = undefined; vi.useRealTimers(); vi.unstubAllGlobals() })
-const show = (active = true, kind = 'all') => act(async () => root.render(createElement(RuntimePluginManager, { query: '', kind, active })))
+const show = (active = true) => act(async () => root.render(createElement(RuntimePluginManager, { query: '', active })))
 it('uses the confirmed catalog immediately on remount without fetching again', async () => {
   const request = vi.fn().mockResolvedValue(catalog)
   client.api = { request } as unknown as DesktopApi
@@ -41,7 +42,7 @@ it('polls current usage only while the runtime catalog is visible', async () => 
   await show(false)
   await act(async () => { await vi.advanceTimersByTimeAsync(15_000) })
   expect(request).toHaveBeenCalledTimes(2)
-  await show(true, 'theme')
+  await act(async () => root.render(null))
   await act(async () => { await vi.advanceTimersByTimeAsync(15_000) })
   expect(request).toHaveBeenCalledTimes(2)
   await show()

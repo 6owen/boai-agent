@@ -1,4 +1,5 @@
 /*
+ * [OUTPUT]: 浏览器启停、配置异常及默认偏好恢复。
  * [OUTPUT]: 2026-11-16独立能力配置兼容用例改切换仍注册的浏览器插件，保留原检索启停与版本断言。
  * [OUTPUT]: 真实PluginSettingsStore写出的v2须保持DeepSeek可用；草稿测试不保存、只调用一次并保留停用/取消门禁。
  * [INPUT]: Independent search registry, legacy records, plugin settings and synthetic HTTP responses.
@@ -225,4 +226,22 @@ it('dispatches draft tests through AppService and cancels active requests on shu
   await service.close(); await rejected
   expect(aborted).toBe(true)
   expect(fetch).toHaveBeenCalledTimes(2)
+})
+
+it('keeps manual browser settings independent and rejects a disabled employee browser default without rewriting it', async () => {
+  const f = await fixture(), service = f.create()
+  await service.init()
+  const plugins = new PluginSettingsStore(join(f.root, 'application-plugins.json'), () => {})
+  await plugins.init()
+  expect(await service.browserEnabled()).toBe(true)
+  await plugins.update({ id: 'boai.browser.embedded', enabled: false, expectedRevision: 0 })
+  expect(await service.settings()).toMatchObject({ browserEnabled: false, revision: 0, default: { mode: 'browser' } })
+  await expect(service.saveDefault({ expectedRevision: 0, default: { mode: 'browser' } })).rejects.toThrow('权限已关闭')
+  const saved = await service.save({ id: randomUUID(), expectedRevision: 0, provider: 'deepseek', name: 'Search', enabled: true, credential: 'fixture' })
+  expect(saved.pluginEnabled).toBe(true)
+  await service.saveDefault({ expectedRevision: 0, default: { mode: 'service', serviceId: saved.id } })
+  await plugins.update({ id: 'boai.browser.embedded', enabled: true, expectedRevision: 1 })
+  expect(await service.settings()).toMatchObject({ browserEnabled: true, default: { mode: 'service', serviceId: saved.id } })
+  await writeFile(join(f.root, 'application-plugins.json'), '{broken')
+  expect(await service.browserEnabled()).toBe(false)
 })

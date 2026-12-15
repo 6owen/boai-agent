@@ -1,4 +1,5 @@
 /*
+ * [OUTPUT]: 通过桌面接口导出隔离备份，不依赖设置入口。
  * [OUTPUT]: bobo 新话题沿会话行右键菜单打开。
  * [OUTPUT]: 设置入口沿本人菜单的其他配置二级菜单选择模型连接，原业务断言保持。
  * [OUTPUT]: 模型连接从本人菜单“其他配置”进入，原行为断言保持。
@@ -564,12 +565,7 @@ Then('本机员工备份恢复到{string}后新建会话且原聊天保持', asy
   const originalMapping = await mapping(originalDataPath)
   const exportRoot = join(sourceRoot, 'backup-exports'); await mkdir(exportRoot)
   await runtime.app.evaluate(({ dialog }, path) => { dialog.showOpenDialog = async () => ({ canceled: false, filePaths: [path] }) }, exportRoot)
-  await runtime.page.getByRole('button', { name: '我的菜单', exact: true }).click()
-  await runtime.page.getByRole('menuitem', { name: '其他配置', exact: true }).click()
-  await runtime.page.getByRole('menuitem', { name: '服务商', exact: true }).click()
-  await runtime.page.getByRole('button', { name: '数据与备份', exact: true }).click()
-  await runtime.page.getByRole('button', { name: '导出备份', exact: true }).click()
-  await expect(runtime.page.getByText(/^备份已导出：/)).toBeVisible({ timeout: 30000 })
+  expect(await runtime.page.evaluate(() => window.boai.request('exportBackup', undefined))).toBeTruthy()
   const exports = await readdir(exportRoot); expect(exports).toHaveLength(1)
   const backup = join(exportRoot, exports[0]), backupManifest = JSON.parse(await readFile(join(backup, 'backup.json'), 'utf8'))
   expect(backupManifest).toMatchObject({ nativeAgentRestorePolicy: 'fresh-session', credentialsIncluded: false, appearanceIncluded: true })

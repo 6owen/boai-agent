@@ -1,4 +1,5 @@
 /*
+ * [OUTPUT]: 已停用的浏览器不允许显式选择或自动改走外部服务。
  * [OUTPUT]: 群检索重启前等待原轮次与实际运行终态，避免把正在变化的decision投影当持久基线。
  * [OUTPUT]: 2026-10-19 独立全局默认/员工范围与 API/本机调用、群聊、撤权和零重放；不依赖业务数据源绑定。
  * [OUTPUT]: Current-text choice, independent group bindings, active-source cancellation/revocation, immutable routing and restart without replay.
@@ -29,7 +30,7 @@ const definition = ({ configVersion, workspaceRef: _w, memoryNamespace: _m, poli
 async function fixture(engine: AgentEngine = { test: async () => 'unused', decide: async () => { throw new Error('No model expected') }, run: async () => { throw new Error('No model expected') } }, browserAvailable = false) {
   const root = await realpath(await mkdtemp(join(tmpdir(), 'boai-search-selection-'))); cleanup.push(() => rm(root, { recursive: true, force: true }))
   const vault = new Map<string, string>()
-  const create = async () => { const app = new AppService({ dataPath: root, skillDiscovery: { homeDir: root }, engine, ...(browserAvailable ? { browserHost: { available: true, request: (async (method: string) => { if (method !== 'disconnect') throw new Error('selection must not launch the browser') }) as import('../packages/shared/src/ipc/browser').BrowserHostBridge['request'] } } : {}), secrets: { get: async id => vault.get(id) ?? '', set: async (id, value) => { vault.set(id, value) }, delete: async id => { vault.delete(id) } }, emit: () => {} }); cleanup.push(() => app.close()); await app.init(); return app }
+  const create = async () => { const app = new AppService({ dataPath: join(root, 'v2'), skillDiscovery: { homeDir: root }, engine, ...(browserAvailable ? { browserHost: { available: true, request: (async (method: string) => { if (method !== 'disconnect') throw new Error('selection must not launch the browser') }) as import('../packages/shared/src/ipc/browser').BrowserHostBridge['request'] } } : {}), secrets: { get: async id => vault.get(id) ?? '', set: async (id, value) => { vault.set(id, value) }, delete: async id => { vault.delete(id) } }, emit: () => {} }); cleanup.push(() => app.close()); await app.init(); return app }
   let app = await create()
   const connection = await app.handle('saveConnection', { name: 'fixture', provider: 'openai-compatible', baseUrl: 'http://localhost:1234', defaultModel: 'fixture' }) as Connection
   const sources: WebSearchServiceConfig[] = []
@@ -37,7 +38,7 @@ async function fixture(engine: AgentEngine = { test: async () => 'unused', decid
   const current = async (id = 'researcher') => (await app.handle('snapshot', undefined) as Snapshot).agents.find(agent => agent.id === id)!
   const save = async (changes: Partial<AgentInput> = {}, id = 'researcher') => app.handle('saveAgent', { ...definition(await current(id)), connectionId: connection.id, modelId: 'fixture', ...changes }) as Promise<DigitalAgent>
   await save({ sourceIds: [] })
-  return { get app() { return app }, sources, current, save, async restart() { await app.close(); app = await create() } }
+  return { root, get app() { return app }, sources, current, save, async restart() { await app.close(); app = await create() } }
 }
 
 it.each(['preferred', 'global', 'explicit-preferred', 'explicit-browser', 'browser', 'unavailable'] as const)('uses the selected source through the production host: %s', async kind => {
@@ -186,7 +187,7 @@ it.each(['api', 'native'] as const)('honors a text-only source choice through %s
   }
 })
 
-it.each(['browser', 'browser-unavailable', 'wrong-message', 'wrong-quote', 'unbound', 'stale', 'choice-conflict', 'browser-to-source'] as const)('checks text selection before any external effect: %s', async mode => {
+it.each(['browser', 'browser-unavailable', 'browser-disabled', 'wrong-message', 'wrong-quote', 'unbound', 'stale', 'choice-conflict', 'browser-to-source'] as const)('checks text selection before any external effect: %s', async mode => {
   const server = await webSearchServer(); cleanup.push(() => server.close())
   let sources: WebSearchServiceConfig[], failure: unknown
   const quote = '这次指定其他已授权的检索路径。'
@@ -195,10 +196,17 @@ it.each(['browser', 'browser-unavailable', 'wrong-message', 'wrong-quote', 'unbo
     run: async ctx => {
       try {
         const input = { mode: 'source' as const, sourceId: sources[1].id, revision: sources[1].revision, messageId: ctx.triggerMessageId!, quote }
-        if (mode === 'browser' || mode === 'browser-unavailable') {
+        if (mode === 'browser' || mode === 'browser-unavailable' || mode === 'browser-disabled') {
+          expect(ctx.browserAvailable).toBe(mode === 'browser')
           const result = ctx.selectWebSearch!({ mode: 'browser', messageId: input.messageId, quote })
           if (mode === 'browser') { await expect(result).resolves.toMatchObject({ mode: 'browser', explicit: true }); for (const source of sources) await expect(ctx.callWebSearch!({ sourceId: source.id, tool: 'tavily_search', arguments: { query: 'must not leave host' } })).rejects.toThrow('浏览器') }
-          else await expect(result).rejects.toThrow('浏览器不可用')
+          else {
+            await expect(result).rejects.toThrow('浏览器不可用')
+            if (mode === 'browser-disabled') {
+              expect(ctx.webSearchSelection?.choice).toBeUndefined()
+              for (const source of sources) await expect(ctx.callWebSearch!({ sourceId: source.id, tool: 'tavily_search', arguments: { query: 'no fallback' } })).rejects.toThrow('浏览器')
+            }
+          }
         } else if (mode === 'browser-to-source') {
           expect(searchSelection(ctx).mode).toBe('browser')
           await ctx.selectWebSearch!(input)
@@ -213,8 +221,11 @@ it.each(['browser', 'browser-unavailable', 'wrong-message', 'wrong-quote', 'unbo
       } catch (error) { failure = error; throw error }
     },
   }
-  const f = await fixture(engine, mode === 'browser'); sources = f.sources
-  await f.save({ webSearch: mode === 'browser-to-source' ? { mode: 'browser' } : { mode: 'service', serviceId: sources[0].id, ...(mode === 'unbound' ? { allowedServiceIds: [sources[0].id] } : {}) } })
+  const f = await fixture(engine, mode === 'browser' || mode === 'browser-disabled'); sources = f.sources
+  if (mode === 'browser-disabled') await writeFile(join(f.root, 'application-plugins.json'), JSON.stringify({
+    schemaVersion: 2, revision: 1, disabledIds: ['boai.browser.embedded'], enabledIds: [],
+  }))
+  await f.save({ webSearch: mode === 'browser-to-source' || mode === 'browser-disabled' ? { mode: 'browser' } : { mode: 'service', serviceId: sources[0].id, ...(mode === 'unbound' ? { allowedServiceIds: [sources[0].id] } : {}) } })
   const room = await f.app.handle('createConversation', { kind: 'direct', title: 'Choice boundaries', agentIds: ['researcher'] }) as Conversation
   await f.app.handle('sendMessage', { conversationId: room.id, requestId: randomUUID(), content: quote, mentionIds: [] })
   await vi.waitFor(async () => { if (failure) throw failure; const detail = await f.app.handle('getConversation', { id: room.id }) as ConversationDetail; expect(detail.messages.some(message => message.content === '选择边界已核对。' && message.status === 'completed')).toBe(true); expect(detail.workItems).toEqual([]) }, { timeout: 10000 })

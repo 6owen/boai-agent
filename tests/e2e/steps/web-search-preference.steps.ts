@@ -1,4 +1,5 @@
 /*
+ * [OUTPUT]: 检索服务与浏览器插件按各自类型计数。
  * [OUTPUT]: 设置入口沿本人菜单的其他配置二级菜单选择模型连接，原业务断言保持。
  * [OUTPUT]: 使用真实宿主写入v2插件配置后仍可选DeepSeek；弹窗有草稿测试入口，列表测试不误禁用；配置统一沿本人菜单入口。
  * [OUTPUT]: 模型连接从本人菜单“其他配置”进入，原行为断言保持。
@@ -29,7 +30,8 @@ Given('从全局网页检索页面配置{string}', async ({ runtime, search }, p
   })
   await openSearchSettings(page)
   await expect(page.getByRole('region', { name: '网页检索设置' })).toContainText('BOAI 浏览器')
-  await expect(page.locator('[data-search-provider]')).toHaveCount(2)
+  await expect(page.locator('[data-search-provider]')).toHaveCount(1)
+  await expect(page.locator('[data-application-plugin]')).toHaveCount(3)
   await expect(page.getByRole('region', { name: '网页检索设置' })).not.toContainText(/Jina|Tavily|Exa/)
   await page.locator(`[data-search-provider="${provider.toLowerCase()}"]`).getByRole('button', { name: '配置', exact: true }).click()
   const dialog = page.getByRole('dialog', { name: `连接 ${provider}`, exact: true })

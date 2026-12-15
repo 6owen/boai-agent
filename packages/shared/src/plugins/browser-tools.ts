@@ -1,4 +1,5 @@
 /*
+ * [OUTPUT]: 区分应用内浏览器授权和独立浏览器工具。
  * [OUTPUT]: 宿主与 Controller 共用浏览器插件读写判定，保留截图写盘与 CLI 权限边界。
  * [INPUT]: Independent community browser providers and owner configuration.
  * [OUTPUT]: Browser launch preferences, minimal foreground patches and per-field draft rebasing share one contract.
@@ -7,6 +8,7 @@
  */
 import { z } from 'zod'
 
+export const APPLICATION_BROWSER_PLUGIN_ID = 'boai.browser.embedded'
 export const browserPluginProviderSchema = z.enum(['agent-browser', 'browser-viewer'])
 export type BrowserPluginProvider = z.infer<typeof browserPluginProviderSchema>
 export const browserPluginNames: Record<BrowserPluginProvider, string> = { 'agent-browser': 'AgentBrowser', 'browser-viewer': 'BrowserViewer' }

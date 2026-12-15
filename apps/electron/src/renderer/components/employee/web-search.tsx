@@ -1,4 +1,5 @@
 /*
+ * [OUTPUT]: 员工检索选项与全局设置共用可用性判断，禁止选择已停用的浏览器。
  * [OUTPUT]: 检索方式和全局默认的已保存内容显示在卡片右侧，标签保持左侧。
  * [INPUT]: Independent search settings and versioned employee preference draft.
  * [OUTPUT]: Employee retrieval method display/editing only; title tooltip directs service configuration to global settings, with no employee allow-list or configuration button.
@@ -7,7 +8,7 @@
  */
 import type { DesktopApi } from '@boai/shared/ipc'
 import type { DigitalAgent } from '@boai/shared/domain'
-import { isSearchProviderPreset, webSearchLabel, type WebSearchPreference } from '@boai/shared/domain/web-search'
+import { isSelectableSearchService, webSearchLabel, type WebSearchPreference } from '@boai/shared/domain/web-search'
 import { useWebSearchSettings } from '@/hooks/use-web-search'
 import { Button } from '@/components/ui/button'
 import { SelectField } from '@/components/ui/select-field'
@@ -28,12 +29,12 @@ export function EmployeeWebSearchCard({ api, agent, active, editing }: { api: De
 }
 export function EmployeeWebSearchFields({ api, value, active, disabled, onChange }: { api: DesktopApi; value?: WebSearchPreference; active: boolean; disabled: boolean; onChange(value: WebSearchPreference): void }) {
   const { settings, failed, refresh } = useWebSearchSettings(api, active)
-  const preference = value ?? { mode: 'auto' }, services = settings?.services.filter(service => isSearchProviderPreset(service.provider)) ?? []
+  const preference = value ?? { mode: 'auto' }
   const ids = 'allowedServiceIds' in preference ? preference.allowedServiceIds : undefined
   const selected = preference.mode === 'service' ? preference.serviceId : preference.mode === 'source' ? preference.sourceId : preference.mode
-  const available = services.filter(service => service.enabled && service.pluginEnabled && (!ids || ids.includes(service.id)))
-  const options = [{ value: 'auto', label: '跟随全局默认' }, { value: 'browser', label: 'BOAI 浏览器' }, ...available.map(service => ({ value: service.id, label: service.name })), { value: 'disabled', label: '关闭网页检索' }]
-  if (!options.some(option => option.value === selected)) options.push({ value: selected, label: webSearchLabel(preference, settings) })
+  const available = settings?.services.filter(service => isSelectableSearchService(service) && (!ids || ids.includes(service.id))) ?? []
+  const options = [{ value: 'auto', label: '跟随全局默认' }, { value: 'browser', label: webSearchLabel({ mode: 'browser' }, settings), disabled: settings?.browserEnabled === false }, ...available.map(service => ({ value: service.id, label: service.name })), { value: 'disabled', label: '关闭网页检索' }]
+  if (!options.some(option => option.value === selected)) options.push({ value: selected, label: webSearchLabel(preference, settings), disabled: true })
   const limits = ids ? { allowedServiceIds: ids } : {}
   return <>
     <ConnectionSettingRow label="检索方式" icon={<Search />}><SelectField className="w-56 max-w-full justify-self-end" aria-label="员工网页检索方式" value={selected} disabled={disabled || !active || !settings} options={options} onValueChange={next => onChange(next === 'auto' || next === 'browser' || next === 'disabled' ? { mode: next, ...limits } : { mode: 'service', serviceId: next, ...limits })} /></ConnectionSettingRow>

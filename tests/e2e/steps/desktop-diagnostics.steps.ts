@@ -1,4 +1,5 @@
 /*
+ * [OUTPUT]: 从存储页访问诊断。
  * [OUTPUT]: 设置入口沿本人菜单的其他配置二级菜单选择模型连接，原业务断言保持。
  * [OUTPUT]: 模型连接从本人菜单“其他配置”进入，原行为断言保持。
  * [INPUT]: Original isolated Desktop fixture, controlled employee and host-private diagnostic bridge.
@@ -63,7 +64,7 @@ When('原运行服务进程异常退出', async ({ runtime }) => {
   await runtime.page.getByRole('button', { name: '我的菜单', exact: true }).click()
   await runtime.page.getByRole('menuitem', { name: '其他配置', exact: true }).click()
   await runtime.page.getByRole('menuitem', { name: '服务商', exact: true }).click()
-  await runtime.page.getByRole('button', { name: '数据与备份', exact: true }).click()
+  await runtime.page.getByRole('button', { name: '存储', exact: true }).click()
   const state = states.get(runtime)!
   const ready = (await journalEntries(runtime)).filter(entry => entry.event === 'runtime-ready').at(-1)!
   state.pid = ready.metadata.pid
@@ -103,7 +104,7 @@ Then('导出保留当前构建和原服务退出记录', async ({ runtime }) => 
   expect(JSON.stringify(report)).not.toContain('单聊统一交互验收')
   await runtime.reviewData('实际导出诊断', report)
   await expect(runtime.page.locator('[data-sonner-toast]').filter({ hasText: '诊断记录已导出' })).toBeHidden({ timeout: 10_000 })
-  await runtime.reviewNativeCheckpoint('数据与备份诊断入口-明亮')
+  await runtime.reviewNativeCheckpoint('存储诊断入口-明亮')
   await runtime.page.evaluate(async () => { const current = await window.boai.request('getAppearance', undefined); await window.boai.request('updateAppearance', { patch: { mode: 'dark' }, expectedRevision: current.revision }) })
   await expect(runtime.page.locator('html')).toHaveAttribute('data-theme', 'dark')
   await runtime.page.evaluate(async () => {
@@ -111,7 +112,7 @@ Then('导出保留当前构建和原服务退出记录', async ({ runtime }) => 
     await Promise.all(document.getAnimations().filter(animation => Number.isFinite(animation.effect?.getComputedTiming().endTime)).map(animation => animation.finished.catch(() => {})))
     await new Promise<void>(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve())))
   })
-  await runtime.reviewNativeCheckpoint('数据与备份诊断入口-暗色')
+  await runtime.reviewNativeCheckpoint('存储诊断入口-暗色')
 })
 
 Then('重启后诊断保留原故障且原回复没有重做', async ({ runtime }) => {
@@ -136,7 +137,7 @@ Given('隔离诊断桌面已有原插件配置并打开数据设置', async ({ r
   await runtime.page.getByRole('button', { name: '我的菜单', exact: true }).click()
   await runtime.page.getByRole('menuitem', { name: '其他配置', exact: true }).click()
   await runtime.page.getByRole('menuitem', { name: '服务商', exact: true }).click()
-  await runtime.page.getByRole('button', { name: '数据与备份', exact: true }).click()
+  await runtime.page.getByRole('button', { name: '存储', exact: true }).click()
   protectedExports.set(runtime, { original, target })
 })
 

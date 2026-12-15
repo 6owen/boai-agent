@@ -1,4 +1,5 @@
 /*
+ * [OUTPUT]: 仅测开放设置页，存储使用独立采样标识。
  * [OUTPUT]: 设置入口沿本人菜单的其他配置二级菜单选择模型连接，原业务断言保持。
  * [INPUT]: Real Electron, an isolated seeded profile, native clicks and CDP counters.
  * [OUTPUT]: Per-page click-to-frame/settled timing, long tasks, frames and real IPC duration.
@@ -16,10 +17,11 @@ import { buildInputHash } from '../../scripts/build-identity.mjs'
 
 type View = { id: string; label: string; route: string; tab?: string; category?: string; retainedProfile?: boolean }
 type Row = { id: string; batch: number; sample: number; firstPaintMs: number; settledMs: number; maxFrameMs: number; longTasks: { duration: number }[]; animations: unknown[]; requests: { method: string; ms: number; failed: boolean }[]; metrics: Record<string, number> }
-const settings = ['个人资料', '外观', '快捷键', '运行选项', '桌面活动与日报', '模型连接', '网页检索', '语音输入', '插件', '数据与备份']
+// Keep historical sample IDs stable. Storage has no corresponding data-and-backup baseline.
+const settings = { 0: '个人资料', 1: '外观', 2: '快捷键', 3: '运行选项', 5: '服务商', 6: '网页检索', 8: '插件', storage: '存储' }
 const views: View[] = [
   ...[['conversations', '会话'], ['contacts', '通讯录'], ['schedules', '定时任务'], ['skills', '资源库']].map(([route, label]) => ({ id: route, label, route })),
-  ...settings.map((label, i) => ({ id: `settings-${i}`, label, route: 'settings', tab: label })),
+  ...Object.entries(settings).map(([i, label]) => ({ id: `settings-${i}`, label, route: 'settings', tab: label })),
   ...['技能', '数据源', '提示词'].map((label, i) => ({ id: `resources-${i}`, label, route: 'skills', category: label })),
   ...[['conversations', '会话'], ['contacts', '通讯录'], ['schedules', '定时任务']].map(([route, label]) => ({ id: `${route}-after-profile`, label, route, retainedProfile: true })),
 ]
@@ -61,7 +63,7 @@ async function control(page: Page, view: View): Promise<Locator> {
   if (view.tab) {
     await settingsPage(page)
     const nav = page.getByRole('navigation', { name: '设置分类', exact: true })
-    const anchor = view.tab === '模型连接' ? '个人资料' : '模型连接'
+    const anchor = view.tab === '服务商' ? '个人资料' : '服务商'
     await nav.getByRole('button', { name: anchor, exact: true }).click()
     await animations(page)
     return nav.getByRole('button', { name: view.tab, exact: true })

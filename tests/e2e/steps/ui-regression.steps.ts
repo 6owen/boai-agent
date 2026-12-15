@@ -1,4 +1,5 @@
 /*
+ * [OUTPUT]: 个人菜单仅包含开放分类。
  * [OUTPUT]: 定时页核对立即运行只有单次确认、取消不新增记录、原消息定位及全局查询。
  * [OUTPUT]: 执行记录核对按任务分组展开、收起及键盘选中后的运行详情卡片。
  * [OUTPUT]: 设置入口沿本人菜单的其他配置二级菜单选择模型连接，原业务断言保持。
@@ -399,7 +400,7 @@ async function checkScheduleDelete(runtime: import('../support/desktop').Desktop
 
 async function checkUserMenu(runtime: import('../support/desktop').Desktop) {
   const page = runtime.page
-  const destinations = ['个人资料', '外观', '快捷键', '运行选项', '桌面活动与日报', '其他配置']
+  const destinations = ['个人资料', '外观', '快捷键', '运行选项', '其他配置']
   const menu = page.getByRole('menu')
   await expect(menu.getByRole('menuitem')).toHaveCount(destinations.length)
   await expect(menu.getByRole('menuitem').first()).toHaveAttribute('aria-label', '个人资料')
@@ -408,7 +409,7 @@ async function checkUserMenu(runtime: import('../support/desktop').Desktop) {
   for (const label of destinations) {
     await menu.getByRole('menuitem', { name: label, exact: true }).click()
     if (label === '其他配置') await page.getByRole('menuitem', { name: '服务商', exact: true }).click()
-    await expect(page.getByRole('navigation', { name: '设置分类', exact: true }).getByRole('button', { name: label === '其他配置' ? '模型连接' : label, exact: true })).toHaveAttribute('aria-current', 'page')
+    await expect(page.getByRole('navigation', { name: '设置分类', exact: true }).getByRole('button', { name: label === '其他配置' ? '服务商' : label, exact: true })).toHaveAttribute('aria-current', 'page')
     await page.getByRole('button', { name: '我的菜单', exact: true }).click()
   }
   await page.keyboard.press('Escape')

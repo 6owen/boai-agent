@@ -1,4 +1,5 @@
 /*
+ * [OUTPUT]: 向主窗口提供网页缓存计量和清理。
  * [OUTPUT]: 主窗口的应用事件共用一个 IPC 监听器，各订阅独立取消，不向页面传递原始事件。
  * [OUTPUT]: 主窗口提供机器性能与本机订阅额度两项只读查询。
  * [OUTPUT]: 主窗专用通知读取、已读与显式安装 Agent 更新。
@@ -56,6 +57,7 @@ const api: DesktopApi = {
   getMachineUsage: () => ipcRenderer.invoke('boai:machine-usage'),
   getPlanUsage: () => ipcRenderer.invoke('boai:plan-usage'),
   getDesktopLifecycle: () => ipcRenderer.invoke('boai:desktop-lifecycle'),
+  httpCache: action => ipcRenderer.invoke('boai:http-cache', action),
   exportDiagnostics: () => ipcRenderer.invoke('boai:export-diagnostics'),
   initialPlugins: ipcRenderer.sendSync('boai:plugins-initial'),
   initialAppearance: ipcRenderer.sendSync('boai:appearance-initial'),

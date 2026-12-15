@@ -1,4 +1,5 @@
 /*
+ * [OUTPUT]: 验证旧配置开启时暂停采集并保留记录。
  * [INPUT]: Real temporary storage, controlled native permission/capture results and timers.
  * [OUTPUT]: Capture/OCR fallback, exact-session source/theme pagination and revision/deletion boundaries, JPEG lifecycle/quota and restore contracts.
  * [POS]: Desktop recorder integration checks; no real screen recording or system permission changes.
@@ -193,4 +194,21 @@ it('coalesces enabled input aggregates and stops polling after disable', async (
   expect((await f.service.status()).recentSessions[0]).toMatchObject({ keypresses: 6, clicks: 4, active: false })
   await f.service.clear()
   expect(await f.store.load('desktopActivityInputEvents')).toEqual([])
+})
+
+it('preserves previously enabled settings and history without sampling or asking for permissions when suspended', async () => {
+  const f = await setup()
+  await f.service.configure({ expectedRevision: 0, enabled: true, saveScreenshots: true })
+  await f.service.sample()
+  await f.service.close()
+  const capture = vi.fn(async () => ({ permission: true, supported: true }))
+  const paused = new DesktopActivityService(f.store, { suspended: true, capture, available: () => true, changed() {} }, f.root)
+  cleanup.push(() => paused.close())
+  await paused.init()
+  vi.useFakeTimers()
+  await vi.advanceTimersByTimeAsync(90_000)
+  await paused.sample(true)
+  await expect(paused.configure({ expectedRevision: 1, enabled: true })).rejects.toThrow('暂停')
+  expect(await paused.status()).toMatchObject({ state: 'unavailable', count: 1, screenshotCount: 1, settings: { enabled: true, revision: 1 } })
+  expect(capture).not.toHaveBeenCalled()
 })

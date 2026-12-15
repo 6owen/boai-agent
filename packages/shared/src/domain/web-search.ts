@@ -1,4 +1,5 @@
 /*
+ * [OUTPUT]: 全局和员工检索选项共用服务可用性与浏览器停用标记。
  * [OUTPUT]: 网页检索草稿测试只接收当前提供方与密钥，不包含保存身份或启停修改。
  * [INPUT]: Built-in retrieval providers and employee/global preferences.
  * [OUTPUT]: Independent search service settings and DeepSeek-only public preset; legacy provider metadata remains readable.
@@ -33,10 +34,14 @@ export const searchProviders: readonly { id: SearchProviderId; name: string; des
 ]
 // Publish only the currently offered service; retain known adapters and saved configurations.
 export const searchProviderPresets = searchProviders.filter(provider => provider.id === 'deepseek')
-export const isSearchProviderPreset = (provider: SearchProviderId) => searchProviderPresets.some(preset => preset.id === provider)
 export const searchPluginId = (provider: SearchProviderId) => `boai.search.${provider}`
 export type WebSearchServiceConfig = { id: string; revision: number; provider: SearchProviderId; name: string; enabled: boolean; pluginEnabled: boolean; hasCredential: boolean; test?: DataSource['test'] }
-export type WebSearchSettings = { revision: number; default: WebSearchDefault; services: WebSearchServiceConfig[] }
+export function isSelectableSearchService(service: WebSearchServiceConfig) {
+  return service.enabled && service.pluginEnabled && searchProviderPresets.some(
+    provider => provider.id === service.provider && (!provider.requiresKey || service.hasCredential),
+  )
+}
+export type WebSearchSettings = { revision: number; browserEnabled?: boolean; default: WebSearchDefault; services: WebSearchServiceConfig[] }
 export const saveWebSearchServiceSchema = z.object({ id: z.string().uuid(), expectedRevision: z.number().int().nonnegative(), provider: searchProviderSchema, name: z.string().trim().min(1).max(100), enabled: z.boolean(), credential: z.string().max(32000).optional() }).strict()
 export type SaveWebSearchService = z.infer<typeof saveWebSearchServiceSchema>
 export const testWebSearchDraftSchema = z.object({ provider: z.literal('deepseek'), credential: z.string().trim().min(1, '请填写 API Key 后测试连接').max(32000) }).strict()
@@ -50,9 +55,11 @@ export function searchConnection(provider: SearchProviderId, name: string, enabl
 }
 export function webSearchLabel(preference: WebSearchPreference | undefined, settings?: WebSearchSettings) {
   if (!preference || preference.mode === 'auto') return '跟随全局默认'
-  if (preference.mode === 'browser') return 'BOAI 浏览器'
+  if (preference.mode === 'browser') return settings?.browserEnabled === false ? 'BOAI 浏览器（已停用）' : 'BOAI 浏览器'
   if (preference.mode === 'disabled') return '关闭网页检索'
   const id = preference.mode === 'service' ? preference.serviceId : preference.sourceId
   const service = settings?.services.find(item => item.id === id)
-  return service ? `${service.name}${!service.enabled || !service.pluginEnabled ? '（已停用）' : ''}` : '原检索服务不可用'
+  if (!service) return '原检索服务不可用'
+  if (!service.enabled || !service.pluginEnabled) return service.name + '（已停用）'
+  return isSelectableSearchService(service) ? service.name : service.name + '（不可用）'
 }
