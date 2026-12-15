@@ -1,4 +1,5 @@
 /*
+ * [OUTPUT]: The original handoff retains its delivered native session ID when the target process restarts.
  * [INPUT]: 生产AppService、原员工独立任务/主聊天和Codex/Claude真实适配器的隔离stdio传输。
  * [OUTPUT]: 已确定工作准备交接不启动、显式新消息才受理、重复/重启不重发与源清理后拒绝续用。
  * [POS]: WT3 H2主机至原生协议回放；零供应商请求，不认证模型业务质量或群协作。
@@ -10,7 +11,7 @@ import { join } from 'node:path'
 import type { AutomationOccurrence, Conversation, ConversationDetail } from '../packages/shared/src/domain'
 import type { TrackedTask } from '../packages/shared/src/domain/tracked-tasks'
 import type { HandoffSummary } from '../packages/shared/src/domain/context-handoff'
-import { nativeFixture } from './fixtures/native-product'
+import { expectRestartedSession, nativeFixture } from './fixtures/native-product'
 
 const cleanup: (() => Promise<void>)[] = []
 afterEach(async () => { for (const close of cleanup.splice(0).reverse()) await close() })
@@ -56,7 +57,8 @@ describe.each(['codex', 'claude'] as const)('%s 持久交接完整接线', runti
     const continued = await f.wait(await f.send('继续核对，不重复交接'))
     expect(continued.runs.at(-1)?.status, continued.runs.at(-1)?.error).toBe('completed')
     expect((await frames()).map(frame => !!prompt(frame).contextHandoff)).toEqual([true, false])
-    expect(continued.runs.at(-1)?.backend?.sessionId).toBe(target.runs[0].backend?.sessionId)
+    expectRestartedSession(runtime, target.runs[0].backend?.sessionId, continued.runs.at(-1)?.backend?.sessionId)
+    expect((await readHandoffs())[0].target.nativeSessionId).toBe(delivered.target.nativeSessionId)
     expect((await readHandoffs())[0].attemptId).toBe(delivered.attemptId)
 
     await f.service.handle('clearConversationHistory', { id: sourceRoom.id, hide: false })

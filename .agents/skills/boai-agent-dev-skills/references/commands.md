@@ -1,3 +1,4 @@
+<!-- [OUTPUT]: 2026-12-15 记录后台空闲采样和 Electron 依赖去重规则。 -->
 <!--
 [OUTPUT]: 2026-11-24补官方 Mastra 基础设施接线验证及个人进程生效边界。
 [OUTPUT]: 2026-11-24新增AgentController审批和官方Metrics改动的定向验证入口、独立数据及PR截图目标。
@@ -122,6 +123,10 @@ dist/releases/candidates/<候选ID>/
 ```
 
 macOS普通打包与release候选共用根`package.json.build`过滤：包内排除`.map`调试映射、`.d.ts/.d.mts/.d.cts`声明和依赖的test/tests/__tests__/docs/examples/coverage目录；浏览器/桌面CLI只保留目标`${arch}`的Mac二进制、helper及SHA256，排除Linux/Windows及另一Mac架构。保留启动脚本、运行依赖、WASM、字体、技能及许可证；本地开发源码、测试和依赖树不裁剪。`pnpm build`继续生成原调试产物，只在打包时过滤。
+
+仅用于渲染的依赖由 Vite 交付，Office 三种 WASM 只保留渲染构建内的版本。增删过滤规则时复验 `tests/macos-packaging.test.ts` 及实际包内资源和后台入口。arm64 暂存目录里如有展开的 Electron 框架副本，构建会核对版本、入口模式和内容，再恢复链接。正式发行包仍用固定的 Electron 分发件。
+
+在 macOS 上执行 `pnpm build` 后运行 `node scripts/benchmark-runtime-idle.mjs 12`。每五秒一行，参数为采样次数。它启动临时目录的独立 Node 后台，退出时检查关闭回执并清理目录。文件描述符、SQLite 文件条目和直接子进程分别统计。桌面渲染、真实历史和活动员工需要另测。
 
 双架构 `libduckdb.dylib` 在 macOS arm64 暂存应用内裁剪，和 `duckdb.node` 一起签名。暂停期间，安装包过滤 `sherpa-onnx-*`。这两项只改变打包过程中的文件清单和字节。
 

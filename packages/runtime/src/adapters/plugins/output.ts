@@ -1,6 +1,7 @@
 /*
  * [INPUT]: Provider output events and an employee execution feed.
- * [OUTPUT]: Text, reasoning and native tool activity for the original run.
+ * [OUTPUT]: Keep parent links on nested calls. Text, reasoning and native tool activity for the original run.
+ * [PROTOCOL]: Update Header and .folder.md on change.
  * [POS]: Shared event projection for Mastra ACP conversations.
  */
 import type { RuntimeEvent } from '@boai/runtime-plugin-sdk'
@@ -12,6 +13,6 @@ export async function projectRuntimeOutput(context: EngineContext, event: Runtim
   else if (event.type === 'message.delta' || event.type === 'reasoning.delta') await context.onExecutionEvent?.({ id: event.id, eventType: event.type === 'message.delta' ? 'agent.text.block' : 'agent.reasoning.block', payload: { text: '' }, appendText: event.delta })
   else if (event.type === 'tool.started' || event.type === 'tool.updated' || event.type === 'tool.completed') {
     const completed = event.type === 'tool.completed'
-    await context.onExecutionEvent?.(nativeActivity(event.id, { name: event.name, input: event.input, result: event.output, isError: event.failed }, completed))
+    await context.onExecutionEvent?.(nativeActivity(event.id, { name: event.name, input: event.input, result: event.output, isError: event.failed }, completed, event.parentId))
   }
 }

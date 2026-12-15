@@ -1,5 +1,6 @@
 #!/usr/bin/env node
 /*
+ * [OUTPUT]: Claude SDK initialize over stdin consumes MCP servers and settings for live ACP turns.
  * [OUTPUT]: Models the SDK in-memory settings overlay for subsequent employee shell tools.
  * [OUTPUT]: 兼容 Claude SDK 的内联 MCP 配置、原生会话 ID、最终 assistant 消息及标准错误结果。
  * [OUTPUT]: 协议夹具支持仅第二员工提问延迟1200ms，真实提问/回答协议保持；不认证模型或生产延迟。
@@ -18,7 +19,7 @@ import { business, consumeNativeMaterials } from './native-business.mjs'
 import { createInterface } from 'node:readline'
 import { randomUUID } from 'node:crypto'
 import { readFile, appendFile, writeFile } from 'node:fs/promises'
-if(process.argv.includes('--version')) { process.stdout.write('2.1.140 (Claude Code)\n');process.exit(0) }
+if(process.argv.includes('--version')) { process.stdout.write('2.1.335 (Claude Code)\n');process.exit(0) }
 // Node receives both GNU --name=value options and separate --name value arguments.
 const argv=process.argv.slice(2).flatMap(value=>{
  const option=/^(--[a-z-]+)=(.*)$/s.exec(value)
@@ -29,7 +30,7 @@ const session=arg('--resume')??arg('--session-id')??randomUUID()
 const emit=value=>process.stdout.write(JSON.stringify({session_id:session,uuid:randomUUID(),...value})+'\n')
 // The Claude SDK supplies inline JSON; direct CLI invocations may provide a config file.
 const mcpConfig=arg('--mcp-config')
-const mcp=mcpConfig?JSON.parse(mcpConfig.trimStart().startsWith('{')?mcpConfig:await readFile(mcpConfig,'utf8')).mcpServers.boai:undefined
+let mcp=mcpConfig?JSON.parse(mcpConfig.trimStart().startsWith('{')?mcpConfig:await readFile(mcpConfig,'utf8')).mcpServers.boai:undefined
 let sessionHeader,rpc=0
 async function request(method,params,notification=false){
  const response=await fetch(mcp.url,{method:'POST',headers:{...mcp.headers,'Content-Type':'application/json',Accept:'application/json, text/event-stream',...(sessionHeader?{'Mcp-Session-Id':sessionHeader,'MCP-Protocol-Version':'2025-11-25'}:{})},body:JSON.stringify({jsonrpc:'2.0',...(notification?{}:{id:++rpc}),method,...(params?{params}:{})})})
@@ -37,12 +38,20 @@ async function request(method,params,notification=false){
  if(notification)return
  const json=await response.json();if(json.error)throw Error(JSON.stringify(json.error));return json.result
 }
-if(mcp){
+async function connectMcp(){
  await request('initialize',{protocolVersion:'2025-11-25',capabilities:{},clientInfo:{name:'native fixture',version:'1'}})
  await request('notifications/initialized',undefined,true)
 }
+if(mcp) await connectMcp()
 const callbacks=new Map()
-const ask=(name,input)=>{const id=randomUUID();emit({type:'control_request',request_id:id,request:{subtype:'can_use_tool',tool_name:name,tool_use_id:randomUUID(),input}});return new Promise(resolve=>callbacks.set(id,resolve))}
+const ask=async(name,input)=>{
+ const id=randomUUID(),toolId=randomUUID()
+ emit({type:'assistant',message:{id:randomUUID(),content:[{type:'tool_use',id:toolId,name,input}]}})
+ emit({type:'control_request',request_id:id,request:{subtype:'can_use_tool',tool_name:name,tool_use_id:toolId,input}})
+ const answer=await new Promise(resolve=>callbacks.set(id,resolve))
+ emit({type:'user',message:{content:[{type:'tool_result',tool_use_id:toolId,content:answer.behavior,is_error:answer.behavior!=='allow'}]}})
+ return answer
+}
 const tool=async(name,input,id=randomUUID())=>{
  emit({type:'assistant',message:{id:randomUUID(),content:[{type:'tool_use',id,name:'mcp__boai__'+name,input}]}})
  const result=await request('tools/call',{name,arguments:input,_meta:{'claudecode/toolUseId':id}})
@@ -50,19 +59,32 @@ const tool=async(name,input,id=randomUUID())=>{
  if(result.isError)throw Error(result.content[0].text)
  return name==='browser_tool'?result.content:JSON.parse(result.content[0].text)
 }
-await appendFile('native-thread-requests.jsonl',JSON.stringify({method:arg('--resume')?'thread/resume':'thread/start',params:{argv:argv.map(value=>mcpConfig?.trimStart().startsWith('{')&&value===mcpConfig?'[inline MCP config]':value),session}})+'\n')
+let started=false, permissionMode=arg('--permission-mode')
 createInterface({input:process.stdin}).on('line',async line=>{
  const frame=JSON.parse(line)
- if(frame.type==='control_response'){callbacks.get(frame.response.request_id)?.(frame.response.response);callbacks.delete(frame.response.request_id);return}
+ if(frame.type==='control_response'){callbacks.get(frame.response.request_id)?.(frame.response.subtype==='error'?{behavior:'deny',message:frame.response.error}:frame.response.response);callbacks.delete(frame.response.request_id);return}
  if(frame.type==='control_request'){
+  if(frame.request.subtype==='set_permission_mode')permissionMode=frame.request.mode
+  if(frame.request.subtype==='initialize'){
+   if(frame.request.settings?.env)Object.assign(process.env,frame.request.settings.env)
+   if(frame.request.mcpServers?.boai && !mcp){
+    mcp=frame.request.mcpServers.boai
+    await connectMcp()
+   }
+  }
   if(frame.request.subtype==='apply_flag_settings' && frame.request.settings?.env) {
    Object.assign(process.env,frame.request.settings.env)
    emit({type:'control_response',response:{subtype:'success',request_id:frame.request_id,response:{}}})
    return
   }
-  emit({type:'control_response',response:{subtype:'success',request_id:frame.request_id,response:arg('--model')==='missing-meta-fixture'?{}:{models:[{value:'alias-fixture',displayName:'fixture-main[1m]',description:'Public native model'}],commands:[{name:'native-command',description:'Public command'}],agents:[{name:'native-worker',description:'Public agent'}],account:{token:'PRIVATE_ACCOUNT_TOKEN'},pid:process.pid}}});return
+  emit({type:'control_response',response:{subtype:'success',request_id:frame.request_id,response:arg('--model')==='missing-meta-fixture'?{mcp_servers_applied:!!mcp}:{mcp_servers_applied:!!mcp,models:[{value:'alias-fixture',displayName:'fixture-main[1m]',description:'Public native model'}],commands:[{name:'native-command',description:'Public command'}],agents:[{name:'native-worker',description:'Public agent'}],account:{token:'PRIVATE_ACCOUNT_TOKEN'},pid:process.pid}}});return
  }
  if(frame.type!=='user')return
+ // The ACP adapter may also start a discovery query without sending a user turn.
+ if(!started){
+  started=true
+  await appendFile('native-thread-requests.jsonl',JSON.stringify({method:arg('--resume')?'thread/resume':'thread/start',mcpTools:mcp?(await request('tools/list',{})).tools:undefined,params:{permissionMode,argv:argv.map(value=>mcpConfig?.trimStart().startsWith('{')&&value===mcpConfig?'[inline MCP config]':value),session}})+'\n')
+ }
  try {
  const raw=typeof frame.message.content==='string'?frame.message.content:frame.message.content.find(v=>v.type==='text').text
  const prompt=JSON.parse(raw),text=prompt.messages.map(m=>m.content).join('\n')
@@ -82,8 +104,8 @@ createInterface({input:process.stdin}).on('line',async line=>{
  stream({type:'message_stop'})
  emit({type:'assistant',message:{id,role:'assistant',type:'message',content:[{type:'thinking',thinking:'先检查输入'},{type:'text',text:'正在处理原生请求。'}]}})
 
- if(text.includes('NATIVE_NONZERO_RESULT')){process.exitCode=1;emit({type:'result',subtype:'error_during_execution',is_error:true,errors:['400 native tool schema rejected']});emit({type:'system',subtype:'session_state_changed',state:'idle'});return}
- if(text.includes('NATIVE_FAILURE')){emit({type:'result',subtype:'error_during_execution',is_error:true,errors:['401 native authentication failed']});emit({type:'system',subtype:'session_state_changed',state:'idle'});return}
+ if(text.includes('NATIVE_NONZERO_RESULT')){process.exitCode=1;emit({type:'result',subtype:'error_during_execution',is_error:true,usage:{input_tokens:10,output_tokens:0},modelUsage:{},errors:['400 native tool schema rejected']});emit({type:'system',subtype:'session_state_changed',state:'idle'});return}
+ if(text.includes('NATIVE_FAILURE')){emit({type:'result',subtype:'error_during_execution',is_error:true,usage:{input_tokens:10,output_tokens:0},modelUsage:{},errors:['401 native authentication failed']});emit({type:'system',subtype:'session_state_changed',state:'idle'});return}
  if(text.includes('NATIVE_UNKNOWN')){await writeFile('unknown-effect','once');process.exit(3)}
  if(text.includes('NATIVE_SUBAGENT')){
   emit({type:'assistant',message:{id:randomUUID(),content:[{type:'tool_use',id:'spawn',name:'Agent',input:{prompt:'read child'}}]}})
@@ -137,5 +159,5 @@ createInterface({input:process.stdin}).on('line',async line=>{
  const modelUsage=selected==='alias-fixture'?{'fixture-main[1m]':{contextWindow:1000000},...(!text.includes('NATIVE_METADATA_NEXT')?{fixture:{contextWindow:200000}}:{})}:selected==='missing-meta-fixture'?{}:{fixture:{contextWindow:200000}}
  emit({type:'result',subtype:'success',result:reply,total_cost_usd:0.001,modelUsage,usage:{input_tokens:10,cache_creation_input_tokens:0,cache_read_input_tokens:0,output_tokens:text.includes('NATIVE_HIGH_USAGE')?29653:5}})
  emit({type:'system',subtype:'session_state_changed',state:'idle'})
- }catch(error){emit({type:'result',subtype:'error_during_execution',is_error:true,errors:[String(error)]});emit({type:'system',subtype:'session_state_changed',state:'idle'})}
+ }catch(error){emit({type:'result',subtype:'error_during_execution',is_error:true,usage:{input_tokens:10,output_tokens:0},modelUsage:{},errors:[String(error)]});emit({type:'system',subtype:'session_state_changed',state:'idle'})}
 })

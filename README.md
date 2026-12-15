@@ -1,3 +1,4 @@
+<!-- [OUTPUT]: 本机话题按活动状态回收。启动后可隔离采样后台服务的进程和数据库文件。 -->
 <!-- [OUTPUT]: 本机员工共用 Mastra ACP 执行入口，外部扩展使用独立程序和声明。 -->
 <!--
 [OUTPUT]: 2026-12-14 定时页保留列表、详情和原消息定位。立即运行仅发送一次，后台运行条件见定时执行记录。
@@ -133,7 +134,7 @@ pnpm dev
 - [当前核心设计与完整验收](ai-docs/spec/29.员工核心模型与完整验收/README.md)：员工、workspace与长期memory归属；单员工、执行能力、群组和交接五阶段。已有实现、待对齐部分和实际测试分别记录。
 - [后续执行计划](ai-docs/spec/30.配置开放与插件及上下文交接/README.md)：外观与插件配置开放、通用能力包、T3上下文交接、bobo任务自诊断、项目目录、tldraw画板及资源库应用/助手；共9目标，方法沉淀仅为普通Skill工作；保留手动设置，首版配置由bobo管理，普通员工可使用获准画板，当前仅设计。
 - [通知中心与本机 Agent 更新](ai-docs/implementation/2026-11-25-agent-updates-notifications.md)：操作结果、任务和更新即时显示在右上角，在「设置 → 模型连接 → 本机 Agent」查看版本并安装可用更新。
-- [本机员工直接接入 Mastra ACP](ai-docs/implementation/2026-12-15-direct-mastra-acp.md) 说明连接复用、投递回执和旧模块迁移。
+- [本机员工直接接入 Mastra ACP](ai-docs/implementation/2026-12-15-direct-mastra-acp.md) 说明连接复用、异常退出、历史核对与安装包测量。macOS 执行 `pnpm build` 后，可用 `node scripts/benchmark-runtime-idle.mjs 12` 在临时空目录采样一分钟后台服务。
 - [AgentController执行迁移](ai-docs/implementation/2026-11-24-mastra-agent-controller.md)：API聊天/任务采用官方Session、自动观察记忆、原生工具审批及Metrics费用估算；业务授权和本机后端各自保持原归属。
 - [既有记忆实现与迁移记录](ai-docs/spec/5.Mastra能力扩展/16-按执行内核归属的记忆架构.md)：保留API/Mastra与本机原生记忆的历史接线及验证；新的员工级memory目标以第29组为准。
 - [定时执行与员工话题](ai-docs/implementation/2026-11-25-scheduled-employee-topics.md)按时向指定员工发送指令，点击记录可回到原消息。「立即运行」只发这一次，开关和下次时间保持不变。要在关窗后继续定时发送，请在「运行选项」中开启「关闭窗口后继续运行」，并保持电脑唤醒。

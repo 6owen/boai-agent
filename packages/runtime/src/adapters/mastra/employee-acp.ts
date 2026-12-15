@@ -1,4 +1,5 @@
 /*
+ * [OUTPUT]: Keep the opt-in one-hour prompt cache alive through idle compaction.
  * [INPUT]: Verified employee identity, current request and provider launch parameters.
  * [OUTPUT]: One ACP submission and its correlated product receipts, without another model call.
  * [POS]: Shared execution path for all native employees.
@@ -59,6 +60,7 @@ function builtInOptions(context: EngineContext, input: NativeConversationInput, 
 
   const launchEnv = employeeEnvironment(env)
   const launchOptions: AcpOptions = claude ? claudeAcpOptions({ env: launchEnv, modeId: options?.claudePermissionMode, thinkingOptionId: options?.effort, modelId }) : {
+    codex: true,
     async configure(session, _url, executable) {
       if (session.resumeRef) throw new Error('此 Codex ACP 会话已关闭，请重新打开话题')
       return { command: process.execPath, args: [adapterEntry('@agentclientprotocol/codex-acp')], reference: 'boai-codex-acp:live:',
@@ -139,6 +141,7 @@ export async function runEmployeeAcp(context: EngineContext, input: NativeConver
     return await topics.use({
       employeeId: context.agent.id, conversationId: context.conversation?.id, runtime, signature,
       options: launchOptions, input: sessionInput, retain: !plugin && !input.ephemeral,
+      extendedCache: context.localAgentCache?.promptCacheTtl === '1h',
     }, { services, abort: reason => { controller.abort(reason); input.cancelProducts?.() } }, async opened => {
       sessionId = opened.sessionId
       await input.onSession(sessionId, { resumeRef: opened.resumeRef ?? null })
@@ -149,7 +152,8 @@ export async function runEmployeeAcp(context: EngineContext, input: NativeConver
       const answer = await opened.submit({ requestId: context.runId, text: input.prompt, images: input.images }, async () => {
         signal.throwIfAborted()
         await context.onNativeExecution?.({ sessionId, sessionInputSubmitted: true })
-      })
+      }, kind === 'codex' && context.onReplyPreview ? text => context.onReplyPreview?.(redact(text)) : undefined)
+      if (kind === 'codex' && answer.contextWindowTokens) await context.onNativeExecution?.({ contextWindowTokens: answer.contextWindowTokens })
       const text = redact(answer.text)
       await context.onDelta(text)
       if (!input.ephemeral && context.localAgentCache?.promptCacheTtl === '1h' && context.localAgentCache.compactBeforeExpiry) {
@@ -163,6 +167,12 @@ export async function runEmployeeAcp(context: EngineContext, input: NativeConver
   } catch (error) {
     controller.abort(error)
     input.cancelProducts?.()
+    // The ACP JSON-RPC envelope may hide a 401 behind 'Internal error'.
+    // Report the error class only, never raw provider details or headers.
+    if (kind === 'codex' && error && typeof error === 'object' && 'data' in error &&
+      (error.data as { codexErrorInfo?: unknown } | undefined)?.codexErrorInfo === 'unauthorized') {
+      throw new Error('Codex 认证失败（401），请检查所选连接或本机登录')
+    }
     if (secret && error instanceof Error && error.message.includes(secret)) throw new Error(redact(error.message))
     throw error
   } finally {

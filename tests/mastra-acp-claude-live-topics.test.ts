@@ -1,4 +1,6 @@
 /*
+ * [OUTPUT]: Idle exit, bounded retention and no deadline while a user turn runs.
+ * [PROTOCOL]: Update Header and tests/.folder.md on change.
  * [INPUT]: A Claude topic and independent turn-scoped BOAI services.
  * [OUTPUT]: The hot official driver changes tool authority between turns and never retries a submission.
  * [POS]: Host lifecycle companion to the installed CLI process identity test.
@@ -100,4 +102,37 @@ it('closing an employee topic aborts its active turn and releases its process', 
   await topics.closeEmployee('employee', 'topic')
   await cancelled
   expect((await drivers.mock.results[0].value).closeSession).toHaveBeenCalledOnce()
+})
+
+it.each([false, true])('expires only inactive topics and honors the one-hour cache (%s)', async extendedCache => {
+  vi.useFakeTimers()
+  const { topics, request, drivers, turn } = setup()
+  try {
+    const lifetime = (extendedCache ? 60 : 15) * 60_000
+    const use = () => topics.use({ ...request, extendedCache }, turn(), async () => {
+      await vi.advanceTimersByTimeAsync(2 * lifetime)
+      expect((await drivers.mock.results[0].value).closeSession).not.toHaveBeenCalled()
+    })
+    await use()
+    await vi.advanceTimersByTimeAsync(lifetime - 1)
+    await use()
+    expect(drivers).toHaveBeenCalledTimes(1)
+    await vi.advanceTimersByTimeAsync(lifetime)
+    expect((await drivers.mock.results[0].value).closeSession).toHaveBeenCalledOnce()
+    expect(topics.hasReference('employee', 'topic', 'durable-ref')).toBe(false)
+    expect(vi.getTimerCount()).toBe(0)
+  } finally { await topics.close(); vi.useRealTimers() }
+})
+
+it('closes a dead idle connection immediately and ignores a late close from a replaced child', async () => {
+  const { topics, request, drivers, turn } = setup()
+  await topics.use(request, turn(), async () => {})
+  const exit = drivers.mock.calls[0][3]!
+  exit()
+  await vi.waitFor(async () => expect((await drivers.mock.results[0].value).closeSession).toHaveBeenCalledOnce())
+  await topics.use(request, turn(), async () => {})
+  exit()
+  expect(topics.hasReference('employee', 'topic', 'durable-ref')).toBe(true)
+  await topics.close()
+  expect((await drivers.mock.results[1].value).closeSession).toHaveBeenCalledOnce()
 })

@@ -1,5 +1,6 @@
 /*
  * [INPUT]: Selected program, ACP options and current employee tool authority.
+ * [OUTPUT]: Observe the direct child closing so an idle topic can release its MCP server immediately.
  * [OUTPUT]: A connected Mastra AcpAgent, per-turn callbacks and cleanup.
  * [POS]: The only native chat transport. No BOAI module loader or request protocol.
  * [PROTOCOL]: Keep Header and .folder.md in sync with the pinned public ACP API.
@@ -33,16 +34,18 @@ type LaunchOptions = Pick<CreateACPToolOptions, 'command' | 'args' | 'session' |
 export type AcpOptions = {
   guard?: string
   pi?: boolean
+  codex?: boolean
   requireClaudeToolId?: boolean
   nativeToolName?: Parameters<typeof streamAcpTurn>[5]
   configure(input: RuntimeSessionInput, toolUrl: string | undefined,
     executable: (extra?: string[]) => Promise<string>): Promise<LaunchOptions> | LaunchOptions
 }
 export type EmployeeAcp = Awaited<ReturnType<typeof openAcpSession>>
-export async function openAcpSession(services: RuntimeServices, options: AcpOptions, input: RuntimeSessionInput & { ephemeral?: boolean }) {
+export async function openAcpSession(services: RuntimeServices, options: AcpOptions, input: RuntimeSessionInput & { ephemeral?: boolean }, onExit?: () => void) {
   const { launch, signal } = services
   let exited: Promise<void> | undefined
   let agent: AcpAgent | undefined, bridge: Awaited<ReturnType<typeof toolServer>> | undefined
+  let preview: ((delta: string) => void) | undefined
   let acceptTurn: (() => Promise<void>) | undefined
   let timer: NodeJS.Timeout | undefined, wrapper: string | undefined
   let prefix = '', closed = false
@@ -95,6 +98,15 @@ export async function openAcpSession(services: RuntimeServices, options: AcpOpti
           if (!agent?.connection.sessionId || sessionId === agent.connection.sessionId) {
             notifiedSession = sessionId
             if (update.sessionUpdate === 'usage_update') used = update.used
+            // Read the phase before Mastra flattens message chunks into text.
+            // Keep commentary in the ordered event stream, outside the answer.
+            if (options.codex && update.sessionUpdate === 'agent_message_chunk') {
+              const phase = (update._meta?.codex as { phase?: string } | undefined)?.phase
+              if (phase === 'commentary') {
+                return client.sessionUpdate({ sessionId, update: { ...update, sessionUpdate: 'agent_thought_chunk' } })
+              }
+              if (phase === 'final_answer' && update.content.type === 'text' && !signal.aborted) preview?.(update.content.text)
+            }
             if (update.sessionUpdate === 'available_commands_update') {
               compactCommand = update.availableCommands.some(command => command.name === 'compact')
               commandsReceived = true
@@ -123,6 +135,7 @@ export async function openAcpSession(services: RuntimeServices, options: AcpOpti
     try { ready = agent.getAvailableModels() }
     finally { spawns.unsubscribe(observe) }
     const child = children.find(item => item.spawnfile === command && item.spawnargs[2] === args?.[1])
+    if (onExit) child?.once('close', onExit)
     if (options.guard) {
       if (!child) {
         void ready.catch(() => {})
@@ -138,17 +151,19 @@ export async function openAcpSession(services: RuntimeServices, options: AcpOpti
       get connected() { return !!agent?.connection.sessionId && (!child || child.exitCode === null && child.signalCode === null) },
       finishTurn: () => bridge?.drain(), ...(!input.ephemeral && config.reference ? { resumeRef: config.reference + sessionId } : {}) }
   } catch (error) { await closeSession(); throw error }
-  async function submit(input: RuntimeSubmission, onSubmitted?: () => Promise<void>): Promise<{ text: string }> {
+  async function submit(input: RuntimeSubmission, onSubmitted?: () => Promise<void>, onPreview?: (text: string) => void): Promise<{ text: string; contextWindowTokens?: number }> {
     if (!agent || closed || maintenance || acceptTurn) throw new Error('ACP 话题尚未就绪')
     signal.throwIfAborted()
     let receipt: Promise<void> | undefined
     acceptTurn = () => receipt ??= Promise.resolve().then(() => services.emit({ type: 'input.accepted', requestId: input.requestId }))
+    let partial = ''
+    if (onPreview) preview = delta => { partial += delta; onPreview(partial) }
     bridge?.beginTurn(input.requestId)
     try {
       await onSubmitted?.()
       signal.throwIfAborted()
       return await streamAcpTurn(agent, services, input.requestId, prefix + input.text, acceptTurn, options.nativeToolName, options.pi)
-    } finally { acceptTurn = undefined; bridge?.endTurn() }
+    } finally { preview = undefined; acceptTurn = undefined; bridge?.endTurn() }
   }
   function compactableUsage() { return compactCommand && notifiedSession === agent?.connection.sessionId ? used : 0 }
   async function compact(signal: AbortSignal) {
