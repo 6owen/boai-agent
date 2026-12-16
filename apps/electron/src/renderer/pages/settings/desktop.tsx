@@ -1,9 +1,9 @@
 /*
- * [OUTPUT]: 2026-10-29 桌面设置增加应用更新Card，沿原缓存和Sonner反馈。
+ * [OUTPUT]: 应用更新和命令行工具合用设置卡片，信息居左，操作居右。
  * [OUTPUT]: 运行选项复用按DesktopApi隔离的设置缓存；事件/保存接受真实版本，切回直接显示，聚焦后台核实系统登录项。
  * [OUTPUT]: 页面无副标题或卡片下说明；后台/登录/隐藏启动说明归标签旁SettingsHelp，原保存保持。
  * [OUTPUT]: 桌面活动与日报迁至独立设置分类；本页保留后台运行与 CLI。
- * [OUTPUT]: 运行选项增加CLI安装管理Card，复用全局组件及Sonner。
+ * [OUTPUT]: 运行选项复用全局组件及 Sonner。
  * [INPUT]: 类型化桌面设置 IPC、变化订阅与共用 Card/Switch。
  * [OUTPUT]: 后台常驻、实际登录项状态与隐藏启动设置；共用有界文档容器，即时保存。
  * [POS]: 设置中的运行选项；保持 BOAI 原组件和样式。
@@ -15,8 +15,8 @@ import { Switch } from '@/components/ui/switch'
 import { Banner } from '@/components/common'
 import type { DesktopApi } from '@boai/shared/ipc'
 import type { DesktopPatch, DesktopSettings } from '@boai/shared/ipc/desktop'
-import { CliInstallationCard } from './cli-installation'
-import { AppUpdatesCard } from './app-updates'
+import { CliInstallationRow } from './cli-installation'
+import { AppUpdatesRow } from './app-updates'
 import { getSettingsQuery, useSettingsQuery } from '@/stores/settings-query'
 
 const loginHints: Record<DesktopSettings['login']['status'], string> = {
@@ -55,7 +55,9 @@ export function DesktopSettingsPage({ api, active }: { api: DesktopApi; active: 
       <SettingsRow><div className="flex items-center gap-1 font-medium"><label htmlFor="desktop-login">开机启动</label><SettingsHelp label="开机启动说明">{settings ? loginHints[settings.login.status] : '正在读取运行设置…'}</SettingsHelp></div><Switch id="desktop-login" aria-label="开机启动" checked={settings?.login.enabled ?? false} disabled={disabled || !settings?.login.supported || settings.login.status === 'error'} onCheckedChange={value => { void update({ openAtLogin: value }) }} /></SettingsRow>
       <SettingsRow><div className="flex items-center gap-1 font-medium"><label htmlFor="desktop-hidden">登录后隐藏启动</label><SettingsHelp label="隐藏启动说明">登录后在后台运行，不自动打开窗口。需先开启“关闭窗口后继续运行”。</SettingsHelp></div><Switch id="desktop-hidden" aria-label="登录后隐藏启动" checked={settings?.preferences.startHidden ?? false} disabled={disabled || !settings?.preferences.runInBackground} onCheckedChange={value => { void update({ startHidden: value }) }} /></SettingsRow>
     </SettingsCard>
-    <AppUpdatesCard api={api} active={active} />
-    <CliInstallationCard api={api} active={active} />
+    <SettingsCard className="mt-6">
+      <AppUpdatesRow api={api} active={active} />
+      <CliInstallationRow api={api} active={active} />
+    </SettingsCard>
   </SettingsLayout>
 }

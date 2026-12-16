@@ -1,5 +1,5 @@
 /*
- * [OUTPUT]: 存储统计卡片、网页缓存清理、分行诊断和列表右侧跳转。
+ * [OUTPUT]: 员工保留头像，最大的会话按会话身份定位原聊天，右侧操作提示跳转目标。
  * [INPUT]: Local storage report and employee identities, refreshed on open or rescan.
  * [OUTPUT]: Storage rows share the local Agent list layout. Only the trailing button navigates.
  * [POS]: Local storage settings.
@@ -16,7 +16,8 @@ import { Avatar, Loading, useMutation } from '@/components/common'
 import { conversationDisplayTitle } from '@/pages/conversations/presentation'
 import { Button } from '@/components/ui/button'
 import { Card } from '@/components/ui/card'
-import { ChevronRight, MessageCircle, RefreshCw, Download } from '@/components/icons'
+import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
+import { ChevronRight, RefreshCw, Download } from '@/components/icons'
 import { getSettingsQuery, useSettingsQuery } from '@/stores/settings-query'
 import { SettingsCard, SettingsHelp, SettingsLayout, SettingsRow, SettingsSection } from './settings-layout'
 
@@ -40,13 +41,16 @@ function share(bytes: number, total: number) {
 }
 
 function OpenButton({ label, onClick }: { label: string; onClick(): void }) {
-  return <Button variant="ghost" size="icon" aria-label={label} onClick={onClick}><ChevronRight /></Button>
+  return <Tooltip>
+    <TooltipTrigger delay={500} render={<Button variant="ghost" size="icon" aria-label={label} onClick={onClick} />}><ChevronRight /></TooltipTrigger>
+    <TooltipContent>{label}</TooltipContent>
+  </Tooltip>
 }
 
 function UsageRow({ title, icon, detail, bytes, total, largest, action, onClick }: {
-  title: string; icon: ReactNode; detail: string; bytes: number; total: number; largest: number; action: string; onClick(): void
+  title: string; icon?: ReactNode; detail: string; bytes: number; total: number; largest: number; action: string; onClick(): void
 }) {
-  return <div className="local-agent-row" data-bot-zone="">
+  return <div className="local-agent-row" data-bot-zone={icon ? '' : undefined}>
     {icon}
     <span className="min-w-0 flex-1">
       <strong className="block truncate">{title}</strong>
@@ -151,9 +155,13 @@ export function StorageSettings({ api, active, snapshot, onOpenEmployee, onOpenC
         }) : <div className="local-agent-row text-muted-foreground">暂无数字员工。</div>}</Card>
       </SettingsSection>
       <SettingsSection title="最大的会话">
-        <Card className="soft-divide-y gap-0 p-0">{roomRows.length ? roomRows.map(row =>
-          <UsageRow key={row.id} action="打开会话" title={conversationDisplayTitle(rooms.get(row.id)!, snapshot.agents)} icon={<MessageCircle size={18} />} detail={`${row.messages} 条消息 · ${row.files} 个文件`}
-            bytes={row.bytes} total={data.totalBytes} largest={roomRows[0].bytes} onClick={() => onOpenConversation(row.id)} />) : <div className="local-agent-row text-muted-foreground">暂无会话。</div>}</Card>
+        <Card className="soft-divide-y gap-0 p-0">{roomRows.length ? roomRows.map(row => {
+          const room = rooms.get(row.id)!
+          const target = room.mergedInto ? rooms.get(room.mergedInto) ?? room : room
+          return <UsageRow key={row.id} action="打开会话" title={conversationDisplayTitle(target, snapshot.agents)}
+            detail={`${row.messages} 条消息 · ${row.files} 个文件`} bytes={row.bytes} total={data.totalBytes} largest={roomRows[0].bytes}
+            onClick={() => onOpenConversation(target.id)} />
+        }) : <div className="local-agent-row text-muted-foreground">暂无会话。</div>}</Card>
       </SettingsSection>
     </> : <SettingsSection title="这台电脑上的 BOAI" actions={refresh}>{!error && <Loading>正在统计存储占用…</Loading>}</SettingsSection>}
     {api.exportDiagnostics && <SettingsSection title="故障诊断">

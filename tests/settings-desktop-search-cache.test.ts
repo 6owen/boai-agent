@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 /*
- * [OUTPUT]: 插件事件不会使检索设置缓存失效。
+ * [OUTPUT]: 更新与 CLI 操作分行独立，插件事件不影响检索设置缓存。
  * [INPUT]: Production settings components/hooks, isolated IPC clients and controlled read/write replies.
  * [OUTPUT]: Cached re-entry, inactive event invalidation, revision-safe writes, focus reconciliation and failed-read retention.
  * [POS]: Renderer settings integration regressions; no actual system settings or CLI installation is modified.
@@ -14,7 +14,7 @@ import type { DesktopSettings } from '../packages/shared/src/ipc/desktop'
 import type { CliInstallation } from '../packages/shared/src/ipc/cli-installation'
 import type { WebSearchSettings } from '../packages/shared/src/domain/web-search'
 import { DesktopSettingsPage } from '../apps/electron/src/renderer/pages/settings/desktop'
-import { CliInstallationCard } from '../apps/electron/src/renderer/pages/settings/cli-installation'
+import { CliInstallationRow } from '../apps/electron/src/renderer/pages/settings/cli-installation'
 import { useWebSearchSettings } from '../apps/electron/src/renderer/hooks/use-web-search'
 import { initializeSettingsQueries } from '../apps/electron/src/renderer/stores/settings-query'
 
@@ -71,6 +71,29 @@ it('retains desktop and CLI values on re-entry and accepts inactive desktop even
   expect(f.reads('getDesktopSettings')).toHaveLength(1)
 })
 
+it('keeps application updates and CLI actions independent through download, restart and refresh', async () => {
+  const f = client({ getCliInstallation: () => ({ ...cli, state: 'installed', canUninstall: true }) })
+  const app = { phase: 'idle' as const, currentVersion: '0.2.4', revision: 1 }
+  const check = vi.fn(async () => ({ ...app, revision: 2, phase: 'downloading' as const, availableVersion: '0.2.5', progress: 40 }))
+  const install = vi.fn(async () => {})
+  const api = Object.assign(f.api, { updates: { snapshot: async () => app, check, install } })
+  await render(createElement(DesktopSettingsPage, { api, active: true }))
+  await act(async () => button('检查更新').click())
+  expect(check).toHaveBeenCalledOnce()
+  expect(host.querySelector('[role="progressbar"]')?.getAttribute('aria-valuenow')).toBe('40')
+  expect(button('检查更新').disabled).toBe(true)
+  await act(async () => f.emit({ type: 'app:update', state: { ...app, revision: 3, phase: 'ready', availableVersion: '0.2.5', releaseNotes: '修复问题' } }))
+  expect(host.querySelector('details')?.textContent).toContain('修复问题')
+  await act(async () => button('重启并更新').click())
+  expect(install).toHaveBeenCalledExactlyOnceWith('0.2.5')
+  expect(button('安装命令行工具')).toBeUndefined()
+  expect(button('卸载命令行工具').disabled).toBe(false)
+  await act(async () => host.querySelector<HTMLButtonElement>('[aria-label="刷新状态"]')!.click())
+  expect(f.reads('getCliInstallation')).toHaveLength(2)
+  expect(f.reads('installCli')).toHaveLength(0)
+  expect(f.reads('uninstallCli')).toHaveLength(0)
+})
+
 it('saves desktop changes against the confirmed revision and keeps the returned value on re-entry', async () => {
   const f = client({ updateDesktopSettings: () => ({ ...desktop, revision: 4, preferences: { ...desktop.preferences, runInBackground: false } }) })
   await render(createElement(DesktopSettingsPage, { api: f.api, active: true }))
@@ -84,7 +107,7 @@ it('saves desktop changes against the confirmed revision and keeps the returned 
 it('keeps CLI content visible during focus reconciliation and uses the newly confirmed revision for installation', async () => {
   const pending = deferred<CliInstallation>(); let reads = 0
   const f = client({ getCliInstallation: () => ++reads === 1 ? cli : pending.promise, installCli: () => ({ ...cli, revision: 'cli-3', state: 'installed', canUninstall: true }) })
-  await render(createElement(CliInstallationCard, { api: f.api, active: true }))
+  await render(createElement(CliInstallationRow, { api: f.api, active: true }))
   await act(async () => { window.dispatchEvent(new Event('focus')); await vi.advanceTimersByTimeAsync(450) })
   expect(f.reads('getCliInstallation')).toHaveLength(2)
   expect(host.textContent).toContain('未安装 · CLI 0.2.4'); expect(host.textContent).not.toContain('正在读取安装状态')
@@ -92,14 +115,14 @@ it('keeps CLI content visible during focus reconciliation and uses the newly con
   await act(async () => pending.resolve({ ...cli, revision: 'cli-2' }))
   await act(async () => button('安装命令行工具').click())
   expect(f.request).toHaveBeenCalledWith('installCli', { expectedRevision: 'cli-2' })
-  await render(null); await render(createElement(CliInstallationCard, { api: f.api, active: true }))
+  await render(null); await render(createElement(CliInstallationRow, { api: f.api, active: true }))
   expect(host.textContent).toContain('已安装 · CLI 0.2.4'); expect(f.reads('getCliInstallation')).toHaveLength(2)
 })
 
 it('reconciles an unknown CLI write once, retains the previous status on read failure and never replays installation', async () => {
   let reads = 0
   const f = client({ getCliInstallation: () => ++reads === 1 ? cli : Promise.reject(new Error('read unavailable')), installCli: () => Promise.reject(new Error('write result unknown')) })
-  await render(createElement(CliInstallationCard, { api: f.api, active: true }))
+  await render(createElement(CliInstallationRow, { api: f.api, active: true }))
   await act(async () => button('安装命令行工具').click())
   expect(f.reads('installCli')).toHaveLength(1); expect(f.reads('getCliInstallation')).toHaveLength(2)
   expect(host.textContent).toContain('未安装 · CLI 0.2.4'); expect(button('安装命令行工具').disabled).toBe(true)
@@ -108,10 +131,10 @@ it('reconciles an unknown CLI write once, retains the previous status on read fa
 it('rechecks expired CLI status on return while immediately rendering the previous installation value', async () => {
   let reads = 0
   const pending = deferred<CliInstallation>(), f = client({ getCliInstallation: () => ++reads === 1 ? cli : pending.promise })
-  await render(createElement(CliInstallationCard, { api: f.api, active: true })); await render(null)
+  await render(createElement(CliInstallationRow, { api: f.api, active: true })); await render(null)
   await vi.advanceTimersByTimeAsync(15_001)
   expect(f.reads('getCliInstallation')).toHaveLength(1)
-  await render(createElement(CliInstallationCard, { api: f.api, active: true }))
+  await render(createElement(CliInstallationRow, { api: f.api, active: true }))
   expect(f.reads('getCliInstallation')).toHaveLength(2)
   expect(host.textContent).toContain('未安装 · CLI 0.2.4'); expect(host.textContent).not.toContain('正在读取安装状态')
   await act(async () => pending.resolve({ ...cli, revision: 'external-install', state: 'installed', canUninstall: true }))

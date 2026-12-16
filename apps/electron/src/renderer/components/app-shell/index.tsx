@@ -1,4 +1,5 @@
 /*
+ * [OUTPUT]: 从存储定位聊天后展示会话列表，收起旧员工或群组详情，保留详情标签。
  * [INPUT]: 类型化桌面请求和事件、会话与员工上下文、页面导航、草稿及关闭守卫。
  * [OUTPUT]: 主窗口同步装载新聊天输入，历史聊天和非首页视图首次进入才装载，设置和定时页保留已打开的编辑状态。
  *           员工配置沿通讯录打开，聊天输入、上传、历史和执行投影保留各自生命周期。
@@ -535,6 +536,20 @@ export function AppShell() {
       if (api) pending = action(async () => { await api.request('updateConversationList', { id, action: 'show' }); await refreshSnapshot(); open() })
     })
     return pending
+  }
+  const openStorageConversation = (id: string) => {
+    const origin = routeRef.current
+    // A hidden conversation can finish restoring after the user leaves storage.
+    const current = () => mounted.current && routeRef.current === origin
+    void selectConversation(id, true, undefined, current, () => {
+      setListShown(true)
+      const room = snapshotRef.current.conversations.find(item => item.id === id)
+      if (!room || isChannelConversation(room) || room.purpose === 'channel-internal') return
+      const workspace = detailWorkspaces.conversations
+      const tab = workspace?.tabs.find(item => item.key === workspace.activeKey)
+      const type = (tab?.detail ?? tab?.target)?.type
+      if (workspace?.shown && (type === 'agent' || type === 'group')) dispatchDetails({ type: 'visibility', shown: false }, 'conversations')
+    })
   }
   const updateReading = (reading: ConversationReadingState) => setDetail(previous => previous?.conversation.id === reading.conversationId ? { ...previous, reading: mergeReadingState(previous.reading, reading) } : previous)
   const loadMessagePage = async (direction: 'before' | 'after') => {
@@ -1233,7 +1248,7 @@ export function AppShell() {
         const origin = routeRef.current
         void selectConversation(id, true, messageId, () => mounted.current && routeRef.current === origin, navigated)
       }}/>}
-      {visited.current.has('settings') && <div style={{ display: route.page === 'settings' ? 'contents' : 'none' }}><SettingsPage onOpenEmployee={id => openContact({ kind: 'agent', id })} onOpenConversation={selectConversation} key={panelGeneration} divider={listResizer} tab={settingsSection} setTab={tab => { setLocalAgentTarget(undefined); setSettingsSection(tab) }} localAgentTarget={localAgentTarget} active={route.page === 'settings'} onOpenSkills={() => navigate(() => { setFocusedSource(undefined); setFocusedSkill(undefined); setSkillsSection('all'); applyRoute({ ...routeRef.current, page: 'skills' }) })} api={api} snapshot={snapshot} refresh={refreshSnapshot}/></div>}
+      {visited.current.has('settings') && <div style={{ display: route.page === 'settings' ? 'contents' : 'none' }}><SettingsPage onOpenEmployee={id => openContact({ kind: 'agent', id })} onOpenConversation={openStorageConversation} key={panelGeneration} divider={listResizer} tab={settingsSection} setTab={tab => { setLocalAgentTarget(undefined); setSettingsSection(tab) }} localAgentTarget={localAgentTarget} active={route.page === 'settings'} onOpenSkills={() => navigate(() => { setFocusedSource(undefined); setFocusedSkill(undefined); setSkillsSection('all'); applyRoute({ ...routeRef.current, page: 'skills' }) })} api={api} snapshot={snapshot} refresh={refreshSnapshot}/></div>}
       {route.page === 'usage' && <UsagePage api={api} agents={snapshot.agents} toolbar={usageToolbar} />}
       {route.page==='help'&&<HelpPage/>}
       </div>
