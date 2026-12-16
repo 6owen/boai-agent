@@ -1,4 +1,5 @@
 /*
+ * [OUTPUT]: 会话话题箭头在悬停或键盘聚焦前退出行内布局，文件夹标题复用列表折叠和拖放样式。
  * [OUTPUT]: 定时记录行的删除与打开会话共用悬停、键盘和触屏显示规则，弹窗分组内使用紧凑时间行。
  * [OUTPUT]: 移除旧联系人配置卡、任务列表和技能选择控件专用规则，保留实际使用的管理弹窗和轨迹样式。
  * [OUTPUT]: 轨迹弹窗保留节点详情样式，清理旧时轴、筛选条和独立创建助手专属规则。
@@ -361,15 +362,17 @@
 
 .conversation-list-empty { min-height:240px;user-select:none }
 .conversation-list-empty img { display:block;max-width:100%;height:auto }
-.conversation-employee-row { display:flex;align-items:center;margin-bottom:3px;border-radius:var(--radius-control) }
+.conversation-employee-row { position:relative;display:flex;align-items:center;margin-bottom:3px;border-radius:var(--radius-control) }
 .conversation-employee-row>.conversation-row, .conversation-employee-row>.conversation-item { flex:1;min-width:0 }
 .conversation-employee-row .conversation-item { margin-bottom:0 }
 .conversation-employee-row .conversation-item.soft-button-ghost:not(:disabled):not([aria-disabled=true]) { background:transparent }
 .conversation-employee-row:hover,
+.conversation-employee-row:has(.conversation-item[data-active-topic=true]):has(>.conversation-topic-toggle[aria-expanded=false]),
 .conversation-employee-row:has(.conversation-item.selected) { background:var(--selection) }
 .conversation-topic-toggle { flex:none;margin-right:4px;color:var(--muted-foreground) }
 @media (hover:hover) {
-  .conversation-employee-row:not(:hover,:has(.conversation-item[data-active-topic=true]))>.conversation-topic-toggle:not(:focus-visible) { opacity:0;pointer-events:none }
+  .conversation-employee-row:not(:hover)>.conversation-topic-toggle:not(:focus-visible),
+  .conversation-folder-heading:not(:hover)>.conversation-folder-menu:not(:focus-visible,[aria-expanded=true]) { position:absolute;right:0;opacity:0;pointer-events:none }
 }
 .conversation-topic-toggle.soft-button-ghost[aria-expanded]:not(:hover):not(:focus-visible) { background:transparent }
 .conversation-topic-toggle.soft-button-ghost:is(:hover,:focus-visible):not(:disabled):not([aria-disabled=true]) { background:color-mix(in srgb,var(--foreground) 12%,transparent) }
@@ -382,6 +385,10 @@
 .contacts-pin-drop { --list-pin-height:55px;flex:none }
 .contacts-sections>[data-slot=collapsible] { flex:none }
 .conversation-regular-drop,.contacts-regular-drop { flex:1 0 auto;min-height:32px }
+.conversation-regular-drop:not(:last-child) { flex:none }
+.conversation-folder-heading { position:relative;display:flex;align-items:center }
+.conversation-folder-heading .conversation-section-heading[draggable=true] { cursor:grab }
+.conversation-folder-menu { flex:none;margin-right:4px;color:var(--muted-foreground) }
 .conversation-sidebar-list:has(>.conversation-list-empty)>.conversation-regular-drop { flex:none;min-height:0 }
 .drag-list-group-target:is(.conversation-regular-drop,.contacts-regular-drop)[data-drop=inside] { background:transparent }
 .drag-list-group-target:is(.conversation-regular-drop,.contacts-regular-drop)[data-drop=inside]::after { content:none }
@@ -395,6 +402,13 @@
   z-index:1;
   height:var(--pin-entry-height);
   margin-bottom:calc(-1 * var(--pin-entry-height));
+}
+/* Folder headings accept drops themselves. Keep the empty pin hit area above them. */
+.conversation-list-panel .conversation-folder-list { --folder-pin-gap:16px;margin-top:0;padding-top:var(--folder-pin-gap) }
+.conversation-folder-list>.conversation-pin-shelf:has(>.list-pin-placeholder) {
+  height:auto;
+  min-height:var(--folder-pin-gap);
+  margin-block:calc(-1 * var(--folder-pin-gap)) 0
 }
 .conversation-pin-grid { display:flex;flex-wrap:wrap;justify-content:center;gap:6px;padding:4px }
 .conversation-pin-item { flex:0 0 var(--conversation-pin-width);min-width:0;max-width:100% }

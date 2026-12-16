@@ -1,4 +1,5 @@
 /*
+ * [OUTPUT]: 主列表按本机文件夹折叠、拖放和归组，员工话题随主聊，置顶与渠道独立。搜索只临时展开命中组。
  * [OUTPUT]: 置顶和普通会话共用可见行表情与整行跟随，拖拽影像只复制对应原画。
  * [OUTPUT]: bobo 空白主聊入口可拖拽排序和置顶；实际主聊出现后接续列表位置。
  * [OUTPUT]: 拖放置顶提示与通讯录复用同一套落点皮肤。
@@ -37,7 +38,7 @@ import { Empty, EmptyHeader, EmptyMedia, EmptyDescription } from '@/components/u
 import conversationCompanions from '@/assets/conversation-companions.webp'
 import { ContextMenu, ContextMenuContent, ContextMenuGroup, ContextMenuItem, ContextMenuSeparator, ContextMenuTrigger } from '@/components/ui/context-menu'
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '@/components/ui/collapsible'
-import { ChevronLeft, ChevronRight, MoreHorizontal, Pencil, Pin, Search, Settings, SquarePen, Trash2 } from '@/components/icons'
+import { ChevronLeft, ChevronRight, FolderOpen, MoreHorizontal, Pencil, Pin, Search, Settings, SquarePen, Trash2 } from '@/components/icons'
 import { DropdownMenu, DropdownMenuContent, DropdownMenuGroup, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from '@/components/ui/dropdown-menu'
 import type { Conversation, DigitalAgent, Snapshot } from '@boai/shared/domain'
 import { CORE_AGENT_ID, isCoreAgent, isCoreConversation } from '@boai/shared/domain/core-agent'
@@ -48,6 +49,8 @@ import { Avatar, timeText } from '@/components/common'
 import { AddContactMenu } from '@/components/common/add-contact-menu'
 import { GroupAvatar } from '@/components/common/group-avatar'
 import { ConversationHistoryDialog, type ConversationHistoryTarget } from './conversation-history-dialog'
+import { ConversationFolderDialog, ConversationFolderSection, MoveToFolder } from './conversation-folder'
+import { conversationMember, useConversationFolders } from './use-conversation-folders'
 
 function EmployeeConversationRow({ topicOwner, children, className, ...props }: ComponentProps<'div'> & { topicOwner?: string }) {
   return <div {...props} className={cn('conversation-employee-row', className)}>
@@ -112,31 +115,40 @@ interface Props {
   onBack?(): void
   onOpenChannels?(agent: DigitalAgent, conversationId?: string): void
 }
-export function ConversationList({ snapshot, selectedId, previews, messageTimes, onSelect, onCreate, onOpenMain, onCreateTopic, mainDraftEmployeeId, onConfigureAgent, onEditTitle, onChange, onClear, busy, channelAgent, onBack, onOpenChannels, selectionRequest, showHeading = true }: Props) {
+export function ConversationList(props: Props) {
+  return <ConversationListContent key={props.snapshot.dataPath} {...props} />
+}
+
+function ConversationListContent({ snapshot, selectedId, previews, messageTimes, onSelect, onCreate, onOpenMain, onCreateTopic, mainDraftEmployeeId, onConfigureAgent, onEditTitle, onChange, onClear, busy, channelAgent, onBack, onOpenChannels, selectionRequest, showHeading = true }: Props) {
   const [query, setQuery] = useState('')
+  const listRef = useRef<HTMLDivElement>(null)
+  const revealFolder = (selector: string) => requestAnimationFrame(() => {
+    listRef.current?.querySelector(selector)?.scrollIntoView?.({ block: 'nearest' })
+  })
   const [pendingPin, setPendingPin] = useState<PinChange | null>(null)
   const [coreMainPlacement, setCoreMainPlacement] = useState(readCoreMainPlacement)
   const transferringCorePlacement = useRef(false)
   const [openEmployeeTopics, setOpenEmployeeTopics] = useState<Record<string, boolean>>({ [CORE_AGENT_ID]: true })
   const [coreHistoryMenuId, setCoreHistoryMenuId] = useState<string | null>(null)
-  const [regularOpen, setRegularOpen] = useState(true)
+  const layout = useConversationFolders(snapshot.dataPath)
   const [channelOpen, setChannelOpen] = useState({ direct: true, group: true })
-  const selection = selectionRequest ?? selectedId
+  const selection = selectionRequest ?? selectedId ?? mainDraftEmployeeId
   const lastSelection = useRef(selection)
   useEffect(() => {
     if (lastSelection.current === selection) return
     const room = snapshot.conversations.find(room => room.id === selectedId)
     if (selectedId && !room) return
     lastSelection.current = selection
-    if (!room) return
     if (!channelAgent) {
-      if (conversationSection(room) === 'topic') setOpenEmployeeTopics(previous => ({ ...previous, [room.agentIds[0]]: true }))
+      const member = room ? conversationMember(room) : mainDraftEmployeeId && `employee:${mainDraftEmployeeId}`
+      if (member && !query.trim() && !room?.list?.pinned) layout.setOpen(layout.folderOf(member), true)
+      if (room && conversationSection(room) === 'topic') setOpenEmployeeTopics(previous => ({ ...previous, [room.agentIds[0]]: true }))
       return
     }
-    if (!isChannelConversation(room)) return
+    if (!room || !isChannelConversation(room)) return
     setChannelOpen(value => ({ ...value, [room.kind]: true }))
     setQuery(value => room.title.toLocaleLowerCase().includes(value.trim().toLocaleLowerCase()) ? value : '')
-  }, [selectedId, selection, channelAgent, snapshot.conversations])
+  }, [selectedId, selection, channelAgent, snapshot.conversations, mainDraftEmployeeId, query, layout])
   const [confirmation, setConfirmation] = useState<ConversationHistoryTarget | null>(null)
   const pendingRoom = pendingPin && snapshot.conversations.find(room => room.id === pendingPin.id)
   const pinUpdates = pendingPin && pendingRoom && !pendingRoom.list?.hidden && Boolean(pendingRoom.list?.pinned) !== pendingPin.pinned
@@ -181,7 +193,8 @@ export function ConversationList({ snapshot, selectedId, previews, messageTimes,
   const showCoreStart = coreAgent && !coreMain &&
     (topicsByAgent.has(coreAgent.id) || !hiddenCoreHistory) &&
     (!search || coreAgent.name.toLocaleLowerCase().includes(search) || topicsByAgent.get(coreAgent.id)?.some(matches))
-  const listEmpty = !visibleConversations.length && (Boolean(channelAgent) || !topicsByAgent.size && !(showCoreStart && coreMainPlacement?.pinned))
+  const grouped = layout.folders.length > 1
+  const listEmpty = !visibleConversations.length && (Boolean(channelAgent) || !grouped && !topicsByAgent.size && !(showCoreStart && coreMainPlacement?.pinned))
   const saveCoreMainPlacement = (placement: CoreMainPlacement | null) => {
     setCoreMainPlacement(placement)
     try {
@@ -210,8 +223,9 @@ export function ConversationList({ snapshot, selectedId, previews, messageTimes,
     })()
   }, [coreMain, coreMainPlacement, busy, pendingPin, snapshot.conversations, onChange])
   const confirmAllCore = (hide: boolean) => { if (coreAgent) setConfirmation({ conversations: allCore, agentName: coreAgent.name, hide }) }
-  const pin = async (id: string, pinned: boolean) => {
+  const pin = async (id: string, pinned: boolean, destination?: string) => {
     if (busy || pendingPin || transferringCorePlacement.current) return
+    if (!pinned && !layout.assign(memberOf(id), destination ?? folderOf(id))) return
     if (id === CORE_MAIN_ENTRY) {
       saveCoreMainPlacement({ pinned })
       return
@@ -277,6 +291,7 @@ export function ConversationList({ snapshot, selectedId, previews, messageTimes,
               {!isChannel && compact && <ContextMenuItem disabled={busy || conversation.list?.hidden} onClick={() => onEditTitle(conversation)}><Pencil />编辑标题</ContextMenuItem>}
               {tile && notification && agent && <ContextMenuItem onClick={() => onOpenChannels?.(agent, notification.id)}>{CHANNEL_NAMES[notification.channel!.platform]} · 新回复 {unread}</ContextMenuItem>}
               {canPin && <ContextMenuItem disabled={busy || Boolean(pendingPin)} onClick={() => { void pin(conversation.id, !conversation.list?.pinned) }}><Pin />{conversation.list?.pinned ? '取消置顶' : '置顶'}</ContextMenuItem>}
+              {canPin && !tile && renderMoveToFolder(conversation.id)}
             </ContextMenuGroup><ContextMenuSeparator /></>}<ContextMenuGroup>
               <ContextMenuItem disabled={busy} onClick={() => confirm(conversation, false)}><Trash2 />清空聊天记录</ContextMenuItem>
               <ContextMenuItem variant="destructive" disabled={busy} onClick={() => confirm(conversation, true)}><Trash2 />删除会话</ContextMenuItem>
@@ -315,7 +330,12 @@ export function ConversationList({ snapshot, selectedId, previews, messageTimes,
   const otherRows = [...channel,
     ...(!channelAgent ? visible.filter(room => conversationSection(room) === 'topic' && !pinnedEmployees.has(room.agentIds[0]) && matches(room)) : [])]
   const byId = new Map([...ordinaryMatches, ...otherRows].map(room => [room.id, room]))
-  const dragIds = [...pinnedIds, ...regularIds, ...otherRows.map(room => room.id)].filter(id => !byId.get(id)?.list?.hidden)
+  const memberOf = (id: string) => id === CORE_MAIN_ENTRY ? `employee:${CORE_AGENT_ID}` : conversationMember(byId.get(id)!)
+  const folderOf = (id: string) => layout.folderOf(memberOf(id))
+  const rows = new Map(layout.folders.map(folder => [folder.id, [] as string[]]))
+  for (const id of regularIds) rows.get(folderOf(id))!.push(id)
+  const folderIds = grouped && !channelAgent ? layout.folders.map(folder => folder.id) : []
+  const dragIds = [...folderIds, ...pinnedIds, ...regularIds, ...otherRows.map(room => room.id)].filter(id => !byId.get(id)?.list?.hidden)
   const isPinned = (id: string) => id === placedCoreId ? corePinned : Boolean(byId.get(id)?.list?.pinned)
   const groupOf = (id: string) => {
     if (id === CORE_MAIN_ENTRY) return 'ordinary'
@@ -323,14 +343,18 @@ export function ConversationList({ snapshot, selectedId, previews, messageTimes,
     return room && conversationSection(room)
   }
   const pinTarget = 'conversation-pin-target'
-  const regularTarget = 'conversation-regular-target'
   const sortingBusy = busy || Boolean(pendingPin || coreMain && coreMainPlacement)
+  const renderMoveToFolder = (id: string) => grouped && <MoveToFolder folders={layout.folders} current={folderOf(id)}
+    disabled={sortingBusy || Boolean(search)} onMove={target => layout.assign(memberOf(id), target)} />
   const move = async (move: ListMove) => {
     const { id, targetId, placement } = move
-    if (id === CORE_MAIN_ENTRY) {
+    if (rows.has(id)) {
+      layout.move(move)
+      revealFolder('.conversation-folder-heading .conversation-section-heading:focus')
+    } else if (id === CORE_MAIN_ENTRY) {
       saveCoreMainPlacement({ pinned: corePinned, nextTo: { targetId, placement } })
     } else if (targetId === CORE_MAIN_ENTRY) {
-      const group = corePinned ? pinnedIds : regularIds
+      const group = corePinned ? pinnedIds : rows.get(folderOf(id))!
       const original = group.filter(id => id !== CORE_MAIN_ENTRY && !byId.get(id)?.list?.hidden)
       const order = group.filter(value => value !== id && (value === CORE_MAIN_ENTRY || !byId.get(value)?.list?.hidden))
       placeRelative(order, id, move)
@@ -356,7 +380,7 @@ export function ConversationList({ snapshot, selectedId, previews, messageTimes,
           <Avatar name={agent.name} seed={agent.id} avatar={agent.avatar} color={agent.color} />
           {tile ? <span className="conversation-pin-name">{agent.name}</span> : <span className="conversation-copy"><span className="conversation-title">{agent.name}</span><span className="conversation-preview">{agent.role}</span></span>}
         </ContextMenuTrigger>
-        <ContextMenuContent className="w-40">{renderEmployeeActions(agent)}<ContextMenuItem disabled={sortingBusy} onClick={() => { void pin(CORE_MAIN_ENTRY, !tile) }}><Pin />{tile ? '取消置顶' : '置顶'}</ContextMenuItem>{renderCoreHistoryActions()}</ContextMenuContent>
+        <ContextMenuContent className="w-40">{renderEmployeeActions(agent)}<ContextMenuItem disabled={sortingBusy} onClick={() => { void pin(CORE_MAIN_ENTRY, !tile) }}><Pin />{tile ? '取消置顶' : '置顶'}</ContextMenuItem>{!tile && renderMoveToFolder(CORE_MAIN_ENTRY)}{renderCoreHistoryActions()}</ContextMenuContent>
       </ContextMenu>
       return tile ? entry : <EmployeeConversationRow topicOwner={topics.length ? agent.name : undefined}>{entry}</EmployeeConversationRow>
     }}</DragListItem>
@@ -366,10 +390,14 @@ export function ConversationList({ snapshot, selectedId, previews, messageTimes,
     </Collapsible>
   }
   return <div className="conversation-list-panel">
-    {showHeading && <div className="list-heading"><h2>{channelAgent ? `${channelAgent.name}的渠道` : '会话'}</h2><div className="list-heading-actions">{channelAgent ? onBack && <Button variant="ghost" size="icon-sm" aria-label="返回员工主聊天" onClick={onBack}><ChevronLeft /></Button> : <AddContactMenu onCreate={onCreate} />}</div></div>}
+    {showHeading && <div className="list-heading"><h2>{channelAgent ? `${channelAgent.name}的渠道` : '会话'}</h2><div className="list-heading-actions">{channelAgent ? onBack && <Button variant="ghost" size="icon-sm" aria-label="返回员工主聊天" onClick={onBack}><ChevronLeft /></Button> :
+      <AddContactMenu onCreate={onCreate}><DropdownMenuItem onClick={() => layout.setAction({ kind: 'create' })}><FolderOpen />新增文件夹</DropdownMenuItem></AddContactMenu>}
+    </div></div>}
     <InputGroup><InputGroupAddon><Search /></InputGroupAddon><InputGroupInput aria-label="搜索会话" placeholder="搜索会话名称" value={query} onChange={event => setQuery(event.target.value)} /></InputGroup>
-    <div data-bot-list="" className={cn("conversation-list", !channelAgent && "conversation-sidebar-list")} role="navigation" aria-label="会话列表">
+    <div ref={listRef} data-bot-list="" className={cn('conversation-list', !channelAgent && 'conversation-sidebar-list', !channelAgent && grouped && 'conversation-folder-list')} role="navigation" aria-label="会话列表">
       <DragList ids={dragIds} disabled={sortingBusy || Boolean(search)} canMove={(id, targetId) => {
+        if (rows.has(id) || rows.has(targetId)) return rows.has(id) && rows.has(targetId)
+        if (groupOf(id) === 'ordinary' && groupOf(targetId) === 'ordinary' && !isPinned(id) && folderOf(id) !== folderOf(targetId)) return false
         if (id === CORE_MAIN_ENTRY || targetId === CORE_MAIN_ENTRY) return groupOf(id) === groupOf(targetId) && isPinned(id) === isPinned(targetId)
         const source = byId.get(id), target = byId.get(targetId)
         if (!source || !target) return false
@@ -377,22 +405,26 @@ export function ConversationList({ snapshot, selectedId, previews, messageTimes,
         return section === conversationSection(target) && (section !== 'topic' || source.agentIds[0] === target.agentIds[0]) &&
           (!channelAgent || source.kind === target.kind) && Boolean(source.list?.pinned) === Boolean(target.list?.pinned)
       }} onMove={move} canGroupDrop={(id, target) => {
-        return groupOf(id) === 'ordinary' && (isPinned(id) ? target === regularTarget : target === pinTarget)
+        if (groupOf(id) !== 'ordinary') return false
+        return target === pinTarget ? !isPinned(id) : rows.has(target) && (isPinned(id) || folderOf(id) !== target)
       }} onGroupDrop={(id, target) => {
-        if (target === regularTarget) setRegularOpen(true)
-        void pin(id, target === pinTarget)
+        if (target === pinTarget) void pin(id, true)
+        else if (isPinned(id)) void pin(id, false, target)
+        else layout.assign(memberOf(id), target)
       }}>
       {!channelAgent && <>
         <DragListGroupTarget id={pinTarget} className="conversation-pin-shelf">{eligible => pinnedIds.length
           ? <div className="conversation-pin-grid" role="group" aria-label="置顶会话">{pinnedIds.map(id => id === CORE_MAIN_ENTRY && coreAgent ? renderCoreStart(coreAgent, true) : renderConversation(byId.get(id)!, true))}</div>
           : eligible ? <div className="list-pin-placeholder">拖到此处置顶</div> : null}
         </DragListGroupTarget>
-        <DragListGroupTarget id={regularTarget} className="conversation-regular-drop"><Collapsible className="conversation-regular-list" open={Boolean(search) || regularOpen} onOpenChange={open => { if (!search) setRegularOpen(open) }}>
-          {regularIds.length > 0 && <CollapsibleTrigger render={<Button variant="ghost" size="content" className="conversation-section-heading" />}>会话<ChevronRight /></CollapsibleTrigger>}
-          <CollapsibleContent><div role="group" aria-label="普通会话">
-            {regularIds.map(id => id === CORE_MAIN_ENTRY && coreAgent ? renderCoreStart(coreAgent) : renderEmployee(byId.get(id)!))}
-          </div></CollapsibleContent>
-        </Collapsible></DragListGroupTarget>
+        {layout.folders.map(folder => {
+          const ids = rows.get(folder.id)!
+          if (search && !ids.length) return null
+          return <ConversationFolderSection key={folder.id} folder={folder} grouped={grouped} empty={!ids.length}
+            searching={Boolean(search)} onOpenChange={open => layout.setOpen(folder.id, open)} onAction={layout.setAction}>
+            {ids.map(id => id === CORE_MAIN_ENTRY && coreAgent ? renderCoreStart(coreAgent) : renderEmployee(byId.get(id)!))}
+          </ConversationFolderSection>
+        })}
       </>}
       {channelAgent && <div role="group" aria-label="渠道会话">{(['direct', 'group'] as const).map(kind => {
         const rooms = channel.filter(room => room.kind === kind)
@@ -409,6 +441,14 @@ export function ConversationList({ snapshot, selectedId, previews, messageTimes,
         </EmptyHeader>
       </Empty>}
     </div>
+    {layout.action && <ConversationFolderDialog action={layout.action} onClose={() => layout.setAction(undefined)} onSubmit={name => {
+      if (!layout.submit(name)) return false
+      if (layout.action?.kind === 'create') {
+        setQuery('')
+        revealFolder('.conversation-regular-drop:last-child')
+      }
+      return true
+    }} />}
     <ConversationHistoryDialog target={confirmation} busy={busy} onClose={() => setConfirmation(null)} onClear={onClear} />
   </div>
 }

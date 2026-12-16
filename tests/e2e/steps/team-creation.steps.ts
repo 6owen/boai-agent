@@ -1,4 +1,5 @@
 /*
+ * [OUTPUT]: 核心行检查实际列表头像和话题按钮宽度。清空后侧栏加号仍可新增文件夹，新话题从员工入口进入。
  * [OUTPUT]: 删除最后一条核心会话后，通讯录发消息从空白主聊重新开始。
  * [OUTPUT]: 核心话题可从聊天标题栏 Popover 核对当前会话。
  * [OUTPUT]: bobo主聊天按钮用于打开默认聊天，话题箭头独立控制折叠。
@@ -15,6 +16,7 @@ import { test as base } from '../support/test'
 import { coreEndpoint } from '../../fixtures/core-model'
 import { coreReplyFault, coreStartReceipts, interruptTeamRuntime } from '../support/teams'
 import { openBoboTopic } from '../support/bobo-topic'
+import { messageDraft } from '../support/editor-controls'
 import type { Message, Snapshot } from '../../../packages/shared/src/domain'
 interface State { before?: Snapshot; endpoint?: Awaited<ReturnType<typeof coreEndpoint>>; calls?: number; created?: Snapshot; coreId?: string; renamedTitle?: string; renamedMessages?: Message[]; replyFault?: Awaited<ReturnType<typeof coreReplyFault>> }
 export const test = base.extend<{ team: State }>({ team: async ({}, use) => use({}) })
@@ -31,7 +33,8 @@ async function openCoreDraft(page: Page, name = 'bobo') {
   const heading = page.getByRole('button', { name: `${name} 的主聊天`, exact: true })
   await expect(heading).toHaveCount(1)
   await expect(heading.locator('.conversation-title')).toHaveText(name)
-  await expect(heading.locator('.avatar.small img')).toHaveCount(1)
+  await expect(heading.locator('.avatar img')).toHaveCount(1)
+  await expect(heading.locator('.avatar')).toHaveCSS('width', '30px')
   await openBoboTopic(page, name)
 }
 for (const [name, options] of [['bobo 已连接离线工具协议模型', {}], ['bobo 的模型认证失败', { unauthorized: true }], ['bobo 的模型响应被挂起', { hold: true }]] as const) Given(name, async ({ runtime, team }) => {
@@ -206,8 +209,9 @@ When('反复打开核心空白聊天并输入未发送内容', async ({ runtime 
   for (let i = 0; i < 3; i++) await openCoreDraft(page)
 })
 Then('空白页保持内容且尚未创建任何会话', async ({ runtime, team }) => {
-  await expect(runtime.page.getByRole('textbox', { name: '消息内容', exact: true })).toHaveValue('你好，保留这条未发送消息')
-  await expect(runtime.page.locator('.conversation-list-panel .conversation-item')).toHaveCount(0)
+  await expect.poll(() => messageDraft(runtime.page.getByRole('textbox', { name: '消息内容', exact: true }))).toBe('你好，保留这条未发送消息')
+  await expect(runtime.page.locator('.conversation-list-panel .conversation-item:not([data-main-placeholder])')).toHaveCount(0)
+  await expect(runtime.page.locator('.conversation-list-panel [data-main-placeholder]')).toHaveCount(1)
   await runtime.page.getByRole('button', { name: '添加或更多操作', exact: true }).click()
   const composerMenu = runtime.page.getByRole('menu', { name: '添加或更多操作', exact: true })
   await expect(composerMenu).toBeVisible()
@@ -235,13 +239,15 @@ Then('只保存一个核心会话和一条初始用户消息', async ({ runtime,
   expect(detail.messages[0].content).toBe('你好，保留这条未发送消息')
   expect(detail.workItems).toEqual([])
   await expect(runtime.page.locator('.conversation-list-panel .conversation-item:not([data-main-placeholder])')).toHaveCount(1)
-  await expect(runtime.page.getByRole('textbox', { name: '消息内容', exact: true })).toHaveValue('')
+  await expect.poll(() => messageDraft(runtime.page.getByRole('textbox', { name: '消息内容', exact: true }))).toBe('')
   const page = runtime.page
   const heading = page.getByRole('group', { name: '普通会话', exact: true }).getByRole('button', { name: 'bobo 的主聊天', exact: true })
   await expect(heading.locator('.conversation-title')).toHaveText('bobo')
-  await expect(heading.locator('.avatar.small img')).toHaveCount(1)
+  await expect(heading.locator('.avatar img')).toHaveCount(1)
+  await expect(heading.locator('.avatar')).toHaveCSS('width', '30px')
   const item = page.getByRole('navigation', { name: '会话列表' }).getByRole('button', { name: conversation.title, exact: true })
-  await expect(item).toHaveText(conversation.title)
+  await expect(item.locator(':scope > span')).toHaveText(conversation.title)
+  await expect(item.locator('time')).toHaveAttribute('datetime', /.+/)
   const topicListTrigger = page.getByRole('button', { name: '话题列表', exact: true })
   await topicListTrigger.click()
   const topicPopover = page.locator('[data-slot="popover-content"]').filter({ has: page.getByText('话题', { exact: true }) })
@@ -295,6 +301,7 @@ Then('只保存一个核心会话和一条初始用户消息', async ({ runtime,
   const row = heading.locator('..')
   const toggle = row.getByRole('button', { name: 'bobo 的话题', exact: true })
   await expect(toggle).toHaveCSS('opacity', '0')
+  expect((await heading.boundingBox())!.width).toBe((await row.boundingBox())!.width)
   const toggleBounds = await toggle.boundingBox()
   await heading.hover()
   await expect(row.getByRole('button')).toHaveCount(2)
@@ -549,14 +556,15 @@ Then('重启后助手没有历史且可从通讯录重新开始', async ({ runti
   await expect(stage.getByRole('button')).toHaveCount(0)
   await expect(stage.locator('.starter-cards')).toHaveCount(0)
   await runtime.page.getByRole('button', { name: '新建', exact: true }).click()
-  await expect(runtime.page.getByRole('menuitem')).toHaveCount(2)
+  await expect(runtime.page.getByRole('menuitem')).toHaveCount(3)
+  await expect(runtime.page.getByRole('menuitem', { name: '新增文件夹', exact: true })).toBeVisible()
   await expect(runtime.page.getByRole('menuitem', { name: '新话题', exact: true })).toHaveCount(0)
   await runtime.page.keyboard.press('Escape')
   await runtime.page.getByRole('navigation', { name: '主导航' }).getByRole('button', { name: '通讯录', exact: true }).click()
   await runtime.page.getByRole('complementary', { name: '通讯录列表' }).getByRole('button', { name: 'bobo', exact: true }).click({ button: 'right' })
   await runtime.page.getByRole('menuitem', { name: '发消息', exact: true }).click()
   await expect(runtime.page.locator('.core-chat-start')).toBeVisible()
-  await expect(runtime.page.getByRole('textbox', { name: '消息内容', exact: true })).toHaveValue('')
+  await expect.poll(() => messageDraft(runtime.page.getByRole('textbox', { name: '消息内容', exact: true }))).toBe('')
   const snapshot = await runtime.page.evaluate(() => window.boai.request('snapshot', undefined))
   expect(snapshot.conversations).toEqual([expect.objectContaining({ id: team.coreId, purpose: 'core', list: expect.objectContaining({ hidden: true }) })])
   expect(team.endpoint!.requests).toHaveLength(team.calls!)
