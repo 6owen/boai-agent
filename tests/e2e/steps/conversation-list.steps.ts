@@ -1,4 +1,5 @@
 /*
+ * [OUTPUT]: 实测话题按钮和文本宽度，覆盖文件夹原生拖放、键盘移位及焦点、过滤、重启、重命名及无损移除。
  * [OUTPUT]: 空白 bobo 主聊拖放、重载及回到普通列表时零会话写入。
  * [INPUT]: 会话管理中文场景、普通检索 Dialog、隔离 Electron fixture 与产品 IPC。
  * [OUTPUT]: 空置顶区在拖入时展开、拖出时收起，落定后保留头像区高度，列表余白可取消置顶。
@@ -11,6 +12,7 @@ import { join } from 'node:path'
 import { expect, type Locator } from '@playwright/test'
 import { createBdd } from 'playwright-bdd'
 import { messageDraft } from '../support/editor-controls'
+import { prepareGroupChat } from '../support/group-chat'
 import { test as base } from '../support/test'
 import type { Desktop } from '../support/desktop'
 
@@ -69,9 +71,10 @@ Given('三个群聊出现在会话列表且全局顶栏提供检索入口', asyn
   await runtime.page.reload()
   await expect(conversationItems(runtime)).toHaveCount(3)
   await runtime.page.getByRole('button', { name: '新建', exact: true }).click()
-  await expect(runtime.page.getByRole('menuitem')).toHaveCount(2)
+  await expect(runtime.page.getByRole('menuitem')).toHaveCount(3)
   await expect(runtime.page.getByRole('menuitem', { name: '新建员工' })).toBeVisible()
   await expect(runtime.page.getByRole('menuitem', { name: '新建群聊' })).toBeVisible()
+  await expect(runtime.page.getByRole('menuitem', { name: '新增文件夹' })).toBeVisible()
   await runtime.page.keyboard.press('Escape')
   await expect(runtime.page.getByRole('menu')).toBeHidden()
   await expect(runtime.page.getByRole('button', { name: '新建', exact: true })).toBeFocused()
@@ -444,4 +447,132 @@ When('删除其他会话后再删除当前及最后一个会话', async ({ runti
   await context(runtime, '协作乙', '删除会话')
   await page.getByRole('button', { name: '删除会话及记录', exact: true }).click()
   await expect(conversationItems(runtime)).toHaveCount(0)
+})
+
+const sidebarButton = (runtime: Desktop, name: string) => list(runtime).getByRole('button', { name, exact: true })
+const folder = (runtime: Desktop, name: string) => list(runtime).getByRole('group', { name, exact: true })
+Given('会话列表中有带话题的员工和有消息的群聊', async ({ runtime }) => {
+  await prepareGroupChat(runtime, { seedBeforeLaunch: true, selectConversation: false, emulateViewport: false,
+    seedAdditional: async (store, { direct }) => {
+      const topic = { ...direct, id: 'research-topic', title: '行业报告', employeeChat: 'topic', mainPrivate: false }
+      await store.write([{ collection: 'conversations', id: topic.id, value: topic }])
+    },
+  })
+  await expect(sidebarButton(runtime, '研究员 的话题')).toBeAttached()
+  await expect(sidebarButton(runtime, '产品讨论组')).toBeVisible()
+})
+Then('话题箭头只在悬停或键盘聚焦时占用会话宽度', async ({ runtime }) => {
+  const employee = sidebarButton(runtime, '研究员'), arrow = sidebarButton(runtime, '研究员 的话题')
+  const copy = employee.locator('.conversation-copy')
+  const width = async (item: Locator) => (await item.boundingBox())!.width
+  const leave = async () => {
+    await sidebarButton(runtime, '产品讨论组').hover()
+    await expect(arrow).toHaveCSS('opacity', '0')
+    expect(await width(copy)).toBe(await width(sidebarButton(runtime, 'bobo 的主聊天').locator('.conversation-copy')))
+  }
+  await leave()
+  const fullWidth = await width(copy)
+  await runtime.reviewCheckpoint('未悬停的话题行用满整行')
+  await employee.hover()
+  await expect(arrow).toHaveCSS('opacity', '1')
+  expect(fullWidth - await width(copy)).toBeGreaterThanOrEqual(await width(arrow))
+  await runtime.reviewCheckpoint('悬停显示话题入口')
+  await leave()
+  await employee.focus()
+  await runtime.page.keyboard.press('Tab')
+  await expect(arrow).toBeFocused()
+  await expect(arrow).toHaveCSS('opacity', '1')
+  await arrow.press('Enter')
+  await expect(sidebarButton(runtime, '行业报告')).toBeVisible()
+})
+async function addFolder(runtime: Desktop, name: string) {
+  const page = runtime.page
+  await page.getByRole('button', { name: '新建', exact: true }).click()
+  await page.getByRole('menuitem', { name: '新增文件夹' }).click()
+  const dialog = page.getByRole('dialog', { name: '新增文件夹' })
+  await dialog.getByRole('textbox', { name: '文件夹名称' }).fill(name)
+  await dialog.getByRole('button', { name: '创建', exact: true }).click()
+  await expect(dialog).not.toBeAttached()
+}
+When('我新建文件夹并拖入员工和群聊再调整文件夹顺序', async ({ runtime }) => {
+  const page = runtime.page
+  await addFolder(runtime, '项目')
+  const heading = sidebarButton(runtime, '项目'), destination = folder(runtime, '项目')
+  await heading.click()
+  await expect(destination).toBeHidden()
+  await sidebarButton(runtime, '研究员').dragTo(heading)
+  await expect(destination.getByRole('button', { name: '行业报告', exact: true })).toBeVisible()
+  await sidebarButton(runtime, '产品讨论组').dragTo(destination.getByRole('button', { name: '研究员', exact: true }))
+  await expect(destination.getByRole('button', { name: '产品讨论组' })).toBeVisible()
+  // The empty pin shelf must not intercept a drop onto the first folder.
+  await sidebarButton(runtime, '产品讨论组').dragTo(sidebarButton(runtime, '会话'))
+  await expect(folder(runtime, '普通会话').getByRole('button', { name: '产品讨论组' })).toBeVisible()
+  await sidebarButton(runtime, '产品讨论组').click({ button: 'right' })
+  await page.getByRole('menuitem', { name: '移到文件夹' }).hover()
+  await page.getByRole('menuitemradio', { name: '项目', exact: true }).click()
+  await expect(destination.getByRole('button', { name: '产品讨论组' })).toBeVisible()
+  await heading.dragTo(sidebarButton(runtime, '会话'), { targetPosition: { x: 24, y: 4 } })
+  await expect(list(runtime).locator('.conversation-section-heading')).toHaveText(['项目', '会话'])
+  await runtime.reviewCheckpoint('员工话题和群聊移入同一文件夹')
+  await heading.click()
+  await expect(destination).toBeHidden()
+})
+Then('搜索只临时展开文件夹且重启保留分组和折叠', async ({ runtime }) => {
+  const input = runtime.page.getByRole('textbox', { name: '搜索会话', exact: true })
+  await input.fill('行业报告')
+  await expect(sidebarButton(runtime, '行业报告')).toBeVisible()
+  await expect(sidebarButton(runtime, '研究员')).toHaveAttribute('draggable', 'false')
+  await expect(sidebarButton(runtime, '会话')).toHaveCount(0)
+  await input.clear()
+  await expect(folder(runtime, '项目')).toBeHidden()
+  await runtime.restart()
+  await expect(list(runtime).locator('.conversation-section-heading')).toHaveText(['项目', '会话'])
+  await expect(sidebarButton(runtime, '项目')).toHaveAttribute('aria-expanded', 'false')
+  await sidebarButton(runtime, '项目').click()
+  const moved = folder(runtime, '项目')
+  await expect(moved.getByRole('button', { name: '研究员', exact: true })).toBeVisible()
+  await expect(moved.getByRole('button', { name: '产品讨论组' })).toBeVisible()
+})
+When('我重命名再删除该文件夹', async ({ runtime }) => {
+  const page = runtime.page
+  await context(runtime, '项目', '重命名')
+  const dialog = page.getByRole('dialog', { name: '重命名文件夹' })
+  await dialog.getByRole('textbox').fill('研究项目')
+  await dialog.getByRole('textbox').press('Enter')
+  await expect(dialog).not.toBeAttached()
+  await sidebarButton(runtime, '研究项目').hover()
+  await sidebarButton(runtime, '研究项目 的文件夹操作').click()
+  await page.getByRole('menuitem', { name: '删除文件夹' }).click()
+  const confirmation = page.getByRole('alertdialog')
+  await expect(confirmation).toContainText('聊天记录会保留')
+  await confirmation.getByRole('button', { name: '删除文件夹' }).click()
+  await expect(confirmation).not.toBeAttached()
+})
+Then('会话回到默认文件夹且聊天记录没有丢失', async ({ runtime }) => {
+  await expect(list(runtime).locator('.conversation-section-heading')).toHaveText(['会话'])
+  const ordinary = folder(runtime, '普通会话')
+  await expect(ordinary.getByRole('button', { name: '研究员', exact: true })).toBeVisible()
+  await ordinary.getByRole('button', { name: '产品讨论组' }).click()
+  await expect(runtime.page.getByText('帮我做一份 AI 协作产品的竞品分析，重点看群聊体验和任务协作。', { exact: true })).toBeVisible()
+})
+Given('会话数量超过侧栏首屏', async ({ runtime }) => {
+  await runtime.start()
+  await runtime.page.evaluate(async () => {
+    for (let i = 0; i < 16; i++) await window.boai.request('createConversation', { title: `讨论组 ${i}`, kind: 'group', agentIds: ['researcher', 'writer'] })
+  })
+  await expect(conversationItems(runtime)).toHaveCount(16)
+  expect(await list(runtime).evaluate(el => el.scrollHeight > el.clientHeight)).toBe(true)
+})
+Then('新增文件夹后可以立即看到文件夹并用键盘移到第一组', async ({ runtime }) => {
+  await addFolder(runtime, '重点关注')
+  const heading = sidebarButton(runtime, '重点关注')
+  await expect(heading).toBeInViewport({ ratio: 1 })
+  await heading.press('Alt+ArrowUp')
+  await expect(list(runtime).locator('.conversation-section-heading')).toHaveText(['重点关注', '会话'])
+  await expect(heading).toBeFocused()
+  await expect(heading).toBeInViewport({ ratio: 1 })
+  await runtime.page.keyboard.press('Alt+ArrowDown')
+  await expect(list(runtime).locator('.conversation-section-heading')).toHaveText(['会话', '重点关注'])
+  await expect(heading).toBeFocused()
+  await expect(heading).toBeInViewport({ ratio: 1 })
 })

@@ -1,5 +1,6 @@
 // @vitest-environment jsdom
 /*
+ * [OUTPUT]: 文件夹本地隔离、名称校验、空白主聊接续、话题归属、键盘调序、置顶和搜索折叠回归。
  * [OUTPUT]: 会话整行启用视线跟随，置顶时拖影仅用原画。
  * [OUTPUT]: 核心聊天内容标题使用绑定员工的名称，与左侧员工资料入口并列。
  * [OUTPUT]: 空白 bobo 主聊排序、拖放置顶、重载及首条消息后的实际主聊接续。
@@ -415,4 +416,105 @@ it('saves the same pin command from the ordinary employee menu', async () => {
   await act(async () => row.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, clientX: 20, clientY: 20 })))
   await choose('置顶')
   expect(props.onChange).toHaveBeenCalledWith({ id: 'employee', action: 'pin', pinned: true })
+})
+
+const folderLabel = (name: string) =>
+  [...host.querySelectorAll<HTMLButtonElement>('.conversation-section-heading')].find(item => item.textContent === name)!
+const primaryRow = (name: string) => host.querySelector<HTMLButtonElement>(`button[aria-label="${name}"]`)!
+const folderRows = (name: string) => host.querySelector<HTMLElement>(`[role=group][aria-label="${name}"]`)!
+const folderInput = () => document.querySelector<HTMLInputElement>('input[aria-label="文件夹名称"]')!
+const enterName = (value: string) => act(async () => {
+  const input = folderInput()
+  Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(input, value)
+  input.dispatchEvent(new Event('input', { bubbles: true }))
+})
+async function createFolder(name: string) {
+  await act(async () => folderLabel('会话').dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, clientX: 10, clientY: 20 })))
+  await choose('新增文件夹')
+  await enterName(name)
+  await confirm('创建')
+}
+async function dropOn(source: Element, target: Element) {
+  const dataTransfer = { effectAllowed: '', dropEffect: '', setData: vi.fn(), setDragImage: vi.fn() }
+  for (const [element, type] of [[source, 'dragstart'], [target, 'dragover'], [target, 'drop'], [source, 'dragend']] as const) {
+    await act(async () => {
+      const event = new MouseEvent(type, { bubbles: true, cancelable: true })
+      Object.defineProperty(event, 'dataTransfer', { value: dataTransfer })
+      element.dispatchEvent(event)
+    })
+  }
+}
+it('validates folder names, keeps an unsaved draft on storage failure and scopes the layout to the workspace', async () => {
+  props.snapshot.dataPath = '/workspace/one'
+  await render()
+  await createFolder(' 会话 ')
+  expect(showErrorToast).toHaveBeenCalledWith('已有同名文件夹，请换个名称。')
+  expect(folderInput().value).toBe(' 会话 ')
+  await enterName(' 项目一 ')
+  const write = vi.spyOn(Storage.prototype, 'setItem').mockImplementationOnce(() => { throw new Error('Quota exceeded') })
+  await confirm('创建')
+  expect(folderInput().value).toBe(' 项目一 ')
+  expect(folderLabel('项目一')).toBeUndefined()
+  expect(showErrorToast).toHaveBeenCalledWith(expect.stringContaining('无法保存会话文件夹'))
+  write.mockRestore()
+  await confirm('创建')
+  expect(folderLabel('项目一')).toBeTruthy()
+  props.snapshot = { ...props.snapshot, dataPath: '/workspace/two' }
+  await render()
+  expect(folderLabel('项目一')).toBeUndefined()
+  props.snapshot = { ...props.snapshot, dataPath: '/workspace/one' }
+  await render()
+  expect(folderLabel('项目一')).toBeTruthy()
+  expect(props.onChange).not.toHaveBeenCalled()
+})
+it('keeps the draft and real Bobo row with its topics in the same folder, leaving channels and topics out of folder moves', async () => {
+  await render()
+  await createFolder('工作')
+  const target = folderLabel('工作')
+  await dropOn(primaryRow('A'), target)
+  expect(folderRows('工作').querySelector('.conversation-item')).toBeNull()
+  await dropOn(primaryRow('Bobo 的主聊天'), target)
+  expect(folderRows('工作').querySelector('[data-main-placeholder]')).toBeTruthy()
+  expect(folderRows('工作').contains(primaryRow('A'))).toBe(true)
+  expect(props.onChange).not.toHaveBeenCalled()
+  props.snapshot = { ...props.snapshot, conversations: [...props.snapshot.conversations, room('main', { employeeChat: 'main' })] }
+  await render()
+  expect(folderRows('工作').contains(primaryRow('Bobo 的主聊天'))).toBe(true)
+  expect(host.querySelector('[data-main-placeholder]')).toBeNull()
+  await act(async () => target.click())
+  expect(target.getAttribute('aria-expanded')).toBe('false')
+  props.selectedId = 'B'
+  await render()
+  expect(target.getAttribute('aria-expanded')).toBe('true')
+  expect(folderRows('工作').contains(primaryRow('B'))).toBe(true)
+  props.channelAgent = coreAgent
+  props.snapshot.conversations = props.snapshot.conversations.map(item => item.channel ? { ...item, purpose: 'channel' } : item)
+  await render()
+  expect(folderLabel('工作')).toBeUndefined()
+  expect(folderRows('渠道私聊').contains(primaryRow('channel'))).toBe(true)
+  expect(props.onChange).not.toHaveBeenCalled()
+})
+it('reorders folders by keyboard, keeps row shortcuts inside their folder and accepts a pin dropped into a collapsed folder', async () => {
+  await render()
+  await createFolder('收件箱')
+  const target = folderLabel('收件箱')
+  const up = (element: Element) => act(async () => element.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowUp', altKey: true, bubbles: true })))
+  await up(target)
+  expect([...host.querySelectorAll('.conversation-section-heading')].map(node => node.textContent)).toEqual(['收件箱', '会话'])
+  await dropOn(primaryRow('group'), target)
+  await up(primaryRow('group'))
+  expect(props.onChange).not.toHaveBeenCalled()
+  await act(async () => target.click())
+  props.snapshot = { ...props.snapshot, conversations: props.snapshot.conversations.map(item =>
+    item.id === 'employee' ? { ...item, list: { pinned: true } } : item) }
+  await render()
+  expect(folderRows('置顶会话').contains(primaryRow('employee'))).toBe(true)
+  await dropOn(primaryRow('employee'), target)
+  expect(props.onChange).toHaveBeenCalledExactlyOnceWith({ action: 'pin', id: 'employee', pinned: false })
+  props.snapshot = { ...props.snapshot, conversations: props.snapshot.conversations.map(item =>
+    item.id === 'employee' ? { ...item, list: { pinned: false } } : item) }
+  await render()
+  expect(target.getAttribute('aria-expanded')).toBe('true')
+  expect(folderRows('收件箱').contains(primaryRow('employee'))).toBe(true)
+  expect(folderRows('收件箱').contains(primaryRow('group'))).toBe(true)
 })
