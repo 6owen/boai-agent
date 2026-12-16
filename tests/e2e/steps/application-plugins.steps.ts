@@ -1,4 +1,5 @@
 /*
+ * [OUTPUT]: 验证插件无检索入口，独立授权不改插件配置。
  * [OUTPUT]: 覆盖分组搜索、独立浏览器配置及应用浏览器授权。
  * [OUTPUT]: 设置入口沿本人菜单的其他配置二级菜单选择模型连接，原业务断言保持。
  * [OUTPUT]: 2026-11-06覆盖浏览器模式优先级、保存兼容、会话保留或配置重启；本批实际结果归19组19第5节。
@@ -37,7 +38,8 @@ async function start(runtime: Desktop) {
 const settings = (page: Page) => page.evaluate(() => window.boai.request('getPluginSettings', undefined))
 Given('独立浏览器插件设置在隔离桌面打开', async ({ runtime }) => {
   await start(runtime)
-  await runtime.page.getByRole('button', { name: '网页检索与浏览器', exact: true }).click()
+  await expect(runtime.page.getByRole('button', { name: '网页检索与浏览器', exact: true })).toHaveCount(0)
+  await runtime.page.getByRole('navigation', { name: '设置分类' }).getByRole('button', { name: '网页检索', exact: true }).click()
   await expect(runtime.page.getByRole('switch', { name: 'AgentBrowser', exact: true })).not.toBeChecked()
   await expect(runtime.page.getByRole('switch', { name: 'BrowserViewer', exact: true })).not.toBeChecked()
   await runtime.reviewCheckpoint('两种独立浏览器默认关闭')
@@ -61,14 +63,16 @@ When('用户启用AgentBrowser并保存后台启动配置', async ({ runtime }) 
   await expect(dialog).toHaveCount(0)
   await expect.poll(() => page.evaluate(() => window.boai.request('getBrowserPluginSettings', { provider: 'agent-browser' }))).toEqual({ provider: 'agent-browser', revision: 2, config: { headless: true, executablePath: '' } })
   await expect(page.getByRole('switch', { name: 'BrowserViewer', exact: true })).not.toBeChecked()
-  await expect(page.locator('[data-application-plugin]')).toHaveCount(3)
+  await expect(page.locator('[data-web-browser]')).toHaveCount(3)
   await toggle(page, 'BOAI 浏览器', false)
-  await expect.poll(() => settings(page)).toMatchObject({ disabledIds: ['boai.browser.embedded'], enabledIds: ['boai.browser.agent-browser'] })
+  await expect.poll(() => page.evaluate(() => window.boai.request('getWebSearchSettings', undefined))).toMatchObject({ browserEnabled: false, enabledBrowserTools: ['agent-browser'] })
+  await expect.poll(() => settings(page)).toEqual({ revision: 0, enabledIds: [], disabledIds: [] })
   await toggle(page, 'BOAI 浏览器', true)
 })
 Then('重启后两个浏览器插件保持独立设置', async ({ runtime }) => {
   await runtime.close(); await start(runtime)
-  await runtime.page.getByRole('button', { name: '网页检索与浏览器', exact: true }).click()
+  await expect(runtime.page.getByRole('button', { name: '网页检索与浏览器', exact: true })).toHaveCount(0)
+  await runtime.page.getByRole('navigation', { name: '设置分类' }).getByRole('button', { name: '网页检索', exact: true }).click()
   await expect(runtime.page.getByRole('switch', { name: 'AgentBrowser', exact: true })).toBeChecked()
   await expect(runtime.page.getByRole('switch', { name: 'BrowserViewer', exact: true })).not.toBeChecked()
   await expect.poll(() => runtime.page.evaluate(() => window.boai.request('getBrowserPluginSettings', { provider: 'browser-viewer' }))).toEqual({ provider: 'browser-viewer', revision: 0, config: { headless: true, executablePath: '' } })

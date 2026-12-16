@@ -1,4 +1,5 @@
 /*
+ * [OUTPUT]: webSearch.setBrowser 按检索设置版本修改浏览器授权。
  * [OUTPUT]: WT1聚合WT2能力包与Source OAuth工厂，来源元数据沿原schema，原管理回执保持。
  * [OUTPUT]: 外观v2与浏览器配置沿独立薄适配注册；目录/版本/回执保持同一业务入口。
  * [OUTPUT]: application.guide公开员工任务五状态及交付验收规则。
@@ -33,7 +34,7 @@ import { CONVERSATION_TITLE_MAX_LENGTH } from '@boai/shared/domain/conversation-
 import { agentSchema } from '../employees/employee-service'
 import { employeeCreationDefaults, employeeTemplateOrigin, EMPLOYEE_PRESETS } from '@boai/shared/domain/agent-presets'
 import { saveDataSourceSchema, dataSourceIdentitySchema, dataSourceBindingsSchema } from '@boai/shared/domain/sources'
-import { saveWebSearchDefaultSchema, saveWebSearchServiceSchema } from '@boai/shared/domain/web-search'
+import { saveWebSearchDefaultSchema, saveWebSearchServiceSchema, setWebSearchBrowserSchema } from '@boai/shared/domain/web-search'
 import { saveLocalSkillSchema, removeLocalSkillSchema } from '../resources/local-skill-editing'
 import { scanSkillSchema, installSkillsSchema, prepareLocalSkillBindingSchema, bindLocalSkillSchema } from '../resources/skill-management'
 import { updateSkillSchema } from '../resources/skill-updates'
@@ -175,6 +176,7 @@ export function applicationOperations(port: ApplicationPort, schemas: { connecti
   method('webSearch.saveService', 'saveWebSearchService', '保存公开支持的检索服务；不创建业务数据源。', 'write', saveWebSearchServiceSchema, 'WebSearchServiceConfig')
   method('webSearch.test', 'testWebSearchService', '明确测试已保存的独立检索连接。', 'write', dataSourceIdentitySchema, 'WebSearchServiceConfig')
   method('webSearch.delete', 'removeWebSearchService', '按当前 revision 删除独立检索服务配置。', 'write', dataSourceIdentitySchema, 'void')
+  method('webSearch.setBrowser', 'setWebSearchBrowser', '按网页检索设置版本修改员工浏览器授权，保留手动浏览。', 'write', setWebSearchBrowserSchema, 'WebSearchSettings')
   method('webSearch.setDefault', 'saveWebSearchDefault', '设置全局网页检索偏好，员工可独立配置。', 'write', saveWebSearchDefaultSchema, 'WebSearchSettings')
   method('knowledge.list', 'listEmployeeKnowledge', '列出员工独立保留的知识资料。', 'read', z.object({ agentId: id }).strict(), 'Resource[]')
   method('knowledge.save', 'saveEmployeeKnowledge', '将实际会话附件或成果保留为员工知识，必须提供固定内容身份；文件上传沿材料传输入口。', 'write', saveEmployeeKnowledgeSchema.omit({ requestId: true }).extend({ source: knowledgeSourceSchema }), 'KnowledgeReceipt', (input, requestId) => ({ ...input, requestId: requestId! }))

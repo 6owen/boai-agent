@@ -1,5 +1,6 @@
 // @vitest-environment jsdom
 /*
+ * [OUTPUT]: 检索选项只使用连接自身状态。
  * [OUTPUT]: 个人头像快选复用四个角色的静态封面，保留毛绒预设与已选标记。
  * [OUTPUT]: 核对单人头像、快选及预览列表的交互模式，减少动态时按明确选择播放。
  * [OUTPUT]: 头像快选包含Rin/Nadeshiko与新Ram/Rem四角色，沿原保存路径。
@@ -149,7 +150,7 @@ test('reorders the contact rows before persistence acknowledges the move and res
 
 test('independent search preference lists usable presets and saves without changing business source bindings', async () => {
   const id = 'bb3c6b67-463a-4d82-b630-c3c5c1af23ef'
-  const service = { id, revision: 1, provider: 'deepseek', name: 'DeepSeek检索', enabled: true, pluginEnabled: true, hasCredential: true }
+  const service = { id, revision: 1, provider: 'deepseek', name: 'DeepSeek检索', enabled: true, hasCredential: true }
   const services = [service, { ...service, id: 'disabled', name: '停用检索', enabled: false }, { ...service, id: 'legacy', provider: 'tavily', name: '旧检索' }]
   committed = { ...agent, sourceIds: ['business-source'] }
   const original = request.getMockImplementation()!
@@ -172,7 +173,7 @@ test('shows a disabled search service and preserves it when an unrelated busines
   const serviceId = '8b3c6b67-463a-4d82-b630-c3c5c1af23ef'
   committed = { ...agent, sourceIds: [id], webSearch: { mode: 'service', serviceId } }
   const original = request.getMockImplementation()!
-  request.mockImplementation((method, input) => method === 'listDataSources' ? Promise.resolve([source]) : method === 'getWebSearchSettings' ? Promise.resolve({ revision: 1, default: { mode: 'browser' }, services: [{ id: serviceId, revision: 1, provider: 'deepseek', name: '独立搜索', enabled: false, pluginEnabled: true, hasCredential: true }] }) : original(method, input))
+  request.mockImplementation((method, input) => method === 'listDataSources' ? Promise.resolve([source]) : method === 'getWebSearchSettings' ? Promise.resolve({ revision: 1, default: { mode: 'browser' }, services: [{ id: serviceId, revision: 1, provider: 'deepseek', name: '独立搜索', enabled: false, hasCredential: true }] }) : original(method, input))
   await fixture()
   expect(host.querySelector('[aria-label="网页检索配置"]')?.textContent).toContain('独立搜索（已停用）')
   await click('编辑数据源'); await click('数据源操作 旧搜索')

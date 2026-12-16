@@ -1,4 +1,5 @@
 /*
+ * [OUTPUT]: 验证独立授权下原有浏览器启动参数仍兼容。
  * [INPUT]: Real isolated browser configuration/receipt stores and controllable upstream sessions.
  * [OUTPUT]: Minimal foreground writes preserve drafts, paths and other providers; CAS, cleanup, shutdown and unknown receipts never replay.
  * [POS]: WT1 C contract acceptance, without live browser, model or Electron interaction.
@@ -9,7 +10,6 @@ import { mkdtemp, rm } from 'node:fs/promises'
 import { join } from 'node:path'
 import { tmpdir } from 'node:os'
 import { ProductStore } from '../packages/runtime/src/adapters/storage/product-store'
-import { PluginSettingsStore } from '../apps/electron/src/main/plugin-settings'
 import { BrowserPluginService } from '../packages/runtime/src/modules/browser/plugins'
 import { ApplicationService } from '../packages/runtime/src/modules/application/application-service'
 import { pluginConfigurationOperations } from '../packages/runtime/src/modules/application/plugin-configuration'
@@ -25,13 +25,13 @@ afterEach(async () => { for (const action of cleanup.splice(0).reverse()) await 
 async function fixture() {
   const root = await mkdtemp(join(tmpdir(), 'boai-plugin-config-')); cleanup.push(() => rm(root, { recursive: true, force: true }))
   const store = new ProductStore(join(root, 'v2', 'boai.sqlite')); await store.init(); cleanup.push(() => store.close())
-  const plugins = new PluginSettingsStore(join(root, 'application-plugins.json'), () => {}); await plugins.init()
-  const changed = vi.fn(), service = new BrowserPluginService(store, join(root, 'v2'), action => action(), changed)
+  const enabled = new Set<'agent-browser' | 'browser-viewer'>()
+  const changed = vi.fn(), service = new BrowserPluginService(store, () => [...enabled], action => action(), changed)
   cleanup.push(() => service.close())
   const session = { inspect: vi.fn(() => []), call: vi.fn(async () => ({ content: [] })), close: vi.fn(async () => {}) }
   factory.mockResolvedValue(session)
   const request = vi.fn(async (method: string, input: unknown) => {
-    if (method === 'getPluginSettings') return plugins.snapshot()
+    if (method === 'getWebSearchSettings') return { enabledBrowserTools: [...enabled] }
     if (method === 'getBrowserPluginSettings') return service.settings((input as { provider: string }).provider)
     if (method === 'saveBrowserPluginSettings') return service.save(input)
     throw new Error('Unexpected fixture request')
@@ -39,9 +39,12 @@ async function fixture() {
   const operations = pluginConfigurationOperations({ request: request as ApplicationPort['request'] }, { available: true })
   const app = new ApplicationService(store, operations, async () => {})
   const context = { runId: 'run-a', signal: new AbortController().signal, agent: { id: 'employee', executionPermission: 'full-access', allowCommands: true }, work: { id: 'work-a' } } as unknown as EngineContext
-  const enable = (provider: BrowserPluginProvider) => plugins.update({ id: browserPluginId(provider), enabled: true, expectedRevision: plugins.snapshot().revision })
+  const enable = (provider: 'agent-browser' | 'browser-viewer', allow = true) => {
+    if (allow) enabled.add(provider)
+    else enabled.delete(provider)
+  }
   const configure = (patch: Record<string, unknown>, expectedRevision = 0, requestId = 'configure-1', provider: BrowserPluginProvider = 'agent-browser') => app.call({ operation: 'plugins.configure', input: { id: browserPluginId(provider), patch, expectedRevision }, requestId })
-  return { store, plugins, service, session, request, operations, app, context, changed, enable, configure }
+  return { store, service, session, request, operations, app, context, changed, enable, configure }
 }
 
 it('discovers only real supported fields and reads both providers without launching a browser', async () => {

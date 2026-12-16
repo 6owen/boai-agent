@@ -1,4 +1,5 @@
 /*
+ * [OUTPUT]: 检索服务样本仅保留连接本身的授权。
  * [OUTPUT]: 2026-10-19 DeepSeek 显式真实验收准备改写独立检索集合，凭据仍仅经原 vault 桥。
  * [OUTPUT]: 显式DeepSeek搜索沿同一vault桥准备独立API源；不修改原连接或传出明文。
  * [INPUT]: 显式真实 API 开关、连接 ID/产品数据目录和已关闭的隔离 Desktop。
@@ -80,5 +81,5 @@ export async function prepareDeepSeekSearchSource(runtime: Desktop): Promise<Web
   const value = { id, revision: 1, name: 'DeepSeek公开搜索', description: '官方网页搜索与正文读取', guide: '', enabled: true, type: 'api' as const, api: { baseUrl: 'https://api.deepseek.com', authType: 'bearer' as const, testPath: '/' }, createdAt: now, updatedAt: now }
   const store = new ProductStore(join(target, 'boai.sqlite')); await store.init()
   try { await store.write([{ collection: 'webSearchServices', id, value: { ...value, credentialId } }]) } finally { await store.close() }
-  return { id, revision: 1, provider: 'deepseek', name: value.name, enabled: true, pluginEnabled: true, hasCredential: true }
+  return { id, revision: 1, provider: 'deepseek', name: value.name, enabled: true, hasCredential: true }
 }

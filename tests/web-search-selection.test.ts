@@ -1,4 +1,5 @@
 /*
+ * [OUTPUT]: 通过独立设置停用内置浏览器后禁止员工越权或自动切换。
  * [OUTPUT]: 已停用的浏览器不允许显式选择或自动改走外部服务。
  * [OUTPUT]: 群检索重启前等待原轮次与实际运行终态，避免把正在变化的decision投影当持久基线。
  * [OUTPUT]: 2026-10-19 独立全局默认/员工范围与 API/本机调用、群聊、撤权和零重放；不依赖业务数据源绑定。
@@ -38,7 +39,7 @@ async function fixture(engine: AgentEngine = { test: async () => 'unused', decid
   const current = async (id = 'researcher') => (await app.handle('snapshot', undefined) as Snapshot).agents.find(agent => agent.id === id)!
   const save = async (changes: Partial<AgentInput> = {}, id = 'researcher') => app.handle('saveAgent', { ...definition(await current(id)), connectionId: connection.id, modelId: 'fixture', ...changes }) as Promise<DigitalAgent>
   await save({ sourceIds: [] })
-  return { root, get app() { return app }, sources, current, save, async restart() { await app.close(); app = await create() } }
+  return { get app() { return app }, sources, current, save, async restart() { await app.close(); app = await create() } }
 }
 
 it.each(['preferred', 'global', 'explicit-preferred', 'explicit-browser', 'browser', 'unavailable'] as const)('uses the selected source through the production host: %s', async kind => {
@@ -222,9 +223,7 @@ it.each(['browser', 'browser-unavailable', 'browser-disabled', 'wrong-message', 
     },
   }
   const f = await fixture(engine, mode === 'browser' || mode === 'browser-disabled'); sources = f.sources
-  if (mode === 'browser-disabled') await writeFile(join(f.root, 'application-plugins.json'), JSON.stringify({
-    schemaVersion: 2, revision: 1, disabledIds: ['boai.browser.embedded'], enabledIds: [],
-  }))
+  if (mode === 'browser-disabled') await f.app.handle('setWebSearchBrowser', { provider: 'embedded', enabled: false, expectedRevision: 0 })
   await f.save({ webSearch: mode === 'browser-to-source' || mode === 'browser-disabled' ? { mode: 'browser' } : { mode: 'service', serviceId: sources[0].id, ...(mode === 'unbound' ? { allowedServiceIds: [sources[0].id] } : {}) } })
   const room = await f.app.handle('createConversation', { kind: 'direct', title: 'Choice boundaries', agentIds: ['researcher'] }) as Conversation
   await f.app.handle('sendMessage', { conversationId: room.id, requestId: randomUUID(), content: quote, mentionIds: [] })

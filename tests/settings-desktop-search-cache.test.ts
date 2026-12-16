@@ -1,5 +1,6 @@
 // @vitest-environment jsdom
 /*
+ * [OUTPUT]: 插件事件不会使检索设置缓存失效。
  * [INPUT]: Production settings components/hooks, isolated IPC clients and controlled read/write replies.
  * [OUTPUT]: Cached re-entry, inactive event invalidation, revision-safe writes, focus reconciliation and failed-read retention.
  * [POS]: Renderer settings integration regressions; no actual system settings or CLI installation is modified.
@@ -20,7 +21,7 @@ import { initializeSettingsQueries } from '../apps/electron/src/renderer/stores/
 vi.mock('sonner', () => ({ toast: { error: vi.fn(), success: vi.fn() } }))
 const desktop: DesktopSettings = { revision: 3, preferences: { runInBackground: true, startHidden: false }, trayAvailable: true, login: { supported: true, enabled: true, status: 'enabled' } }
 const cli: CliInstallation = { revision: 'cli-1', supported: true, state: 'not-installed', version: '0.2.4', canUninstall: false, connection: { state: 'connected', version: '0.2.4' } }
-const search: WebSearchSettings = { revision: 1, default: { mode: 'browser' }, services: [] }
+const search: WebSearchSettings = { revision: 1, browserEnabled: true, enabledBrowserTools: [], default: { mode: 'browser' }, services: [] }
 let host: HTMLDivElement, root: Root
 const cleanup: (() => void)[] = []
 beforeEach(() => {
@@ -121,6 +122,9 @@ it('deduplicates shared search reads and refreshes inactive invalidation on retu
   const pending = deferred<WebSearchSettings>(); let reads = 0
   const f = client({ getWebSearchSettings: () => ++reads === 1 ? search : pending.promise })
   await render(createElement(Fragment, null, createElement(SearchView, { api: f.api }), createElement(SearchView, { api: f.api })))
+  expect(f.reads('getWebSearchSettings')).toHaveLength(1)
+  f.emit({ type: 'plugins:changed', settings: { revision: 1, disabledIds: ['boai.preview.text'] } })
+  await vi.advanceTimersByTimeAsync(450)
   expect(f.reads('getWebSearchSettings')).toHaveLength(1)
   await render(null)
   f.emit({ type: 'changed' }); await vi.advanceTimersByTimeAsync(450)

@@ -1,5 +1,6 @@
 /*
- * [OUTPUT]: 主窗口仅可统计和清理网页缓存，员工浏览器操作执行前复核插件授权。
+ * [OUTPUT]: 应用插件独立刷新。员工浏览器操作向运行服务核验当前授权。
+ * [OUTPUT]: 主窗口可统计和清理网页缓存，员工浏览器操作执行前复核授权。
  * [OUTPUT]: 宿主就绪后才查找已有服务，连接与主窗加载并行，窗口加载不等待图标写入。
  * [OUTPUT]: 受信主窗读取本机 CPU、内存、数据盘，并向运行服务查询订阅额度。
  * [OUTPUT]: skills CLI 的包内路径由实际构建回传给 Main，测试核对两端使用同一归档。
@@ -86,7 +87,6 @@
  */
 import { createVoiceHost } from './voice-input'
 import { pluginAvailability } from '@boai/shared/plugins/types'
-import { APPLICATION_BROWSER_PLUGIN_ID } from '@boai/shared/plugins/browser-tools'
 import { applicationPlugins } from '@boai/shared/plugins/catalog'
 import { desktopActivityCapture } from './desktop-activity'
 import { saveEmployeeKnowledgeSchema } from '@boai/shared/domain/knowledge'
@@ -268,7 +268,7 @@ const appIconController = new AppIconController(appIconAssets, join(__dirname, '
 })
 const voicePlugin = applicationPlugins.find(plugin => plugin.id === 'boai.voice-input')
 const pluginSettings = new PluginSettingsStore(join(legacyDataPath, 'application-plugins.json'), settings => {
-  if (runtime) void requestCurrentRuntime(runtime, '__browserPluginsChanged', undefined).catch(error => sendEvent({ type: 'runtime-error', error: String(error) }))
+  if (runtime) void requestCurrentRuntime(runtime, '__applicationPluginsChanged', undefined).catch(error => sendEvent({ type: 'runtime-error', error: String(error) }))
   if (!voicePlugin || pluginAvailability(voicePlugin, settings) !== 'enabled') void voice.close().catch(() => {})
   void canvas.refresh().catch(error => sendEvent({ type: 'runtime-error', error: String(error) }))
   sendEvent({ type: 'plugins:changed', settings })
@@ -513,11 +513,11 @@ function connectRuntime(attached: AttachedRuntime | null) {
 async function handleBrowserHostRequest(child: RuntimeHandle, method: keyof BrowserHostMethods, input: unknown): Promise<unknown> {
   await browserConnectionDrain
   if (runtime !== child) throw new Error('浏览器原运行连接已失效。')
-  // Only employee actions require plugin permission. Manual navigation and cleanup remain available.
-  const assertBrowserAccess = () => {
-    if (pluginSettings.snapshot().disabledIds.includes(APPLICATION_BROWSER_PLUGIN_ID)) throw new Error('员工使用 BOAI 浏览器的权限已关闭')
+  // Employee reads use the runtime's current permission. Actions recheck in __startBrowserAction.
+  if (['acquire', 'inspect', 'resumeSnapshot', 'executeSingle'].includes(method)) {
+    await requestCurrentRuntime(child, '__assertWebBrowserAccess')
+    if (runtime !== child || quitting) throw new Error('浏览器原运行连接已失效。')
   }
-  if (['acquire', 'inspect', 'resumeSnapshot', 'executeSingle'].includes(method)) assertBrowserAccess()
   switch (method) {
     case 'manualOpen': return browsers.manualOpen(input as BrowserHostMethods['manualOpen']['input'])
     case 'currentLease': return browsers.currentLease()
@@ -529,7 +529,6 @@ async function handleBrowserHostRequest(child: RuntimeHandle, method: keyof Brow
       const value = input as BrowserHostMethods['executeSingle']['input']
       return browsers.executeSingle(value, async () => {
         if (runtime !== child || quitting) throw new Error('浏览器动作尚未开始，原连接已经退出。')
-        assertBrowserAccess()
         await requestRuntime('__startBrowserAction', { actionId: value.actionId, generation: value.lease.generation, runId: value.lease.runId, workId: value.lease.workId })
       })
     }

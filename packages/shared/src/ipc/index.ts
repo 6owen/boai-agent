@@ -1,4 +1,5 @@
 /*
+ * [OUTPUT]: 增加按检索设置版本保存浏览器授权的调用。
  * [OUTPUT]: 主窗口可请求统计或清理 HTTP 缓存并读取前后字节数。
  * [OUTPUT]: 定时任务核对、仅本次投递及恢复后续计划分开确认，移除标签偏好接口。
  * [OUTPUT]: 定义本机存储报告请求和分类明细。
@@ -198,6 +199,7 @@ export interface Methods extends EmployeeTaskMethods, MessageQueueMethods, Conte
   saveBrowserPluginSettings: { input: import('../plugins/browser-tools').SaveBrowserPluginSettings; output: import('../plugins/browser-tools').BrowserPluginSettings }
   getWebSearchSettings: { input: undefined; output: import('../domain/web-search').WebSearchSettings }
   saveWebSearchService: { input: import('../domain/web-search').SaveWebSearchService; output: import('../domain/web-search').WebSearchServiceConfig }
+  setWebSearchBrowser: { input: import('../domain/web-search').SetWebSearchBrowser; output: import('../domain/web-search').WebSearchSettings }
   saveWebSearchDefault: { input: import('../domain/web-search').SaveWebSearchDefault; output: import('../domain/web-search').WebSearchSettings }
   getWebSearchCredential: { input: import('../domain/sources').DataSourceIdentity; output: string }
   testWebSearchService: { input: import('../domain/sources').DataSourceIdentity; output: import('../domain/web-search').WebSearchServiceConfig }

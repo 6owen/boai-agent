@@ -1,4 +1,5 @@
 /*
+ * [OUTPUT]: 允许主窗口修改独立浏览器授权。
  * [OUTPUT]: 桌面计划授权核对入口。移除定时标签列表的读写入口。
  * [OUTPUT]: 允许桌面读取本机存储报告。
  * [OUTPUT]: 本机技能 CLI 入口只开放给主窗口，公共 CLI/Agent 不可调用。
@@ -226,6 +227,7 @@ const methods = {
   saveBrowserPluginSettings: true,
   getWebSearchSettings: true,
   saveWebSearchService: true,
+  setWebSearchBrowser: true,
   saveWebSearchDefault: true,
   getWebSearchCredential: true,
   testWebSearchService: true,

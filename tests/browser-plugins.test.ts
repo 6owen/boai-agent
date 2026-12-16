@@ -1,4 +1,5 @@
 /*
+ * [OUTPUT]: 验证工具只接受检索侧授权和撤权。
  * [OUTPUT]: 2026-11-06覆盖浏览器模式优先级、保存兼容、会话保留或配置重启；本批实际结果归19组19第5节。
  * [OUTPUT]: 关闭失败保留清理重试，阻止继续使用旧会话；其他提供方保持独立。
  * [INPUT]: Real settings/SQLite stores, independent browser sessions and the shared tool bridge.
@@ -13,11 +14,7 @@ import { getEventListeners } from 'node:events'
 import { join } from 'node:path'
 import type { EngineContext } from '../packages/runtime/src/contracts'
 import { ProductStore } from '../packages/runtime/src/adapters/storage/product-store'
-import { PluginSettingsStore } from '../apps/electron/src/main/plugin-settings'
 import { BrowserPluginService } from '../packages/runtime/src/modules/browser/plugins'
-import { browserPluginId } from '../packages/shared/src/plugins/browser-tools'
-import { applicationPlugins } from '../packages/shared/src/plugins/catalog'
-import { pluginAvailability } from '../packages/shared/src/plugins/types'
 import { createBrowserPluginOperations } from '../packages/runtime/src/adapters/mastra/browser-plugin-tools'
 import { mcpModelContent } from '../packages/runtime/src/modules/sources/mcp-media'
 import { summarizeMedia } from '../packages/runtime/src/modules/browser/media'
@@ -30,18 +27,20 @@ async function fixture() {
   const root = await mkdtemp(join(tmpdir(), 'boai-browser-plugins-'))
   cleanups.push(() => rm(root, { recursive: true, force: true }))
   const path = join(root, 'v2'), store = new ProductStore(join(path, 'boai.sqlite')); await store.init(); cleanups.push(() => store.close())
-  const plugins = new PluginSettingsStore(join(root, 'application-plugins.json'), () => {}); await plugins.init()
-  const service = new BrowserPluginService(store, path, action => action()); cleanups.push(() => service.close())
+  const enabled = new Set<'agent-browser' | 'browser-viewer'>()
+  const service = new BrowserPluginService(store, () => [...enabled], action => action()); cleanups.push(() => service.close())
   const session = { inspect: vi.fn(() => [{ name: 'browser_snapshot', description: 'upstream', inputSchema: { type: 'object' } }]), call: vi.fn(async () => ({ content: [{ type: 'text', text: 'upstream result' }] })), close: vi.fn(async () => {}) }
   factory.mockResolvedValue(session)
   const controller = new AbortController()
   const context = { runId: 'run-a', signal: controller.signal, agent: { id: 'employee', executionPermission: 'full-access', allowCommands: true }, work: { id: 'work-a' }, beforeEffect: vi.fn(async () => {}), afterEffect: vi.fn(async () => {}) } as unknown as EngineContext
-  const enable = (provider: 'agent-browser' | 'browser-viewer', enabled = true) => plugins.update({ id: browserPluginId(provider), enabled, expectedRevision: plugins.snapshot().revision })
-  return { root, service, store, plugins, session, context, controller, enable }
+  const enable = (provider: 'agent-browser' | 'browser-viewer', allow = true) => {
+    if (allow) enabled.add(provider)
+    else enabled.delete(provider)
+  }
+  return { root, service, store, session, context, controller, enable }
 }
 it('requires explicit plugin opt-in without changing BOAI browser or DeepSeek settings', async () => {
   const f = await fixture()
-  for (const provider of ['agent-browser', 'browser-viewer'] as const) expect(pluginAvailability(applicationPlugins.find(plugin => plugin.id === browserPluginId(provider))!, f.plugins.snapshot())).toBe('disabled')
   expect(await f.service.enabled()).toEqual([])
   await expect(f.service.inspect('agent-browser', f.context)).rejects.toThrow('停用')
   expect(factory).not.toHaveBeenCalled()
@@ -49,7 +48,6 @@ it('requires explicit plugin opt-in without changing BOAI browser or DeepSeek se
   expect(await f.service.enabled()).toEqual(['agent-browser'])
   expect(await f.service.inspect('agent-browser', f.context)).toMatchObject({ tools: [{ description: 'upstream' }], independentBrowser: true })
   expect(await f.store.get('webSearchSettings', 'default')).toBeUndefined()
-  expect(f.plugins.snapshot().disabledIds).not.toContain('boai.search.deepseek')
 })
 it('saves launch settings by revision and never rewrites another provider configuration', async () => {
   const f = await fixture()

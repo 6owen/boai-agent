@@ -1,4 +1,5 @@
 /*
+ * [OUTPUT]: 提供方定义沿用网页检索，保留已有浏览器调用和启动配置协议。
  * [OUTPUT]: 区分应用内浏览器授权和独立浏览器工具。
  * [OUTPUT]: 宿主与 Controller 共用浏览器插件读写判定，保留截图写盘与 CLI 权限边界。
  * [INPUT]: Independent community browser providers and owner configuration.
@@ -8,10 +9,10 @@
  */
 import { z } from 'zod'
 
-export const APPLICATION_BROWSER_PLUGIN_ID = 'boai.browser.embedded'
-export const browserPluginProviderSchema = z.enum(['agent-browser', 'browser-viewer'])
-export type BrowserPluginProvider = z.infer<typeof browserPluginProviderSchema>
-export const browserPluginNames: Record<BrowserPluginProvider, string> = { 'agent-browser': 'AgentBrowser', 'browser-viewer': 'BrowserViewer' }
+import { browserToolSchema as browserPluginProviderSchema, type BrowserTool as BrowserPluginProvider } from '../domain/web-search'
+
+export { browserPluginProviderSchema, type BrowserPluginProvider }
+export { browserToolNames as browserPluginNames } from '../domain/web-search'
 export const browserPluginId = (provider: BrowserPluginProvider) => `boai.browser.${provider}`
 export const browserPluginConfigSchema = z.object({
   headless: z.boolean().default(true),

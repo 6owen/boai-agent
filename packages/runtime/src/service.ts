@@ -1,5 +1,6 @@
 /*
- * [OUTPUT]: 暂停桌面采集，员工浏览器接入、显式选择与每次操作遵守插件启停。
+ * [OUTPUT]: 网页检索统一提供内置浏览器授权和独立浏览器可用范围，停用后关闭对应会话。
+ * [OUTPUT]: 暂停桌面采集，员工浏览器接入、显式选择与每次操作遵守检索设置。
  * [OUTPUT]: 群组接入前核对本机员工的可执行文件。
  * [OUTPUT]: 本轮消息、材料和可复用来源共享一次授权与遗忘检查，交给 turn-messages 投影。
  * [OUTPUT]: 所有本机员工直连 Mastra ACP，按话题管理连接，产品回执沿原会话。
@@ -463,7 +464,7 @@ export class AppService {
     this.contexts = new ContextRepository(this.store)
     this.desktopPlugin = new DesktopPluginService(this.store, this.dataPath, action => this.serialize(async () => { if (this.closing || this.backingUp) fail('服务正在退出或备份'); return action() }))
     this.canvas = new CanvasService(this.dataPath, options.applicationHost ? input => options.applicationHost!.request('canvasHost', input) : undefined, context => this.serialize(async () => { await this.assertExecutionAccess(context) }), () => !!options.applicationHost?.available)
-    this.browserPlugins = new BrowserPluginService(this.store, this.dataPath, action => this.serialize(async () => { if (this.closing || this.backingUp) fail('服务正在退出或备份'); return action() }), () => this.changed())
+    this.browserPlugins = new BrowserPluginService(this.store, () => this.webSearch.enabledBrowserTools(), action => this.serialize(async () => { if (this.closing || this.backingUp) fail('服务正在退出或备份'); return action() }), () => this.changed())
     this.images = new ImageService(this.store, {
       connection: async id => this.connections.get(id),
       credential: connection => this.serialize(async () => {
@@ -1376,6 +1377,11 @@ export class AppService {
     if (method === 'saveBrowserPluginSettings') return this.browserPlugins.save(input)
     if (method === 'getWebSearchSettings') { z.undefined().parse(input); return this.webSearch.settings() }
     if (method === 'saveWebSearchService') return this.webSearch.save(input)
+    if (method === 'setWebSearchBrowser') {
+      const settings = await this.webSearch.setBrowser(input)
+      await this.browserPlugins.refresh()
+      return settings
+    }
     if (method === 'saveWebSearchDefault') return this.webSearch.saveDefault(input)
     if (method === 'getWebSearchCredential') return this.webSearch.connections.getCredential(input)
     if (method === 'testWebSearchService') { if (this.closing || this.backingUp) fail('服务正在退出或备份'); return this.webSearch.test(input) }
@@ -2453,9 +2459,9 @@ export class AppService {
           ...(runtimeProfile ? { runtimeDirectory: { cwd: loaded.workspace.workPath, privateHome: join(loaded.workspace.root, `.${nativeRuntimeNamespace(backend)}-private`) } } : {}),
         }
         if (behavior.kind === 'travel') {
-          searchRevision = (await this.webSearch.settings()).revision
+          searchRevision = this.webSearch.settings().revision
           context.webSearchPreference = this.webSearch.effectivePreference(agent)
-          context.webSearchServices = await this.webSearch.summaries(agent)
+          context.webSearchServices = this.webSearch.summaries(agent)
           context.webSearchServices = context.webSearchServices.filter(ref => {
             try { assertSearchSelection(context, ref); return true } catch { return false }
           })
@@ -2469,8 +2475,8 @@ export class AppService {
         const employee = this.getAgent(run.agentId), room = this.getConversation(run.conversationId)
         if (this.closing || this.backingUp || this.clearingConversations.has(room.id) || !employee.active || employee.configVersion !== context.agent.configVersion || room.configVersion !== context.conversation.configVersion || !room.agentIds.includes(employee.id) || room.list?.hidden) fail('员工行为当前授权已失效')
         if (behavior.kind === 'travel') {
-          if ((await this.webSearch.settings()).revision !== searchRevision) fail('旅行使用的网页检索设置已变化')
-          const available = await this.webSearch.summaries(employee)
+          if (this.webSearch.settings().revision !== searchRevision) fail('旅行使用的网页检索设置已变化')
+          const available = this.webSearch.summaries(employee)
           for (const ref of searchRefs.values()) {
             this.webSearch.connections.assertCurrent([ref])
             if (!available.some(item => item.id === ref.id && item.revision === ref.revision)) fail('旅行使用的网页检索服务已失效')
@@ -4627,7 +4633,7 @@ export class AppService {
           snapshot.webSearchRefs = [...(snapshot.webSearchRefs ?? []), ref!]
           await this.store.write([record('snapshots', snapshot)])
         }
-      } else if (!this.options.browserHost || this.options.browserHost.available === false || !isBrowserCapableAgent(current) || !await this.webSearch.browserEnabled()) fail('当前员工的BOAI浏览器不可用，不能静默替换检索路径')
+      } else if (!this.options.browserHost || this.options.browserHost.available === false || !isBrowserCapableAgent(current) || !this.webSearch.browserEnabled()) fail('当前员工的BOAI浏览器不可用，不能静默替换检索路径')
       context.webSearchSelection!.choice = input
       return searchSelection(context)
     })
@@ -4819,7 +4825,6 @@ export class AppService {
       }
       if (delta !== undefined) await this.scheduler.recordOutputUsage(turn.id, delta, isNativeBackend(run.backend) ? 'native' : 'api')
     })
-    const web = await this.webSearch.capabilities(agent)
     const context: EngineContext = { permissionExpectation, modelSource,
       assertNativeCapabilities: this.capabilities.nativeGuard(agent, () => this.serialize(async () => { await this.assertExecutionAccess(context) })),
       capabilityPackageFingerprint: this.capabilities.nativeFingerprint(agent),
@@ -4868,16 +4873,16 @@ export class AppService {
       readDesktopPluginSkill: async () => { await this.serialize(async () => { await this.assertExecutionAccess(context) }); return this.desktopPlugin.skill(context) },
       inspectDesktopPlugin: async () => { await this.serialize(async () => { await this.assertExecutionAccess(context) }); return this.desktopPlugin.inspect(context) },
       callDesktopPlugin: async input => { await this.serialize(async () => { await this.assertExecutionAccess(context) }); const result = await this.desktopPlugin.call(input, context); await this.serialize(async () => { await this.assertExecutionAccess(context) }); return result },
-      browserPluginProviders: await this.browserPlugins.enabled(),
+      browserPluginProviders: this.browserPlugins.enabled(),
       inspectBrowserPlugin: async provider => { await this.serialize(async () => { await this.assertExecutionAccess(context) }); return this.browserPlugins.inspect(provider, context) },
       callBrowserPlugin: async input => { await this.serialize(async () => { await this.assertExecutionAccess(context) }); const result = await this.browserPlugins.call(input, context); await this.serialize(async () => { await this.assertExecutionAccess(context) }); return result },
-      webSearchServices: web.services, webSearchPreference: this.webSearch.effectivePreference(agent),
+      webSearchServices: this.webSearch.summaries(agent), webSearchPreference: this.webSearch.effectivePreference(agent),
       inspectWebSearch: serviceId => this.useWebSearch(context, serviceId),
       callWebSearch: input => this.useWebSearch(context, input.sourceId, sourceCallSchema.parse(input)),
       webSearchSelection: {}, selectWebSearch: input => this.selectWebSearch(context, input),
       inspectDataSource: sourceId => this.useDataSource(context, sourceId),
       callDataSource: input => this.useDataSource(context, input.sourceId, sourceCallSchema.parse(input)),
-      closeDataSources: async () => { await Promise.all([this.dataSources.closeRun(run.id), this.webSearch.connections.closeRun(run.id), this.desktopPlugin.closeRun(run.id), this.canvas.closeRun(run.id)]) }, groupCoordination, browserAvailable: !!this.options.browserHost && this.options.browserHost.available !== false && isBrowserCapableAgent(agent) && web.browserEnabled, artifactRevision: artifactRevision?.request, agent: clone(agent), connection: clone(connection), modelCatalog: connection ? this.gatewayCatalogs.get(connection) : undefined, runtimeProfile: clone(runtimeProfile), idleCompaction: this.idleCompaction, localAgentCache: runtimeProfile ? await this.localSettings.cache() : undefined, apiKey, conversation: clone(conversation), messages, materialRefs: materialContext.refs, materialImages: materialContext.images.filter(image => visibleMessageIds.has(image.messageId)), continuation, resources: clone(snapshot.resources), runId: run.id, signal, ...loaded, memory: combined, memoryContexts: this.memoryContexts(conversation, run.workId), members: conversation.agentIds.map(id => clone(this.getAgent(id))), contributions: await this.authorizedContributions(conversation, agent.id, turn.id, visibleMessageIds), triggerMessageId: turn.triggerMessageId, turnId: turn.id, onDelta: async () => {}, onTool: async () => {}, approveCommand: async () => false,
+      closeDataSources: async () => { await Promise.all([this.dataSources.closeRun(run.id), this.webSearch.connections.closeRun(run.id), this.desktopPlugin.closeRun(run.id), this.canvas.closeRun(run.id)]) }, groupCoordination, browserAvailable: !!this.options.browserHost && this.options.browserHost.available !== false && isBrowserCapableAgent(agent) && this.webSearch.browserEnabled(), artifactRevision: artifactRevision?.request, agent: clone(agent), connection: clone(connection), modelCatalog: connection ? this.gatewayCatalogs.get(connection) : undefined, runtimeProfile: clone(runtimeProfile), idleCompaction: this.idleCompaction, localAgentCache: runtimeProfile ? await this.localSettings.cache() : undefined, apiKey, conversation: clone(conversation), messages, materialRefs: materialContext.refs, materialImages: materialContext.images.filter(image => visibleMessageIds.has(image.messageId)), continuation, resources: clone(snapshot.resources), runId: run.id, signal, ...loaded, memory: combined, memoryContexts: this.memoryContexts(conversation, run.workId), members: conversation.agentIds.map(id => clone(this.getAgent(id))), contributions: await this.authorizedContributions(conversation, agent.id, turn.id, visibleMessageIds), triggerMessageId: turn.triggerMessageId, turnId: turn.id, onDelta: async () => {}, onTool: async () => {}, approveCommand: async () => false,
       assertSkillAccess: ids => this.serialize(async () => {
         this.capabilities.assertResourceAccess(ids, context.agent.id)
         const { current, conversation } = await this.assertExecutionAccess(context)
@@ -5663,7 +5668,7 @@ export class AppService {
             effective.throwIfAborted()
             if (this.closing || this.backingUp || terminal.has(run.status) || this.clearingConversations.has(conversation.id)) fail('浏览器工作已停止或正在清理')
             const agent=this.getAgent(run.agentId),chat=this.getConversation(conversation.id)
-            if (!await this.webSearch.browserEnabled()) fail('员工使用 BOAI 浏览器的权限已关闭')
+            this.assertWebBrowserAccess()
             if (!isBrowserCapableAgent(agent) || agent.configVersion-(agent.projectDefaultChanges??0)!==lease.configVersion || !chat.agentIds.includes(agent.id)) fail('浏览器员工授权或会话成员已变化')
             if (run.origin) await this.automations.assertExecutable(run.origin, conversation.id)
             await this.assertMaterialRefs(context)
@@ -6809,7 +6814,10 @@ export class AppService {
       return true
     })
   }
-  async browserPluginsChanged() { await Promise.all([this.browserPlugins.refresh(), this.desktopPlugin.refresh(), this.canvas.refresh()]) }
+  async applicationPluginsChanged() { await Promise.all([this.desktopPlugin.refresh(), this.canvas.refresh()]) }
+  assertWebBrowserAccess() {
+    if (!this.webSearch.browserEnabled()) fail('员工使用 BOAI 浏览器的权限已关闭')
+  }
   close() { return this.closeTask ??= this.drain() }
   private async drain() {
     this.closing = true

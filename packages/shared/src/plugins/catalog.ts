@@ -1,5 +1,6 @@
 /*
- * [OUTPUT]: 应用内浏览器的员工授权沿用内置插件启停。
+ * [OUTPUT]: 应用插件清单移除浏览器和检索服务。
+ * [OUTPUT]: 员工浏览器权限由独立检索设置管理。
  * [OUTPUT]: 2026-11-16暂时注释语音输入注册；保留协议与实现供后续开发，旧启用配置不授予能力。
  * [OUTPUT]: Default-disabled tldraw canvas contribution; activation does not grant document access.
  * [OUTPUT]: Agent Desktop作为电脑操作提供方默认启用，显式停用与员工权限保持。
@@ -15,8 +16,6 @@
  */
 import { z } from 'zod'
 import { DESKTOP_PLUGIN_ID } from './desktop-tools'
-import { APPLICATION_BROWSER_PLUGIN_ID, browserPluginProviderSchema, browserPluginNames, browserPluginId } from './browser-tools'
-import { searchProviderSchema, searchProviderPresets, searchPluginId } from '../domain/web-search'
 import { runtimeContributionSchema } from './runtime-catalog'
 import { APPLICATION_PLUGIN_API, type ApplicationPluginManifest } from './types'
 import { themePluginContributions } from './theme-contributions'
@@ -28,11 +27,8 @@ const contribution = z.discriminatedUnion('type', [
   z.object({ type: z.literal('canvas') }).strict(),
   runtimeContributionSchema,
   z.object({ type: z.literal('desktop-tools') }).strict(),
-  z.object({ type: z.literal('application-browser') }).strict(),
-  z.object({ type: z.literal('browser-tools'), provider: browserPluginProviderSchema }).strict(),
   z.object({ type: z.literal('file-explorer') }).strict(),
   z.object({ type: z.literal('voice-input') }).strict(),
-  z.object({ type: z.literal('web-search'), provider: searchProviderSchema }).strict(),
   z.object({ type: z.literal('preview'), kinds: z.array(z.enum(['text', 'markdown', 'code', 'image', 'pdf', 'docx', 'xlsx', 'pptx'])).min(1).max(8), extensions: z.array(z.string().regex(/^[a-z0-9][a-z0-9_-]{0,31}$/)).min(1).max(100).optional() }).strict(),
   z.object({ type: z.literal('theme'), themes: z.array(theme).min(1).max(100) }).strict(),
 ])
@@ -72,9 +68,6 @@ export const applicationPlugins = definePluginCatalog([
   { id: 'boai.preview.office', name: 'Office 预览', description: 'Word、Excel 和 PowerPoint 文档阅读。', version: '1.0.0', apiVersion: APPLICATION_PLUGIN_API, contributions: [{ type: 'preview', kinds: ['docx', 'xlsx', 'pptx'] }] },
   ...themePluginContributions,
   { id: DESKTOP_PLUGIN_ID, name: 'Agent Desktop', description: '使用社区 agent-desktop 读取和操作本机应用，默认通过辅助功能在后台操作。', version: '0.1.0', apiVersion: APPLICATION_PLUGIN_API, defaultEnabled: true, contributions: [{ type: 'desktop-tools' }] },
-  { id: APPLICATION_BROWSER_PLUGIN_ID, name: 'BOAI 浏览器', description: '允许员工使用应用内浏览器和已有登录状态。关闭后仍可手动浏览。', version: '1.0.0', apiVersion: APPLICATION_PLUGIN_API, contributions: [{ type: 'application-browser' }] },
-  ...browserPluginProviderSchema.options.map(provider => ({ id: browserPluginId(provider), name: browserPluginNames[provider], description: provider === 'agent-browser' ? '使用独立浏览器浏览网页、操作页面和截图。' : '通过 agent-browser 命令行操作独立浏览器。', version: '0.1.0', apiVersion: APPLICATION_PLUGIN_API, defaultEnabled: false, contributions: [{ type: 'browser-tools' as const, provider }] })),
-  ...searchProviderPresets.map(provider => ({ id: searchPluginId(provider.id), name: provider.name + ' 网页检索', description: provider.description, version: '1.0.0', apiVersion: APPLICATION_PLUGIN_API, contributions: [{ type: 'web-search' as const, provider: provider.id }] })),
   { id: FILE_EXPLORER_PLUGIN_ID, name: '文件浏览器', description: '浏览员工工作区和授权目录，展开文件树并预览文件。', version: '0.1.0', apiVersion: APPLICATION_PLUGIN_API, contributions: [{ type: 'file-explorer' }] },
   // 暂缓开发：恢复语音输入时，与设置导航/页面入口一起重新启用。
   // { id: 'boai.voice-input', name: '语音输入', description: '录音转为当前输入框中的文字；支持本地识别和可选在线识别。', version: '0.1.0', apiVersion: APPLICATION_PLUGIN_API, defaultEnabled: false, contributions: [{ type: 'voice-input' }] },

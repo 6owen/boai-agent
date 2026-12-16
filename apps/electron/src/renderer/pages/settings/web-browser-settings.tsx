@@ -1,7 +1,8 @@
 /*
- * [INPUT]: Selected browser plugin and the existing desktop settings API.
+ * [OUTPUT]: 独立浏览器的启动偏好，沿用原配置和版本。
+ * [INPUT]: Independent browser and the existing desktop settings API.
  * [OUTPUT]: External configuration refresh advances untouched field baselines and preserves local drafts; conflicting saves require a new explicit decision.
- * [POS]: Plugin configuration dialog; no embedded-browser or retrieval settings are changed.
+ * [POS]: 网页检索中的独立浏览器配置弹窗。
  * [PROTOCOL]: Update Header and settings/.folder.md on change.
  */
 import { useEffect, useState } from 'react'
@@ -15,7 +16,7 @@ import { Switch } from '@/components/ui/switch'
 import { Tooltip, TooltipTrigger, TooltipContent } from '@/components/ui/tooltip'
 import { showErrorToast } from '@/components/common'
 
-export function BrowserPluginDialog({ api, provider, onClose }: { api: DesktopApi; provider: BrowserPluginProvider; onClose(): void }) {
+export function WebBrowserSettingsDialog({ api, provider, onClose }: { api: DesktopApi; provider: BrowserPluginProvider; onClose(): void }) {
   const [editor, setEditor] = useState<{ base: BrowserPluginConfig; latest: BrowserPluginSettings; draft: BrowserPluginConfig }>(), [busy, setBusy] = useState(false)
   useEffect(() => {
     let active = true
@@ -45,15 +46,15 @@ export function BrowserPluginDialog({ api, provider, onClose }: { api: DesktopAp
         return
       }
       await api.request('saveBrowserPluginSettings', { provider, expectedRevision: latest.revision, config: merged.config })
-      toast.success('浏览器插件配置已保存'); onClose()
+      toast.success('浏览器设置已保存'); onClose()
     } catch (error) { showErrorToast(error instanceof Error ? error.message : String(error)) }
     finally { setBusy(false) }
   }
   return <Dialog open onOpenChange={open => { if (!open && !busy) onClose() }}>
     <DialogContent><DialogHeader><DialogTitle>{browserPluginNames[provider]}</DialogTitle></DialogHeader>
       <div className="space-y-4">
-        <div className="space-y-2"><label htmlFor="browser-plugin-executable" className="text-sm font-medium">浏览器程序</label>
-          <Input id="browser-plugin-executable" placeholder="自动选择 Chrome / Chromium" value={editor?.draft.executablePath ?? ''} disabled={!editor || busy} onChange={event => setEditor(value => value && ({ ...value, draft: { ...value.draft, executablePath: event.target.value } }))} />
+        <div className="space-y-2"><label htmlFor="web-browser-executable" className="text-sm font-medium">浏览器程序</label>
+          <Input id="web-browser-executable" placeholder="自动选择 Chrome / Chromium" value={editor?.draft.executablePath ?? ''} disabled={!editor || busy} onChange={event => setEditor(value => value && ({ ...value, draft: { ...value.draft, executablePath: event.target.value } }))} />
         </div>
         <div className="flex items-center justify-between gap-4">
           <Tooltip><TooltipTrigger render={<label htmlFor="browser-plugin-foreground" className="text-sm font-medium" />}>默认前台运行</TooltipTrigger><TooltipContent>本次明确指定优先；未指定时遵循此配置。关闭后以无头模式运行。</TooltipContent></Tooltip>

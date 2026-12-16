@@ -1,4 +1,5 @@
 /*
+ * [OUTPUT]: 验证旧浏览器与检索 ID 不再出现在插件清单或启停快照。
  * [OUTPUT]: 核对加入应用浏览器后的内置目录。
  * [OUTPUT]: 2026-11-16目录暂不注册语音输入，原预览/主题/插件声明与持久化断言保持。
  * [OUTPUT]: 默认关闭的画板贡献纳入目录；目录复制隔离按稳定插件ID核对。
@@ -34,12 +35,11 @@ async function setup() {
 afterEach(async () => { await Promise.all(roots.splice(0).map(root => rm(root, { recursive: true, force: true }))) })
 
 test('one immutable catalog supplies preview and theme identities without mutating declarations', () => {
-  expect(applicationPlugins).toHaveLength(13)
-  expect(applicationPlugins.find(plugin => plugin.id === 'boai.browser.embedded')?.contributions).toEqual([{ type: 'application-browser' }])
+  expect(applicationPlugins).toHaveLength(9)
+  expect(applicationPlugins.some(plugin => /^boai\.(browser|search)\./.test(plugin.id))).toBe(false)
   expect(applicationPlugins.some(plugin => plugin.id === 'boai.voice-input')).toBe(false)
   expect(applicationPlugins.find(plugin => plugin.id === 'boai.canvas.tldraw')).toMatchObject({ defaultEnabled: false, contributions: [{ type: 'canvas' }] })
   expect(applicationPlugins.find(plugin => plugin.id === 'boai.desktop.agent-desktop')).toMatchObject({ defaultEnabled: true, contributions: [{ type: 'desktop-tools' }] })
-  expect(applicationPlugins.flatMap(plugin => plugin.contributions).filter(contribution => contribution.type === 'web-search').map(contribution => contribution.provider)).toEqual(['deepseek'])
   expect(themePluginId('nord')).toBe(themeId)
   expect(themePluginId('boai-dark')).toBeUndefined()
   const input = structuredClone(applicationPlugins), catalog = definePluginCatalog(input)
@@ -91,6 +91,19 @@ test.each(['{broken', JSON.stringify({ schemaVersion: 2, revision: 7, disabledId
   expect(store.snapshot()).toMatchObject({ readOnly: true, disabledIds: applicationPlugins.map(plugin => plugin.id) })
   await expect(store.update({ id: textId, enabled: true, expectedRevision: 0 })).rejects.toThrow('原文件已保留')
   expect(await readFile(path, 'utf8')).toBe(bytes)
+})
+
+test('retains legacy browser and search preferences on disk without offering them as plugins', async () => {
+  const { path } = await setup()
+  const saved = { schemaVersion: 2, revision: 4, enabledIds: ['boai.browser.agent-browser'], disabledIds: ['boai.search.deepseek'] }
+  await writeFile(path, JSON.stringify(saved))
+  const store = new PluginSettingsStore(path, vi.fn())
+  await store.init()
+  expect(store.snapshot()).toEqual({ revision: 4, enabledIds: [], disabledIds: [] })
+  await expect(store.update({ id: saved.enabledIds[0], enabled: false, expectedRevision: 4 })).rejects.toThrow('找不到')
+  await store.update({ id: textId, enabled: false, expectedRevision: 4 })
+  expect(store.snapshot().disabledIds).toEqual([textId])
+  expect(JSON.parse(await readFile(path, 'utf8'))).toMatchObject({ enabledIds: saved.enabledIds, disabledIds: expect.arrayContaining([...saved.disabledIds, textId]) })
 })
 
 test('unknown disabled ids survive upgrades while unknown writes and incompatible activation are rejected', async () => {

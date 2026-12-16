@@ -1,4 +1,5 @@
 /*
+ * [OUTPUT]: 只展示已注册的插件，旧 ID 留在文件中供迁移。
  * [OUTPUT]: 持久化格式与检索后台复用shared的v1/v2严格schema，避免有效v2配置被误拒。
  * [OUTPUT]: 2026-10-27 默认关闭语音插件接线、可信主窗口与原草稿/生命周期边界。
  * [OUTPUT]: 插件目录安装经原生选择与私有runtime通道；运行时列表/启停/卸载IPC及动态发现。
@@ -37,7 +38,9 @@ export class PluginSettingsStore {
     }
   }
   snapshot(): PluginSettingsSnapshot {
-    return { revision: this.value.revision, disabledIds: [...this.value.disabledIds], enabledIds: [...this.value.enabledIds], ...(this.diagnostic ? { readOnly: true, diagnostic: this.diagnostic } : {}) }
+    // Retain dormant IDs on disk for migration and downgrade without exposing them in the active catalog.
+    const registered = (id: string) => this.catalog.some(plugin => plugin.id === id)
+    return { revision: this.value.revision, disabledIds: this.value.disabledIds.filter(registered), enabledIds: this.value.enabledIds.filter(registered), ...(this.diagnostic ? { readOnly: true, diagnostic: this.diagnostic } : {}) }
   }
   update(input: PluginEnableInput): Promise<PluginSettingsSnapshot> {
     const work = this.queue.then(async () => {

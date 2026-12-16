@@ -1,5 +1,6 @@
 /*
- * [OUTPUT]: 移除备份页，暂停桌面活动，插件可直接进入网页检索。
+ * [OUTPUT]: 网页检索与插件为并列分类。
+ * [OUTPUT]: 移除备份页，暂停桌面活动。
  * [OUTPUT]: 存储分类展示本机占用，可跳转员工和会话。
  * [OUTPUT]: 2026-11-16暂时注释语音输入页面；旧导航定位回退模型连接，不挂载语音配置。
  * [OUTPUT]: 配置分组复用与本人二级菜单相同的分类元数据。
@@ -66,7 +67,7 @@ export function SettingsPage({ api, snapshot, refresh, divider, tab: requestedTa
     {DESKTOP_ACTIVITY_ENABLED && tab === 'desktop-activity' && <DesktopActivityPage api={api} active={active} />}
     {tab === 'web-search' && <WebSearchSettingsPage api={api} active={active} />}
     {/* 暂缓开发：{tab === 'voice-input' && <VoiceInputSettingsPage active={active} connections={snapshot.connections} onOpenShortcuts={() => guard.navigate(() => setTab('shortcuts'))} />} */}
-    {tab === 'plugins' && <PluginSettingsPage api={api} active={active} onOpenWebSearch={() => guard.navigate(() => setTab('web-search'))} />}
+    {tab === 'plugins' && <PluginSettingsPage api={api} active={active} />}
     {tab === 'storage' && <StorageSettings api={api} active={active} snapshot={snapshot} onOpenEmployee={onOpenEmployee} onOpenConversation={onOpenConversation} />}
   </SettingsPageTransition></div></div>
 }
