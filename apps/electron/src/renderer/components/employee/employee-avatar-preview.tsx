@@ -1,5 +1,5 @@
 /*
- * [OUTPUT]: 头像选择列表整行悬停跟随，右侧仅按六态预览及明确的播放、暂停选择展示。
+ * [OUTPUT]: 仅四个动态角色显示六态和播放控件，静态生肖直接展示原画，删除仅适用于本地上传。
  * [OUTPUT]: 数字员工预览使用四角色和六态实时动画，原生270px尺寸随容器缩小。
  * [INPUT]: 员工当前头像、预览与缩略图素材、Dialog 标题、共享按钮和滚动容器。
  * [OUTPUT]: 与快选共用候选列表，上传后预览，确认后应用；本机图片可重新选用和删除；预设使用全局 Tabs 预览六态动画。
@@ -46,7 +46,7 @@ export function EmployeeAvatarPreview({ titleId, library, previewId, onPreview, 
   const playing = canPlay && playback !== 'stop'
   const applied = choices.find(item => item.id === currentId)
   const choice = choices.find(item => item.id === previewId) ?? applied ?? presetOptions[0]!
-  const animated = choice.avatar.kind !== 'image'
+  const animated = choice.avatar.kind === 'bot'
   const list = useRef<HTMLDivElement>(null)
 
   useLayoutEffect(() => {
@@ -121,7 +121,7 @@ export function EmployeeAvatarPreview({ titleId, library, previewId, onPreview, 
         </div>
         {(error || removeError) && <Banner>{error || removeError}</Banner>}
         <div className="flex shrink-0 justify-end px-6 py-4">
-          {library.loaded && !animated && <Button type="button" variant="ghost" size="sm" className="mr-auto text-destructive"
+          {library.loaded && choice.avatar.kind === 'image' && <Button type="button" variant="ghost" size="sm" className="mr-auto text-destructive"
             disabled={disabled || removing} onClick={() => void remove()}><Trash2 />从本地列表删除</Button>}
           <Button type="button" size="sm" disabled={disabled || removing} onClick={() => onConfirm(choice.id === currentId ? undefined : choice.avatar)}>使用此头像</Button>
         </div>

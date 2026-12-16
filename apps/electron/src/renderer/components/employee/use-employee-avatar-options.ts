@@ -1,19 +1,22 @@
 /*
  * [INPUT]: 共享角色与毛绒预设、当前员工头像、选择器打开状态和本机头像缓存。
- * [OUTPUT]: 个人快选先列出四个角色的静态头像，再列出原有预设。员工快选与预览共用角色和本地缓存。
+ * [OUTPUT]: 员工快选与预览共用本地上传、四个动态角色和十二生肖原画。个人保留四个角色及全部 21 款预设。
  * [POS]: 个人与数字员工头像选择器的候选列表。
  * [PROTOCOL]: 一旦本文件变化，必须同步更新 Header，并上浮检查所属目录 .folder.md。
  */
 import { useEffect, useState } from 'react'
-import { botAvatarPresets, avatarPresets, type AgentAvatar } from '@boai/shared/domain/avatars'
-import { resolveBotAvatarId } from '@boai/bot-avatar'
+import { botAvatarPresets, avatarPresets, zodiacAvatarPresets, type AgentAvatar } from '@boai/shared/domain/avatars'
 import { errorText } from '@/components/common'
 import { listLocalAvatars, removeLocalAvatar, saveLocalAvatar, type LocalAvatar } from './local-avatar-library'
 
-export const presetOptions = botAvatarPresets.map(({ id, name }) => ({ id, name, avatar: { kind: 'bot' as const, id } }))
+const characters = botAvatarPresets.map(({ id, name }) => ({ id, name, avatar: { kind: 'bot' as const, id } }))
+export const presetOptions = [
+  ...characters,
+  ...zodiacAvatarPresets.map(({ id, name }) => ({ id, name, avatar: { kind: 'preset' as const, id, static: true as const } })),
+]
 
 export const personalPresetOptions = [
-  ...presetOptions,
+  ...characters,
   ...avatarPresets.map(({ id, name }) => ({ id, name, avatar: { kind: 'preset' as const, id } })),
 ]
 
@@ -37,7 +40,7 @@ export function useEmployeeAvatarOptions(active: boolean, current: AgentAvatar) 
 
   const localOptions = uploads?.map(({ id, name, dataUrl }) => ({ id, name, avatar: { kind: 'image' as const, dataUrl } }))
     ?? (current.kind === 'image' ? [{ id: 'current-image', name: '本地图片', avatar: current }] : [])
-  const currentId = current.kind === 'image' ? localOptions.find(item => item.avatar.dataUrl === currentImage)?.id : resolveBotAvatarId(current.id)
+  const currentId = current.kind === 'image' ? localOptions.find(item => item.avatar.dataUrl === currentImage)?.id : current.id
 
   async function add(dataUrl: string, fileName: string) {
     const id = await saveLocalAvatar(dataUrl, fileName)

@@ -1,14 +1,13 @@
 /*
- * [OUTPUT]: 数字员工使用 Rin/Nadeshiko/Ram/Rem 四角色和六态实时动画；旧配置显示兼容，个人原画保持。
+ * [OUTPUT]: 员工静态生肖沿用个人原画，动态角色取封面，旧配置按共享映射兼容。
  * [OUTPUT]: 员工列表、聊天与高分辨率预览按用途读取本地 PNG 或状态 WebP，个人头像保留原画。
  * [INPUT]: 本地十二生肖与毛绒角色透明 WebP 及共享员工/个人头像合同。
  * [OUTPUT]: 21 款预设图片映射、历史 ID 兼容、员工默认头像及个人默认小牛/旧文字/无效图片的统一来源解析。
  * [POS]: 离线头像素材入口，不请求网络图片。
  * [PROTOCOL]: 一旦本文件变化，必须同步更新 Header，并上浮检查所属目录 .folder.md。
  */
-import { AVATAR_IMAGE_MAX_LENGTH, defaultAvatar, type AgentAvatar, type AvatarPresetId } from '@boai/shared/domain/avatars'
+import { AVATAR_IMAGE_MAX_LENGTH, resolveEmployeeAvatar, type AgentAvatar, type AvatarPresetId } from '@boai/shared/domain/avatars'
 import { defaultUserAvatar, type UserAvatar } from '@boai/shared/domain/profile'
-import { resolveBotAvatarId } from '@boai/bot-avatar'
 import { avatarPoster } from '@boai/bot-avatar/assets'
 export { avatarMotionStates, type AvatarMotionState } from '@boai/bot-avatar'
 import rat from './rat.webp'
@@ -41,8 +40,9 @@ import type { AvatarMotionState } from '@boai/bot-avatar'
 export type AvatarResolution = 'compact' | 'preview'
 // Legacy API resolves a flat fallback; live states are rendered by @boai/bot-avatar/react.
 export function avatarSource(avatar: AgentAvatar | undefined, seed: string, _state?: AvatarMotionState, _resolution?: AvatarResolution) {
-  if (avatar?.kind === 'image') return avatar.dataUrl
-  return avatarPoster(resolveBotAvatarId(avatar?.id ?? defaultAvatar(seed)))
+  const resolved = resolveEmployeeAvatar(avatar, seed)
+  if (resolved.kind === 'image') return resolved.dataUrl
+  return resolved.kind === 'preset' ? avatarImages[resolved.id] : avatarPoster(resolved.id)
 }
 export function userAvatarSource(avatar?: UserAvatar) {
   if (avatar?.kind === 'bot') return avatarPoster(avatar.id)

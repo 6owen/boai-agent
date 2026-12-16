@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 /*
- * [OUTPUT]: 按头像位置选择原版整页或行内视线。会话动效到期保留整页跟随，显式暂停卸载播放器。
+ * [OUTPUT]: 新选生肖在所有会话状态保持静态，旧预设沿用角色映射。动态头像按位置选择视线，暂停卸载播放器。
  * [OUTPUT]: 四个角色各自使用本地素材，扩充目录后旧员工头像映射保持稳定。
  * [OUTPUT]: Jaciezyt原生跟随/眨眼不被锁定、六态特效替换，以及停止/隐藏/减少动态时的完整卸载。
  * [INPUT]: 真实头像组件、全部预设素材、会话事件及窗口动态偏好。
@@ -15,7 +15,7 @@ import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { botAvatarPresets, resolveBotAvatarId } from '@boai/bot-avatar'
 import type { AgentRun, ConversationDetail, DigitalAgent, DiscussionTurn } from '@boai/shared/domain'
 import { avatarPresets } from '@boai/shared/domain/avatars'
-import { avatarMotionStates, avatarSource } from '../apps/electron/src/renderer/assets/avatars'
+import { avatarImages, avatarMotionStates, avatarSource } from '../apps/electron/src/renderer/assets/avatars'
 import { Avatar } from '../apps/electron/src/renderer/components/common'
 import { ConversationIdentityTab } from '../apps/electron/src/renderer/components/app-shell/conversation-identity-tab'
 import { ChatHeaderAvatar } from '../apps/electron/src/renderer/pages/conversations/-components/chat-header-avatar'
@@ -95,6 +95,20 @@ it('tracks live work, approvals and terminal results on their own employee and c
 
 beforeEach(visibleAvatarViewport)
 afterEach(() => { vi.useRealTimers(); vi.unstubAllGlobals(); vi.restoreAllMocks() })
+
+it('keeps a selected zodiac portrait static even while the latest employee message changes state', async () => {
+  vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true)
+  const host = document.createElement('div'), root = createRoot(host)
+  const avatar = { kind: 'preset', id: 'cat', static: true } as const
+  try {
+    for (const state of avatarMotionStates) {
+      await act(async () => root.render(h(ConversationAvatar, { employee: { ...employee, avatar }, activity: { state } })))
+      expect(avatarSource(avatar, employee.id, state)).toBe(avatarImages.cat)
+      expect(host.querySelector('img')?.getAttribute('src')).toBe(avatarImages.cat)
+      expect(host.querySelector('[data-bot-avatar], [data-avatar-effect], bot-avatar')).toBeNull()
+    }
+  } finally { await act(async () => root.unmount()) }
+})
 
 it('delegates activity to the live renderer for an active state and a poster when paused', async () => {
   vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true)

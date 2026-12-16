@@ -1,7 +1,7 @@
 /*
  * [OUTPUT]: 单独计数仅改名称、颜色、头像或未改动的保存，仍递增配置版本供编辑冲突与其他授权使用。
  * [OUTPUT]: 启动共用已验文件升级旧出厂值，仅回写变化的员工。追加技能在原事务内批量查重，不触碰员工提示词。
- * [OUTPUT]: 头像接受 Rin/Nadeshiko/Ram/Rem 四角色的 bot 标识，旧预设和上传图片继续兼容。
+ * [OUTPUT]: 员工头像接受四个动态角色和十二生肖静态预设，旧预设和上传图片继续兼容。
  * [OUTPUT]: 宿主执行与工具批准归 authorization；旧命令授权沿原事务与配置撤销。
  * [OUTPUT]: 2026-11-09 bobo忽略项目配置；旧API员工从项目之外的明确批准可初始化授权目录列表。
  * [OUTPUT]: 模板ID/版本首次创建由宿主核验；模板来源与版本化默认项目目录分别保留。
@@ -52,7 +52,7 @@ import type { AgentInput, DigitalAgent, Connection, Resource, MemoryEntry } from
 import { commandPermissionCollection, canRememberCommands } from '../authorization/command-grants'
 import { ProductStore, type StoredRecord, type RecordTransaction } from '../../adapters/storage/product-store'
 import { WorkspaceService } from '../workspaces/workspace-service'
-import { botAvatarPresets, avatarPresets, AVATAR_IMAGE_MAX_LENGTH } from '@boai/shared/domain/avatars'
+import { botAvatarPresets, avatarPresets, zodiacAvatarPresets, AVATAR_IMAGE_MAX_LENGTH } from '@boai/shared/domain/avatars'
 import { assertThinkingPreference, thinkingLevelPattern, thinkingLevels } from '@boai/shared/domain/model-preferences'
 import { CORE_AGENT_ID, CORE_AGENT_DEFAULT_NAME, isCoreAgent } from '@boai/shared/domain/core-agent'
 import { executionPermissionNativeOptions } from '@boai/shared/domain/execution'
@@ -65,7 +65,8 @@ const id = z.string().trim().min(1).max(200)
 const ids = z.array(id).max(100).refine(value => new Set(value).size === value.length, '不能包含重复 ID')
 const text = (max: number) => z.string().trim().min(1).max(max)
 const avatarSchema = z.discriminatedUnion('kind', [z.object({ kind: z.literal('bot'), id: z.enum(botAvatarPresets.map(item => item.id)) }).strict(),
-  z.object({ kind: z.literal('preset'), id: z.enum(avatarPresets.map(preset => preset.id)) }).strict(),
+  z.object({ kind: z.literal('preset'), id: z.enum(avatarPresets.map(preset => preset.id)), static: z.literal(true).optional() }).strict()
+    .refine(avatar => !avatar.static || zodiacAvatarPresets.some(preset => preset.id === avatar.id), '请选择十二生肖头像'),
   z.object({ kind: z.literal('image'), dataUrl: z.string().max(AVATAR_IMAGE_MAX_LENGTH).regex(/^data:image\/png;base64,iVBORw0KGgo[A-Za-z0-9+/]*={0,2}$/, '头像必须是本地 PNG 图片') }).strict(),
 ])
 export const agentSchema = z.object({ templateId: id.optional(), templateVersion: id.optional(), projectDefaultChanges: z.number().int().nonnegative().optional(), presentationChanges: z.number().int().nonnegative().optional(), defaultProjectDirectoryRequested: z.string().optional(), defaultProjectDirectory: z.string().trim().max(4096).optional(), initialSoul: z.string().max(64000).optional(), webSearch: webSearchPreferenceSchema.optional(), directoryGrants: directoryGrantsSchema.optional(), expectedDirectoryRevision: z.number().int().nonnegative().optional(), executionPermission: z.enum(['read-only','ask','full-access']).optional(), nativeOptions: z.object({ useNativePermissions: z.boolean().optional(), effort: z.string().max(40).optional(), codexApprovalPolicy: z.enum(['untrusted','on-request','never']).optional(), codexSandbox: z.enum(['read-only','workspace-write','danger-full-access']).optional(), claudePermissionMode: z.enum(['default','acceptEdits','plan','dontAsk','bypassPermissions']).optional() }).strict().optional(), systemRole: z.literal('core').optional(), avatar: avatarSchema.optional(), thinkingLevel: z.string().regex(thinkingLevelPattern).optional(), executionBackend: backendSchema.optional(), id: id.optional(), expectedConfigVersion: z.number().int().positive().optional(), name: text(100), role: z.string().max(1000), instructions: z.string().max(40000), color: z.string().regex(/^#[0-9a-f]{6}$/i), connectionId: z.string().max(200), modelId: z.string().trim().max(MODEL_ID_MAX_LENGTH).refine(value => validModelId(value, true), '无效的模型 ID'), sourceIds: ids.optional(), skillIds: ids, knowledgeIds: ids, allowBrowser: z.boolean().optional(), allowCommands: z.boolean(), active: z.boolean() }).strict()
