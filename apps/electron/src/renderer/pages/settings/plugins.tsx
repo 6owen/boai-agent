@@ -1,5 +1,5 @@
 /*
- * [OUTPUT]: 只搜索和管理插件目录及高级扩展。
+ * [OUTPUT]: 直接分组展示所有插件，高级扩展按需展开。
  * [INPUT]: 应用插件清单、本人配置和本机扩展。
  * [OUTPUT]: 分组管理工具、文件预览、主题，按需打开本机 Agent 扩展。
  * [POS]: 设置 / 插件。
@@ -10,9 +10,8 @@ import type { DesktopApi } from '@boai/shared/ipc'
 import { applicationPlugins, FILE_EXPLORER_PLUGIN_ID } from '@boai/shared/plugins/catalog'
 import { DESKTOP_PLUGIN_ID } from '@boai/shared/plugins/desktop-tools'
 import { WORKSPACE_UI_ENABLED } from '@/stores/plugins'
-import { ChevronRight, Search, Settings } from '@/components/icons'
+import { ChevronRight, Settings } from '@/components/icons'
 import { Button } from '@/components/ui/button'
-import { InputGroup, InputGroupAddon, InputGroupInput } from '@/components/ui/input-group'
 import { DesktopPluginDialog } from './desktop-plugin'
 import { SettingsLayout, SettingsCard, SettingsSection, SettingsRow } from './settings-layout'
 import { RuntimePluginManager } from './runtime-plugins'
@@ -25,19 +24,15 @@ const groups = [
 ]
 const catalog = applicationPlugins.filter(plugin => WORKSPACE_UI_ENABLED || plugin.id !== FILE_EXPLORER_PLUGIN_ID)
 
+const sections = groups.map(group => ({
+  title: group.title,
+  items: catalog.filter(plugin => plugin.contributions.some(item => group.types.includes(item.type))),
+})).filter(group => group.items.length)
+
 export function PluginSettingsPage({ api, active = true }: { api: DesktopApi; active?: boolean }) {
   const [desktopOpen, setDesktopOpen] = useState(false)
   const [expanded, setExpanded] = useState(false)
-  const [query, setQuery] = useState('')
-  const term = query.trim().toLowerCase()
-  const matches = (value: string) => value.toLowerCase().includes(term)
-  const plugins = catalog.filter(plugin => matches([plugin.name, plugin.description, plugin.id].join(' ')))
-  const sections = groups.map(group => ({ ...group, items: (matches(group.title) ? catalog : plugins)
-    .filter(plugin => plugin.contributions.some(item => group.types.includes(item.type))) }))
-    .filter(group => group.items.length)
-  return <SettingsLayout title="插件" aria-label="内置插件" actions={
-    <InputGroup className="w-44 max-w-[55%]"><InputGroupAddon><Search /></InputGroupAddon><InputGroupInput aria-label="搜索插件" placeholder="搜索插件" value={query} onChange={event => setQuery(event.target.value)} /></InputGroup>
-  }>
+  return <SettingsLayout title="插件" aria-label="内置插件">
     <PluginFeedback />
     {sections.map((group, index) => <SettingsSection title={group.title} key={group.title} first={index === 0}>
       <SettingsCard>
@@ -46,12 +41,11 @@ export function PluginSettingsPage({ api, active = true }: { api: DesktopApi; ac
         </PluginRow>)}
       </SettingsCard>
     </SettingsSection>)}
-    {!sections.length && !expanded && <p className="field-hint py-3">没有匹配的插件。</p>}
     <SettingsSection title="高级">
       <SettingsCard>
         <SettingsRow><Button variant="ghost" size="content" className="flex w-full items-center justify-between gap-2 py-1.5"
           aria-expanded={expanded} onClick={() => setExpanded(!expanded)}>本机 Agent 扩展<ChevronRight className={expanded ? 'rotate-90' : ''} /></Button></SettingsRow>
-        {expanded && <RuntimePluginManager query={query} active={active} />}
+        {expanded && <RuntimePluginManager active={active} />}
       </SettingsCard>
     </SettingsSection>
     {desktopOpen && active && <DesktopPluginDialog api={api} onClose={() => setDesktopOpen(false)} />}

@@ -1,5 +1,5 @@
 /*
- * [OUTPUT]: 直接读写网页检索的浏览器授权、全局偏好和服务状态。
+ * [OUTPUT]: 浏览器打开与配置使用同尺寸图标按钮，启停授权单独控制。
  * [OUTPUT]: 统一管理三种浏览器和检索服务，暂不可用时保留原默认选择。
  * [OUTPUT]: 页面布局复用settings-layout，标题/分组留白与卡片/设置行统一，原业务回调保持。
  * [INPUT]: Independent retrieval settings, current provider presets and versioned desktop API.
@@ -24,6 +24,7 @@ import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSepara
 import { Input } from '@/components/ui/input'
 import { InputGroup, InputGroupAddon, InputGroupButton, InputGroupInput } from '@/components/ui/input-group'
 import { Switch } from '@/components/ui/switch'
+import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
 import { Popover, PopoverContent, PopoverTitle, PopoverDescription } from '@/components/ui/popover'
 import { Check, Eye, EyeOff, Search, Pencil, Key, LoaderCircle, MoreHorizontal, Settings, Trash2 } from '@/components/icons'
 import { ConnectionDialogLayout, ConnectionForm, ConnectionSettingRow } from './connection-layout'
@@ -85,7 +86,13 @@ export function WebSearchSettingsPage({ api, active }: { api: DesktopApi; active
             </div>
             <div className="appearance-row-controls">
               {provider === 'embedded'
-                ? <Button variant="ghost" size="sm" aria-label="打开 BOAI 浏览器" disabled={mutation.busy || !active} onClick={() => void mutation.run(async () => { await api.request('openBrowser', {}) })}>打开</Button>
+                ? <Tooltip>
+                  <TooltipTrigger delay={500} render={<Button variant="ghost" size="icon-sm" aria-label="打开 BOAI 浏览器" disabled={mutation.busy || !active}
+                    onClick={() => void mutation.run(async () => { await api.request('openBrowser', {}) })} />}>
+                    <i aria-hidden="true" className="app-icon i-carbon-launch" />
+                  </TooltipTrigger>
+                  <TooltipContent>打开 BOAI 浏览器</TooltipContent>
+                </Tooltip>
                 : <Button variant="ghost" size="icon-sm" aria-label={`配置 ${name}`} disabled={!active} onClick={() => setBrowser(provider)}><Settings /></Button>}
               <Switch id={`web-browser-${provider}`} aria-label={name} checked={!!enabled} disabled={!settings || mutation.busy || !active}
                 onCheckedChange={value => setBrowserAccess(provider, value)} />

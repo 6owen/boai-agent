@@ -1,8 +1,8 @@
 // @vitest-environment jsdom
 /*
  * [OUTPUT]: 收起扩展及隐藏页面停止刷新。
- * [INPUT]: Runtime plugin settings component with controlled desktop reads and clock.
- * [OUTPUT]: Confirmed catalog survives remount; polling stops for hidden settings and filtered categories.
+ * [INPUT]: Unfiltered runtime extension list with controlled desktop reads and clock.
+ * [OUTPUT]: Confirmed catalog survives remount; polling stops for hidden settings and collapsed extensions.
  * [POS]: Renderer cache integration regression, without Electron or native plugin execution.
  * [PROTOCOL]: Update Header and tests/.folder.md when changed.
  */
@@ -22,7 +22,7 @@ beforeEach(() => {
   host = document.createElement('div'); document.body.append(host); root = createRoot(host)
 })
 afterEach(async () => { await act(async () => root.unmount()); host.remove(); client.api = undefined; vi.useRealTimers(); vi.unstubAllGlobals() })
-const show = (active = true) => act(async () => root.render(createElement(RuntimePluginManager, { query: '', active })))
+const show = (active = true) => act(async () => root.render(createElement(RuntimePluginManager, { active })))
 it('uses the confirmed catalog immediately on remount without fetching again', async () => {
   const request = vi.fn().mockResolvedValue(catalog)
   client.api = { request } as unknown as DesktopApi

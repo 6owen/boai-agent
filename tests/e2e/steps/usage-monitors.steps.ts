@@ -1,5 +1,5 @@
 /*
- * [OUTPUT]: 仅用量和设置展示机器性能，磁盘跳转存储设置，重新统计更新扫描时间。
+ * [OUTPUT]: 仅用量和设置展示机器性能，磁盘跳转存储设置，重新统计更新扫描时间，列表使用右侧图标跳转。
  * [INPUT]: 隔离桌面、订阅协议测试程序和本机资源采样。
  * [OUTPUT]: 验证头像和额度悬停与选中的相同背景，以及性能弹层的悬停与展开。
  * [POS]: 桌面用量 BDD 步骤。
@@ -195,7 +195,7 @@ Then('机器性能显示实时采样与数据盘明细', async ({ runtime }) => 
   const firstScan = await scanTime.getAttribute('datetime')
   await storage.getByRole('button', { name: '重新统计' }).click()
   await expect(scanTime).not.toHaveAttribute('datetime', firstScan!)
-  await expect(storage.getByRole('region', { name: '最大的会话' }).getByRole('button').first()).toBeVisible()
+  await expect(storage.getByRole('region', { name: '最大的会话' }).getByRole('button', { name: /^打开会话 / }).first()).toBeVisible()
   await runtime.reviewCheckpoint('本机存储')
   const account = page.getByRole('button', { name: '我的菜单' })
   await expect(account).toHaveAttribute('aria-current', 'page')
@@ -214,14 +214,14 @@ Then('机器性能显示实时采样与数据盘明细', async ({ runtime }) => 
   await expect.poll(() => readSurface(quota)).toEqual(selectedAvatar)
   await account.hover()
   await expect.poll(() => readSurface(account)).toEqual(selectedAvatar)
-  await storage.getByRole('button', { name: /^研究员/ }).click()
+  await storage.getByRole('button', { name: '打开员工 研究员', exact: true }).click()
   await expect(page.getByRole('region', { name: '通讯录详情' })).toContainText('研究员')
   await expect(browser).toHaveCount(0)
   await expect(button).toHaveCount(0)
   await quota.click()
   await button.click()
   await panel.getByRole('button', { name: '磁盘，打开存储' }).click()
-  await storage.getByRole('region', { name: '最大的会话' }).getByRole('button').first().click()
+  await storage.getByRole('region', { name: '最大的会话' }).getByRole('button', { name: /^打开会话 / }).first().click()
   await expect(page.getByRole('button', { name: '会话操作' })).toBeVisible()
   await expect(browser).toBeVisible()
   await expect(button).toHaveCount(0)
