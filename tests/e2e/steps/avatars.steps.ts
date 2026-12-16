@@ -1,6 +1,6 @@
 /*
- * [OUTPUT]: 员工名单和头像选择项按行跟随，设置主头像使用整页跟随，上传图片无播放器。
- * [OUTPUT]: 四角色目录与透明素材检查，原上传/保存/跨页面/重启步骤保持。
+ * [OUTPUT]: 个人大头像整页跟随，员工快选和预览同时支持四角色与静态生肖。两种身份重启后独立保留。
+ * [OUTPUT]: 上传场景等预览弹窗卸载后再操作创建表单，使用隔离模型连接和通讯录权限编辑，验证修改配置与重启后头像不变。
  * [OUTPUT]: 员工 Popover 点选即用；从预览按钮进入 Dialog，上传可缓存、确认应用并跨重启复用。
  * [OUTPUT]: 未保存确认使用取消/退出；需保存时取消确认并操作原表单，不通过确认提交。
  * [INPUT]: 员工头像上传与跨页面持久化的中文场景、Electron fixture 与现有产品 API。
@@ -43,6 +43,9 @@ async function launchAvatarScenario(runtime: Desktop) {
 
 async function rejectInvalidAvatar(previous: Awaited<ReturnType<typeof launchAvatarScenario>>) {
   let { runtime, app, page, errors, launch } = previous
+  await page.evaluate(() => window.boai.request('saveConnection', {
+    name: '头像离线连接', provider: 'openai-compatible', baseUrl: 'http://127.0.0.1:1/v1', defaultModel: 'avatar-fixture',
+  }))
   const create = async (name: string) => {
     await page.getByRole('button', { name: '新建', exact: true }).click()
     await page.getByRole('menuitem', { name, exact: true }).click()
@@ -51,6 +54,10 @@ async function rejectInvalidAvatar(previous: Awaited<ReturnType<typeof launchAva
   const dialog = page.getByRole('dialog', { name: '新建数字员工', exact: true })
   await expect(dialog.getByRole('heading', { name: '新建数字员工', exact: true })).toHaveCSS('font-size', '16px')
   await expect(dialog).not.toContainText('先介绍这位同事')
+  await dialog.getByRole('combobox', { name: '模型连接', exact: true }).click()
+  await page.getByRole('option', { name: '头像离线连接 · avatar-fixture', exact: true }).click()
+  await dialog.getByRole('combobox', { name: '执行权限', exact: true }).click()
+  await page.getByRole('option', { name: '只读', exact: true }).click()
   const portrait = dialog.getByRole('button', { name: '更换员工头像' })
   await expect(portrait.locator('[data-avatar-mode="focus"]')).toHaveCount(1)
   await portrait.click()
@@ -65,10 +72,11 @@ async function rejectInvalidAvatar(previous: Awaited<ReturnType<typeof launchAva
   await expect(picker.getByRole('heading', { name: '选择员工头像', exact: true })).toBeVisible()
   await expect(picker.getByRole('button', { name: '上传本地图片', exact: true })).toBeVisible()
   const presets = picker.getByRole('group', { name: '员工头像列表' })
-  await expect(presets.getByRole('button')).toHaveCount(4)
+  await expect(presets.getByRole('button')).toHaveCount(16)
   await expect(presets.locator('[data-bot-zone] [data-avatar-mode="list"]')).toHaveCount(4)
   expect(await presets.getByRole('button').evaluateAll(buttons => buttons.map(button => button.getAttribute('aria-label')))).toEqual([
     'Rin', 'Nadeshiko', '拉姆', '蕾姆',
+    '小老鼠', '小牛', '小老虎', '小兔子', '小龙', '小蛇', '小马', '小羊', '小猴子', '小鸡', '小狗', '小猪',
   ])
   await expect
     .poll(() =>
@@ -91,7 +99,7 @@ async function rejectInvalidAvatar(previous: Awaited<ReturnType<typeof launchAva
       transparentOpening: !hasOpening || alpha(Math.floor(canvas.width * (name === '小月亮' ? 3 / 4 : 1 / 2)), Math.floor(canvas.height / 2)) === 0,
       transparentSurface: getComputedStyle(image.parentElement!).backgroundColor === 'rgba(0, 0, 0, 0)',
     }
-  }))).toEqual(Array.from({ length: 4 }, () => ({ transparentCorners: true, opaqueSubject: true, transparentOpening: true, transparentSurface: true })))
+  }))).toEqual(Array.from({ length: 16 }, () => ({ transparentCorners: true, opaqueSubject: true, transparentOpening: true, transparentSurface: true })))
   for (const mode of ['light', 'dark'] as const) {
     await page.evaluate(async mode => {
       const current = await window.boai.request('getAppearance', undefined)
@@ -99,7 +107,7 @@ async function rejectInvalidAvatar(previous: Awaited<ReturnType<typeof launchAva
     }, mode)
     if (mode === 'dark') await expect(page.locator('html')).toHaveClass(/dark/)
     else await expect(page.locator('html')).not.toHaveClass(/dark/)
-    await test.info().attach(`四角色透明头像-${mode}`, { body: await picker.screenshot({ animations: 'disabled' }), contentType: 'image/png' })
+    await test.info().attach(`角色与生肖透明头像-${mode}`, { body: await picker.screenshot({ animations: 'disabled' }), contentType: 'image/png' })
   }
   await presets.getByRole('button', { name: 'Rin', exact: true }).focus()
   await page.keyboard.press('ArrowDown')
@@ -116,6 +124,8 @@ async function rejectInvalidAvatar(previous: Awaited<ReturnType<typeof launchAva
   await expect(previewPanel.locator('bot-avatar')).toHaveCSS('opacity', '1')
   expect(await previewPanel.locator('canvas').evaluate(canvas => (canvas as HTMLCanvasElement).width)).toBeGreaterThan(0)
   await page.getByRole('button', { name: '使用此头像', exact: true }).click()
+  await expect(page.locator('.employee-avatar-picker')).toHaveCount(0)
+  await expect(portrait).toBeFocused()
   const preview = dialog.getByRole('button', { name: '更换员工头像' }).locator('img')
   const rabbit = await preview.getAttribute('src')
   await dialog.getByRole('textbox', { name: '名称', exact: true }).fill('头像设计师')
@@ -167,6 +177,7 @@ async function saveUploadedAvatar(previous: Awaited<ReturnType<typeof rejectInva
   await expect(option).toHaveAttribute('aria-pressed', 'false')
   await option.click()
   await picker.getByRole('button', { name: '使用此头像' }).click()
+  await expect(page.locator('.employee-avatar-picker')).toHaveCount(0)
   await expect(preview).toHaveAttribute('src', uploaded!)
   await dialog.getByRole('button', { name: '创建员工', exact: true }).click()
   await expect(dialog).toBeHidden()
@@ -176,14 +187,20 @@ async function saveUploadedAvatar(previous: Awaited<ReturnType<typeof rejectInva
   await expect(page.locator('.chat-empty img')).toHaveAttribute('src', uploaded!)
   const employee = await page.evaluate(async () => (await window.boai.request('snapshot', undefined)).agents.find((a) => a.name === '头像设计师')!)
   expect(employee.avatar).toEqual({ kind: 'image', dataUrl: uploaded })
-  await page.getByRole('button', { name: '权限批准', exact: true }).click()
-  await page.getByRole('menuitemradio', { name: /^请求批准/ }).click()
+  expect(employee.allowCommands).toBe(false)
+  await page.getByRole('navigation', { name: '主导航' }).getByRole('button', { name: '通讯录', exact: true }).click()
+  await page.getByRole('group', { name: '联系人', exact: true }).getByRole('button', { name: '头像设计师', exact: true }).click()
+  await page.getByRole('button', { name: '编辑模型与权限', exact: true }).click()
+  await page.getByRole('combobox', { name: '执行权限', exact: true }).click()
+  await page.getByRole('option', { name: '请求审批', exact: true }).click()
+  await page.getByRole('button', { name: '保存', exact: true }).click()
   await expect
     .poll(async () => (await page.evaluate(() => window.boai.request('snapshot', undefined))).agents.find((a) => a.id === employee.id)?.allowCommands)
     .toBe(true)
   expect((await page.evaluate(() => window.boai.request('snapshot', undefined))).agents.find((a) => a.id === employee.id)?.avatar).toEqual(
     employee.avatar,
   )
+  await page.getByRole('navigation', { name: '主导航' }).getByRole('button', { name: '会话', exact: true }).click()
   return { runtime, app, page, errors, launch, create, dialog, preview, uploaded, row, employee }
 }
 
@@ -303,6 +320,73 @@ async function verifyPersistedAvatar(previous: Awaited<ReturnType<typeof verifyM
 
 Given('员工头像场景使用独立桌面', async ({ runtime, scenario }) => {
   scenario.launchAvatarScenario = await launchAvatarScenario(runtime)
+})
+
+async function openPersonalAvatar(page: Page) {
+  await page.getByRole('button', { name: '我的菜单', exact: true }).click()
+  await page.getByRole('menuitem', { name: '个人资料', exact: true }).click()
+  return page.getByRole('button', { name: '更换个人头像' })
+}
+
+async function expectPersonalMotion(page: Page) {
+  const portrait = page.locator('.profile-identity [data-bot-avatar="rem"][data-avatar-mode="focus"]')
+  await expect(portrait).toBeVisible()
+  if (await page.evaluate(() => matchMedia('(prefers-reduced-motion: reduce)').matches)) {
+    await expect(portrait).toHaveAttribute('data-avatar-state', 'still')
+  } else {
+    await expect(portrait.locator('bot-avatar[track="page"]')).toHaveCSS('opacity', '1')
+  }
+  await expect(page.locator('.rail-bottom [data-bot-avatar]')).toHaveCount(0)
+}
+
+async function openBoboAvatar(page: Page) {
+  await page.getByRole('navigation', { name: '主导航' }).getByRole('button', { name: '通讯录', exact: true }).click()
+  await page.getByRole('group', { name: '联系人', exact: true }).getByRole('button', { name: 'bobo', exact: true }).click()
+  return page.getByRole('button', { name: '更换员工头像' })
+}
+
+When('在个人资料中选择动态蕾姆头像', async ({ runtime }) => {
+  const page = runtime.page
+  await (await openPersonalAvatar(page)).click()
+  const grid = page.getByRole('group', { name: '内置头像' })
+  await expect(grid.locator('[data-bot-avatar]')).toHaveCount(0)
+  await grid.getByRole('button', { name: '蕾姆' }).click()
+  await expectPersonalMotion(page)
+  await test.info().attach('个人动态头像', { body: await page.screenshot(), contentType: 'image/png' })
+})
+
+When('在通讯录给 bobo 选择静态小牛头像', async ({ runtime }) => {
+  const page = runtime.page, portrait = await openBoboAvatar(page)
+  await portrait.click()
+  const quick = page.getByRole('group', { name: '快捷选择员工头像' })
+  await expect(quick.getByRole('button')).toHaveCount(16)
+  await expect(quick.locator('[data-bot-avatar]')).toHaveCount(4)
+  const ox = quick.getByRole('button', { name: '小牛', exact: true })
+  await expect(ox.locator('img')).toHaveJSProperty('naturalWidth', 320)
+  const source = await ox.locator('img').getAttribute('src')
+  await test.info().attach('员工快选与生肖', { body: await page.screenshot(), contentType: 'image/png' })
+  await ox.click()
+  await expect(portrait.locator('img')).toHaveAttribute('src', source!)
+  await expect.poll(() => page.evaluate(async () => (await window.boai.request('snapshot', undefined)).agents.find(a => a.id === 'bobo')?.avatar))
+    .toEqual({ kind: 'preset', id: 'fox', static: true })
+})
+
+Then('重启后个人大头像仍可跟随且员工小牛保持静态', async ({ runtime }) => {
+  await runtime.restart()
+  const page = runtime.page
+  await openPersonalAvatar(page)
+  await expectPersonalMotion(page)
+  const portrait = await openBoboAvatar(page)
+  await expect(portrait.locator('img')).toHaveJSProperty('naturalWidth', 320)
+  await expect(portrait.locator('[data-bot-avatar]')).toHaveCount(0)
+  await portrait.click()
+  await expect(page.getByRole('button', { name: '小牛', exact: true })).toHaveAttribute('aria-pressed', 'true')
+  await page.getByRole('button', { name: '预览员工头像' }).click()
+  const preview = page.getByRole('region', { name: '头像预览' })
+  await expect(preview.getByRole('img', { name: '小牛' })).toBeVisible()
+  await expect(preview.locator('[data-bot-avatar], [role="tablist"]')).toHaveCount(0)
+  await expect(preview.getByRole('button', { name: '从本地列表删除' })).toHaveCount(0)
+  expect(runtime.errors).toEqual([])
 })
 
 When('选择预设头像并尝试上传损坏图片', async ({ scenario }) => {

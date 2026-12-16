@@ -1,5 +1,5 @@
 /*
- * [OUTPUT]: Jaciezyt原角色及新Ram/Rem头像ID的保存和恢复检查。
+ * [OUTPUT]: 动态角色和显式静态生肖重启后保留，旧映射不改写，仅十二生肖允许静态标记。
  * [INPUT]: 员工头像合同、EmployeeService、真实 SQLite 与临时工作区。
  * [OUTPUT]: 新旧头像持久化、旧字段兼容、独立配置保存保留头像、非法来源拒绝及菜单换序/追加后默认槽位稳定回归。
  * [POS]: 员工头像数据边界与重启恢复验证。
@@ -12,7 +12,7 @@ import { tmpdir } from 'node:os'
 import { ProductStore } from '../packages/runtime/src/adapters/storage/product-store'
 import { WorkspaceService } from '../packages/runtime/src/modules/workspaces/workspace-service'
 import { EmployeeService, agentSchema } from '../packages/runtime/src/modules/employees/employee-service'
-import { AVATAR_IMAGE_MAX_LENGTH, avatarPresets, defaultAvatar } from '../packages/shared/src/domain/avatars'
+import { AVATAR_IMAGE_MAX_LENGTH, avatarPresets, defaultAvatar, zodiacAvatarPresets } from '../packages/shared/src/domain/avatars'
 
 test('employee avatars survive storage/restart and an older client omitting the field', async () => {
   const root = await mkdtemp(join(tmpdir(), 'boai-avatars-'))
@@ -34,6 +34,12 @@ test('employee avatars survive storage/restart and an older client omitting the 
     await employees.save(agentSchema.parse({ ...input, id: original.id, avatar: { kind: 'preset', id: 'purple-scarf' } }))
     employees = service(); await store.write(await employees.initialize())
     expect(employees.get(original.id).avatar).toEqual({ kind: 'preset', id: 'purple-scarf' })
+    for (const { id } of zodiacAvatarPresets) {
+      const avatar = { kind: 'preset', id, static: true }
+      await employees.save(agentSchema.parse({ ...input, id: original.id, avatar }))
+      employees = service(); await store.write(await employees.initialize())
+      expect(employees.get(original.id).avatar).toEqual(avatar)
+    }
     for (const id of ['nadeshiko', 'ram', 'rem'] as const) {
       await employees.save(agentSchema.parse({ ...input, id: original.id, avatar: { kind: 'bot', id } }))
       employees = service(); await store.write(await employees.initialize())
@@ -44,6 +50,7 @@ test('employee avatars survive storage/restart and an older client omitting the 
     employees = service(); await store.write(await employees.initialize())
     expect(employees.get(original.id).avatar).toEqual({ kind: 'image', dataUrl })
     for (const avatar of [
+      { kind: 'preset', id: 'purple-scarf', static: true }, { kind: 'bot', id: 'rin', static: true },
       { kind: 'preset', id: 'unknown' }, { kind: 'bot', id: 'unknown' }, { kind: 'image', dataUrl: 'https://example.com/avatar.png' },
       { kind: 'image', dataUrl: 'data:image/svg+xml,<svg onload="alert(1)"/>' },
       { kind: 'image', dataUrl: `data:image/png;base64,iVBORw0KGgo${'a'.repeat(AVATAR_IMAGE_MAX_LENGTH)}` },

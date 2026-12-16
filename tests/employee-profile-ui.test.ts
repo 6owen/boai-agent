@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 /*
  * [OUTPUT]: 检索选项只使用连接自身状态。
- * [OUTPUT]: 个人头像快选复用四个角色的静态封面，保留毛绒预设与已选标记。
+ * [OUTPUT]: 个人大头像整页跟随，快选仍用封面。员工快选与预览区分动态角色、旧映射和静态生肖。
  * [OUTPUT]: 核对单人头像、快选及预览列表的交互模式，减少动态时按明确选择播放。
  * [OUTPUT]: 头像快选包含Rin/Nadeshiko与新Ram/Rem四角色，沿原保存路径。
  * [OUTPUT]: Jaciezyt角色选择与六态交互的对应范围检查。
@@ -32,7 +32,8 @@ import { afterEach, beforeEach, expect, test, vi } from 'vitest'
 import type { AgentInput, DigitalAgent, Snapshot } from '../packages/shared/src/domain'
 import type { AppEvent, DesktopApi } from '../packages/shared/src/ipc'
 import { defaultAgentProfile } from '../packages/shared/src/domain/agent-profile'
-import { avatarPresets, botAvatarPresets } from '../packages/shared/src/domain/avatars'
+import { avatarPresets, botAvatarPresets, zodiacAvatarPresets } from '../packages/shared/src/domain/avatars'
+import { avatarImages } from '../apps/electron/src/renderer/assets/avatars'
 import { avatarPoster } from '@boai/bot-avatar/assets'
 import { GuardContext } from '../apps/electron/src/renderer/components/common'
 import { useEditorGuard } from '../apps/electron/src/renderer/components/common/use-editor-guard'
@@ -387,11 +388,17 @@ test('identity typing and focus survive an in-flight save and the next blur save
   expect(button('高级配置').disabled).toBe(false)
 })
 
-test('personal picker offers static character portraits alongside the original presets', async () => {
+test('personal portrait follows the page while its options stay static and switching back releases the player', async () => {
+  visibleAvatarViewport()
+  vi.stubGlobal('matchMedia', () => ({ matches: false, addEventListener() {}, removeEventListener() {} }))
   const onChange = vi.fn()
   await act(async () => root.render(h(AvatarPicker, {
     personal: true, name: '我', value: { kind: 'bot', id: 'rem' }, onChange, onBusyChange: vi.fn(),
   })))
+  const trigger = host.querySelector('[aria-label="更换个人头像"]')!
+  expect(trigger.querySelector('[data-bot-avatar="rem"][data-avatar-mode="focus"] bot-avatar[track="page"]')).not.toBeNull()
+  expect(trigger.querySelector('bot-avatar')?.hasAttribute('blink')).toBe(false)
+  expect(trigger.querySelector('img')?.getAttribute('src')).toBe(avatarPoster('rem'))
   await click('更换个人头像')
   const grid = document.querySelector('[aria-label="内置头像"]')!
   const options = [...grid.querySelectorAll('button')]
@@ -402,9 +409,13 @@ test('personal picker offers static character portraits alongside the original p
     expect(option.getAttribute('aria-pressed')).toBe(String(id === 'rem'))
   }
   expect(grid.querySelector('[data-bot-avatar], bot-avatar')).toBeNull()
-  expect(host.querySelector('.user-avatar img')?.getAttribute('src')).toBe(avatarPoster('rem'))
   await click('拉姆')
   expect(onChange).toHaveBeenCalledWith({ kind: 'bot', id: 'ram' })
+  await act(async () => root.render(h(AvatarPicker, {
+    personal: true, name: '我', value: { kind: 'preset', id: 'fox' }, onChange, onBusyChange: vi.fn(),
+  })))
+  expect(trigger.querySelector('[data-bot-avatar], bot-avatar')).toBeNull()
+  expect(trigger.querySelector('.user-avatar img')?.getAttribute('src')).toBe(avatarImages.fox)
 })
 
 test('quick picker applies the clicked employee preset and closes', async () => {
@@ -413,7 +424,15 @@ test('quick picker applies the clicked employee preset and closes', async () => 
   await click('更换员工头像')
   const grid = document.querySelector('[aria-label="快捷选择员工头像"]')!
   expect(host.querySelector('.contact-profile-heading [data-avatar-mode="focus"]')).not.toBeNull()
-  expect(grid.querySelectorAll('button')).toHaveLength(4)
+  expect([...grid.querySelectorAll('button')].map(item => item.getAttribute('aria-label')))
+    .toEqual([...botAvatarPresets, ...zodiacAvatarPresets].map(item => item.name))
+  expect(zodiacAvatarPresets).toHaveLength(12)
+  for (const { id, name } of zodiacAvatarPresets) {
+    const option = grid.querySelector(`[aria-label="${name}"]`)!
+    expect(option.querySelector('[data-bot-avatar]')).toBeNull()
+    expect(option.querySelector('img')?.getAttribute('src')).toBe(avatarImages[id])
+    expect(option.getAttribute('aria-pressed')).toBe('false')
+  }
   expect(grid.querySelectorAll('[data-bot-zone] [data-avatar-mode="list"]')).toHaveLength(4)
   expect(grid.querySelector('[aria-label="拉姆"]')).not.toBeNull()
   expect(grid.querySelector('[aria-label="蕾姆"]')).not.toBeNull()
@@ -423,6 +442,35 @@ test('quick picker applies the clicked employee preset and closes', async () => 
   await vi.waitFor(() => expect(document.querySelector('[aria-label="快捷选择员工头像"]')).toBeNull())
   expect(request.mock.calls.filter(([method]) => method === 'saveAgent')).toHaveLength(1)
   expect(host.querySelector('.contact-profile-heading [data-bot-avatar]')?.getAttribute('data-bot-avatar')).toBe('rin')
+})
+
+test('employee zodiac choices stay static and selected across quick pick and preview, including legacy IDs', async () => {
+  committed.avatar = { kind: 'preset', id: 'fox' }
+  await fixture()
+  await click('更换员工头像')
+  await click('小牛')
+  await vi.waitFor(() => expect(document.querySelector('[aria-label="快捷选择员工头像"]')).toBeNull())
+  expect(committed.avatar).toEqual({ kind: 'preset', id: 'fox', static: true })
+  const portrait = host.querySelector('.contact-profile-heading .avatar-picker-trigger')!
+  expect(portrait.querySelector('img')?.getAttribute('src')).toBe(avatarImages.fox)
+  expect(portrait.querySelector('[data-bot-avatar]')).toBeNull()
+  await click('更换员工头像')
+  expect(document.querySelector('[aria-label="小牛"]')?.getAttribute('aria-pressed')).toBe('true')
+  expect(document.querySelector('[aria-label="Nadeshiko"]')?.getAttribute('aria-pressed')).toBe('false')
+  await click('预览员工头像')
+  const detail = document.querySelector('section[aria-label="头像预览"]')!
+  expect(detail.querySelector('img')?.getAttribute('src')).toBe(avatarImages.fox)
+  expect(detail.querySelector('[role="tablist"], [data-bot-avatar], [aria-label="播放动画"]')).toBeNull()
+  expect(detail.textContent).not.toContain('从本地列表删除')
+  await click('Rin')
+  expect(detail.querySelector('[role="tablist"]')).not.toBeNull()
+  await click('小兔子')
+  expect(detail.querySelector('[role="tablist"], [data-bot-avatar]')).toBeNull()
+  expect(detail.querySelector('img')?.getAttribute('src')).toBe(avatarImages.rabbit)
+  expect(request.mock.calls.filter(([method]) => method === 'saveAgent')).toHaveLength(1)
+  await act(async () => button('使用此头像').click())
+  expect(committed.avatar).toEqual({ kind: 'preset', id: 'rabbit', static: true })
+  expect(portrait.querySelector('img')?.getAttribute('src')).toBe(avatarImages.rabbit)
 })
 
 test('previews preset motion without saving until the employee applies the avatar', async () => {

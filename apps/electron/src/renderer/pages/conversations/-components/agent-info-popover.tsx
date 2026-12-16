@@ -1,5 +1,5 @@
 /*
- * [OUTPUT]: 最新消息沿用标题动效和整页视线，历史消息悬停打招呼，资料卡和群成员行按原位置互动。
+ * [OUTPUT]: 仅动态角色在最新消息跟随整页视线与执行状态，历史消息悬停互动，生肖与上传图片保持静态。
  * [OUTPUT]: 普通/执行消息共用资料卡与rounded-md头像触发器，不传独立round覆盖。
  * [OUTPUT]: 消息和聊天标题共用员工资料卡；群头像展开成员后同样打开该员工的资料。
  * [INPUT]: 当前员工与已绑定资料快照、头像所在位置、配置导航回调、共享 Avatar/Popover/Separator。
@@ -8,6 +8,7 @@
  * [PROTOCOL]: 一旦本文件变化，必须同步更新 Header，并上浮检查所属目录 .folder.md。
  */
 import type { DigitalAgent, Resource } from '@boai/shared/domain'
+import { resolveEmployeeAvatar } from '@boai/shared/domain/avatars'
 import { useRef, useState, type ReactElement } from 'react'
 import { Avatar } from '@/components/common'
 import { Button } from '@/components/ui/button'
@@ -28,7 +29,7 @@ export function AgentInfoPopover({ agent, resources, onConfigure, placement = 'm
   return <Popover open={open} onOpenChange={setOpen}>
     <PopoverTrigger ref={trigger} aria-label={`查看 ${agent.name} 的资料`} render={avatarTrigger ?? <Button variant="ghost"
       data-bot-zone={placement === 'member' ? '' : undefined} size={placement === 'message' ? 'icon' : 'content'} className={triggerClass} title={agent.name}>
-      {playing && activity && agent.avatar?.kind !== 'image'
+      {playing && activity && resolveEmployeeAvatar(agent.avatar, agent.id).kind === 'bot'
         ? <ConversationAvatar employee={agent} activity={activity} />
         : <Avatar name={agent.name} seed={agent.id} avatar={agent.avatar} color={agent.color} mode={mode} motion={motion} playing={playing} />}
       {placement !== 'message' && <span className="truncate">{agent.name}</span>}
