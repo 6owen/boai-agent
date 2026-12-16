@@ -1,4 +1,5 @@
 /*
+ * [OUTPUT]: 覆盖升级迁移、服务停用、浏览器授权、持久化及宿主核验。
  * [OUTPUT]: 浏览器启停、配置异常及默认偏好恢复。
  * [OUTPUT]: 2026-11-16独立能力配置兼容用例改切换仍注册的浏览器插件，保留原检索启停与版本断言。
  * [OUTPUT]: 真实PluginSettingsStore写出的v2须保持DeepSeek可用；草稿测试不保存、只调用一次并保留停用/取消门禁。
@@ -8,7 +9,7 @@
  * [PROTOCOL]: Update Header and tests/.folder.md on change.
  */
 import { afterEach, expect, it, vi } from 'vitest'
-import { mkdtemp, rm, writeFile } from 'node:fs/promises'
+import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { tmpdir } from 'node:os'
 import { randomUUID } from 'node:crypto'
@@ -19,6 +20,7 @@ import { searchConnection } from '../packages/shared/src/domain/web-search'
 import { openJinaSearchSession } from '../packages/runtime/src/modules/sources/jina-search'
 import { PluginSettingsStore } from '../apps/electron/src/main/plugin-settings'
 import { AppService } from '../packages/runtime/src/service'
+import { dispatchRuntime } from '../packages/runtime/src/dispatch'
 import type { DigitalAgent } from '../packages/shared/src/domain'
 
 const cleanups: (() => Promise<unknown>)[] = []
@@ -61,7 +63,7 @@ it('moves only recognized search connections, preserving identity, key, preferen
   expect((await again.settings()).services.map(item => item.id)).toEqual([source.id])
   expect(JSON.stringify(await again.settings())).not.toContain('private-fixture-key')
 })
-it('persists global defaults independently, enforces explicit allow-lists and honors plugin disable/re-enable', async () => {
+it('persists global defaults independently, enforces explicit allow-lists and honors service disable/re-enable', async () => {
   const f = await fixture(), service = f.create(); await service.init()
   const source = await service.save({ id: randomUUID(), expectedRevision: 0, provider: 'deepseek', name: 'Search', enabled: true, credential: 'fixture' })
   const agent = { id: 'a', sourceIds: [], webSearch: { mode: 'auto' } } as unknown as DigitalAgent
@@ -74,11 +76,11 @@ it('persists global defaults independently, enforces explicit allow-lists and ho
   expect(await f.store.load('dataSources')).toEqual([])
   await expect(service.saveDefault({ expectedRevision: 0, default: { mode: 'browser' } })).rejects.toThrow('已变化')
   const ref = (await service.summaries(agent))[0]
-  await writeFile(join(f.root, 'application-plugins.json'), JSON.stringify({ schemaVersion: 1, revision: 1, disabledIds: ['boai.search.deepseek'] }))
-  expect((await service.settings()).services[0].pluginEnabled).toBe(false)
-  expect(await service.summaries(agent)).toEqual([])
+  const disabled = await service.save({ id: source.id, provider: source.provider, name: source.name, expectedRevision: source.revision, enabled: false })
+  expect(service.settings().services[0].enabled).toBe(false)
+  expect(service.summaries(agent)).toEqual([])
   await expect(service.use(ref, 'run', new AbortController().signal)).rejects.toThrow('停用')
-  await writeFile(join(f.root, 'application-plugins.json'), JSON.stringify({ schemaVersion: 1, revision: 2, disabledIds: [] }))
+  await service.save({ id: source.id, provider: source.provider, name: source.name, expectedRevision: disabled.revision, enabled: true })
   const again = f.create(); await again.init()
   expect(again.effectivePreference(agent)).toEqual({ mode: 'service', serviceId: source.id })
   expect((await again.summaries(agent)).map(item => item.id)).toEqual([source.id])
@@ -110,40 +112,41 @@ it('Jina reports empty searches, HTTP errors and missing content honestly withou
   expect(fetch).toHaveBeenCalledTimes(3)
   expect(() => openJinaSearchSession('')).toThrow('API Key')
 })
-it('rejects results arriving after plugin disable and keeps unrelated capabilities readable with malformed plugin settings', async () => {
+it('rejects in-flight retrieval when the service is disabled', async () => {
   const f = await fixture(), service = f.create(); await service.init()
   const saved = await service.save({ id: randomUUID(), expectedRevision: 0, provider: 'jina', name: 'Jina', enabled: true, credential: 'fixture' })
-  const agent = { id: 'a', sourceIds: [] } as unknown as DigitalAgent, ref = (await service.summaries(agent))[0]
-  const pluginFile = join(f.root, 'application-plugins.json')
-  const fetch = vi.spyOn(globalThis, 'fetch').mockImplementation(async () => {
-    await writeFile(pluginFile, JSON.stringify({ schemaVersion: 1, revision: 1, disabledIds: ['boai.search.jina'] }))
+  const agent = { id: 'a', sourceIds: [] } as unknown as DigitalAgent, ref = service.summaries(agent)[0]
+  const fetch = vi.spyOn(globalThis, 'fetch').mockImplementation(async (_, init) => {
+    await new Promise<void>(resolve => init!.signal!.addEventListener('abort', () => resolve(), { once: true }))
     return new Response(JSON.stringify({ code: 200, data: [{ url: 'https://example.com', content: 'late result' }] }))
   })
-  await expect(service.use(ref, 'run', new AbortController().signal, { sourceId: saved.id, tool: 'jina_search', arguments: { query: 'public' } })).rejects.toThrow('停用')
-  expect(fetch).toHaveBeenCalledTimes(1)
-  await writeFile(pluginFile, '{broken')
-  expect(await service.summaries(agent)).toEqual([])
-  expect((await service.settings()).services[0].pluginEnabled).toBe(false)
+  const rejected = expect(service.use(ref, 'run', new AbortController().signal, { sourceId: saved.id, tool: 'jina_search', arguments: { query: 'public' } })).rejects.toThrow(/停止|变化|停用/)
+  await vi.waitFor(() => expect(fetch).toHaveBeenCalledOnce())
+  await service.save({ id: saved.id, provider: 'jina', name: saved.name, enabled: false, expectedRevision: saved.revision })
+  await rejected
+  expect(service.summaries(agent)).toEqual([])
+  expect(service.settings().services[0].enabled).toBe(false)
 })
 
-it('reads current host-written v2 settings so enabled DeepSeek can be tested and selected as default', async () => {
+it('tests and selects DeepSeek independently of plugin writes and later plugin file damage', async () => {
   const f = await fixture(), service = f.create(); await service.init()
   const source = await service.save({ id: randomUUID(), expectedRevision: 0, provider: 'deepseek', name: 'DeepSeek', enabled: true, credential: 'fixture' })
-  const plugins = new PluginSettingsStore(join(f.root, 'application-plugins.json'), () => {}); await plugins.init()
+  const path = join(f.root, 'application-plugins.json')
+  const plugins = new PluginSettingsStore(path, () => {}); await plugins.init()
   await plugins.update({ id: 'boai.preview.pdf', enabled: false, expectedRevision: 0 })
-  await plugins.update({ id: 'boai.browser.agent-browser', enabled: true, expectedRevision: 1 })
-  expect((await service.settings()).services[0]).toMatchObject({ enabled: true, pluginEnabled: true, hasCredential: true })
-  await expect(service.saveDefault({ expectedRevision: 0, default: { mode: 'service', serviceId: source.id } })).resolves.toMatchObject({ default: { mode: 'service', serviceId: source.id } })
+  await expect(plugins.update({ id: 'boai.search.deepseek', enabled: false, expectedRevision: 1 })).rejects.toThrow('找不到')
+  expect(service.settings().services[0]).toMatchObject({ enabled: true, hasCredential: true })
+  await service.saveDefault({ expectedRevision: 0, default: { mode: 'service', serviceId: source.id } })
+  await writeFile(path, '{broken')
+  const again = f.create(); await again.init()
+  expect(again.settings()).toEqual(service.settings())
   const fetch = vi.spyOn(globalThis, 'fetch').mockResolvedValue(new Response(JSON.stringify({ results: [] })))
-  await expect(service.test({ id: source.id, expectedRevision: source.revision })).resolves.toMatchObject({ test: { status: 'success' } })
+  await expect(again.test({ id: source.id, expectedRevision: source.revision })).resolves.toMatchObject({ test: { status: 'success' } })
+  await again.save({ id: source.id, provider: source.provider, name: source.name, enabled: false, expectedRevision: source.revision })
+  await expect(again.test({ id: source.id, expectedRevision: source.revision })).rejects.toThrow('停用')
+  await expect(again.saveDefault({ expectedRevision: 1, default: { mode: 'service', serviceId: source.id } })).rejects.toThrow('停用')
   expect(fetch).toHaveBeenCalledTimes(1)
-  await plugins.update({ id: 'boai.search.deepseek', enabled: false, expectedRevision: 2 })
-  expect((await service.settings()).services[0].pluginEnabled).toBe(false)
-  await expect(service.test({ id: source.id, expectedRevision: source.revision })).rejects.toThrow('停用')
-  await expect(service.saveDefault({ expectedRevision: 1, default: { mode: 'service', serviceId: source.id } })).rejects.toThrow('停用')
-  expect(fetch).toHaveBeenCalledTimes(1)
-  await plugins.update({ id: 'boai.search.deepseek', enabled: true, expectedRevision: 3 })
-  expect((await service.settings()).services[0].pluginEnabled).toBe(true)
+  expect(await readFile(path, 'utf8')).toBe('{broken')
 })
 
 it('tests the unsaved DeepSeek key once without changing the saved service, default or vault', async () => {
@@ -159,16 +162,12 @@ it('tests the unsaved DeepSeek key once without changing the saved service, defa
   expect(await service.connections.getCredential({ id: source.id, expectedRevision: source.revision })).toBe('original-key')
 })
 
-it('rejects empty keys, disabled plugins, aborted drafts and failed provider calls without saving or retrying', async () => {
+it('rejects empty keys, aborted drafts and failed provider calls without saving or retrying', async () => {
   const f = await fixture(), service = f.create(); await service.init()
   const fetch = vi.spyOn(globalThis, 'fetch'), input = { provider: 'deepseek', credential: 'draft-key' }, signal = new AbortController().signal
   await expect(service.testDraft({ ...input, credential: ' ' }, signal)).rejects.toThrow('API Key')
   await expect(service.testDraft(input, AbortSignal.abort(new Error('cancelled')))).rejects.toThrow('cancelled')
-  const plugins = new PluginSettingsStore(join(f.root, 'application-plugins.json'), () => {}); await plugins.init()
-  await plugins.update({ id: 'boai.search.deepseek', enabled: false, expectedRevision: 0 })
-  await expect(service.testDraft(input, signal)).rejects.toThrow('停用')
   expect(fetch).not.toHaveBeenCalled()
-  await plugins.update({ id: 'boai.search.deepseek', enabled: true, expectedRevision: 1 })
   fetch.mockResolvedValueOnce(new Response('draft-key', { status: 401 }))
   await expect(service.testDraft(input, signal)).rejects.toThrow('HTTP 401')
   fetch.mockRejectedValueOnce(new Error('transport draft-key'))
@@ -178,16 +177,14 @@ it('rejects empty keys, disabled plugins, aborted drafts and failed provider cal
   expect(f.vault.size).toBe(0)
 })
 
-it('rejects draft results after plugin disable or cancellation', async () => {
+it('honors draft cancellation and ignores unrelated changes to application plugins', async () => {
   const f = await fixture(), service = f.create(); await service.init()
-  const plugins = new PluginSettingsStore(join(f.root, 'application-plugins.json'), () => {}); await plugins.init()
   const input = { provider: 'deepseek', credential: 'draft-key' }, controller = new AbortController()
   const fetch = vi.spyOn(globalThis, 'fetch').mockImplementationOnce(async () => {
-    await plugins.update({ id: 'boai.search.deepseek', enabled: false, expectedRevision: 0 })
+    await writeFile(join(f.root, 'application-plugins.json'), '{broken')
     return new Response(JSON.stringify({ results: [] }))
   })
-  await expect(service.testDraft(input, controller.signal)).rejects.toThrow('停用')
-  await plugins.update({ id: 'boai.search.deepseek', enabled: true, expectedRevision: 1 })
+  await expect(service.testDraft(input, controller.signal)).resolves.toMatchObject({ status: 'success' })
   fetch.mockImplementationOnce(async () => { controller.abort(new Error('cancelled')); return new Response(JSON.stringify({ results: [] })) })
   await expect(service.testDraft(input, controller.signal)).rejects.toThrow('cancelled')
   expect(fetch).toHaveBeenCalledTimes(2)
@@ -196,18 +193,59 @@ it('rejects draft results after plugin disable or cancellation', async () => {
 it.each([
   { schemaVersion: 2, revision: 1, disabledIds: [] },
   { schemaVersion: 3, revision: 1, disabledIds: [], enabledIds: [] },
-])('still refuses malformed or unknown plugin formats (%j)', async settings => {
-  const f = await fixture(), service = f.create(); await service.init()
-  await service.save({ id: randomUUID(), expectedRevision: 0, provider: 'deepseek', name: 'DeepSeek', enabled: true, credential: 'fixture' })
+])('keeps previous grants closed when initial migration cannot read the old settings (%j)', async settings => {
+  const f = await fixture()
+  await f.legacy.save({ id: randomUUID(), expectedRevision: 0, config: searchConnection('deepseek', 'DeepSeek', true), credential: 'fixture' })
   await writeFile(join(f.root, 'application-plugins.json'), JSON.stringify(settings))
-  expect((await service.settings()).services[0].pluginEnabled).toBe(false)
+  const service = f.create(); await service.init()
+  expect(service.settings()).toMatchObject({ browserEnabled: false, enabledBrowserTools: [], services: [{ enabled: false, hasCredential: true }] })
 })
 
-it('dispatches draft tests through AppService and cancels active requests on shutdown', async () => {
+it('imports former grants and disabled services once without modifying the plugin file or vault', async () => {
+  const f = await fixture()
+  const source = await f.legacy.save({ id: randomUUID(), expectedRevision: 0, config: searchConnection('deepseek', 'DeepSeek', true), credential: 'saved-key' })
+  const preference = { mode: 'service', serviceId: source.id }
+  await f.store.write([{ collection: 'webSearchSettings', id: 'default', value: { revision: 9, default: preference } }])
+  const path = join(f.root, 'application-plugins.json')
+  const legacy = JSON.stringify({ schemaVersion: 2, revision: 3, enabledIds: ['boai.browser.agent-browser'], disabledIds: ['boai.browser.embedded', 'boai.search.deepseek'] })
+  await writeFile(path, legacy)
+  const service = f.create(); await service.init()
+  expect(service.settings()).toMatchObject({ revision: 9, default: preference, browserEnabled: false, enabledBrowserTools: ['agent-browser'], services: [{ id: source.id, enabled: false, hasCredential: true }] })
+  const current = service.settings().services[0]
+  expect(await service.connections.getCredential({ id: source.id, expectedRevision: current.revision })).toBe('saved-key')
+  await service.save({ id: source.id, provider: 'deepseek', name: source.name, expectedRevision: current.revision, enabled: true })
+  await service.setBrowser({ provider: 'agent-browser', enabled: false, expectedRevision: 9 })
+  await service.setBrowser({ provider: 'browser-viewer', enabled: true, expectedRevision: 10 })
+  expect(await readFile(path, 'utf8')).toBe(legacy)
+  const restarted = f.create(); await restarted.init()
+  expect(restarted.settings()).toMatchObject({ revision: 11, default: preference, browserEnabled: false, enabledBrowserTools: ['browser-viewer'], services: [{ enabled: true, hasCredential: true }] })
+})
+
+async function appFixture() {
   const root = await mkdtemp(join(tmpdir(), 'boai-search-draft-')); cleanups.push(() => rm(root, { recursive: true, force: true }))
   const keys = new Map<string, string>()
   const service = new AppService({ dataPath: join(root, 'v2'), engine: { run: async () => {}, test: async () => 'OK' }, secrets: { get: async id => keys.get(id), set: async (id, key) => { keys.set(id, key) }, delete: async id => { keys.delete(id) } }, emit: () => {} })
   cleanups.push(() => service.close()); await service.init()
+  return { service, root, keys }
+}
+
+it('checks the independent grant on the desktop bridge before a browser operation, including after plugin refresh', async () => {
+  const { service, root } = await appFixture()
+  const check = () => dispatchRuntime(service, '__assertWebBrowserAccess', undefined)
+  await expect(check()).resolves.toBeUndefined()
+  await expect(dispatchRuntime(service, 'setWebSearchBrowser', { provider: 'embedded', enabled: false, expectedRevision: 0 })).resolves.toMatchObject({ revision: 1, browserEnabled: false })
+  await expect(check()).rejects.toThrow('权限已关闭')
+  await dispatchRuntime(service, 'setWebSearchBrowser', { provider: 'agent-browser', enabled: true, expectedRevision: 1 })
+  await dispatchRuntime(service, '__applicationPluginsChanged', undefined)
+  await expect(check()).rejects.toThrow('权限已关闭')
+  await expect(dispatchRuntime(service, 'getWebSearchSettings', undefined)).resolves.toMatchObject({ revision: 2, enabledBrowserTools: ['agent-browser'] })
+  await dispatchRuntime(service, 'setWebSearchBrowser', { provider: 'embedded', enabled: true, expectedRevision: 2 })
+  await expect(check()).resolves.toBeUndefined()
+  await expect(readFile(join(root, 'application-plugins.json'))).rejects.toMatchObject({ code: 'ENOENT' })
+})
+
+it('dispatches draft tests through AppService and cancels active requests on shutdown', async () => {
+  const { service, keys } = await appFixture()
   const fetch = vi.spyOn(globalThis, 'fetch').mockResolvedValueOnce(new Response(JSON.stringify({ results: [] })))
   const input = { provider: 'deepseek', credential: 'draft-key' }
   await expect(service.handle('testWebSearchServiceDraft', input)).resolves.toMatchObject({ status: 'success' })
@@ -231,17 +269,15 @@ it('dispatches draft tests through AppService and cancels active requests on shu
 it('keeps manual browser settings independent and rejects a disabled employee browser default without rewriting it', async () => {
   const f = await fixture(), service = f.create()
   await service.init()
-  const plugins = new PluginSettingsStore(join(f.root, 'application-plugins.json'), () => {})
-  await plugins.init()
-  expect(await service.browserEnabled()).toBe(true)
-  await plugins.update({ id: 'boai.browser.embedded', enabled: false, expectedRevision: 0 })
-  expect(await service.settings()).toMatchObject({ browserEnabled: false, revision: 0, default: { mode: 'browser' } })
-  await expect(service.saveDefault({ expectedRevision: 0, default: { mode: 'browser' } })).rejects.toThrow('权限已关闭')
+  expect(service.browserEnabled()).toBe(true)
+  await service.setBrowser({ provider: 'embedded', enabled: false, expectedRevision: 0 })
+  expect(service.settings()).toMatchObject({ browserEnabled: false, revision: 1, default: { mode: 'browser' } })
+  await expect(service.setBrowser({ provider: 'browser-viewer', enabled: true, expectedRevision: 0 })).rejects.toThrow('变化')
+  await expect(service.saveDefault({ expectedRevision: 1, default: { mode: 'browser' } })).rejects.toThrow('权限已关闭')
   const saved = await service.save({ id: randomUUID(), expectedRevision: 0, provider: 'deepseek', name: 'Search', enabled: true, credential: 'fixture' })
-  expect(saved.pluginEnabled).toBe(true)
-  await service.saveDefault({ expectedRevision: 0, default: { mode: 'service', serviceId: saved.id } })
-  await plugins.update({ id: 'boai.browser.embedded', enabled: true, expectedRevision: 1 })
-  expect(await service.settings()).toMatchObject({ browserEnabled: true, default: { mode: 'service', serviceId: saved.id } })
-  await writeFile(join(f.root, 'application-plugins.json'), '{broken')
-  expect(await service.browserEnabled()).toBe(false)
+  expect(saved.enabled).toBe(true)
+  await service.saveDefault({ expectedRevision: 1, default: { mode: 'service', serviceId: saved.id } })
+  await service.setBrowser({ provider: 'embedded', enabled: true, expectedRevision: 2 })
+  expect(service.settings()).toMatchObject({ browserEnabled: true, default: { mode: 'service', serviceId: saved.id }, enabledBrowserTools: [] })
+  await expect(readFile(join(f.root, 'application-plugins.json'))).rejects.toMatchObject({ code: 'ENOENT' })
 })

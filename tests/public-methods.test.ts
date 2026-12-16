@@ -1,4 +1,5 @@
 /*
+ * [OUTPUT]: 区分浏览器授权保存和宿主内部检查。
  * [OUTPUT]: 安装终端仅可信主窗口可达，不进入公共方法表。
  * [OUTPUT]: 画板UI请求只从可信主窗口准入，公共CLI/transport仍拒绝，canvasHost两边均拒绝。
  * [OUTPUT]: 当前密钥草稿测试可达，仍拒绝任意内部方法。
@@ -22,7 +23,7 @@ it('admits canvas UI operations only through the trusted main window, without ex
     expect(isPublicMethod(method), method).toBe(false)
   }
   expect(isMainWindowMethod('snapshot')).toBe(true)
-  for (const method of ['canvasHost', 'getWorkspaceRoot', 'closeUserWorkspace', '__installRuntimePlugin', 'constructor', '__proto__', 'nonexistent']) {
+  for (const method of ['canvasHost', 'getWorkspaceRoot', 'closeUserWorkspace', '__installRuntimePlugin', '__assertWebBrowserAccess', '__applicationPluginsChanged', 'constructor', '__proto__', 'nonexistent']) {
     expect(isMainWindowMethod(method), method).toBe(false)
     expect(isPublicMethod(method), method).toBe(false)
   }
@@ -31,7 +32,7 @@ it('admits canvas UI operations only through the trusted main window, without ex
 it('admits catalog result reads and shared skill changes alongside the source lifecycle', () => {
   expect(isPublicMethod('testWebSearchServiceDraft')).toBe(true)
   for (const method of ['listPromptTemplates', 'savePromptTemplate', 'removePromptTemplate']) expect(isPublicMethod(method), method).toBe(true)
-  for (const method of ['listCatalogResults', 'saveLocalSkill', 'removeLocalSkill', 'listDataSources', 'getDataSource', 'getDataSourceCredential', 'saveDataSource', 'testDataSource', 'removeDataSource', 'setDataSourceBindings', 'getWebSearchSettings', 'saveWebSearchService', 'saveWebSearchDefault', 'getWebSearchCredential', 'testWebSearchService', 'removeWebSearchService']) expect(isPublicMethod(method), method).toBe(true)
+  for (const method of ['listCatalogResults', 'saveLocalSkill', 'removeLocalSkill', 'listDataSources', 'getDataSource', 'getDataSourceCredential', 'saveDataSource', 'testDataSource', 'removeDataSource', 'setDataSourceBindings', 'getWebSearchSettings', 'setWebSearchBrowser', 'saveWebSearchService', 'saveWebSearchDefault', 'getWebSearchCredential', 'testWebSearchService', 'removeWebSearchService']) expect(isPublicMethod(method), method).toBe(true)
 })
 
 it('keeps runtime internals and arbitrary names outside the desktop entry point', () => {

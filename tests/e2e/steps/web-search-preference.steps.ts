@@ -1,4 +1,5 @@
 /*
+ * [OUTPUT]: 浏览器与检索连接独立于应用插件。
  * [OUTPUT]: 检索服务与浏览器插件按各自类型计数。
  * [OUTPUT]: 设置入口沿本人菜单的其他配置二级菜单选择模型连接，原业务断言保持。
  * [OUTPUT]: 使用真实宿主写入v2插件配置后仍可选DeepSeek；弹窗有草稿测试入口，列表测试不误禁用；配置统一沿本人菜单入口。
@@ -31,7 +32,8 @@ Given('从全局网页检索页面配置{string}', async ({ runtime, search }, p
   await openSearchSettings(page)
   await expect(page.getByRole('region', { name: '网页检索设置' })).toContainText('BOAI 浏览器')
   await expect(page.locator('[data-search-provider]')).toHaveCount(1)
-  await expect(page.locator('[data-application-plugin]')).toHaveCount(3)
+  await expect(page.locator('[data-web-browser]')).toHaveCount(3)
+  await expect(page.locator('[data-application-plugin]')).toHaveCount(0)
   await expect(page.getByRole('region', { name: '网页检索设置' })).not.toContainText(/Jina|Tavily|Exa/)
   await page.locator(`[data-search-provider="${provider.toLowerCase()}"]`).getByRole('button', { name: '配置', exact: true }).click()
   const dialog = page.getByRole('dialog', { name: `连接 ${provider}`, exact: true })
@@ -44,7 +46,7 @@ Given('从全局网页检索页面配置{string}', async ({ runtime, search }, p
   search.service = (await page.evaluate(() => window.boai.request('getWebSearchSettings', undefined))).services[0]
   expect(search.service.provider).toBe(provider.toLowerCase())
   expect(search.service.hasCredential).toBe(true)
-  expect(search.service.pluginEnabled).toBe(true)
+  expect(search.service.enabled).toBe(true)
   await page.getByRole('button', { name: `管理 ${provider}`, exact: true }).click()
   await expect(page.getByRole('menuitem', { name: '测试连接', exact: true })).toBeEnabled()
   await page.keyboard.press('Escape')

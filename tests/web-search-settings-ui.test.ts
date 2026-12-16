@@ -1,5 +1,6 @@
 // @vitest-environment jsdom
 /*
+ * [OUTPUT]: 服务自身启停控制测试入口。
  * [INPUT]: Production web-search settings UI and controlled desktop responses.
  * [OUTPUT]: Draft tests use edited keys without saving, prevent duplicate calls and report through Sonner; saved service actions respect availability.
  * [POS]: React interaction regression; no Electron or external provider requests.
@@ -15,7 +16,7 @@ import { WebSearchSettingsPage } from '../apps/electron/src/renderer/pages/setti
 
 let host: HTMLDivElement, root: Root, api: DesktopApi, settings: WebSearchSettings
 const success = { status: 'success' as const, checkedAt: '2026-10-28T00:00:00Z', message: 'DeepSeek 搜索请求成功' }
-const service = { id: 'search', revision: 3, provider: 'deepseek' as const, name: 'DeepSeek', enabled: true, pluginEnabled: true, hasCredential: true }
+const service = { id: 'search', revision: 3, provider: 'deepseek' as const, name: 'DeepSeek', enabled: true, hasCredential: true }
 beforeEach(() => {
   vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true)
   vi.stubGlobal('ResizeObserver', class { observe() {} unobserve() {} disconnect() {} })
@@ -23,7 +24,7 @@ beforeEach(() => {
   window.matchMedia = vi.fn().mockImplementation(() => ({ matches: false, addEventListener() {}, removeEventListener() {} }))
   vi.spyOn(toast, 'success').mockImplementation(() => 'success')
   vi.spyOn(toast, 'error').mockImplementation(() => 'error')
-  settings = { revision: 0, default: { mode: 'browser' }, services: [] }
+  settings = { revision: 0, browserEnabled: true, enabledBrowserTools: [], default: { mode: 'browser' }, services: [] }
   api = { request: vi.fn(async (method: string) => {
     if (method === 'getWebSearchSettings') return settings
     if (method === 'getWebSearchCredential') return 'original-key'
@@ -82,13 +83,13 @@ it('validates missing keys and retains the draft after a test failure without wr
   expect(document.body.textContent).not.toContain('HTTP 401')
 })
 
-it.each([true, false])('keeps the saved test menu consistent with plugin availability (%s)', async pluginEnabled => {
-  settings.services = [{ ...service, pluginEnabled }]
+it.each([true, false])('keeps the saved test menu consistent with service availability (%s)', async enabled => {
+  settings.services = [{ ...service, enabled }]
   await render(); await click('管理 DeepSeek')
   const test = [...document.querySelectorAll<HTMLElement>('[role=menuitem]')].find(item => item.textContent === '测试连接')!
   expect(test).toBeDefined()
-  expect(test.getAttribute('aria-disabled') === 'true').toBe(!pluginEnabled)
-  if (pluginEnabled) {
+  expect(test.getAttribute('aria-disabled') === 'true').toBe(!enabled)
+  if (enabled) {
     await act(async () => test.click())
     expect(api.request).toHaveBeenCalledWith('testWebSearchService', { id: service.id, expectedRevision: service.revision })
     expect(toast.success).toHaveBeenCalledWith(success.message)

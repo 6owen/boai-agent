@@ -1,4 +1,5 @@
 /*
+ * [OUTPUT]: 兼容既有浏览器启动配置调用，授权来自独立检索设置。
  * [INPUT]: Runtime operation contract and Existing browser settings service, application plugin catalog and authenticated facade.
  * [OUTPUT]: Foreground configuration requires a real owner intent, preserves provider CAS and never starts a browser.
  * [POS]: Thin application adapter; all persistence and session cleanup stay in BrowserPluginService.
@@ -6,9 +7,8 @@
  */
 import { z } from 'zod'
 import { applicationPlugins } from '@boai/shared/plugins/catalog'
-import { pluginAvailability } from '@boai/shared/plugins/types'
 import type { ApplicationHostPort } from '@boai/shared/ipc/application-host'
-import { applyBrowserConfigurationPatch, browserDefaultForeground, BrowserPluginSettingsError, browserPluginConfigSchema, browserPluginConfigurationPatchSchema, browserPluginId, browserPluginProviderSchema, type BrowserPluginProvider } from '@boai/shared/plugins/browser-tools'
+import { applyBrowserConfigurationPatch, browserDefaultForeground, BrowserPluginSettingsError, browserPluginConfigSchema, browserPluginConfigurationPatchSchema, browserPluginId, browserPluginNames, browserPluginProviderSchema, type BrowserPluginProvider } from '@boai/shared/plugins/browser-tools'
 import { ApplicationValidationError, type ApplicationOperation } from '../../application-operation'
 import type { ApplicationPort } from './operations'
 
@@ -27,20 +27,21 @@ export function pluginConfigurationOperations(port: ApplicationPort, host?: Pick
   const read = async (id: string) => {
     requireHost()
     const provider = supported(id), value = await port.request('getBrowserPluginSettings', { provider })
-    const settings = await port.request('getPluginSettings', undefined)
-    const plugin = applicationPlugins.find(plugin => plugin.id === id)!
+    const settings = await port.request('getWebSearchSettings', undefined)
     return { id, revision: value.revision, config: { defaultForeground: browserDefaultForeground(value.config), executablePath: value.config.executablePath },
-      availability: pluginAvailability(plugin, settings), readiness: 'not-tested' as const, effect: impact }
+      availability: settings.enabledBrowserTools.includes(provider) ? 'enabled' : 'disabled', readiness: 'not-tested' as const, effect: impact }
   }
   const defaults = browserPluginConfigSchema.parse({})
   const options = { fields: { defaultForeground: { label: '默认前台运行', type: 'boolean', default: browserDefaultForeground(defaults), writable: true }, executablePath: { label: '浏览器程序', type: 'string', writable: false } },
     effect: impact, revisionScope: 'browser-provider-settings', secrets: 'none', launchVerified: false }
   const operations: ApplicationOperation[] = [
     { name: 'plugins.describe', description: '读取真实插件身份及已适配配置合同；未适配的插件明确不可写。', effect: 'read', input: lookup, resultType: 'PluginConfigurationDescriptor', execute: async ({ id }) => {
+      // Existing callers can still address a browser's launch options by its old ID.
+      const provider = providerFor(id)
+      if (provider) return { id, kind: 'browser', name: browserPluginNames[provider], configurable: true, provider, settingsOwner: 'BrowserPluginService', patchSchema: z.toJSONSchema(browserPluginConfigurationPatchSchema), ...options }
       const plugin = applicationPlugins.find(item => item.id === id)
       if (!plugin) throw new ApplicationValidationError('NOT_FOUND', '内置应用插件不存在；运行时插件请查询 runtimePlugins.list。')
-      const provider = providerFor(id)
-      return { id, kind: 'application', name: plugin.name, configurable: !!provider, ...(provider ? { provider, settingsOwner: 'BrowserPluginService', patchSchema: z.toJSONSchema(browserPluginConfigurationPatchSchema), ...options } : { reason: '该插件尚未开放配置适配。' }) }
+      return { id, kind: 'application', name: plugin.name, configurable: false, reason: '该插件尚未开放配置适配。' }
     } },
     { name: 'plugins.options', description: '查询插件配置可写字段、默认值和保存影响，不启动插件。', effect: 'read', input: lookup, resultType: 'PluginConfigurationOptions', execute: async ({ id }) => { supported(id); return { id, ...options } } },
     { name: 'plugins.getConfig', description: '读取原浏览器插件配置及独立revision；可用性不等于连接已测试。', effect: 'read', input: lookup, resultType: 'PluginConfigurationSnapshot', execute: ({ id }) => read(id) },

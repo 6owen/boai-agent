@@ -1,4 +1,5 @@
 /*
+ * [OUTPUT]: 浏览器授权检查与应用插件刷新使用不同的内部请求。
  * [OUTPUT]: 桌面私有查询读取本机 Agent 的订阅额度。
  * [OUTPUT]: 仅可信桌面内部检查和安装 Agent 更新。
  * [OUTPUT]: 独立AgentBrowser/BrowserViewer插件接入；上游工具、启停与运行回收保持独立。
@@ -19,7 +20,8 @@ import type { RunCliAccessRequest } from '@boai/shared/cli/run-access'
 
 export async function dispatchRuntime(service: AppService, method: string, input: unknown) {
   switch (method) {
-    case '__browserPluginsChanged': z.undefined().parse(input); return service.browserPluginsChanged()
+    case '__applicationPluginsChanged': z.undefined().parse(input); return service.applicationPluginsChanged()
+    case '__assertWebBrowserAccess': z.undefined().parse(input); return service.assertWebBrowserAccess()
     case '__runCliAccess': {
       try { return { ok: true, result: await service.runCliAccess(input as RunCliAccessRequest) } }
       catch (error) { return { ok: false, code: error instanceof CliError ? error.code : 'HANDLER_ERROR', message: error instanceof Error ? error.message : '员工运行权限核验失败' } }

@@ -1,5 +1,6 @@
 /*
- * [OUTPUT]: 应用浏览器贡献独立于外部工具。
+ * [OUTPUT]: 移除浏览器和检索服务的插件贡献类型。
+ * [OUTPUT]: 应用插件只声明当前目录支持的贡献。
  * [OUTPUT]: Optional canvas contribution shares document identity across editor containers.
  * [OUTPUT]: Agent Desktop 可选插件接线；默认关闭、独立于旧computer-use，调用沿员工权限及真实图片。
  * [OUTPUT]: 独立AgentBrowser/BrowserViewer插件接入；上游工具、启停与运行回收保持独立。
@@ -27,11 +28,8 @@ export type PreviewKind = Exclude<FilePreview['kind'], 'unsupported'> | BinaryFi
 export type PluginContribution =
   | { readonly type: 'canvas' }
   | { readonly type: 'desktop-tools' }
-  | { readonly type: 'application-browser' }
-  | { readonly type: 'browser-tools'; readonly provider: import('./browser-tools').BrowserPluginProvider }
   | { readonly type: 'file-explorer' }
   | { readonly type: 'voice-input' }
-  | { readonly type: 'web-search'; readonly provider: import('../domain/web-search').SearchProviderId }
   | RuntimeContribution
   | { readonly type: 'preview'; readonly kinds: readonly PreviewKind[]; readonly extensions?: readonly string[] }
   | { readonly type: 'theme'; readonly themes: readonly Readonly<Theme>[] }
