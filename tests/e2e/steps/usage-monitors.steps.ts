@@ -1,5 +1,5 @@
 /*
- * [OUTPUT]: 仅用量和设置展示机器性能，磁盘跳转存储设置，重新统计更新扫描时间，列表使用右侧图标跳转。
+ * [OUTPUT]: 仅用量和设置展示机器性能，磁盘跳转存储设置，重新统计更新扫描时间，分别断言通讯录及会话导航与实际聊天内容。
  * [INPUT]: 隔离桌面、订阅协议测试程序和本机资源采样。
  * [OUTPUT]: 验证头像和额度悬停与选中的相同背景，以及性能弹层的悬停与展开。
  * [POS]: 桌面用量 BDD 步骤。
@@ -215,6 +215,7 @@ Then('机器性能显示实时采样与数据盘明细', async ({ runtime }) => 
   await account.hover()
   await expect.poll(() => readSurface(account)).toEqual(selectedAvatar)
   await storage.getByRole('button', { name: '打开员工 研究员', exact: true }).click()
+  await expect(page.locator('.app-shell')).toHaveAttribute('data-page', 'contacts')
   await expect(page.getByRole('region', { name: '通讯录详情' })).toContainText('研究员')
   await expect(browser).toHaveCount(0)
   await expect(button).toHaveCount(0)
@@ -222,6 +223,9 @@ Then('机器性能显示实时采样与数据盘明细', async ({ runtime }) => 
   await button.click()
   await panel.getByRole('button', { name: '磁盘，打开存储' }).click()
   await storage.getByRole('region', { name: '最大的会话' }).getByRole('button', { name: /^打开会话 / }).first().click()
+  await expect(page.locator('.app-shell')).toHaveAttribute('data-page', 'conversations')
+  await expect(page.getByRole('navigation', { name: '主导航' }).getByRole('button', { name: '会话', exact: true })).toHaveAttribute('aria-current', 'page')
+  await expect(page.getByRole('region', { name: '通讯录详情' })).toHaveCount(0)
   await expect(page.getByRole('button', { name: '会话操作' })).toBeVisible()
   await expect(browser).toBeVisible()
   await expect(button).toHaveCount(0)

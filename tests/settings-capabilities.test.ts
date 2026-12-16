@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 /*
- * [OUTPUT]: 验证插件直接分组、浏览器独立打开、存储列表仅按钮跳转及诊断分行。
+ * [OUTPUT]: 验证插件分组、浏览器独立打开、同名员工与会话分别定位和诊断分行。
  * [INPUT]: 设置组件、受控插件配置与仅用于测试的缓存读写。
  * [OUTPUT]: 验证页面导航、按需加载、浏览器启停和确认清理后的复查。
  * [POS]: 设置页组件回归，不启动桌面应用。
@@ -121,12 +121,16 @@ it('opens the embedded browser from its own button without changing employee acc
 })
 
 it('navigates only from storage action buttons and keeps summary and export independent', async () => {
-  const snapshot = { agents: [{ id: 'a', name: '研究员' }], conversations: [{ id: 'c', title: '周报', agentIds: ['a'], kind: 'group' }] } as unknown as Snapshot
+  const snapshot = { agents: [{ id: 'a', name: '研究员' }], conversations: [
+    { id: 'c', title: '原会话', agentIds: ['a'], kind: 'direct' },
+    { id: 'old', title: '旧群', agentIds: ['a'], kind: 'group', mergedInto: 'g' },
+    { id: 'g', title: '周报', agentIds: ['a'], kind: 'group' },
+  ] } as unknown as Snapshot
   const request = vi.fn(async (method: string) => {
     if (method === 'listStorageProcesses') return []
     if (method === 'getStorageReport') return {
       employees: [{ id: 'a', files: 2, conversations: 1, bytes: 400 }],
-      conversations: [{ id: 'c', files: 2, messages: 8, bytes: 200 }],
+      conversations: [{ id: 'c', files: 2, messages: 8, bytes: 200 }, { id: 'old', files: 1, messages: 3, bytes: 25 }],
       categories: { workspaces: 400 }, totalBytes: 400, freeBytes: null, scannedAt: new Date().toISOString(),
     }
     if (method === 'getDiagnosticsSnapshot') return { summary: ['测试摘要'] }
@@ -136,16 +140,18 @@ it('navigates only from storage action buttons and keeps summary and export inde
   const api = { request, exportDiagnostics } as unknown as DesktopApi
   await act(async () => root.render(h(StorageSettings, { api, active: true, snapshot, onOpenEmployee, onOpenConversation })))
   expect(button('打开目录')).toBeUndefined()
-  for (const title of ['研究员', '周报']) {
-    const item = [...host.querySelectorAll('strong')].find(element => element.textContent === title)!
-    await act(async () => item.click())
-  }
+  const titles = [...host.querySelectorAll('strong')]
+  expect(titles.map(element => element.textContent)).toEqual(['研究员', '研究员', '周报'])
+  for (const title of titles) await act(async () => title.click())
   expect(onOpenEmployee).not.toHaveBeenCalled()
   expect(onOpenConversation).not.toHaveBeenCalled()
   await click('打开员工 研究员')
-  await click('打开会话 周报')
   expect(onOpenEmployee).toHaveBeenCalledExactlyOnceWith('a')
+  await click('打开会话 研究员')
   expect(onOpenConversation).toHaveBeenCalledExactlyOnceWith('c')
+  await click('打开会话 周报')
+  expect(onOpenConversation).toHaveBeenLastCalledWith('g')
+  expect(onOpenEmployee).toHaveBeenCalledTimes(1)
   expect(button('导出诊断').parentElement).not.toBe(button('查看摘要').parentElement)
   await click('导出诊断')
   expect(exportDiagnostics).toHaveBeenCalledTimes(1)
