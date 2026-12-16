@@ -146,7 +146,7 @@
         "file": "application-plugins.feature",
         "titles": [
           "用户管理内置预览和主题插件",
-          "插件管理筛选启停并跨重启保持"
+          "插件分组启停并跨重启保持"
         ]
       },
       {

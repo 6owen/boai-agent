@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 /*
- * [OUTPUT]: 验证插件搜索不含网页检索，启停独立且丢失回执只读复查。
+ * [OUTPUT]: 验证插件直接分组、浏览器独立打开、存储列表仅按钮跳转及诊断分行。
  * [INPUT]: 设置组件、受控插件配置与仅用于测试的缓存读写。
  * [OUTPUT]: 验证页面导航、按需加载、浏览器启停和确认清理后的复查。
  * [POS]: 设置页组件回归，不启动桌面应用。
@@ -48,14 +48,9 @@ it('keeps removed destinations out of both menus and loads ACP extensions only w
   expect(host.querySelector('[aria-label="Office 预览"]')).not.toBeNull()
   expect(host.querySelector('[aria-label="AgentBrowser"]')).toBeNull()
   expect(host.textContent).not.toMatch(/网页检索|DeepSeek|AgentBrowser|BrowserViewer/)
-  const search = host.querySelector<HTMLInputElement>('[aria-label="搜索插件"]')!
-  for (const term of ['DeepSeek', '网页检索', 'AgentBrowser', '']) {
-    await act(async () => {
-      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(search, term)
-      search.dispatchEvent(new Event('input', { bubbles: true }))
-    })
-    if (term) expect(host.textContent).toContain('没有匹配的插件')
-  }
+  expect(host.querySelector('[aria-label="搜索插件"]')).toBeNull()
+  expect(host.querySelector('[aria-label="PDF 预览"]')).not.toBeNull()
+  expect(host.querySelector('[aria-label="Base46 配色"]')).not.toBeNull()
   await click('本机 Agent 扩展')
   expect(request).toHaveBeenCalledExactlyOnceWith('listRuntimePlugins', undefined)
   expect(button('Pi运行时')).toBeDefined()
@@ -110,6 +105,54 @@ it('keeps a disabled browser preference visible without switching to a service t
   expect(host.textContent).toContain('BOAI 浏览器（已停用）')
   expect(host.textContent).toContain('待配置密钥')
   expect(request).toHaveBeenCalledExactlyOnceWith('getWebSearchSettings', undefined)
+})
+
+it('opens the embedded browser from its own button without changing employee access', async () => {
+  const request = vi.fn(async (method: string) => {
+    if (method === 'getWebSearchSettings') return { revision: 1, default: { mode: 'browser' }, browserEnabled: false, enabledBrowserTools: [], services: [] }
+    if (method !== 'openBrowser') throw new Error('Unexpected ' + method)
+  })
+  const api = window.boai = { request } as unknown as DesktopApi
+  await act(async () => root.render(h(WebSearchSettingsPage, { api, active: true })))
+  await click('打开 BOAI 浏览器')
+  expect(request).toHaveBeenLastCalledWith('openBrowser', {})
+  expect(request).toHaveBeenCalledTimes(2)
+  expect(button('BOAI 浏览器').getAttribute('aria-checked')).toBe('false')
+})
+
+it('navigates only from storage action buttons and keeps summary and export independent', async () => {
+  const snapshot = { agents: [{ id: 'a', name: '研究员' }], conversations: [{ id: 'c', title: '周报', agentIds: ['a'], kind: 'group' }] } as unknown as Snapshot
+  const request = vi.fn(async (method: string) => {
+    if (method === 'listStorageProcesses') return []
+    if (method === 'getStorageReport') return {
+      employees: [{ id: 'a', files: 2, conversations: 1, bytes: 400 }],
+      conversations: [{ id: 'c', files: 2, messages: 8, bytes: 200 }],
+      categories: { workspaces: 400 }, totalBytes: 400, freeBytes: null, scannedAt: new Date().toISOString(),
+    }
+    if (method === 'getDiagnosticsSnapshot') return { summary: ['测试摘要'] }
+    throw new Error('Unexpected ' + method)
+  })
+  const onOpenEmployee = vi.fn(), onOpenConversation = vi.fn(), exportDiagnostics = vi.fn(async () => null)
+  const api = { request, exportDiagnostics } as unknown as DesktopApi
+  await act(async () => root.render(h(StorageSettings, { api, active: true, snapshot, onOpenEmployee, onOpenConversation })))
+  expect(button('打开目录')).toBeUndefined()
+  for (const title of ['研究员', '周报']) {
+    const item = [...host.querySelectorAll('strong')].find(element => element.textContent === title)!
+    await act(async () => item.click())
+  }
+  expect(onOpenEmployee).not.toHaveBeenCalled()
+  expect(onOpenConversation).not.toHaveBeenCalled()
+  await click('打开员工 研究员')
+  await click('打开会话 周报')
+  expect(onOpenEmployee).toHaveBeenCalledExactlyOnceWith('a')
+  expect(onOpenConversation).toHaveBeenCalledExactlyOnceWith('c')
+  expect(button('导出诊断').parentElement).not.toBe(button('查看摘要').parentElement)
+  await click('导出诊断')
+  expect(exportDiagnostics).toHaveBeenCalledTimes(1)
+  expect(request).not.toHaveBeenCalledWith('getDiagnosticsSnapshot', undefined)
+  await click('查看摘要')
+  expect(document.body.textContent).toContain('测试摘要')
+  expect(exportDiagnostics).toHaveBeenCalledTimes(1)
 })
 
 it.each([false, true])('checks cache only when visible, confirms once and remeasures without replay on lost response (%s)', async lost => {

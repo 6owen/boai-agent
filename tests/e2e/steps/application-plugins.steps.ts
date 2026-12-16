@@ -1,6 +1,6 @@
 /*
  * [OUTPUT]: 验证插件无检索入口，独立授权不改插件配置。
- * [OUTPUT]: 覆盖分组搜索、独立浏览器配置及应用浏览器授权。
+ * [OUTPUT]: 覆盖插件分组、独立浏览器配置及应用浏览器授权。
  * [OUTPUT]: 设置入口沿本人菜单的其他配置二级菜单选择模型连接，原业务断言保持。
  * [OUTPUT]: 2026-11-06覆盖浏览器模式优先级、保存兼容、会话保留或配置重启；本批实际结果归19组19第5节。
  * [OUTPUT]: 独立浏览器插件设置实际启停、CAS保存与跨重启保持；不调用模型。
@@ -8,9 +8,9 @@
  * [OUTPUT]: 模型连接从本人菜单“其他配置”进入，原行为断言保持。
  * [OUTPUT]: 2026-10-27 语音主要控件220px同宽、辅助操作居左和快捷键无箭头；自动保存、持久化及零下载合同保持。
 [OUTPUT]: 配色菜单先核实际打开及回退选项，再核禁用主题缺席与Escape关闭；不把尚未显示时按键当作关闭验证。
- * [OUTPUT]: 初始目录核对十二项固定插件身份（含双独立浏览器/DeepSeek/双运行时）；已暂停的文件浏览器仍隐藏。
+ * [OUTPUT]: 初始目录核对九项固定插件身份，运行时按需展开，浏览器设置从网页检索进入。
  * [INPUT]: 插件平台中文场景、真实Electron与隔离固定配置文件。
- * [OUTPUT]: UI启停/同行筛选/窄窗/重启和主题真实token回退；未来配置零写入及开关动画结束后原生整幅截图。
+ * [OUTPUT]: UI启停/完整分组/窄窗/重启和主题真实token回退；未来配置零写入及开关动画结束后原生整幅截图。
  * [POS]: 内置插件平台BDD步骤，不调用真实模型。
  * [PROTOCOL]: 变化同步Header及所属.folder.md。
  */
@@ -91,22 +91,16 @@ Given('内置插件管理在独立桌面打开', async ({ runtime }) => {
   await start(runtime)
   await expect.poll(() => runtime.page.locator('[data-application-plugin]').evaluateAll(elements => elements.map(element => element.getAttribute('data-application-plugin')).sort())).toEqual(['boai.preview.text', 'boai.preview.image', 'boai.preview.pdf', 'boai.preview.office', 'boai.theme.vscode-plus', 'boai.theme.base46', 'boai.canvas.tldraw', 'boai.desktop.agent-desktop', 'boai.file-explorer'].sort())
   await expect.poll(() => settings(runtime.page)).toEqual({ revision: 0, disabledIds: [], enabledIds: [] })
-  await expect(runtime.page.getByRole('textbox', { name: '搜索插件', exact: true })).toBeVisible()
+  await expect(runtime.page.getByRole('textbox', { name: '搜索插件', exact: true })).toHaveCount(0)
   await expect(runtime.page.getByRole('button', { name: '本机 Agent 扩展', exact: true })).toHaveAttribute('aria-expanded', 'false')
 })
-When('用户筛选并停用PDF预览插件', async ({ runtime }) => {
+When('用户从文件预览分组停用PDF预览插件', async ({ runtime }) => {
   const page = runtime.page
-  const search = page.getByRole('textbox', { name: '搜索插件', exact: true })
-  await search.fill('主题')
-  await expect(page.locator('[data-application-plugin]')).toHaveCount(2)
-  await search.fill('文件预览')
-  await expect(page.locator('[data-application-plugin]')).toHaveCount(4)
-  await page.getByRole('textbox', { name: '搜索插件', exact: true }).fill('PDF')
-  await expect(page.locator('[data-application-plugin]')).toHaveCount(1)
+  const category = (name: string) => page.getByRole('region', { name, exact: true }).locator('[data-application-plugin]')
+  await expect(category('主题')).toHaveCount(2)
+  await expect(category('文件预览')).toHaveCount(4)
   await toggle(page, 'PDF 预览', false)
-  await page.getByRole('textbox', { name: '搜索插件', exact: true }).fill('no-such-plugin')
-  await expect(page.getByText('没有匹配的插件。', { exact: true })).toBeVisible()
-  await page.getByRole('textbox', { name: '搜索插件', exact: true }).fill('')
+  await expect(category('文件预览')).toHaveCount(4)
   await runtime.reviewNativeCheckpoint('插件管理已停用PDF')
 })
 Then('插件设置实际落盘且重启后保持停用', async ({ runtime }) => {
@@ -123,12 +117,11 @@ Then('插件设置实际落盘且重启后保持停用', async ({ runtime }) => 
   await runtime.app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].setContentSize(900, 700))
   await expect.poll(() => runtime.page.evaluate(() => innerWidth)).toBe(900)
   await expect.poll(() => runtime.page.evaluate(() => {
-    const heading = document.querySelector('.settings-document-heading')!
-    return heading.querySelector('input')!.getBoundingClientRect().right <= innerWidth && heading.scrollWidth <= heading.clientWidth
+    const panel = document.querySelector('.settings-document')!
+    return panel.getBoundingClientRect().right <= innerWidth && panel.scrollWidth <= panel.clientWidth
   })).toBe(true)
-  await runtime.page.getByRole('textbox', { name: '搜索插件', exact: true }).fill('主题')
   await expect(runtime.page.getByRole('switch', { name: 'Base46 配色', exact: true })).toBeVisible()
-  await runtime.reviewNativeCheckpoint('窄窗口筛选和插件操作可达')
+  await runtime.reviewNativeCheckpoint('窄窗口插件分组和操作可达')
 })
 When('用户选择Nord并在插件页停用Base46', async ({ runtime }) => {
   const page = runtime.page
