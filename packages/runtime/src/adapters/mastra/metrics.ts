@@ -1,4 +1,5 @@
 /*
+ * [OUTPUT]: 员工会话沿用各自的记忆存储，指标库的建表与迁移由原存储统一初始化。
  * [OUTPUT]: 用量页可按起始时间批量读取指定运行的指标。
  * [OUTPUT]: 官方存储导出器继承宿主安装的日志器，CLI stdout 保留服务协议。
  * [OUTPUT]: 宿主 Trace、官方存储 Trace 与执行事件通过统一的结构化观测序列化保留 JSON 字段类型。
@@ -24,6 +25,17 @@ type BoundContext = MetricContext & { [owner]?: MastraMetrics }
 export function bindMetrics<T extends MetricContext>(context: T, metrics: MastraMetrics): T { return { ...context, [owner]: metrics } }
 export function contextMetrics(context: MetricContext) { return (context as BoundContext)[owner] }
 
+// AgentController calls init on every composed store. Calling the raw observability
+// domain's init here would repeat DuckDB migrations concurrently across employees.
+class RuntimeStorage extends MastraCompositeStore {
+  constructor(private readonly employeeStore: MastraCompositeStore, private readonly metricStore: MastraCompositeStore) {
+    super({ id: 'boai-runtime-storage', default: employeeStore, domains: { observability: metricStore.stores?.observability } })
+  }
+  override async init() {
+    await Promise.all([this.employeeStore.init(), this.metricStore.init()])
+  }
+}
+
 export class MastraMetrics {
   private readonly exporters = new Set<MastraStorageExporter>()
   private pending?: Promise<MastraCompositeStore>
@@ -40,7 +52,7 @@ export class MastraMetrics {
       return store
     })()
     const store = await this.pending
-    return fallback ? new MastraCompositeStore({ id: 'boai-runtime-storage', default: fallback, domains: { observability: await store.getStore('observability') } }) : store
+    return fallback ? new RuntimeStorage(fallback, store) : store
   }
   exporter(context: MetricContext, phase: string): ObservabilityExporter {
     const native = new MastraStorageExporter()

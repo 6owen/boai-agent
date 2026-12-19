@@ -1,4 +1,5 @@
 /*
+ * [OUTPUT]: 多个员工并发启动时共享已初始化的 DuckDB，保留各自的记忆存储。
  * [OUTPUT]: 宿主执行与工具批准归 authorization；旧命令授权沿原事务与配置撤销。
  * [OUTPUT]: 2026-11-24 第三阶段：Mastra 第三阶段回归覆盖原生文件/MCP/快照/Trace、实时补充、断流及 OM 致命失败退出；完整结果见实施记录。
  * [INPUT]: Official metric records and historical activity receipts.
@@ -6,7 +7,11 @@
  * [POS]: Metrics-to-product projection acceptance; does not duplicate Mastra pricing formulas.
  * [PROTOCOL]: Update Header and tests/.folder.md on changes.
  */
-import { expect, it } from 'vitest'
+import { mkdtemp, rm } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { expect, it, vi } from 'vitest'
+import { InMemoryStore } from '@mastra/core/storage'
 import type { MetricRecord } from '@mastra/core/storage'
 import type { AgentRun } from '../packages/shared/src/domain'
 import { projectModelMetrics } from '../packages/runtime/src/adapters/mastra/metrics'
@@ -77,4 +82,25 @@ it('filters native metrics by requested runs while retaining pre-label utility c
     ] })
     expect((await metrics.calls(['run'])).map(call => call.runId).sort()).toEqual(['run', 'utility'])
   } finally { await metrics.close() }
+})
+
+it('does not run DuckDB migrations again when employee controllers start together', async () => {
+  const { MastraMetrics } = await import('../packages/runtime/src/adapters/mastra/metrics')
+  const root = await mkdtemp(join(tmpdir(), 'boai-metrics-'))
+  const metrics = new MastraMetrics(join(root, 'metrics.duckdb'))
+  try {
+    const domain = await (await metrics.storage()).getStore('observability')
+    const migrations = vi.spyOn(domain!, 'init')
+    const memories = ['first', 'second'].map(id => new InMemoryStore({ id }))
+    const sessions = await Promise.all(memories.map(store => metrics.storage(store)))
+    await Promise.all(sessions.map(store => store.init()))
+    expect(migrations).not.toHaveBeenCalled()
+    for (const [index, session] of sessions.entries()) {
+      expect(await session.getStore('observability')).toBe(domain)
+      expect(await session.getStore('memory')).toBe(await memories[index].getStore('memory'))
+    }
+  } finally {
+    await metrics.close()
+    await rm(root, { recursive: true, force: true })
+  }
 })
