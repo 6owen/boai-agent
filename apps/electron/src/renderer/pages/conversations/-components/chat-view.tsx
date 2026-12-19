@@ -1,5 +1,5 @@
 /*
- * [OUTPUT]: 本地群支持显式开工与回到工作会话，归档后保留阅读。
+ * [OUTPUT]: 群聊沿用输入框和点名，工作会话在左侧列表打开，文件保留原件入口。
  * [OUTPUT]: 聊天与定时任务共用员工回复行，已有消息直接显示原文和底部错误详情，尚无消息时按原轮次补位。
  * [OUTPUT]: 新问题进入处理后在原问题下方展示临时员工头像与状态，执行卡及正文优先，上一轮头像不承接本轮动作。
  * [OUTPUT]: 消息行按原触发、运行和员工身份查找回执与执行结果。标题头像暂时隐藏，最新员工消息或执行卡使用会话动效和整页视线，历史头像仅在悬停时互动。
@@ -123,13 +123,12 @@ import { ChatModelPicker } from './chat-model-picker'
 import { ComposerToolbar, type ComposerAgentPatch, type ComposerAgentSaveResult } from './composer-toolbar'
 import { ConversationHeader } from './conversation-header'
 import { Fragment, useCallback, useEffect, useImperativeHandle, useLayoutEffect, useRef, useState, type ReactNode, type RefObject } from 'react'
-import { LoaderCircle, Reply, ShieldCheck, X } from '@/components/icons/index'
+import { FileText, LoaderCircle, Reply, ShieldCheck, X } from '@/components/icons/index'
 import type { AgentRun, Approval, Artifact, Conversation, ConversationDetail, DigitalAgent, DiscussionTurn, Message, Snapshot } from '@boai/shared/domain'
 import { MATERIAL_LIMITS, type ConversationMaterial } from '@boai/shared/domain/materials'
 import { isChannelConversation } from '@boai/shared/domain/conversation-list'
 import { Avatar, timeText } from '@/components/common/index'
 
-import { GroupWorkActions, GroupWorkLinks } from './group-work'
 import { liveTurn, type ChatDraft } from '../presentation'
 import { interruptedTriggerTurn } from '../activity'
 import { artifactsByMessage, approvalsByMessage, byMessageId, continuesMessage, failedDecisionsForTrigger, groupMessages } from '../group-chat'
@@ -209,13 +208,7 @@ function ChatLayout(props: ChatViewProps & { conversation: Conversation }) {
   const modelPicker = employee && <ChatModelPicker key={conversation.id + ':' + employee.id} api={api} agent={employee} snapshot={snapshot}
     locked={busy || configurationLocked || !employee.active} onSave={onChangeAgent} onConfigure={onManageModels} onProviders={() => onSettings()} />
   return <div data-conversation-view="chat" data-conversation-id={conversation.id} className={`chat-panel${group ? ' group-chat' : ''}`} onDragOver={event => { if (event.dataTransfer.types.includes('Files')) event.preventDefault() }} onDrop={event => { if (event.dataTransfer.types.includes('Files')) event.preventDefault() }}>
-    {!props.hideHeader && <ConversationHeader resources={snapshot.resources} onConfigureAgent={onConfigureAgent} members={members} avatarStatus={avatarStatus} active={pageActive} onTasks={props.onTasks ? () => props.onTasks!() : undefined} onFiles={onFiles} onKnowledge={props.onKnowledge} headerActions={<>{modelPicker}{headerActions}
-        {group && !channel && !conversation.channel && !conversation.channelDiscussion && conversation.purpose !== 'automation' &&
-          <GroupWorkActions key={conversation.id} room={conversation} snapshot={snapshot} api={api} draft={draft} busy={sendingLocked} onOpen={props.onTeamGroup}
-            onConsumed={source => { if (referenceState.current.id === conversation.id && referenceState.current.draft === source) {
-              setDraft({ text: '', mentionIds: [] }); historyRef.current?.followLatest()
-            } }} />}
-      </>} onChannels={onChannels} conversation={headerConversation} busy={busy} onDetails={onDetails} onEditTitle={onEditTitle} onClear={onClear} />}
+    {!props.hideHeader && <ConversationHeader resources={snapshot.resources} onConfigureAgent={onConfigureAgent} members={members} avatarStatus={avatarStatus} active={pageActive} onTasks={props.onTasks ? () => props.onTasks!() : undefined} onFiles={onFiles} onKnowledge={props.onKnowledge} headerActions={<>{modelPicker}{headerActions}</>} onChannels={onChannels} conversation={headerConversation} busy={busy} onDetails={onDetails} onEditTitle={onEditTitle} onClear={onClear} />}
     <div className="conversation-chat-body">
       <ChatMessagesTransition conversationId={conversation.id} loading={!detail && loading} active={pageActive}>
         {detail ? <ChatHistory {...props} key={conversation.id} detail={detail} avatarMotion={avatarStatus.motion} composerRef={composerRef} historyRef={historyRef} /> : !loading && <div className="chat-history-retry"><Button variant="ghost" onClick={onRetry}>重新载入消息</Button></div>}
@@ -632,7 +625,7 @@ function ChatHistory({ avatarMotion, onSendSelection, historyHeader, api, onTask
             <div>{message.browserReference.title}</div>
             <div className="truncate text-xs text-muted-foreground" title={message.browserReference.url}>{message.browserReference.url}</div>
           </div>}
-          {group && !conversation.groupWork && !message.groupWorkSessionIds && !!mentioned.length && <span className="message-mentions">{mentioned.map(member => <button type="button" className="message-mention" key={member.id} onClick={() => mention(member.id)}>@{member.name}</button>)}</span>}
+          {group && !conversation.groupWork && !!mentioned.length && <span className="message-mentions">{mentioned.map(member => <button type="button" className="message-mention" key={member.id} onClick={() => mention(member.id)}>@{member.name}</button>)}</span>}
           {message.content && <div className="contents" data-selectable-message={useCard && !preview ? message.id : undefined}>
             <MaterialMarkdown message={message} detail={detail} onPreview={onPreviewMaterial} onKnowledgePreview={onKnowledgePreview} />
           </div>}
@@ -642,7 +635,10 @@ function ChatHistory({ avatarMotion, onSendSelection, historyHeader, api, onTask
           const body = <>
             {message.replyToMessageId && <div className="quoted-message">{quoted && <strong>回复 {messageDisplayName(quoted, snapshot.userProfile)}：</strong>}<span>{(message.replyExcerpt?.replace(/\s+/g, ' ') ?? quoted?.content.trim().split('\n')[0] ?? '原消息已不可用').slice(0, 120)}</span></div>}
             {replyRun ? replyBubbles : showBubble && <div className="message-bubble markdown">{replyContent}{!message.content && (message.status === 'streaming' ? <span className="typing-indicator"><i /><i /><i /></span> : !message.materialIds?.length && !message.channelPublication?.artifacts.length && <span className="muted">暂无公开内容</span>)}</div>}
-            {message.groupWorkSessionIds && <GroupWorkLinks message={message} snapshot={snapshot} onOpen={onTeamGroup} />}
+            {!!message.groupWorkResult?.fileNames.length && message.groupWorkSessionIds?.[0] &&
+              <Button variant="secondary" size="sm" className="max-w-full" onClick={() => onTeamGroup(message.groupWorkSessionIds![0], message.groupWorkResult!.messageId)}>
+                <FileText /><span className="truncate">{message.groupWorkResult.fileNames.join('、')}</span>
+              </Button>}
             {!hasFile && attachments}
             {materialIds.some(id => !attachedMaterials.some(material => material.id === id)) && <p role="status" className="field-hint">部分材料已清理或不可用。</p>}
             {files.get(message.id)?.map(artifact => <ChatArtifactCard key={artifact.id ?? artifact.path} artifact={artifact} onOpenPath={onOpenPath} onPreview={onPreviewArtifact} />)}

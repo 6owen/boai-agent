@@ -1,4 +1,5 @@
 /*
+ * [OUTPUT]: 群内点名的纯文字消息沿用原发送请求分配，引用与附件保持原会话。
  * [OUTPUT]: 重启核对消息时按原请求恢复选文和回复目标。
  * [OUTPUT]: 未决消息持久保留项目版本及明确目录；重启仍只核对原请求，不改用新的默认目录。
  * [OUTPUT]: 冻结和恢复employee-task消息类型，未知回执不自动重发。
@@ -13,6 +14,8 @@
  * [POS]: 会话发送请求的纯持久边界；沿用旧存储key以保留ACP未决身份，不调用模型或IPC。
  * [PROTOCOL]: 一旦本文件变化，必须同步更新Header，并上浮检查所属目录.folder.md。
  */
+import type { Conversation, DigitalAgent } from '@boai/shared/domain'
+import { isCoreAgent } from '@boai/shared/domain/core-agent'
 import { composerReferencesSchema } from '@boai/shared/domain/composer-references'
 import { MATERIAL_LIMITS } from '@boai/shared/domain/materials'
 import type { ChatDraft } from './presentation'
@@ -23,6 +26,18 @@ type Submission = NonNullable<ChatDraft['submission']>
 const object = (value: unknown): value is Record<string, unknown> => Boolean(value && typeof value === 'object' && !Array.isArray(value))
 const identity = (value: unknown): value is string => typeof value === 'string' && value.length > 0 && value.length <= 256
 const invalid = () => new Error('未决消息记录不完整或版本不支持，请保留本地存储并核对原请求。')
+
+// Only explicit @ recipients on a plain group message. Never detach references from their authorized room.
+export function groupAssignment(room: Conversation | undefined, request: Submission, agents: DigitalAgent[]) {
+  if (room?.kind !== 'group' || room.groupWork || room.channel || room.channelDiscussion || room.purpose === 'automation' || request.kind) return
+  const { content, mentionIds, ...context } = request.input
+  if (!mentionIds.length || !content.trim() || Object.values(context).some(value => value !== undefined)) return
+  for (const id of mentionIds) {
+    const employee = agents.find(agent => agent.id === id)
+    if (!employee || isCoreAgent(employee) || employee.executionBackend?.kind === 'acp-local') return
+  }
+  return { conversationId: room.id, requestId: request.requestId, employeeIds: mentionIds, content }
+}
 
 export function draftFingerprint(draft: ChatDraft) {
   return JSON.stringify({ channelReference: draft.channelReference, materialEdit: draft.materialEdit, browserReference: draft.browserReference ? {instanceId:draft.browserReference.instanceId,pageVersion:draft.browserReference.pageVersion}:undefined, text: draft.text, mentionIds: draft.mentionIds, mentions: draft.mentions, replyId: draft.replyId, replyExcerpt: draft.replyExcerpt, questionReply: draft.questionReply, artifactRevision: draft.artifactRevision, materials: draft.materials?.map(item => [item.material?.id, item.material?.revision]) })

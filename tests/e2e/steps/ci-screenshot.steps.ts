@@ -1,4 +1,5 @@
 /*
+ * [OUTPUT]: 群聊预览在隔离群生成两名员工的会话，通过侧栏选中其中一位。
  * [OUTPUT]: 模型强度预览用隔离的 Pi 程序读取实际档位。
  * [OUTPUT]: 聊天回复预览截图从选文工具条点击引用。
  * [OUTPUT]: 聊天选文截图复用真实拖选操作。
@@ -39,7 +40,7 @@ Then('打开本次 PR 的目标并保存一张截图', async ({ runtime }) => {
   const target: { clicks: string[]; hover?: string; visible: string } = JSON.parse(
     process.env.BOAI_SCREENSHOT_TARGET || '{"clicks":[],"visible":"nav[aria-label=主导航]"}',
   )
-  await prepareGroupChat(runtime, { seedBeforeLaunch: true, emulateViewport: false,
+  const fixture = await prepareGroupChat(runtime, { seedBeforeLaunch: true, emulateViewport: false,
     seedAdditional: async (store, setup) => {
       if (target.visible === '.conversation-pin-grid') {
         const rooms = [setup.direct, setup.group]
@@ -53,6 +54,15 @@ Then('打开本次 PR 的目标并保存一张截图', async ({ runtime }) => {
       if (target.visible === '[data-chat-execution-run="preview-claude-weather"] [data-slot="message-error-trigger"]') await seedClaudeChatPreview(store, setup.direct.id, 'interrupted')
     },
   })
+  if (target.visible === '.group-session-row[aria-current="page"]') {
+    const message = await runtime.page.evaluate(conversationId => window.boai.request('startGroupWork', {
+      conversationId, requestId: 'preview-assignment', content: '请分别核对两份报价', employeeIds: ['researcher', 'writer'],
+    }), fixture.group.id)
+    await expect.poll(async () => runtime.page.evaluate(async original => {
+      const group = await window.boai.request('getConversation', { id: original.conversationId })
+      return group.messages.filter(m => m.replyToMessageId === original.id && m.groupWorkResult).length
+    }, message)).toBe(2)
+  }
   if (target.visible === 'nav[aria-label="本机 Agent 导航"]' || target.visible === 'role=button[name="管理 示例 Agent"]' || target.clicks.includes('role=button[name="管理 示例 Agent"]')) {
     await runtime.page.evaluate(({ executable, fixture }) => window.boai.request('saveLaunchProfile', {
       name: '示例 Agent', executable, args: [fixture], protocol: 'acp', useExistingLogin: false, hostAccessAcknowledged: true,

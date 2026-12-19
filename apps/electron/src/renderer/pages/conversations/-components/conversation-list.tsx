@@ -1,4 +1,5 @@
 /*
+ * [OUTPUT]: 群组和缩进的员工会话可分别选中，子项随原群搜索、置顶和分组。
  * [OUTPUT]: 主列表按本机文件夹折叠、拖放和归组，员工话题随主聊，置顶与渠道独立。搜索只临时展开命中组。
  * [OUTPUT]: 置顶和普通会话共用可见行表情与整行跟随，拖拽影像只复制对应原画。
  * [OUTPUT]: bobo 空白主聊入口可拖拽排序和置顶；实际主聊出现后接续列表位置。
@@ -38,7 +39,7 @@ import { Empty, EmptyHeader, EmptyMedia, EmptyDescription } from '@/components/u
 import conversationCompanions from '@/assets/conversation-companions.webp'
 import { ContextMenu, ContextMenuContent, ContextMenuGroup, ContextMenuItem, ContextMenuSeparator, ContextMenuTrigger } from '@/components/ui/context-menu'
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '@/components/ui/collapsible'
-import { ChevronLeft, ChevronRight, FolderOpen, MoreHorizontal, Pencil, Pin, Search, Settings, SquarePen, Trash2 } from '@/components/icons'
+import { ChevronLeft, ChevronRight, FolderOpen, MoreHorizontal, Pencil, Pin, Search, Settings, SquarePen, Trash2, Workflow } from '@/components/icons'
 import { DropdownMenu, DropdownMenuContent, DropdownMenuGroup, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from '@/components/ui/dropdown-menu'
 import type { Conversation, DigitalAgent, Snapshot } from '@boai/shared/domain'
 import { CORE_AGENT_ID, isCoreAgent, isCoreConversation } from '@boai/shared/domain/core-agent'
@@ -140,8 +141,9 @@ function ConversationListContent({ snapshot, selectedId, previews, messageTimes,
     if (selectedId && !room) return
     lastSelection.current = selection
     if (!channelAgent) {
-      const member = room ? conversationMember(room) : mainDraftEmployeeId && `employee:${mainDraftEmployeeId}`
-      if (member && !query.trim() && !room?.list?.pinned) layout.setOpen(layout.folderOf(member), true)
+      const parent = room?.groupWork ? snapshot.conversations.find(item => item.id === room.groupWork!.groupId) : room
+      const member = parent ? conversationMember(parent) : mainDraftEmployeeId && `employee:${mainDraftEmployeeId}`
+      if (member && !query.trim() && !parent?.list?.pinned) layout.setOpen(layout.folderOf(member), true)
       if (room && conversationSection(room) === 'topic') setOpenEmployeeTopics(previous => ({ ...previous, [room.agentIds[0]]: true }))
       return
     }
@@ -176,6 +178,17 @@ function ConversationListContent({ snapshot, selectedId, previews, messageTimes,
   const coreAgent = channelAgent ? undefined : snapshot.agents.find(isCoreAgent)
   const title = (item: Conversation) => conversationDisplayTitle(item, snapshot.agents)
   const matches = (item: Conversation) => title(item).toLocaleLowerCase().includes(search)
+  // These are children of the original group. They have no separate folder, pin or drag target.
+  const sessions = new Map<string, Conversation[]>()
+  for (const room of conversations) {
+    if (!room.groupWork || room.list?.hidden || room.mergedInto || channelAgent) continue
+    const id = room.groupWork.groupId
+    const siblings = sessions.get(id) ?? []
+    siblings.push(room)
+    sessions.set(id, siblings)
+  }
+  const employeeName = (room: Conversation) => snapshot.agents.find(agent => agent.id === room.agentIds[0])?.name ?? room.title.split(' · ')[0]
+  const matchesSession = (room: Conversation) => matches(room) || employeeName(room).toLocaleLowerCase().includes(search)
   const visibleConversations = channelAgent ? (channelsByAgent.get(channelAgent.id) ?? []) : mainConversations(conversations, messageTimes)
   const confirm = (conversation: Conversation, hide: boolean) => setConfirmation({ conversation: { ...conversation, title: title(conversation) }, hide })
   const allCore = coreAgent ? visible.filter(room => isCoreConversation(room) && !isChannelConversation(room)) : []
@@ -186,7 +199,7 @@ function ConversationListContent({ snapshot, selectedId, previews, messageTimes,
     if (main) ordinary.push(main)
   }
   const pinName = (room: Conversation) => room.kind === 'direct' ? snapshot.agents.find(agent => agent.id === room.agentIds[0])?.name ?? room.title : room.title
-  const ordinaryMatches = ordinary.filter(room => matches(room) || Boolean(room.list?.pinned && pinName(room).toLocaleLowerCase().includes(search)) ||
+  const ordinaryMatches = ordinary.filter(room => matches(room) || sessions.get(room.id)?.some(matchesSession) || Boolean(room.list?.pinned && pinName(room).toLocaleLowerCase().includes(search)) ||
     room.kind === 'direct' && topicsByAgent.get(room.agentIds[0])?.some(matches))
   const hiddenCoreHistory = snapshot.conversations.some(room => isCoreConversation(room) && !isChannelConversation(room) && room.list?.hidden)
   const coreMain = coreAgent && ordinary.find(room => isEmployeeMainChat(room, CORE_AGENT_ID))
@@ -304,7 +317,33 @@ function ConversationListContent({ snapshot, selectedId, previews, messageTimes,
           </EmployeeConversationRow>
         }}</DragListItem>
   }
-  const renderEmployee = (conversation: Conversation) => {
+  const renderGroup = (group: Conversation, children: Conversation[]) => {
+    const rows = children.filter(child => matches(group) || matchesSession(child))
+    rows.sort((a, b) => b.createdAt.localeCompare(a.createdAt) || group.agentIds.indexOf(a.agentIds[0]) - group.agentIds.indexOf(b.agentIds[0]))
+    return <div key={group.id} className="w-full min-w-0">
+      {renderConversation(group)}
+      <div role="group" aria-label={group.title + ' 的员工会话'} className="flex min-w-0 flex-col gap-0.5">
+        {rows.map(session => {
+          const name = employeeName(session)
+          const subject = session.title.replace(/^.*? · /, '')
+          const state = session.groupWork?.archived ? '已归档' : session.activity === 'waiting_approval' ? '待批准'
+            : session.activity === 'failed' ? '执行失败' : session.activity === 'running' ? '执行中' : session.activity === 'queued' ? '排队中' : ''
+          return <Button key={session.id} size="content" variant="ghost" aria-current={session.id === selectedId ? 'page' : undefined}
+            className="group-session-row" aria-label={name + ' · ' + subject} title={name + ' · ' + subject}
+            onClick={() => onSelect(session.id)}>
+            <Workflow className="text-muted-foreground" />
+            <span className="min-w-0 truncate">{name}</span>
+            <span className="min-w-0 flex-1 truncate text-right text-xs text-muted-foreground">{subject}</span>
+            {state && <span className="shrink-0 text-xs text-muted-foreground">{state}</span>}
+          </Button>
+        })}
+      </div>
+    </div>
+  }
+  const renderEmployee = (conversation: Conversation, tile = false) => {
+    const children = sessions.get(conversation.id)
+    if (children) return renderGroup(conversation, children)
+    if (tile) return renderConversation(conversation, true)
     const employeeId = conversation.agentIds[0]
     const topics = conversation.kind === 'direct' ? shownTopics(employeeId) : []
     const topicOwner = title(conversation)
@@ -414,7 +453,7 @@ function ConversationListContent({ snapshot, selectedId, previews, messageTimes,
       }}>
       {!channelAgent && <>
         <DragListGroupTarget id={pinTarget} className="conversation-pin-shelf">{eligible => pinnedIds.length
-          ? <div className="conversation-pin-grid" role="group" aria-label="置顶会话">{pinnedIds.map(id => id === CORE_MAIN_ENTRY && coreAgent ? renderCoreStart(coreAgent, true) : renderConversation(byId.get(id)!, true))}</div>
+          ? <div className="conversation-pin-grid" role="group" aria-label="置顶会话">{pinnedIds.map(id => id === CORE_MAIN_ENTRY && coreAgent ? renderCoreStart(coreAgent, true) : renderEmployee(byId.get(id)!, true))}</div>
           : eligible ? <div className="list-pin-placeholder">拖到此处置顶</div> : null}
         </DragListGroupTarget>
         {layout.folders.map(folder => {

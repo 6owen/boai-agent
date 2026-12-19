@@ -1,4 +1,5 @@
 /*
+ * [OUTPUT]: 核对群内点名、恢复原请求和引用、材料、续聊保留。
  * [OUTPUT]: 未决回复恢复原选文与原正文。
  * [OUTPUT]: 项目目录与选择版本随原发送请求冻结；重启未知不继承新默认，损坏版本明确拒绝。
  * [OUTPUT]: 五状态独立任务会话、原计划授权/工具schema与稳定消息回执按最新用户合同验证。
@@ -11,8 +12,35 @@
  * [PROTOCOL]: 一旦本文件变化，必须同步更新Header，并上浮检查所属目录.folder.md。
  */
 import { describe, expect, it } from 'vitest'
-import { draftFingerprint, matchingMessageSubmission, pendingMessageRequests, restorePendingMessageDrafts } from '../apps/electron/src/renderer/pages/conversations/message-send-state'
+import type { Conversation, DigitalAgent } from '@boai/shared/domain'
+import { groupAssignment, draftFingerprint, matchingMessageSubmission, pendingMessageRequests, restorePendingMessageDrafts } from '../apps/electron/src/renderer/pages/conversations/message-send-state'
 import type { ChatDraft } from '../apps/electron/src/renderer/pages/conversations/presentation'
+
+describe('group assignment from the existing composer', () => {
+  const group = { id: 'group', kind: 'group', agentIds: ['coder'] } as Conversation
+  const agents = [{ id: 'coder', name: 'Codex', active: true }] as DigitalAgent[]
+  const request = { requestId: 'm1', status: 'pending' as const, input: { content: '实现历史记录', mentionIds: ['coder'] } }
+
+  it('preserves the original message and recipients after navigation or a lost acknowledgement', () => {
+    const draft: ChatDraft = { text: request.input.content, mentionIds: ['coder'], submission: request }
+    const saved = pendingMessageRequests(new Map([[group.id, draft]]))
+    const restored = restorePendingMessageDrafts(JSON.parse(JSON.stringify(saved))).get(group.id)!
+    expect(restored.submission!.status).toBe('unknown')
+    expect(groupAssignment(group, restored.submission!, agents)).toEqual({
+      conversationId: group.id, requestId: 'm1', employeeIds: ['coder'], content: '实现历史记录',
+    })
+  })
+
+  it('keeps discussion, quoted replies, attachments and session follow-ups in the current room', () => {
+    for (const input of [
+      { content: '@Codex 讨论一下', mentionIds: [] },
+      { ...request.input, replyToMessageId: 'prior' },
+      { ...request.input, materialSelections: [{ id: 'file', revision: 1 }] },
+    ]) expect(groupAssignment(group, { ...request, input }, agents)).toBeUndefined()
+    expect(groupAssignment({ ...group, groupWork: { groupId: 'parent', messageId: 'm1' } }, request, agents)).toBeUndefined()
+    expect(groupAssignment({ ...group, kind: 'direct' }, request, agents)).toBeUndefined()
+  })
+})
 
 describe('pending message identity', () => {
   it('reuses only the same draft and target after a lost receipt', () => {
