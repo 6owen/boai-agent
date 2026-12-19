@@ -1,3 +1,5 @@
+<!-- [OUTPUT]: 并发员工启动复用指标库已有初始化，DuckDB 回归见 ai-docs/implementation/2026-12-19-group-work-sessions.md。 -->
+<!-- [OUTPUT]: 群内执行过任务的员工也显示在原群下面，使用原群接话。详见 ai-docs/implementation/2026-12-19-group-work-sessions.md。 -->
 <!-- [OUTPUT]: 群聊点名发送纯文字任务，群下直接列出员工会话。两级均可点击，不设开工弹窗。见 ai-docs/implementation/2026-12-19-group-work-sessions.md。 -->
 <!-- [OUTPUT]: 网页检索为独立设置，浏览器授权及检索服务已退出插件目录。升级说明见 ai-docs/implementation/2026-12-16-settings-capabilities.md。 -->
 <!-- [OUTPUT]: 2026-12-16 设置收敛插件与网页检索，暂停桌面采集并移除备份页。缓存范围和验收见 ai-docs/implementation/2026-12-16-settings-capabilities.md。 -->

@@ -1,4 +1,5 @@
 /*
+ * [OUTPUT]: 离线群聊保留员工任务关联的原运行并响应群内续聊。
  * [OUTPUT]: 群内开工验收由本地接口返回文本，独立会话与回群消息由运行时生成。
  * [OUTPUT]: 性能夹具可将首次会话选择留到显式reload后；普通BDD仍默认直接选择，原就绪/数据核对保持。
  * [OUTPUT]: 可在同一次离线预备事务阶段追加场景历史，实际Electron仍只启动一次。
@@ -18,7 +19,7 @@ import { mkdir, writeFile } from 'node:fs/promises'
 import { join, resolve } from 'node:path'
 import type { Desktop } from './desktop'
 import { ProductStore } from '../../../packages/runtime/src/adapters/storage/product-store'
-import type { Message, WorkItem, Artifact } from '../../../packages/shared/src/domain'
+import type { AgentRun, Message, WorkItem, Artifact } from '../../../packages/shared/src/domain'
 import type { Methods } from '../../../packages/shared/src/ipc'
 
 type Request = <K extends keyof Methods>(method: K, input: Methods[K]['input']) => Promise<Methods[K]['output']>
@@ -53,9 +54,10 @@ export async function prepareGroupChat(runtime: Desktop, { emulateViewport = tru
       else if (system.includes('Private participation decision')) {
         const data = JSON.parse(input.messages.at(-1)!.content).data
         const root = data.currentTurnMessages?.find((message: { id: string }) => message.id === data.currentTurn.rootMessageId)
-        const directChat = ['单聊统一交互验收', '单聊滚动补充消息', 'UI滚动验收'].includes(root?.content?.split('\n')[0])
+        const directChat = ['请继续核对研究结论', '单聊统一交互验收', '单聊滚动补充消息', 'UI滚动验收'].includes(root?.content?.split('\n')[0])
         content = JSON.stringify(directChat && data.currentEmployeeId === 'researcher' && !data.currentTurn.ownCompletedMessageIds.length ? { action: 'reply', responseKind: 'chat' } : data.currentEmployeeId === 'reviewer' && data.participation.isFirstDecision && input.messages.at(-1)!.content.includes('排版目录') ? { action: 'reply', responseKind: 'task', work: { key: `layout-${data.triggerMessage?.id ?? state.calls}`, scope: '检查报告排版目录', deliverable: '报告排版检查' } } : { action: 'pass' })
       } else if (system.includes('Private memory maintenance')) content = JSON.stringify({ candidates: [] })
+      else if (JSON.stringify(input.messages).includes('请继续核对研究结论')) content = '研究结论已复核。'
       else if (JSON.stringify(input.messages).includes('请分别核对两份报价')) content = '两份报价的金额一致。'
       else if (JSON.stringify(input.messages).includes('UI滚动验收')) content = 'UI_SCROLL_DONE'
       else if (JSON.stringify(input.messages).includes('单聊统一交互验收') || JSON.stringify(input.messages).includes('单聊滚动补充消息')) content = '研究员：单聊和群聊保持一致，可以查看我的资料、回应消息、引用、复制和查看执行过程。'
@@ -126,6 +128,13 @@ export async function prepareGroupChat(runtime: Desktop, { emulateViewport = tru
     ...messages.map(value => ({ collection: 'messages', id: value.id, value })),
     ...directMessages.map(value => ({ collection: 'messages', id: value.id, value })),
     ...works.map(value => ({ collection: 'workItems', id: value.id, value })),
+    ...works.map(work => {
+      const message = messages.find(m => m.id === work.resultMessageIds[0])!
+      const value: AgentRun = { id: message.runId!, agentId: message.senderId, agentName: message.senderName, conversationId: group.id,
+        triggerMessageId: work.sourceMessageId, messageId: message.id, workId: work.id, phase: 'execution',
+        createdAt: message.createdAt, status: 'completed', toolEvents: [] }
+      return { collection: 'runs', id: value.id, value }
+    }),
     ...artifacts.map(value => ({ collection: 'artifacts', id: value.id!, value })),
   ]); await seedAdditional?.(store, setup) } finally { await store.close() }
   await runtime.start({ mainEntry })

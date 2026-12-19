@@ -1,4 +1,5 @@
 /*
+ * [OUTPUT]: groupWorkerIds 仅供群列表显示已有任务的员工，不作持久身份。
  * [OUTPUT]: 记录同事留言的来源运行和工作会话已尝试的操作。
  * [OUTPUT]: 群开工与反馈消息关联独立工作会话和原结果。
  * [OUTPUT]: 员工显示信息的修改计数只由宿主维护，不计入定时指令权限。
@@ -179,6 +180,8 @@ export interface Resource {
 export interface Conversation {
   /** One employee's independent session, launched from a local group message. */
   groupWork?: { groupId: string; messageId: string; archived?: boolean }
+  /** Snapshot only. Employees who executed assigned work inside the original group. */
+  groupWorkerIds?: string[]
   /** Saved role of a local employee conversation. */
   employeeChat?: 'main' | 'topic' | 'special'
   pendingTitleMessageId?: string

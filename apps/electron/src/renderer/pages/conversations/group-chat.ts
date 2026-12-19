@@ -1,10 +1,12 @@
 /*
+ * [OUTPUT]: 群内会话按员工筛出任务来源、回复和运行，引用仍可读取群消息。
  * [OUTPUT]: 运行、轮次和回执按原消息分组，保留桶内顺序。旧顺序接续仅隐藏核实的自动前置引用。
  * [INPUT]: 已发布消息、工作结果、产物与当前审批的共享合同。
  * [OUTPUT]: 群工作优先使用宿主即时证据 bool，false 不回退旧缓存，兼容旧局部证据与人工待审边界；本轮用户触发关联不重复显示为引用，保留手动/跨消息引用；保守连续发言、文件/审批关联与有证据的工作状态展示；已登记成果优先固定 sourceMessageId，缺失原消息不猜其他交付消息。
  * [POS]: 单聊/群聊共用的纯消息展示投影及群工作状态，不创建任务或推断执行归属。
  * [PROTOCOL]: 一旦本文件变化，必须同步更新 Header，并上浮检查所属目录 .folder.md。
  */
+import type { ConversationView } from '@boai/shared/domain/reading'
 import type { AgentRun, Approval, Artifact, ConversationDetail, Message, WorkItem } from '@boai/shared/domain'
 
 const MESSAGE_GROUP_WINDOW_MS = 3 * 60_000
@@ -107,4 +109,21 @@ export function workDisplayState(work: WorkItem, detail: ConversationDetail, app
   }
   if (work.activeRunId && ['running', 'waiting'].includes(work.status) && approvals.some(approval => approval.conversationId === work.conversationId && approval.runId === work.activeRunId)) return { label: '待确认', tone: 'warning' }
   return { label: workLabels[work.status], tone: work.status === 'running' ? 'active' : ['failed', 'blocked'].includes(work.status) ? 'error' : 'muted' }
+}
+
+// Older assignments ran in the group. The employee's native session belongs to
+// (group, employee), so selecting it must not create a new conversation or rerun a task.
+export function groupEmployeeHistory(detail: ConversationView, employeeId: string): ConversationView {
+  const runs = detail.runs.filter(run => run.agentId === employeeId)
+  const workItems = detail.workItems?.filter(work => work.ownerAgentId === employeeId)
+  const sources = new Set(runs.filter(run => !run.phase || run.phase === 'execution').map(run => run.triggerMessageId))
+  for (const work of workItems ?? []) sources.add(work.sourceMessageId)
+  const visible = new Set(detail.messages.filter(message => !message.groupWorkSessionIds && (
+    message.senderType === 'agent' ? message.senderId === employeeId :
+      sources.has(message.id) || message.senderType === 'user' && message.mentionIds?.includes(employeeId)
+  )).map(message => message.id))
+  // Keep the source messages available for inline quotes. Only the visible rows count as read.
+  const messagePage = { ...detail.messagePage, items: detail.messagePage.items.filter(item => visible.has(item.messageId)) }
+  const turnIds = new Set(runs.map(run => run.turnId))
+  return { ...detail, messagePage, runs, workItems, turns: detail.turns?.filter(turn => turnIds.has(turn.id)) }
 }
