@@ -1,4 +1,5 @@
 /*
+ * [OUTPUT]: 群内纯文本点名只投递给目标，明确交接可以邀请尚未发言的成员。
  * [OUTPUT]: 工作额度与结果证据沿 shared/domain/work 的业务规则判断；预留、核权和结算由宿主事务负责。
  * [OUTPUT]: 主聊天新消息沿IM接收并交接后续处理；任务会话按原轮次串行，取消后仍等真实执行退出。
  * [OUTPUT]: 2026-10-27 移除判断/发言/接续代数上限，保留真实完成、等待与局部重复暂停。
@@ -125,7 +126,10 @@ export class GroupScheduler {
     const turn: TurnRecord = { id: randomUUID(), conversationId: conversation.id, triggerMessageId: message.id, ...(message.origin ? { origin: message.origin } : {}), epoch: 1, status: 'queued', generation: 0, createdAt: now(), modelCalls: 0, publicMessages: 0 }
     message.turnId = turn.id
     const event: EventRecord = { id: randomUUID(), turnId: turn.id, conversationId: conversation.id, type: 'user_message', messageId: message.id, recipientAgentIds: message.mentionIds, generation: 0, sequence: message.sequence, createdAt: now() }
-    const deliveries = conversation.agentIds.map(agentId => this.delivery(event, agentId))
+    // Shared attachments retain the existing group-wide delivery and per-reader authorization.
+    const targets = conversation.kind === 'group' && !message.materialIds?.length && message.mentionIds?.length
+      ? conversation.agentIds.filter(id => message.mentionIds!.includes(id)) : conversation.agentIds
+    const deliveries = targets.map(agentId => this.delivery(event, agentId))
     return { turn, event, deliveries, records: [row('turns', turn), row('events', event), ...deliveries.map(delivery => row('deliveries', delivery))] }
   }
   prepareWork(conversation: Conversation, message: Message, work: WorkItem, wakeId: string, sequence: number) {
@@ -508,7 +512,8 @@ export class GroupScheduler {
         const nextContribution = contribution ? { ...contribution, status: 'completed' as const, resultMessageIds: [...contribution.resultMessageIds, message.id], artifactIds: [...contribution.artifactIds, ...records.filter(record => record.collection === 'artifacts').map(record => record.id)] } : undefined
         const next: EventRecord = { id: randomUUID(), turnId: active.turn.id, conversationId: active.turn.conversationId, ...(active.turn.collaborationRequestId ? { collaborationRequestId: active.turn.collaborationRequestId } : {}), type: decision.action === 'request_handoff' ? 'handoff' : 'agent_message', agentId: decision.agentId, messageId: message.id, recipientAgentIds: decision.recipientAgentIds, sequence: Math.max(active.latestEvent.sequence, message.sequence), generation: previousContributions === 0 ? 1 : event.generation + 1, createdAt: now() }
         const shouldDispatch = !ordered && !active.turn.wakeId && !active.yielded && this.hooks.conversation(active.turn.conversationId).kind === 'group'
-        const candidates = shouldDispatch ? this.hooks.conversation(active.turn.conversationId).agentIds.filter(agentId => !active.turn.cancelledAgentIds?.includes(agentId) && agentId !== decision.agentId && active.handled.has(agentId) && (!active.ready.has(agentId) || !this.independentChat(active.ready.get(agentId)!))).map(agentId => this.delivery(next, agentId)) : []
+        const candidates = shouldDispatch ? this.hooks.conversation(active.turn.conversationId).agentIds.filter(agentId => !active.turn.cancelledAgentIds?.includes(agentId) && agentId !== decision.agentId &&
+          (next.type === 'handoff' ? next.recipientAgentIds?.includes(agentId) : active.handled.has(agentId)) && (!active.ready.has(agentId) || !this.independentChat(active.ready.get(agentId)!))).map(agentId => this.delivery(next, agentId)) : []
         const nextCoordination = ordered ? { ...ordered, revision: ordered.revision + 1, completed: [...ordered.completed, { agentId: decision.agentId, messageId: message.id, eventId: next.id, contentHash: createHash('sha256').update(message.content).digest('hex') }] } : undefined
         const nextAgentId = nextCoordination?.agentIds[nextCoordination.completed.length]
         if (nextAgentId && !active.yielded && !active.turn.cancelledAgentIds?.includes(nextAgentId)) {

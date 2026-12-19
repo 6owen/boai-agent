@@ -1,4 +1,5 @@
 /*
+ * [OUTPUT]: 开工消息、员工工作会话和调度一次受理，结果回原群。成员撤权归档，清群同步清理。
  * [OUTPUT]: 网页检索统一提供内置浏览器授权和独立浏览器可用范围，停用后关闭对应会话。
  * [OUTPUT]: 暂停桌面采集，员工浏览器接入、显式选择与每次操作遵守检索设置。
  * [OUTPUT]: 群组接入前核对本机员工的可执行文件。
@@ -1808,6 +1809,7 @@ export class AppService {
         case 'deleteSession': return this.deleteSession(z.object({ conversationId: id, requestId: id }).strict().parse(input))
         case 'getSessionReceipt': { const receipt = await sessionOperation(this.store, z.object({ requestId: id }).strict().parse(input).requestId); return receipt ? publicSessionReceipt(receipt) : null }
         case 'sendEmployeeMessage': return this.sendEmployeeMessage(z.object({ expectedExecutionPermission: executionPermissionSchema.optional(), materialUploads: submittedMaterialsSchema.optional(), apiModel: apiModelOverrideSchema.optional(), expectedProjectRevision: z.number().int().nonnegative().optional(), workingDirectory: directoryGrantSchema.shape.path.optional(), composerReferences: composerReferencesSchema.optional(), materialSelections: z.array(z.object({ id, revision: z.number().int().positive() }).strict()).max(MATERIAL_LIMITS.perMessage).optional(), employeeId: id, content: z.string().trim().max(100000), requestId: id }).strict().parse(input))
+        case 'startGroupWork': return this.startGroupWork(z.object({ requestId: id, conversationId: id, content: text(100000), employeeIds: z.array(id).min(1).max(12) }).strict().parse(input))
         case 'startEmployeeTopic': return this.startEmployeeTopic(z.object({ requestId: id, employeeId: id, content: z.string().trim().min(1).max(100000), composerReferences: composerReferencesSchema.optional() }).strict().parse(input))
         case 'deleteConversation': return this.deleteGroup(lookupSchema.parse(input).id)
         case 'startCoreConversation': return this.startCoreConversation(z.union([
@@ -2828,7 +2830,7 @@ export class AppService {
   }
 
   private async updateConversationList(change: ConversationListChange) {
-    this.getConversation(change.id)
+    if (this.getConversation(change.id).groupWork) fail('请在原群聊中管理工作会话')
     const times = () => conversationMessageTimes(this.messages.heads())
     const updates = conversationListUpdates([...this.conversations.values()], change, times).map(item => change.action === 'rename' ? { ...item, updatedAt: now() } : item)
     await this.store.write(updates.map(item => record('conversations', item)))
@@ -2906,8 +2908,9 @@ export class AppService {
     const conversation = this.conversations.get(id) ?? fail('会话不存在')
     if (isChannelConversation(conversation)) fail('渠道会话不能解散远端群；可清空聊天记录或删除本地会话。')
     if (conversation.mergedInto) fail('此群聊已归一，请从主群聊继续操作。')
-    if (conversation.kind !== 'group') fail('只能通过通讯录解散群聊')
+    if (conversation.kind !== 'group' || conversation.groupWork) fail('只能通过通讯录解散群聊')
     this.assertConversationIdle(id)
+    for (const room of this.conversations.values()) if (room.groupWork?.groupId === id) this.assertConversationIdle(room.id)
     await this.automations.detachContacts([], [id])
     await this.clearConversationHistory(id, false, true)
   }
@@ -2938,7 +2941,7 @@ export class AppService {
     }
     for (const conversation of affected) {
       const members = conversation.agentIds.filter(id => !agentIds.includes(id))
-      if (conversation.kind === 'direct' || !members.length) await this.clearConversationHistory(conversation.id, false, true)
+      if (this.conversations.has(conversation.id) && (conversation.kind === 'direct' || !members.length)) await this.clearConversationHistory(conversation.id, false, true)
     }
     try {
       const currentCategory = category ? { ...category, expectedRevision: (await this.contactList.read()).revision } : undefined
@@ -2955,6 +2958,7 @@ export class AppService {
   }
 
   private async clearConversationHistory(id: string, hide: boolean, remove = false, sessionReceipt?: SessionOperationRecord) {
+    if (!remove && this.conversations.get(id)?.groupWork) fail('工作会话随原群聊一同清理')
     this.userWorkspaceClosures.add(`conversation:${id}`)
     try { return await this.clearConversationRecords(id, hide, remove, sessionReceipt) }
     finally { this.userWorkspaceClosures.delete(`conversation:${id}`) }
@@ -2970,7 +2974,7 @@ export class AppService {
     await this.terminals.clearConversation(id)
     await this.idleCompaction.cancel(undefined, id)
     await this.acpTopics.closeConversation(id)
-    const discussions = [...this.conversations.values()].filter(room => room.channelDiscussion?.conversationId === id)
+    const discussions = [...this.conversations.values()].filter(room => room.channelDiscussion?.conversationId === id || room.groupWork?.groupId === id)
     for (const room of discussions) this.assertConversationIdle(room.id)
     if (sessionReceipt) {
       const affected = [conversation, ...discussions]
@@ -3139,6 +3143,96 @@ export class AppService {
 
   private startCoreConversation(input: StartCoreConversationInput, onAdmission?: (phase: 'preparing' | 'committing') => void, role?: 'main') {
     return this.startChatWithMessage(input, CORE_AGENT_ID, role, onAdmission)
+  }
+
+  private groupWorkResult(room: Conversation, reply: Message, artifacts: Artifact[]) {
+    const { groupId, messageId } = room.groupWork!
+    const group = this.getConversation(groupId)
+    if (!group.agentIds.includes(reply.senderId) || !this.messages.get(messageId)?.groupWorkSessionIds?.includes(room.id)) fail('原群聊工作已失效')
+    const restricted = reply.materialSources?.length || reply.knowledgeSources?.length
+    const result = this.nextMessage(groupId, {
+      senderType: 'agent', senderId: reply.senderId, senderName: reply.senderName, status: 'completed',
+      content: restricted ? '回复涉及授权资料，请在工作会话中查看。' : reply.content,
+    })
+    result.replyToMessageId = messageId
+    result.groupWorkSessionIds = [room.id]
+    result.groupWorkResult = { messageId: reply.id, fileNames: restricted ? [] : artifacts.map(file => file.name) }
+    return result
+  }
+
+  private async startGroupWork(input: Methods['startGroupWork']['input']) {
+    if (this.applicationAuthority.getStore()) fail('请从群聊中开始工作')
+    const { requestId, conversationId, content, employeeIds } = input
+    const fingerprint = createHash('sha256').update(JSON.stringify(['group-work', conversationId, employeeIds, content])).digest('hex')
+    const prior = await this.store.get<MessageReceipt>('messageReceipts', requestId)
+    if (prior) {
+      if (prior.fingerprint !== fingerprint) fail('requestId 已用于不同请求')
+      return (await this.messageReceipt(requestId))!
+    }
+    const group = this.getConversation(conversationId)
+    if (group.kind !== 'group' || group.groupWork || group.channel || group.channelDiscussion || group.purpose === 'automation') fail('只能从本地群聊开始工作')
+    if (new Set(employeeIds).size !== employeeIds.length) fail('不能重复选择员工')
+    const employees = employeeIds.map(id => {
+      if (!group.agentIds.includes(id)) fail('只能选择本群员工')
+      const employee = this.getAgent(id)
+      if (!employee.active || isCoreAgent(employee) || employee.executionBackend?.kind === 'acp-local') fail('所选员工不支持独立工作会话')
+      return employee
+    })
+    const author = { senderType: 'user' as const, senderId: 'user', senderName: (await this.userProfile.get()).displayName, content, status: 'completed' as const }
+    const instruction = this.nextMessage(group.id, author)
+    instruction.mentionIds = employeeIds
+    const sessions = employees.map(employee => {
+      const id = randomUUID()
+      const room: Conversation = {
+        id, kind: 'group', groupWork: { groupId: group.id, messageId: instruction.id }, agentIds: [employee.id],
+        title: employee.name + ' · ' + content.replace(/\s+/g, ' ').slice(0, 52),
+        mode: 'natural', memoryScope: 'conversation', sharedKnowledgeIds: [...group.sharedKnowledgeIds],
+        createdAt: instruction.createdAt, updatedAt: instruction.createdAt, configVersion: 1, workspacePath: join(this.dataPath, 'workspaces', id),
+      }
+      this.projectDirectories.initialize(room, [employee])
+      const message = this.nextMessage(id, author)
+      message.mentionIds = [employee.id]
+      room.lastMessageAt = message.createdAt
+      return { room, message, prepared: this.scheduler.prepare(room, message) }
+    })
+    instruction.groupWorkSessionIds = sessions.map(({ room }) => room.id)
+    const created: Conversation[] = []
+    try {
+      await mkdir(join(this.dataPath, 'workspaces'), { recursive: true })
+      for (const { room, message } of sessions) {
+        await this.projectDirectories.prepareMessage(room, {}, message)
+        await mkdir(room.workspacePath)
+        created.push(room)
+      }
+      // One receipt for the entire selection. Neither a partial start nor an extra group turn is allowed.
+      await this.store.transaction(async tx => {
+        const current = await tx.get<Conversation>('conversations', group.id)
+        if (!current || current.configVersion !== group.configVersion || await tx.get('conversationCleanup', group.id)) fail('群聊已变化，请刷新后重试')
+        if (await tx.get('messageReceipts', requestId) || await tx.get('coreConversationStarts', requestId)) fail('请求已经受理')
+        await tx.put(record('messages', instruction))
+        await tx.put(record('messageReceipts', { id: requestId, fingerprint, conversationId, messageId: instruction.id } as MessageReceipt))
+        for (const { room, message, prepared } of sessions) {
+          await tx.put(record('conversations', room))
+          await tx.put(record('messages', message))
+          for (const entry of prepared.records) await tx.put(entry)
+        }
+      })
+    } catch (error) {
+      for (const room of created) {
+        try { if (!await this.store.get('conversations', room.id)) await rmdir(room.workspacePath) }
+        catch { /* Retain files if the transaction outcome cannot be confirmed. */ }
+      }
+      throw error
+    }
+    for (const { room, message } of sessions) {
+      this.conversations.set(room.id, room)
+      this.messages.set(message.id, message)
+    }
+    this.messages.set(instruction.id, instruction)
+    this.emit({ type: 'message', message: instruction })
+    this.changed(group.id)
+    for (const { prepared } of sessions) this.scheduler.accept(prepared)
+    return clone(instruction)
   }
 
   private async startEmployeeTopic({ employeeId, requestId, content, composerReferences }: Methods['startEmployeeTopic']['input']) {
@@ -3330,6 +3424,7 @@ export class AppService {
   }
   private async saveConversation(input: z.infer<typeof conversationSchema>, commit?: (conversation: Conversation, created: boolean) => Promise<void>) {
     const previous = input.id ? this.getConversation(input.id) : undefined
+    if (previous?.groupWork) fail('工作会话归属原群聊，不能改绑员工')
     if (previous?.purpose === 'channel-internal') fail('内部讨论的员工和记忆范围由原渠道确定，不能改绑。')
     if (previous && isChannelConversation(previous)) fail('渠道会话不能修改群成员或来源；请从员工渠道配置管理绑定。')
     if (input.kind !== 'group' && input.teamSetup !== undefined) fail('团队背景仅用于群聊')
@@ -3373,6 +3468,11 @@ export class AppService {
     await mkdir(conversation.workspacePath, { recursive: true })
     if (conversation.kind === 'direct' && conversation.employeeChat !== 'topic' && !previous?.channel && conversation.purpose !== 'automation' && conversation.purpose !== 'core' && conversation.purpose !== 'channel-internal') conversation.mainPrivate = true
     const removedMembers = previous?.agentIds.filter(id => !conversation.agentIds.includes(id)) ?? []
+    // Historical sessions remain readable. Membership or knowledge revocation cannot be undone by re-adding a member.
+    const archived = previous ? [...this.conversations.values()].filter(room => room.groupWork?.groupId === previous.id && !room.groupWork.archived &&
+      (removedMembers.includes(room.agentIds[0]) || room.sharedKnowledgeIds.some(id => !conversation.sharedKnowledgeIds.includes(id))))
+      .map(room => ({ ...room, groupWork: { ...room.groupWork!, archived: true }, sharedKnowledgeIds: [], configVersion: (room.configVersion ?? 1) + 1 })) : []
+    for (const room of archived) this.assertConversationIdle(room.id)
     const closingScopes = removedMembers.map(employeeId => `scope:${JSON.stringify([employeeId, conversation.id])}`)
     for (const scope of closingScopes) this.userWorkspaceClosures.add(scope)
     try {
@@ -3380,8 +3480,13 @@ export class AppService {
       // Other members, other rooms and metadata-only edits keep their terminal alive.
       if (this.options.applicationHost?.available) for (const employeeId of removedMembers) await this.options.applicationHost.request('closeUserWorkspace', { employeeId, conversationId: conversation.id })
       if (commit) await commit(conversation, !previous)
-      else await this.store.write([record('conversations', conversation)])
+      else await this.store.write([record('conversations', conversation), ...archived.map(room => record('conversations', room))])
       this.conversations.set(conversation.id, conversation)
+      for (const room of archived) this.conversations.set(room.id, room)
+      for (const room of archived) {
+        await this.acpTopics.closeConversation(room.id)
+        await this.memory.invalidateConversation(room.agentIds[0], room.id)
+      }
     } finally { for (const scope of closingScopes) this.userWorkspaceClosures.delete(scope) }
     if (previous) {
       const removed = removedMembers
@@ -3763,6 +3868,7 @@ export class AppService {
       if (origin || commit || humanReply || questionReply || channelSource || conversation.channel || input.stopPrevious || input.replyToMessageId || input.artifactRevision || input.materialReference || input.channelReference || input.browserReference || input.apiModel || input.workingDirectory || input.expectedExecutionPermission || input.composerReferences?.length || input.materialSelections?.length || input.materialUploads?.length || !input.content.trim()) fail('补充当前执行只接受本人纯文本，请使用普通消息发送材料或其他请求')
       await this.steering.validate(input.steer, conversation.id, input.mentionIds)
     }
+    if (conversation.groupWork && (conversation.groupWork.archived || !this.getConversation(conversation.groupWork.groupId).agentIds.includes(conversation.agentIds[0]))) fail('原群成员或共享资料已变更，工作会话已归档')
     const permissionExpectation = this.prepareMessagePermission(input.expectedExecutionPermission, conversation, input.mentionIds)
     if (conversation.mergedInto) fail('此聊天已归入员工主私聊，请从主私聊发送新消息。')
     if (conversation.channelDiscussion) await this.store.transaction(tx => assertChannelSourceAccess(tx, conversation.id, conversation.channelDiscussion!.conversationId))
@@ -3806,7 +3912,7 @@ export class AppService {
     if (input.materialReference) { message.materialReference = input.materialReference; message.materialSources = [input.materialReference] }
     if (revision) message.artifactRevisionRequestId = revision.requestId
     if (relation) message.inboxReply = relation
-    const nativeInput = !input.diagnosisTarget && !input.steer && !origin && !commit && !revision && !input.materialReference && !questionReply ? await this.executions.inputForMessage(conversation.id, input.mentionIds.length ? input.mentionIds : conversation.kind === 'direct' ? conversation.agentIds : []) : undefined
+    const nativeInput = !input.diagnosisTarget && !input.steer && !origin && !commit && !revision && !input.materialReference && !questionReply ? await this.executions.inputForMessage(conversation.id, input.mentionIds.length ? input.mentionIds : conversation.kind === 'direct' || conversation.groupWork ? conversation.agentIds : []) : undefined
     let nativeResponse: { deliver(): Promise<void>; rollback(): Promise<void> } | undefined
     const directedAutomation = origin && !humanReply && input.mentionIds.length ? { ...conversation, agentIds: input.mentionIds } : conversation
     const prepared = nativeInput || input.steer ? undefined : questionReply ? this.scheduler.prepareQuestionReply(conversation, message, questionReply.turn.id, questionReply.agentId, questionReply.work) : this.scheduler.prepare(revision ? { ...conversation, agentIds: [revision.targetAgentId] } : input.materialReference ? { ...conversation, agentIds: input.mentionIds } : directedAutomation, message)
@@ -3986,11 +4092,12 @@ export class AppService {
 
   private async automationFingerprint(target: string | AutomationInput, mode?: 'legacy' | 'delivery') {
     const c = typeof target === 'string' ? this.getConversation(target) : target.conversationPolicy !== 'new-conversation' ? this.getConversation(target.conversationId!) : undefined
+    if (c?.groupWork) fail('群内工作会话不能作为定时任务目标')
     const agentIds = c?.agentIds ?? (typeof target !== 'string' ? target.employeeIds! : [])
     const plan = typeof target === 'string' ? c && (c.purpose === 'automation' || isScheduledEmployeeTopic(c)) && c.occurrenceId ? (await this.store.get<AutomationOccurrence>('automationOccurrences', c.occurrenceId))?.plan : undefined : target
     const owner = plan?.owner
     const ownerGroup = owner?.kind === 'group' ? this.getConversation(owner.conversationId) : undefined
-    if (ownerGroup && (ownerGroup.kind !== 'group' || ownerGroup.channel || ownerGroup.purpose === 'automation' || ownerGroup.purpose === 'core' || ownerGroup.purpose === 'channel' || ownerGroup.mergedInto || agentIds.some(id => !ownerGroup.agentIds.includes(id)))) fail('计划归属须为当前BOAI员工群，所有参与员工必须仍在群内')
+    if (ownerGroup && (ownerGroup.kind !== 'group' || ownerGroup.groupWork || ownerGroup.channel || ownerGroup.purpose === 'automation' || ownerGroup.purpose === 'core' || ownerGroup.purpose === 'channel' || ownerGroup.mergedInto || agentIds.some(id => !ownerGroup.agentIds.includes(id)))) fail('计划归属须为当前BOAI员工群，所有参与员工必须仍在群内')
     if (owner?.kind === 'employee' && (agentIds.length !== 1 || agentIds[0] !== owner.employeeId)) fail('计划归属员工与执行成员不一致')
     if (typeof target !== 'string' && ownerGroup && target.conversationPolicy !== 'new-conversation' && c?.id !== ownerGroup.id) fail('旧群计划只能在归属群执行，隔离执行须明确选择新策略')
     const agents = agentIds.map(id => this.getAgent(id))
@@ -5479,6 +5586,11 @@ export class AppService {
       return { action: 'reply' as const, responseKind: 'task' as const, work: { key: work.key, scope: work.scope, deliverable: work.deliverable, workId: work.id, expectedVersion: work.version }, observedThroughSequence: delivery.observedThroughSequence }
     }
     const backend = this.getAgent(delivery.agentId).executionBackend
+    if (event.type === 'user_message' && this.getConversation(turn.conversationId).groupWork) {
+      // The owner already chose both the employee and the task. No participation model or peer round.
+      return { action: 'reply' as const, responseKind: 'task' as const, observedThroughSequence: delivery.observedThroughSequence,
+        work: { key: 'group-work', scope: this.messages.get(turn.triggerMessageId)!.content.slice(0, 2000), deliverable: '完成本次工作并回复本人' } }
+    }
     if (isNativeBackend(backend) || backend?.kind === 'acp-local') {
       signal.throwIfAborted()
       const addressed = !event.recipientAgentIds?.length || event.recipientAgentIds.includes(delivery.agentId)
@@ -6035,8 +6147,16 @@ export class AppService {
         const observation: MemoryObservation = { id: run.id, ownerAgentId: run.agentId, conversationId: current.id, sourceMessageIds: [...new Set([...actualInputs.map(item => item.id), ...await this.materialSourceMessageIds(context), completedMessage.id, ...(context.memory?.entries.flatMap(entry => entry.sourceMessageIds) ?? [])])], sourceConversationIds: [...new Set([current.id, ...actualInputs.map(item => item.conversationId), ...(context.memory?.entries.flatMap(entry => entry.sourceConversationIds ?? (entry.conversationId ? [entry.conversationId] : [])) ?? [])])], sourceResourceIds: snapshot.resources.map(item => item.id), sourceMemoryIds: context.memory?.recall?.versions.map(entry => entry.id) ?? [], contextRef: context.materialRefs?.length ? undefined : current.memoryContextRef, disclosure: current.kind === 'direct' ? 'private' : 'public', useScope: context.materialRefs?.length ? 'conversation' : current.memoryScope ?? 'employee', createdAt: now() }
         const records = [record('runs', completedRun), record('messages', completedMessage), this.memory.observation(observation), ...artifacts.map(artifact => record('artifacts', artifact)),
           ...(context.externalMemory && source ? [this.userMemoryProvider.pendingTurn({ runId: run.id, turnId: turn.id, conversationId: conversation.id, userMessageId: source.id, assistantMessageId: completedMessage.id, completedAt: completedRun.finishedAt, providerRevision: context.externalMemory.revision, sourceMemoryIds: context.externalMemory.sourceMemoryIds })] : [])]
+        // Publish a single result in the same transaction. Never feed it back into the discussion scheduler.
+        const result = current.groupWork && !current.groupWork.archived
+          ? this.groupWorkResult(current, completedMessage, artifacts) : undefined
+        if (result) records.push(record('messages', result))
+        const recordCompletion = async (tx: RecordTransaction) => {
+          await this.reading.recordCompletion(tx, completedMessage)
+          if (result) await this.reading.recordCompletion(tx, result)
+        }
         await publish(completedMessage, records, run.workId ? async records => {
-          await this.works.settle(run.id, outcome, { messageId: message.id, content: completedMessage.content, artifactIds: artifacts.map(artifact => artifact.id) }, records, tx => this.reading.recordCompletion(tx, completedMessage), native ? async (tx, work) => {
+          await this.works.settle(run.id, outcome, { messageId: message.id, content: completedMessage.content, artifactIds: artifacts.map(artifact => artifact.id) }, records, recordCompletion, native ? async (tx, work) => {
             const referenced = (outcome.evidence ?? []).filter(evidence => evidence.kind === 'artifact' && !artifacts.some(artifact => artifact.id === evidence.reference))
             const ids: string[] = []
             for (const evidence of referenced) {
@@ -6050,7 +6170,15 @@ export class AppService {
             }
             return ids
           } : undefined)
-        } : undefined)
+        } : result ? async records => this.store.transaction(async tx => {
+          for (const entry of records) await tx.put(entry)
+          await recordCompletion(tx)
+        }) : undefined)
+        if (result) {
+          this.messages.set(result.id, result)
+          this.emit({ type: 'message', message: result })
+          this.changed(result.conversationId)
+        }
         Object.assign(run, completedRun); Object.assign(message, completedMessage); this.messages.set(message.id, message)
         for (const artifact of artifacts) this.artifacts.set(artifact.id, artifact)
         if (context.externalMemory) void this.userMemoryProvider.flushTurn(run.id).catch(error => this.emit({ type: 'runtime-error', error: `Memmy轮次同步未确认：${this.errorMessage(error)}` }))

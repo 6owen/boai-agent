@@ -1,4 +1,5 @@
 /*
+ * [OUTPUT]: 群开工与反馈消息关联独立工作会话和原结果。
  * [OUTPUT]: 员工显示信息的修改计数只由宿主维护，不计入定时指令权限。
  * [OUTPUT]: 消息可记录回复原文中的选中片段。
  * [OUTPUT]: Claude 执行可标记存在聊天中可展示的中间步骤。
@@ -175,6 +176,8 @@ export interface Resource {
   ownerAgentId?: string
 }
 export interface Conversation {
+  /** One employee's independent session, launched from a local group message. */
+  groupWork?: { groupId: string; messageId: string; archived?: boolean }
   /** Saved role of a local employee conversation. */
   employeeChat?: 'main' | 'topic' | 'special'
   pendingTitleMessageId?: string
@@ -230,6 +233,9 @@ export interface ConversationInput {
 }
 export type RunStatus = 'queued' | 'running' | 'waiting_approval' | 'completed' | 'failed' | 'cancelled' | 'interrupted'
 export interface Message {
+  /** Public instructions and replies link to work sessions without copying their execution logs. */
+  groupWorkSessionIds?: string[]
+  groupWorkResult?: { messageId: string; fileNames: string[] }
   diagnosisTarget?: import('./task-diagnosis').TaskDiagnosisTarget
   projectSelection?: import('./project-directory').ProjectSelection
   projectSelections?: Record<string, import('./project-directory').ProjectSelection>

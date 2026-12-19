@@ -1,4 +1,5 @@
 /*
+ * [OUTPUT]: 工作会话不作为独立群参与定时分工。
  * [INPUT]: 计划归属、固定群分工与当前员工/BOAI群快照。
  * [OUTPUT]: 共用归属名称、明确归属选择和成员依赖编辑；宿主再次核验资格和无环依赖。
  * [POS]: 自动化编辑和总览的共享领域投影。
@@ -21,7 +22,7 @@ export function AutomationOwnerFields({ snapshot, owner, collaboration, locked, 
   onChange(owner: AutomationOwner | undefined, collaboration?: AutomationCollaboration): void
 }) {
   const employees = snapshot.agents.filter(a => !isCoreAgent(a))
-  const groups = snapshot.conversations.filter(c => c.kind === 'group' && !c.channel && !c.mergedInto && (!c.purpose || c.purpose === 'personal'))
+  const groups = snapshot.conversations.filter(c => c.kind === 'group' && !c.groupWork && !c.channel && !c.mergedInto && (!c.purpose || c.purpose === 'personal'))
   const members = owner?.kind === 'group' ? snapshot.conversations.find(c => c.id === owner.conversationId)?.agentIds ?? [] : []
   const assignments = collaboration?.assignments ?? []
   const updateMembers = (ids: string[]) => {

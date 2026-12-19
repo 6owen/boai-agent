@@ -1,4 +1,5 @@
 /*
+ * [OUTPUT]: 工作会话显示执行员工，清理由原群统一管理。
  * [OUTPUT]: 暂时隐藏已有会话和新话题标题左侧的头像，保留头像插槽供恢复。
  * [INPUT]: 标题头像接收聊天页统一计算的会话动效与状态说明。
  * [OUTPUT]: 核心主聊标题显示员工名，只有话题等实际使用生成标题的聊天显示生成状态。
@@ -111,7 +112,7 @@ export function ConversationHeader({ conversation, members, resources, onConfigu
   const title = conversationDisplayTitle(conversation, members)
   return <>
     <ConversationHeaderLayout title={title} titleGenerating={!coreMain && conversation.titleGenerating}
-      avatar={<ChatHeaderAvatar key={conversation.id} resources={resources} onConfigureAgent={onConfigureAgent} members={members} group={conversation.kind === 'group' && !channel} title={title} status={avatarStatus} active={active} />}>
+      avatar={<ChatHeaderAvatar key={conversation.id} resources={resources} onConfigureAgent={onConfigureAgent} members={members} group={conversation.kind === 'group' && !conversation.groupWork && !channel} title={title} status={avatarStatus} active={active} />}>
         {headerActions}
         <DropdownMenu open={menuOpen} onOpenChange={open => { if (open) pendingAction.current = null; setMenuOpen(open) }} onOpenChangeComplete={completeMenuClose}>
           <DropdownMenuTrigger render={<Button ref={trigger} variant="ghost" size="icon-sm" aria-label="会话操作" />}><MoreHorizontal /></DropdownMenuTrigger>
@@ -124,10 +125,10 @@ export function ConversationHeader({ conversation, members, resources, onConfigu
               {onKnowledge && <DropdownMenuItem onClick={() => afterMenuClose(onKnowledge)}><BookOpen />知识资料</DropdownMenuItem>}
               {onChannels && <DropdownMenuItem onClick={() => afterMenuClose(onChannels)}><MessageCircle />渠道</DropdownMenuItem>}
             </DropdownMenuGroup>
-            <DropdownMenuSeparator />
+            {!conversation.groupWork && <><DropdownMenuSeparator />
             <DropdownMenuGroup>
               <DropdownMenuItem variant="destructive" disabled={busy} onClick={() => afterMenuClose(() => setClearing(true))}><Trash2 />清空聊天记录</DropdownMenuItem>
-            </DropdownMenuGroup>
+            </DropdownMenuGroup></>}
           </DropdownMenuContent>
         </DropdownMenu>
     </ConversationHeaderLayout>

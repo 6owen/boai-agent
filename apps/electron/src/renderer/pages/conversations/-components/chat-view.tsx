@@ -1,4 +1,5 @@
 /*
+ * [OUTPUT]: 本地群支持显式开工与回到工作会话，归档后保留阅读。
  * [OUTPUT]: 聊天与定时任务共用员工回复行，已有消息直接显示原文和底部错误详情，尚无消息时按原轮次补位。
  * [OUTPUT]: 新问题进入处理后在原问题下方展示临时员工头像与状态，执行卡及正文优先，上一轮头像不承接本轮动作。
  * [OUTPUT]: 消息行按原触发、运行和员工身份查找回执与执行结果。标题头像暂时隐藏，最新员工消息或执行卡使用会话动效和整页视线，历史头像仅在悬停时互动。
@@ -128,6 +129,7 @@ import { MATERIAL_LIMITS, type ConversationMaterial } from '@boai/shared/domain/
 import { isChannelConversation } from '@boai/shared/domain/conversation-list'
 import { Avatar, timeText } from '@/components/common/index'
 
+import { GroupWorkActions, GroupWorkLinks } from './group-work'
 import { liveTurn, type ChatDraft } from '../presentation'
 import { interruptedTriggerTurn } from '../activity'
 import { artifactsByMessage, approvalsByMessage, byMessageId, continuesMessage, failedDecisionsForTrigger, groupMessages } from '../group-chat'
@@ -152,7 +154,7 @@ import { ChatSelectionActions, type SelectionMessage } from './chat-selection-ac
 import { ChatMessagesTransition } from './chat-messages-transition'
 import { READING_UI_LIMITS } from '../reading-state'
 import { type ChatQuestionReplies } from '../question-reply'
-export type ChatViewProps = { onSendSelection?(message: SelectionMessage, onDispatch: () => void): void; hideHeader?: boolean; historyHeader?: ReactNode; onEmployeeTask?(taskId: string): void; onCreateTask?(message: ConversationDetail['messages'][number]): void; onTasks?(occurrenceId?: string): void; headerActions?: ReactNode; onPublish?(message?: ConversationDetail['messages'][number]): void; onFiles?(): void; onKnowledge?(): void; api: DesktopApi; pageActive: boolean; questionReplies: ChatQuestionReplies; artifactActions: ChatArtifacts; onTeamGroup(id: string): void; onOpenCatalog?(kind: 'skill' | 'source', id: string, name?: string): void; detail: ConversationView | null; conversation?: Conversation; loading?: boolean; onRetry?(): void; snapshot: Snapshot; draft: ChatDraft; setDraft: (value: ChatDraft) => void; busy: boolean; onSend: (onDispatch?: () => void, steer?: import('@boai/shared/domain/execution').NativeSteeringTarget) => void; onDetails: () => void; onChannels?: () => void; onConfigureAgent: (agent: DigitalAgent) => void; onManageModels: (agent: DigitalAgent) => void; onEditTitle: (conversation: Conversation) => void; onClear: (id: string, hide: boolean) => Promise<void>; onTrace: (message?: ConversationDetail['messages'][number]) => void; onSettings: (agent?: DigitalAgent) => void; onProfile: () => void; onChangeAgent: (agent: DigitalAgent, patch: ComposerAgentPatch) => Promise<ComposerAgentSaveResult>; configurationLocked: boolean; onApprove: (id: string, approved: boolean, always?: boolean, allowSameKind?: boolean) => void; onOpenPath: (path: string) => void; onPreviewArtifact(artifact: Artifact): void; onAddMaterial(): void; onDropMaterials(files: File[]): void; onPasteMaterials(files?: File[]): void; onRemoveMaterial(item: MaterialDraftItem): void; onRetryMaterial(item: MaterialDraftItem): void; onPreviewMaterial(material: ConversationMaterial, line?: number): void; onKnowledgePreview?(target: import('@boai/shared/domain/knowledge').KnowledgeCitationInput, reference: import('@boai/shared/domain/knowledge').KnowledgeReadRef, agentId: string): void; focusMessage?: { id: string; requestId: string }; focusApproval?: { id: string; requestId: string }; scrollPosition?: number; onScrollPosition: (position: number) => void; onReading(state: ConversationReadingState): void; onLocation(messageId: string | undefined, following: boolean, offset?: number): void; onPage(direction: 'before' | 'after'): void; onLatest(isCurrent: () => boolean): Promise<boolean>; paging: boolean; pageEdges: { before: boolean; after: boolean }; restoreAnchor?: { messageId: string; offset?: number } }
+export type ChatViewProps = { onSendSelection?(message: SelectionMessage, onDispatch: () => void): void; hideHeader?: boolean; historyHeader?: ReactNode; onEmployeeTask?(taskId: string): void; onCreateTask?(message: ConversationDetail['messages'][number]): void; onTasks?(occurrenceId?: string): void; headerActions?: ReactNode; onPublish?(message?: ConversationDetail['messages'][number]): void; onFiles?(): void; onKnowledge?(): void; api: DesktopApi; pageActive: boolean; questionReplies: ChatQuestionReplies; artifactActions: ChatArtifacts; onTeamGroup(id: string, messageId?: string): void; onOpenCatalog?(kind: 'skill' | 'source', id: string, name?: string): void; detail: ConversationView | null; conversation?: Conversation; loading?: boolean; onRetry?(): void; snapshot: Snapshot; draft: ChatDraft; setDraft: (value: ChatDraft) => void; busy: boolean; onSend: (onDispatch?: () => void, steer?: import('@boai/shared/domain/execution').NativeSteeringTarget) => void; onDetails: () => void; onChannels?: () => void; onConfigureAgent: (agent: DigitalAgent) => void; onManageModels: (agent: DigitalAgent) => void; onEditTitle: (conversation: Conversation) => void; onClear: (id: string, hide: boolean) => Promise<void>; onTrace: (message?: ConversationDetail['messages'][number]) => void; onSettings: (agent?: DigitalAgent) => void; onProfile: () => void; onChangeAgent: (agent: DigitalAgent, patch: ComposerAgentPatch) => Promise<ComposerAgentSaveResult>; configurationLocked: boolean; onApprove: (id: string, approved: boolean, always?: boolean, allowSameKind?: boolean) => void; onOpenPath: (path: string) => void; onPreviewArtifact(artifact: Artifact): void; onAddMaterial(): void; onDropMaterials(files: File[]): void; onPasteMaterials(files?: File[]): void; onRemoveMaterial(item: MaterialDraftItem): void; onRetryMaterial(item: MaterialDraftItem): void; onPreviewMaterial(material: ConversationMaterial, line?: number): void; onKnowledgePreview?(target: import('@boai/shared/domain/knowledge').KnowledgeCitationInput, reference: import('@boai/shared/domain/knowledge').KnowledgeReadRef, agentId: string): void; focusMessage?: { id: string; requestId: string }; focusApproval?: { id: string; requestId: string }; scrollPosition?: number; onScrollPosition: (position: number) => void; onReading(state: ConversationReadingState): void; onLocation(messageId: string | undefined, following: boolean, offset?: number): void; onPage(direction: 'before' | 'after'): void; onLatest(isCurrent: () => boolean): Promise<boolean>; paging: boolean; pageEdges: { before: boolean; after: boolean }; restoreAnchor?: { messageId: string; offset?: number } }
 
 const isLiveRun = (run: AgentRun) => ['queued', 'running', 'waiting_approval'].includes(run.status)
 const isFailedExecution = (run: AgentRun) => run.phase === 'execution' && ['failed', 'cancelled', 'interrupted'].includes(run.status)
@@ -172,12 +174,13 @@ function ChatLayout(props: ChatViewProps & { conversation: Conversation }) {
   const historicalChannel = channel && conversation.agentIds.length !== 1
   const group = conversation.kind === 'group'
   const replyMode = Boolean(draft.questionReply || draft.artifactRevision || draft.materialEdit)
-  const sendingLocked = !detail || busy
+  const archived = Boolean(conversation.groupWork?.archived)
+  const sendingLocked = !detail || busy || archived
 
   const members = conversation.agentIds.map(id => snapshot.agents.find(agent => agent.id === id)).filter((agent): agent is DigitalAgent => Boolean(agent))
   const materialsAllowed = Boolean(detail) && !historicalChannel && !replyMode && (group || members[0]?.executionBackend?.kind !== 'acp-local') && members.length > 0
   const materialDrafts = draft.materials ?? []
-  const canSend = !historicalChannel && (!draft.artifactRevision || Boolean(artifactRevisionTarget(members.find(value => value.id === draft.artifactRevision!.targetAgentId), snapshot.connections))) && (!draft.materialEdit || Boolean(artifactRevisionTarget(members.find(value => value.id === draft.materialEdit!.targetAgentId), snapshot.connections))) && (!draft.questionReply || !questionReplies.storageError) && materialDrafts.every(item => item.status === 'ready' && item.material?.status === 'ready' && !item.busy) && Boolean(draftContent(draft) || materialDrafts.length)
+  const canSend = !historicalChannel && !archived && (!draft.artifactRevision || Boolean(artifactRevisionTarget(members.find(value => value.id === draft.artifactRevision!.targetAgentId), snapshot.connections))) && (!draft.materialEdit || Boolean(artifactRevisionTarget(members.find(value => value.id === draft.materialEdit!.targetAgentId), snapshot.connections))) && (!draft.questionReply || !questionReplies.storageError) && materialDrafts.every(item => item.status === 'ready' && item.material?.status === 'ready' && !item.busy) && Boolean(draftContent(draft) || materialDrafts.length)
   const [draggingFiles, setDraggingFiles] = useState(false)
   const composerRef = useRef<PromptBarHandle>(null)
   const historyRef = useRef<ChatHistoryHandle>(null)
@@ -191,7 +194,7 @@ function ChatLayout(props: ChatViewProps & { conversation: Conversation }) {
   const liveTurns = detail?.turns?.filter(turn => liveTurn(turn.status)) ?? []
   const replyRuns = liveRuns.filter(run => run.phase !== 'memory')
   const showStop = !replyMode && (replyRuns.length > 0 || liveTurns.some(turn => !(conversation.employeeTaskId && turn.status === 'queued')))
-  const stopButton = showStop && <ExecutionStopButton api={api} active={pageActive} composerLabel={group ? '停止全部回复' : '停止回复'}
+  const stopButton = showStop && <ExecutionStopButton api={api} active={pageActive} composerLabel={group && !conversation.groupWork ? '停止全部回复' : '停止回复'}
     {...(!group && replyRuns.length === 1 ? { run: replyRuns[0] } : { conversationId: conversation.id })} />
   const steeringRuns = detail?.runs.filter(run => run.status === 'running' && (run.controller?.canSteer || run.backend?.kind === 'codex-local' && run.backend.canSteer && run.backend.turnId) && !run.origin && draft.mentionIds.every(id => id === run.agentId)) ?? []
   const canSteer = !channel && !replyMode && !draft.replyId && !draft.browserReference && !draft.channelReference && !draft.mentions?.length && !materialDrafts.length && !sendingLocked && steeringRuns.length === 1 && Boolean(draftContent(draft))
@@ -206,7 +209,13 @@ function ChatLayout(props: ChatViewProps & { conversation: Conversation }) {
   const modelPicker = employee && <ChatModelPicker key={conversation.id + ':' + employee.id} api={api} agent={employee} snapshot={snapshot}
     locked={busy || configurationLocked || !employee.active} onSave={onChangeAgent} onConfigure={onManageModels} onProviders={() => onSettings()} />
   return <div data-conversation-view="chat" data-conversation-id={conversation.id} className={`chat-panel${group ? ' group-chat' : ''}`} onDragOver={event => { if (event.dataTransfer.types.includes('Files')) event.preventDefault() }} onDrop={event => { if (event.dataTransfer.types.includes('Files')) event.preventDefault() }}>
-    {!props.hideHeader && <ConversationHeader resources={snapshot.resources} onConfigureAgent={onConfigureAgent} members={members} avatarStatus={avatarStatus} active={pageActive} onTasks={props.onTasks ? () => props.onTasks!() : undefined} onFiles={onFiles} onKnowledge={props.onKnowledge} headerActions={<>{modelPicker}{headerActions}</>} onChannels={onChannels} conversation={headerConversation} busy={busy} onDetails={onDetails} onEditTitle={onEditTitle} onClear={onClear} />}
+    {!props.hideHeader && <ConversationHeader resources={snapshot.resources} onConfigureAgent={onConfigureAgent} members={members} avatarStatus={avatarStatus} active={pageActive} onTasks={props.onTasks ? () => props.onTasks!() : undefined} onFiles={onFiles} onKnowledge={props.onKnowledge} headerActions={<>{modelPicker}{headerActions}
+        {group && !channel && !conversation.channel && !conversation.channelDiscussion && conversation.purpose !== 'automation' &&
+          <GroupWorkActions key={conversation.id} room={conversation} snapshot={snapshot} api={api} draft={draft} busy={sendingLocked} onOpen={props.onTeamGroup}
+            onConsumed={source => { if (referenceState.current.id === conversation.id && referenceState.current.draft === source) {
+              setDraft({ text: '', mentionIds: [] }); historyRef.current?.followLatest()
+            } }} />}
+      </>} onChannels={onChannels} conversation={headerConversation} busy={busy} onDetails={onDetails} onEditTitle={onEditTitle} onClear={onClear} />}
     <div className="conversation-chat-body">
       <ChatMessagesTransition conversationId={conversation.id} loading={!detail && loading} active={pageActive}>
         {detail ? <ChatHistory {...props} key={conversation.id} detail={detail} avatarMotion={avatarStatus.motion} composerRef={composerRef} historyRef={historyRef} /> : !loading && <div className="chat-history-retry"><Button variant="ghost" onClick={onRetry}>重新载入消息</Button></div>}
@@ -220,7 +229,7 @@ function ChatLayout(props: ChatViewProps & { conversation: Conversation }) {
       {(draft.artifactRevision || draft.materialEdit) && <FileEditNote annotation={(draft.artifactRevision ?? draft.materialEdit)?.annotation} disabled={sendingLocked} onChange={annotation => setDraft(draft.artifactRevision ? { ...draft, artifactRevision: { ...draft.artifactRevision, annotation } } : { ...draft, materialEdit: { ...draft.materialEdit!, annotation } })} />}
       {(draft.questionReply || draft.artifactRevision || draft.materialEdit) && Boolean(materialDrafts.length || draft.mentionIds.length) && <Banner>请先移除材料或成员点名，再发送这条明确回复；也可以取消关联后作为普通消息发送。</Banner>}
       {draft.browserReference && <div className="flex min-w-0 items-center gap-2 px-3 py-2 text-sm" aria-label="已引用网页"><div className="min-w-0 flex-1"><div className="truncate">{draft.browserReference.title || '网页'}</div><div className="truncate text-xs text-muted-foreground">{draft.browserReference.url}</div></div><Button variant="ghost" size="icon-sm" disabled={sendingLocked} aria-label="移除网页引用" onClick={()=>setDraft({...draft,browserReference:undefined})}><X /></Button></div>}
-      <PromptBar submitOnEnter={!showStop || Boolean(conversation.employeeTaskId)} draggingFiles={draggingFiles && materialsAllowed && pageActive && !sendingLocked} pageActive={pageActive} api={api} resources={snapshot.resources} conversationId={conversation.id} ref={composerRef} attachments={materialDrafts.length > 0 && <MaterialDraftBar api={api} pageActive={pageActive} items={materialDrafts} disabled={busy} onRemove={onRemoveMaterial} onRetry={onRetryMaterial} onPreview={onPreviewMaterial} />} onPasteMaterials={materialsAllowed ? files => { if (pageActive && !busy) onPasteMaterials(files) } : undefined} draft={draft} setDraft={setDraft} members={members} group={group} external={external} mentionsAllowed={!replyMode} disabled={historicalChannel} placeholder={historicalChannel ? '旧渠道会话仅保留历史' : draft.artifactRevision || draft.materialEdit ? '告诉这位员工，需要怎样修改这份文件…' : draft.questionReply ? '补充这个原问题，接续同一件事…' : channel ? '继续这条会话，消息仅保留在 BOAI…' : group ? `发消息给 ${conversation.title}，@ 提及 · / 命令` : external ? '发消息给本机 Agent…' : '说说你想完成什么，/ 查看命令…'} onSend={sendFromComposer} onActivity={() => onFiles?.()} onOpenWorkspace={() => onOpenPath(conversation.workspacePath)}>
+      <PromptBar submitOnEnter={!showStop || Boolean(conversation.employeeTaskId)} draggingFiles={draggingFiles && materialsAllowed && pageActive && !sendingLocked} pageActive={pageActive} api={api} resources={snapshot.resources} conversationId={conversation.id} ref={composerRef} attachments={materialDrafts.length > 0 && <MaterialDraftBar api={api} pageActive={pageActive} items={materialDrafts} disabled={busy} onRemove={onRemoveMaterial} onRetry={onRetryMaterial} onPreview={onPreviewMaterial} />} onPasteMaterials={materialsAllowed ? files => { if (pageActive && !busy) onPasteMaterials(files) } : undefined} draft={draft} setDraft={setDraft} members={members} group={group && !conversation.groupWork} external={external} mentionsAllowed={!replyMode} disabled={historicalChannel || archived} placeholder={archived ? '工作会话已归档' : conversation.groupWork ? '补充或继续这项工作…' : historicalChannel ? '旧渠道会话仅保留历史' : draft.artifactRevision || draft.materialEdit ? '告诉这位员工，需要怎样修改这份文件…' : draft.questionReply ? '补充这个原问题，接续同一件事…' : channel ? '继续这条会话，消息仅保留在 BOAI…' : group ? `发消息给 ${conversation.title}，@ 提及 · / 命令` : external ? '发消息给本机 Agent…' : '说说你想完成什么，/ 查看命令…'} onSend={sendFromComposer} onActivity={() => onFiles?.()} onOpenWorkspace={() => onOpenPath(conversation.workspacePath)}>
         {(choices, voice) => <ComposerToolbar modelPicker={props.hideHeader ? modelPicker : undefined} primaryAction={stopButton} choices={choices} key={conversation.id} onSteer={steer ? () => { voice.cancel(); steer() } : undefined} voice={voice.controls} pageActive={pageActive} sourcesDisabled={sendingLocked || historicalChannel} api={api} members={members} group={group} external={external} busy={busy} canSend={canSend} onAddMaterial={materialsAllowed ? onAddMaterial : undefined} materialsDisabled={materialDrafts.length >= MATERIAL_LIMITS.perMessage} onSend={voice.onSend} />}
       </PromptBar>
     </div>
@@ -238,7 +247,7 @@ function ChatHistory({ avatarMotion, onSendSelection, historyHeader, api, onTask
   const group = conversation.kind === 'group'
   const artifactRequests = Object.values(artifactActions.values).filter(value => value.conversationId === conversation.id && (value.revision || value.adoption || value.acceptance))
   const replyMode = Boolean(draft.questionReply || draft.artifactRevision || draft.materialEdit)
-  const sendingLocked = busy
+  const sendingLocked = busy || Boolean(conversation.groupWork?.archived)
   const agentsById = new Map(snapshot.agents.map(agent => [agent.id, agent]))
   const runsById = new Map(detail.runs.map(run => [run.id, run]))
   const messagesById = new Map(groupMessages(detail, runsById).map(message => [message.id, message]))
@@ -602,7 +611,7 @@ function ChatHistory({ avatarMotion, onSendSelection, historyHeader, api, onTask
         const sender = message.channel?.owner ? snapshot.userProfile?.displayName ?? '我' : messageDisplayName(message, snapshot.userProfile)
         const showUserAvatar = message.channel ? isPersonalMessage(message) || message.channel.owner : message.senderType === 'user'
         const useCard = message.senderType !== 'system'
-        const canMention = !replyMode && !sendingLocked && group && message.senderType === 'agent' && agent?.active && members.some(member => member.id === agent.id)
+        const canMention = !replyMode && !sendingLocked && group && !conversation.groupWork && message.senderType === 'agent' && agent?.active && members.some(member => member.id === agent.id)
         const mentioned = members.filter(member => message.mentionIds?.includes(member.id))
         const sourceRuns = sourceRunsFor(message)
         const receipts = receiptsByMessage.get(message.id) ?? []
@@ -623,7 +632,7 @@ function ChatHistory({ avatarMotion, onSendSelection, historyHeader, api, onTask
             <div>{message.browserReference.title}</div>
             <div className="truncate text-xs text-muted-foreground" title={message.browserReference.url}>{message.browserReference.url}</div>
           </div>}
-          {group && !!mentioned.length && <span className="message-mentions">{mentioned.map(member => <button type="button" className="message-mention" key={member.id} onClick={() => mention(member.id)}>@{member.name}</button>)}</span>}
+          {group && !conversation.groupWork && !message.groupWorkSessionIds && !!mentioned.length && <span className="message-mentions">{mentioned.map(member => <button type="button" className="message-mention" key={member.id} onClick={() => mention(member.id)}>@{member.name}</button>)}</span>}
           {message.content && <div className="contents" data-selectable-message={useCard && !preview ? message.id : undefined}>
             <MaterialMarkdown message={message} detail={detail} onPreview={onPreviewMaterial} onKnowledgePreview={onKnowledgePreview} />
           </div>}
@@ -633,6 +642,7 @@ function ChatHistory({ avatarMotion, onSendSelection, historyHeader, api, onTask
           const body = <>
             {message.replyToMessageId && <div className="quoted-message">{quoted && <strong>回复 {messageDisplayName(quoted, snapshot.userProfile)}：</strong>}<span>{(message.replyExcerpt?.replace(/\s+/g, ' ') ?? quoted?.content.trim().split('\n')[0] ?? '原消息已不可用').slice(0, 120)}</span></div>}
             {replyRun ? replyBubbles : showBubble && <div className="message-bubble markdown">{replyContent}{!message.content && (message.status === 'streaming' ? <span className="typing-indicator"><i /><i /><i /></span> : !message.materialIds?.length && !message.channelPublication?.artifacts.length && <span className="muted">暂无公开内容</span>)}</div>}
+            {message.groupWorkSessionIds && <GroupWorkLinks message={message} snapshot={snapshot} onOpen={onTeamGroup} />}
             {!hasFile && attachments}
             {materialIds.some(id => !attachedMaterials.some(material => material.id === id)) && <p role="status" className="field-hint">部分材料已清理或不可用。</p>}
             {files.get(message.id)?.map(artifact => <ChatArtifactCard key={artifact.id ?? artifact.path} artifact={artifact} onOpenPath={onOpenPath} onPreview={onPreviewArtifact} />)}

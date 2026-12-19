@@ -1,4 +1,5 @@
 /*
+ * [OUTPUT]: 群内开工验收由本地接口返回文本，独立会话与回群消息由运行时生成。
  * [OUTPUT]: 性能夹具可将首次会话选择留到显式reload后；普通BDD仍默认直接选择，原就绪/数据核对保持。
  * [OUTPUT]: 可在同一次离线预备事务阶段追加场景历史，实际Electron仍只启动一次。
  * [OUTPUT]: UI截图后可明确启动单聊受控reasoning流，原历史准备零调用保持；通过真实HTTP增量验证聊天滚动。
@@ -55,6 +56,7 @@ export async function prepareGroupChat(runtime: Desktop, { emulateViewport = tru
         const directChat = ['单聊统一交互验收', '单聊滚动补充消息', 'UI滚动验收'].includes(root?.content?.split('\n')[0])
         content = JSON.stringify(directChat && data.currentEmployeeId === 'researcher' && !data.currentTurn.ownCompletedMessageIds.length ? { action: 'reply', responseKind: 'chat' } : data.currentEmployeeId === 'reviewer' && data.participation.isFirstDecision && input.messages.at(-1)!.content.includes('排版目录') ? { action: 'reply', responseKind: 'task', work: { key: `layout-${data.triggerMessage?.id ?? state.calls}`, scope: '检查报告排版目录', deliverable: '报告排版检查' } } : { action: 'pass' })
       } else if (system.includes('Private memory maintenance')) content = JSON.stringify({ candidates: [] })
+      else if (JSON.stringify(input.messages).includes('请分别核对两份报价')) content = '两份报价的金额一致。'
       else if (JSON.stringify(input.messages).includes('UI滚动验收')) content = 'UI_SCROLL_DONE'
       else if (JSON.stringify(input.messages).includes('单聊统一交互验收') || JSON.stringify(input.messages).includes('单聊滚动补充消息')) content = '研究员：单聊和群聊保持一致，可以查看我的资料、回应消息、引用、复制和查看执行过程。'
       else if (!input.messages.some(message => message.role === 'tool')) tool = { name: 'execute_command', arguments: JSON.stringify({ command: 'printf group-chat-approved > approval-marker.txt' }) }

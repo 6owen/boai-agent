@@ -1,4 +1,5 @@
 /*
+ * [OUTPUT]: 群内工作会话只在所属群展开。
  * [OUTPUT]: 只有实际排序的操作读取消息时间，原记录输入继续可用。
  * [OUTPUT]: 核心主聊与普通会话共用置顶和排序，旧核心会话按同员工话题排序。
  * [OUTPUT]: 用户手动改名同时撤销待生成标题。
@@ -46,7 +47,7 @@ export type ConversationListChange =
 
 export function sortedConversations(conversations: Conversation[], messageTimes: Record<string, string> = {}) {
   const time = (item: Conversation) => [item.lastMessageAt ?? '', messageTimes[item.id] ?? ''].sort().at(-1)!
-  return conversations.filter(item => !item.list?.hidden && !item.mergedInto && item.purpose !== 'automation' && item.purpose !== 'channel-internal').sort((a, b) =>
+  return conversations.filter(item => !item.groupWork && !item.list?.hidden && !item.mergedInto && item.purpose !== 'automation' && item.purpose !== 'channel-internal').sort((a, b) =>
     Number(Boolean(b.list?.pinned)) - Number(Boolean(a.list?.pinned)) ||
     (a.list?.order ?? -1) - (b.list?.order ?? -1) ||
     time(b).localeCompare(time(a)) || b.createdAt.localeCompare(a.createdAt) || a.id.localeCompare(b.id))
