@@ -1,4 +1,5 @@
 /*
+ * [OUTPUT]: 按群保留未确认的开工请求，先核对回执再允许重新提交。
  * [INPUT]: 当前本地群、成员、草稿和各自的工作会话。
  * [OUTPUT]: 从群聊选择执行员工，按原消息打开工作会话或回到群聊。
  * [POS]: 工作入口和导航。执行、补充、审批和停止复用原聊天。
@@ -41,7 +42,15 @@ export function GroupWorkActions({ room, snapshot, api, draft, onOpen, onConsume
   const [pending, setPending] = useState(false)
   const [selected, setSelected] = useState<string[]>([])
   const [text, setText] = useState('')
-  const retry = useRef<WorkInput | undefined>(undefined)
+  const receiptKey = 'boai.pending-group-work.' + room.id
+  const [retry, setRetry] = useState<WorkInput | undefined>(() => {
+    try {
+      const input = JSON.parse(localStorage.getItem(receiptKey) ?? 'null')
+      if (input?.conversationId === room.id && typeof input.requestId === 'string' && typeof input.content === 'string'
+        && Array.isArray(input.employeeIds) && input.employeeIds.every((id: unknown) => typeof id === 'string')) return input
+    } catch { /* A corrupt record cannot be sent. */ }
+  })
+  const previous = useRef<WorkInput | undefined>(retry)
   const submitted = useRef(false)
   const source = useRef<ChatDraft | undefined>(undefined)
   const parentId = room.groupWork?.groupId ?? room.id
@@ -52,36 +61,56 @@ export function GroupWorkActions({ room, snapshot, api, draft, onOpen, onConsume
   const begin = () => {
     const plain = !draft.replyId && !draft.browserReference && !draft.channelReference && !draft.questionReply && !draft.artifactRevision && !draft.materialEdit && !draft.materials?.length && !draft.submission && !draftResourceReferences(draft).length
     source.current = plain ? draft : undefined
-    setSelected(plain ? draft.mentionIds.filter(id => members.some(agent => agent.id === id)) : [])
-    setText(plain ? draftContent(draft) : '')
+    setSelected(retry?.employeeIds ?? (plain ? draft.mentionIds.filter(id => members.some(agent => agent.id === id)) : []))
+    setText(retry?.content ?? (plain ? draftContent(draft) : ''))
     setOpen(true)
   }
   const submit = async () => {
-    if (submitted.current || !available || !text.trim()) return
-    const content = text.trim()
-    const previous = retry.current
-    const input = previous && previous.content === content && JSON.stringify(previous.employeeIds) === JSON.stringify(selected)
-      ? previous : { conversationId: room.id, content, employeeIds: selected, requestId: crypto.randomUUID() }
-    retry.current = input
+    if (submitted.current || (!retry && (!available || !text.trim()))) return
+    const prior = previous.current
+    const input = prior && prior.content === text.trim() && JSON.stringify(prior.employeeIds) === JSON.stringify(selected)
+      ? prior : { conversationId: room.id, content: text.trim(), employeeIds: selected, requestId: crypto.randomUUID() }
+    previous.current = input
+    const { requestId, content } = input
+    const check = async () => {
+      const receipt = await api.request('getMessageReceipt', { requestId })
+      if (!receipt) return false
+      if (receipt.conversationId !== room.id || !receipt.groupWorkSessionIds?.length || receipt.content !== content ||
+        JSON.stringify(receipt.mentionIds) !== JSON.stringify(input.employeeIds)) throw new Error('开工回执与原请求不一致')
+      return true
+    }
+    const clear = () => {
+      if (localStorage.getItem(receiptKey) === JSON.stringify(input)) localStorage.removeItem(receiptKey)
+      setRetry(undefined)
+    }
     submitted.current = true
     setPending(true)
     try {
-      try { await api.request('startGroupWork', input) }
-      catch (error) {
-        // A lost acknowledgement must not create another set of work sessions.
-        const receipt = await api.request('getMessageReceipt', { requestId: input.requestId }).catch(() => undefined)
-        if (receipt?.conversationId !== room.id || !receipt.groupWorkSessionIds?.length || receipt.content !== content ||
-          JSON.stringify(receipt.mentionIds) !== JSON.stringify(selected)) throw error
+      if (retry) {
+        // Reconciliation never sends a second instruction, even after a reload.
+        if (!await check()) {
+          clear()
+          toast.info('未查到开工记录，可重新提交')
+          return
+        }
+      } else {
+        localStorage.setItem(receiptKey, JSON.stringify(input))
+        try { await api.request('startGroupWork', input) }
+        catch (error) {
+          setRetry(input)
+          if (!await check()) { clear(); throw error }
+        }
       }
-      retry.current = undefined
-      if (source.current && draftContent(source.current) === content) onConsumed(source.current)
+      clear()
+      previous.current = undefined
+      if (source.current && draftContent(source.current) === content && (!retry || JSON.stringify(source.current.mentionIds) === JSON.stringify(input.employeeIds))) onConsumed(source.current)
       setOpen(false)
     } catch (error) { toast.error(errorText(error)) }
     finally { submitted.current = false; setPending(false) }
   }
   return <>
     {room.groupWork ? <Button variant="ghost" size="sm" onClick={() => onOpen(parentId, room.groupWork?.messageId)}><ArrowLeft />返回群聊</Button>
-      : <Button variant="ghost" size="sm" onClick={begin} disabled={busy || !members.length}><Plus />开始工作</Button>}
+      : <Button variant="ghost" size="sm" onClick={begin} disabled={busy || (!members.length && !retry)}><Plus />{retry ? '核对开工' : '开始工作'}</Button>}
     {!!sessions.length && <Popover open={list} onOpenChange={setList}>
       <PopoverTrigger render={<Button variant="ghost" size="icon-sm" aria-label="工作会话" title="工作会话" />}><List /></PopoverTrigger>
       <PopoverContent align="end" className="w-[min(24rem,calc(100vw-1.5rem))] max-h-[min(24rem,var(--available-height))] overflow-y-auto">
@@ -97,19 +126,23 @@ export function GroupWorkActions({ room, snapshot, api, draft, onOpen, onConsume
     <Dialog open={open} onOpenChange={value => { if (!pending) setOpen(value) }}>
       <DialogContent className="sm:max-w-md">
         <DialogHeader><DialogTitle>开始工作</DialogTitle>
-          <DialogDescription>每人独立执行，回复和文件入口会发到群里。</DialogDescription>
+          <DialogDescription>同一份要求发给所选员工。公开回复和文件入口会发到群里。</DialogDescription>
         </DialogHeader>
         <div className="flex flex-wrap gap-2">
           {members.map(agent => <label key={agent.id} className="flex min-w-0 cursor-pointer items-center gap-2 rounded-md border border-input px-3 py-2 text-sm">
-            <Checkbox checked={selected.includes(agent.id)} disabled={pending} onCheckedChange={checked =>
+            <Checkbox checked={selected.includes(agent.id)} disabled={pending || !!retry} onCheckedChange={checked =>
               setSelected(ids => checked ? [...ids, agent.id] : ids.filter(id => id !== agent.id))} />
             <span className="truncate">{agent.name}</span>
           </label>)}
         </div>
-        <Textarea aria-label="工作内容" placeholder="需要他们做什么？" className="min-h-28" maxLength={100000} value={text} disabled={pending} onChange={event => setText(event.target.value)} />
+        <Textarea aria-label="工作内容" placeholder="需要他们做什么？" className="min-h-28" maxLength={100000} value={text} disabled={pending || !!retry} onChange={event => setText(event.target.value)} />
         <DialogFooter>
+          {retry && <Button variant="ghost" disabled={pending} onClick={() => {
+            localStorage.removeItem(receiptKey)
+            setRetry(undefined)
+          }}>编辑原指令</Button>}
           <Button variant="secondary" disabled={pending} onClick={() => setOpen(false)}>取消</Button>
-          <Button disabled={pending || !available || !text.trim()} onClick={() => void submit()}>开始工作</Button>
+          <Button disabled={pending || (!retry && (!available || !text.trim()))} onClick={() => void submit()}>{retry ? '核对回执' : '开始工作'}</Button>
         </DialogFooter>
       </DialogContent>
     </Dialog>

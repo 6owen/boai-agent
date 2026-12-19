@@ -1,4 +1,5 @@
 /*
+ * [OUTPUT]: 工作会话只提供本次可用的同事工具，正式委派保留原工具。
  * [OUTPUT]: 内置浏览器命令沿 browser 模块的实现与类型，桌面、本机和 API 共用原合同。
  * [OUTPUT]: 已注册的领域操作直接执行对应回调；原生观察、消息和惰性 Work 仍由本桥负责。
  * [OUTPUT]: Native employees share scoped canvas operations and real PNG parts; observations omit binary payloads.
@@ -85,10 +86,12 @@ export function createNativeProducts(context: EngineContext) {
     { name: 'send_message', description: 'Publish an ordinary public message in this employee conversation now, for example a clarification or progress update. No Work is created. Repeating the same final reply will not create a duplicate. Use delegate_work to assign an actionable task to a colleague.', schema: z.object({ content: z.string().trim().min(1) }).strict() },
     { name: 'read_messages', description: 'Read a page from this turn’s authorized conversation snapshot. beforeSequence reads older history. Later user messages are queued for the next turn. This does not read private conversations of other employees.', schema: z.object({ beforeSequence: z.number().int().positive().optional(), limit: z.number().int().min(1).max(100).default(50) }).strict() },
     { name: 'publish_artifact', description: 'Deliver an existing file from your employee conversation workspace or the selected project directory as a BOAI chat attachment. Project originals stay in place; BOAI publishes a verified managed copy. path may be absolute or relative to cwd. When the current user asks to revise a previously delivered file, pass its actual replacesArtifactId to publish the next immutable version. Do not use replacement for unrelated new files. No separate report is required.', schema: z.object({ path: z.string(), name: z.string().max(150).optional(), replacesArtifactId: z.string().optional(), revisionRequestId: z.string().optional() }) },
+  ]
+  if (!context.conversation.groupWork || context.work) definitions.push(
     { name: 'delegate_work', description: 'Assign a bounded task to another current BOAI employee using actual member IDs and a stable key. Repeated keys do not repeat work. Native subagents are distinct from employees.', schema: workDelegationSchema },
     { name: 'wait_for_work', description: 'Wait for actual delegated work IDs/results; finish this turn after calling. BOAI resumes your native session once the specified results are ready.', schema: workWaitSchema },
     { name: 'report_work', description: 'Optionally record the disposition of a real BOAI work item. Unnecessary for ordinary chat, clarification, or after publishing a file. For answer evidence, reference MUST be a short exact substring of your final public reply: include that same text verbatim in the reply. Do not place separate prose, URLs or timestamps in reference unless they also appear verbatim in the reply. A receipt only records your declaration; delivery is checked after the final reply. After wait_for_work, finish the turn without another report. Ask users as ordinary chat messages; there is no userQuestion workflow.', schema: z.object(reportShape).strict() },
-  ]
+  )
   definitions.push(...describePresentationTools(context))
   if (context.selfies) definitions.push(
     { name: 'save_selfie', description: 'Save an actual owner-approved image as your private persistent appearance reference. Owner private chat only; never auto-save or invent approval. path is an existing self:/ or authorized shared:/ PNG/JPEG/WebP, max 8 MiB. The host records the current owner message; native external inputs must first be copied into this employee workspace.', schema: z.object({ path: z.string().min(1), label: z.string().trim().max(100).default('') }).strict() },
@@ -100,6 +103,7 @@ export function createNativeProducts(context: EngineContext) {
     { name: 'generate_image', description: 'Generate one actual image, or edit up to four authorized PNG/JPEG/WebP references, using the configured image model. Uses the existing task runtime and lazily claims Work. path must be a NEW self:/runs/<actual-run-id>/image.png; references use self:/ or authorized shared:/ paths (copy external native files into the current workspace first). File output is not delivery: publish_artifact sends it to this conversation. No automatic retry or model fallback; inspect the original result if the outcome is unknown.', schema: imageToolRequestSchema },
   )
   definitions.push(
+    ...(context.sessionTools ?? []),
     ...createKnowledgeOperations(context),
     ...createWebSearchOperations(context),
     ...createBrowserPluginOperations(context),
@@ -192,7 +196,7 @@ export function createNativeProducts(context: EngineContext) {
         }
         if (!runtime) runtime = (async () => {
           await context.ensureNativeWork?.(parsed.mode ? { key: 'bobo-organization', scope: String(parsed.goal), deliverable: '按用户要求发布组织', organization: { mode: parsed.mode as 'employee_creation', goal: String(parsed.goal) } } : undefined, typeof parsed.replacesArtifactId === 'string' ? parsed.replacesArtifactId : undefined)
-          if (!context.work) throw new Error('产品工作未接入')
+          if (!context.work && !context.conversation.groupWork) throw new Error('产品工作未接入')
           return createTaskRuntime({ ...context, responseKind: 'task', stageNativeProjectArtifact: async (absolute, name) => {
             if (!context.workingDirectory) throw new Error('待交付文件必须位于当前员工会话工作区或已选择的项目目录')
             const project = context.nativeProjectTarget ?? await workingDirectoryTarget(context.workingDirectory, context.protectedProjectRoots)

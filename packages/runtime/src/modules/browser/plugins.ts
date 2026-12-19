@@ -1,4 +1,5 @@
 /*
+ * [OUTPUT]: 群内工作会话沿用浏览器下载授权。
  * [OUTPUT]: 独立浏览器工具按检索设置授权，保留原启动参数和会话清理。
  * [OUTPUT]: 宿主执行与工具批准归 authorization；旧命令授权沿原事务与配置撤销。
  * [OUTPUT]: 与官方 Controller 共用插件读写判定，宿主仍执行能力/路径/来源验证。
@@ -102,7 +103,7 @@ export class BrowserPluginService {
     const mutating = browserPluginWrites(input)
     if (mutating) {
       if (!context.work && context.ensureNativeWork) await context.ensureNativeWork.call(context)
-      if (!context.work) throw new Error('请在任务执行阶段调用浏览器交互工具')
+      if (!context.work && !context.conversation.groupWork) throw new Error('请在任务执行阶段调用浏览器交互工具')
       await authorizeExecution(context, { kind: input.provider === 'browser-viewer' ? 'command' : 'browser', description: `使用 ${browserPluginNames[input.provider]} 执行 ${input.tool}` })
     }
     const entry = await this.entry(input.provider, context)

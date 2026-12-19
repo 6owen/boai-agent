@@ -1,4 +1,5 @@
 /*
+ * [OUTPUT]: 覆盖群内工作按需读群、交接、撤权、重试、清理与原任务隔离。
  * [OUTPUT]: 验证群内开工与重启去重、并行停止、续接、撤权和定向交接。
  * [OUTPUT]: 选文回复在消息历史与员工输入中分别保留显示正文和引用上下文。
  * [OUTPUT]: 宿主执行与工具批准归 authorization；旧命令授权沿原事务与配置撤销。
@@ -221,6 +222,11 @@ describe('group work sessions', () => {
     expect(engine.decisions).toHaveLength(0)
     for (const room of sessions) {
       const work = await detail(service, room)
+      expect(work.workItems ?? []).toHaveLength(0)
+      expect(work.workBudgets ?? []).toHaveLength(0)
+      const ctx = engine.contexts.find(c => c.conversation.id === room.id)!
+      expect([ctx.work, ctx.delegateWork, ctx.waitForWork, ctx.onWorkOutcome, ctx.decision]).toEqual(Array(5).fill(undefined))
+      expect(work.runs[0].draft).toBeUndefined()
       const result = parent.messages.find(message => message.senderId === room.agentIds[0])
       expect(work.runs.filter(run => run.phase === 'execution')).toMatchObject([{ status: 'completed', responseKind: 'task' }])
       expect(result).toMatchObject({ groupWorkSessionIds: [room.id], replyToMessageId: instruction.id, groupWorkResult: { messageId: work.messages.at(-1)!.id }, content: work.messages.at(-1)!.content })
@@ -236,6 +242,115 @@ describe('group work sessions', () => {
     await reopened.handle('clearConversationHistory', { id: group.id, hide: false })
     expect((await snapshot(reopened)).conversations.filter(room => room.groupWork)).toHaveLength(0)
     await expect(reopened.handle('startGroupWork', input)).rejects.toThrow('清理')
+  })
+
+  it('hands a note to the selected colleague in the original session without a new task graph or auto-replies', async () => {
+    const { service, engine } = await fixture(); await configure(service)
+    const group = await conversation(service, true)
+    await send(service, group, '空数组返回 0', 'rule', ['researcher'])
+    await idle(service, group, 1)
+    const notes: string[] = []
+    const reports = vi.fn<NonNullable<AgentEngine['report']>>(engine.report!)
+    engine.report = reports
+    let release!: () => void
+    const hold = new Promise<void>(resolve => { release = resolve })
+    engine.handler = async ctx => {
+      const tools = ctx.sessionTools!
+      if (ctx.agent.id === 'researcher') {
+        const recent = await tools.find(t => t.name === 'read_group')!.execute({})
+        expect(recent).toContainEqual(expect.objectContaining({ text: '空数组返回 0' }))
+        const sendNote = tools.find(t => t.name === 'send_to_session')!
+        await expect(sendNote.execute({ employeeId: 'reviewer', text: '跨会话' })).rejects.toThrow('同一次开工')
+        const input = { employeeId: 'writer', text: '请核对 task.py' }
+        const receipt = await sendNote.execute(input)
+        expect(await sendNote.execute(input)).toEqual(receipt)
+        await expect(sendNote.execute({ ...input, text: '重复' })).rejects.toThrow('本轮已')
+        await ctx.onDelta('代码已交接')
+      } else {
+        const root = ctx.messages.find(m => m.id === ctx.triggerMessageId)!
+        if (root.sessionNoteRunId) {
+          expect(root.senderId).toBe('researcher')
+          expect(tools.map(t => t.name)).not.toContain('send_to_session')
+          notes.push(root.content)
+          await ctx.onDelta('核对完成')
+        } else { await hold; await ctx.onDelta('准备好核对') }
+      }
+    }
+    const instruction = await service.handle('startGroupWork', { conversationId: group.id, employeeIds: group.agentIds, requestId: 'handoff', content: '研究员写，写手核对' }) as Message
+    const rooms = (await snapshot(service)).conversations
+    const [a, b] = instruction.groupWorkSessionIds!.map(id => rooms.find(room => room.id === id)!)
+    try { await idle(service, a, 1) } finally { release() }
+    await idle(service, b, 2)
+    expect(notes).toEqual(['请核对 task.py'])
+    const room = await detail(service, b)
+    expect(room.messages.filter(m => m.sessionNoteRunId)).toHaveLength(1)
+    expect(room.runs.map(run => run.status)).toEqual(['completed', 'completed'])
+    expect((await detail(service, group)).messages.filter(m => m.replyToMessageId === instruction.id)).toHaveLength(3)
+    expect(reports).not.toHaveBeenCalled()
+  })
+
+  it('keeps an earlier delegated summary bound to A when the owner starts independent B', async () => {
+    const { service, engine } = await fixture(); await configure(service)
+    const group = await conversation(service, true)
+    let release!: () => void
+    const hold = new Promise<void>(resolve => { release = resolve })
+    engine.decisionHandler = async ctx => ({ action: ctx.agent.id === 'researcher' && ctx.participation?.isFirstDecision ? 'reply' : 'pass',
+      responseKind: 'task', work: { key: 'main', scope: '汇总 A', deliverable: '报告' }, observedThroughSequence: ctx.participation!.observedThroughSequence })
+    engine.handler = async ctx => {
+      if (ctx.conversation.groupWork) { await ctx.onDelta('独立结果 B'); return }
+      if (ctx.work!.parentWorkId) await hold
+      else if (!ctx.work!.waitRevision) {
+        const child = await ctx.delegateWork!({ key: 'check', ownerAgentId: 'writer', scope: '检查数据', deliverable: '数据检查结果' })
+        await ctx.waitForWork!({ dependencies: [{ workId: child.id, resultVersion: 1 }], nextStep: '汇总' })
+        await ctx.onDelta('等待检查'); return
+      }
+      const text = ctx.work!.parentWorkId ? '检查结果为 42' : '汇总 A 为 42'
+      await ctx.onWorkOutcome!({ disposition: 'delivered', summary: text, evidence: [{ kind: 'answer', reference: text }] })
+      await ctx.onDelta(text)
+    }
+    const a = await send(service, group, '请检查并汇总 A', 'delegated', ['researcher'])
+    try {
+      await until(() => engine.contexts.length === 2)
+      const b = await service.handle('startGroupWork', { conversationId: group.id, employeeIds: ['writer'], requestId: 'separate', content: '独立工作 B' }) as Message
+      await idle(service, (await snapshot(service)).conversations.find(c => c.id === b.groupWorkSessionIds![0])!, 1)
+    } finally { release() }
+    await idle(service, group, 3)
+    expect(engine.contexts.at(-1)?.triggerMessageId).toBe(a.id)
+    expect((await detail(service, group)).messages.find(m => m.content === '汇总 A 为 42')?.replyToMessageId).toBe(a.id)
+  })
+
+  it('does not replay a session after a possible write, and accepts an explicit follow-up', async () => {
+    const { service, engine } = await fixture(); await configure(service)
+    const group = await conversation(service, true)
+    engine.handler = async ctx => { await ctx.beforeEffect!(); throw new Error('执行回执丢失') }
+    const opening = await service.handle('startGroupWork', { conversationId: group.id, employeeIds: ['researcher'], requestId: 'write', content: '写文件' }) as Message
+    const room = (await snapshot(service)).conversations.find(c => c.id === opening.groupWorkSessionIds![0])!
+    await idle(service, room, 1)
+    const [failed] = (await detail(service, room)).runs
+    expect(failed).toMatchObject({ sessionEffect: true, status: 'failed' })
+    await expect(service.handle('retryRun', { id: failed.id, requestId: 'no-replay' })).rejects.toThrow('重复执行')
+    engine.handler = async ctx => { await ctx.onDelta('只检查原文件') }
+    await send(service, room, '只检查', 'verify', []); await idle(service, room, 2)
+    expect((await detail(service, group)).messages.at(-1)?.content).toBe('只检查原文件')
+  })
+
+  it('stops retries and reusing archived results as group context after removal', async () => {
+    const { service, engine } = await fixture(); await configure(service)
+    const group = await conversation(service, true)
+    engine.handler = async ctx => {
+      if (ctx.messages.at(-1)?.content === '失败') throw new Error('测试失败')
+      await ctx.onDelta(ctx.agent.id === 'researcher' ? '原员工的结果' : '收到')
+    }
+    const opening = await service.handle('startGroupWork', { conversationId: group.id, employeeIds: ['researcher'], requestId: 'archive', content: '核对' }) as Message
+    const room = (await snapshot(service)).conversations.find(c => c.id === opening.groupWorkSessionIds![0])!
+    await idle(service, room, 1)
+    await send(service, room, '失败', 'second', []); await idle(service, room, 2)
+    const failed = (await detail(service, room)).runs.find(run => run.status === 'failed')!
+    await service.handle('createConversation', { kind: 'group', title: '讨论', agentIds: ['writer'], id: group.id })
+    await expect(service.handle('retryRun', { id: failed.id, requestId: 'revoked-retry' })).rejects.toThrow('归档')
+    await send(service, group, '再看看', 'after-revoke', ['writer']); await idle(service, group, 1)
+    expect(engine.contexts.at(-1)?.messages.map(m => m.content)).not.toContain('原员工的结果')
+    expect((await detail(service, group)).messages.map(m => m.content)).toContain('原员工的结果')
   })
 
   it('isolates concurrent jobs for one employee and cancellation, leaving plain group chat alone', async () => {
@@ -258,7 +373,10 @@ describe('group work sessions', () => {
     const first = await start('one'), second = await start('two')
     try {
       await until(() => engine.contexts.filter(ctx => ctx.conversation.groupWork).length === 2)
+      const cleanup = vi.spyOn((service as unknown as { terminals: { clearConversation(id: string): Promise<void> } }).terminals, 'clearConversation')
       await expect(service.handle('clearConversationHistory', { id: group.id, hide: false })).rejects.toThrow('执行')
+      expect(cleanup).not.toHaveBeenCalled()
+      cleanup.mockRestore()
       await service.handle('cancelRun', { conversationId: first.id })
     } finally { release() }
     await idle(service, first, 1); await idle(service, second, 1)

@@ -1,4 +1,5 @@
 /*
+ * [OUTPUT]: 将 read_group 作为只读工具，保留工作消息发送授权。
  * [OUTPUT]: 数据源审批按已发现的工具及实际参数区分读写，目录读取仍需对应的目录许可。
  * [OUTPUT]: 宿主执行与工具批准归 authorization；旧命令授权沿原事务与配置撤销。
  * [OUTPUT]: 内置浏览器命令沿 browser 模块的实现与类型，桌面、本机和 API 共用原合同。
@@ -23,7 +24,7 @@ type Policy = { kind: Kind; readOnly?: boolean; alwaysAsk?: boolean; approve?: (
 const policies = new WeakMap<object, Policy>()
 /** A tool may supply its existing combined path/command authorization before execution. */
 export function toolPermission<T extends object>(tool: T, policy: Policy): T { policies.set(tool, policy); return tool }
-const reads = new Set(['skill', 'skill_read', 'skill_search', 'search_tools', 'load_tool', 'presentation_settings', 'presentation_list', 'presentation_list_designs', 'presentation_list_layouts', 'presentation_list_icons', 'presentation_inspect_template', 'presentation_extract_material', 'presentation_get', 'presentation_validate', 'inspect_knowledge', 'search_knowledge', 'read_knowledge', 'read_twitter_post', 'agent_state', 'list_selfies', 'list_reaction_messages', 'inspect_web_search', 'call_web_search', 'read_file', 'read_image', 'list_files', 'search_files', 'list_skills', 'read_skill', 'search_history', 'read_context_history', 'boai_catalog', 'boai_receipt', 'inspect_data_source', 'inspect_image_generation', 'inspect_desktop_plugin', 'inspect_browser_plugin', 'find_employees', 'recall', 'updateWorkingMemory', 'update-working-memory'])
+const reads = new Set(['read_group', 'skill', 'skill_read', 'skill_search', 'search_tools', 'load_tool', 'presentation_settings', 'presentation_list', 'presentation_list_designs', 'presentation_list_layouts', 'presentation_list_icons', 'presentation_inspect_template', 'presentation_extract_material', 'presentation_get', 'presentation_validate', 'inspect_knowledge', 'search_knowledge', 'read_knowledge', 'read_twitter_post', 'agent_state', 'list_selfies', 'list_reaction_messages', 'inspect_web_search', 'call_web_search', 'read_file', 'read_image', 'list_files', 'search_files', 'list_skills', 'read_skill', 'search_history', 'read_context_history', 'boai_catalog', 'boai_receipt', 'inspect_data_source', 'inspect_image_generation', 'inspect_desktop_plugin', 'inspect_browser_plugin', 'find_employees', 'recall', 'updateWorkingMemory', 'update-working-memory'])
 const bookkeeping = new Set(['report_work', 'wait_for_work', 'select_web_search'])
 const catalogReads = new Set(['scan', 'preview', 'check_update', 'guide', 'list', 'get', 'read', 'employees', 'search', 'marketplace_detail', 'operation', 'collections', 'binding_plan'])
 const record = (value: unknown): Record<string, unknown> => value && typeof value === 'object' ? value as Record<string, unknown> : {}

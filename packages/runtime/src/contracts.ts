@@ -1,4 +1,5 @@
 /*
+ * [OUTPUT]: 按本次会话注入群消息与同事工具。
  * [OUTPUT]: 团队规划接口归宿主合同；普通网关请求身份由共享的模型选择和调用记录生成。
  * [OUTPUT]: 画板命令的类型与输入校验沿插件公开协议，宿主和执行适配器直接使用。
  * [OUTPUT]: 诊断回调失败由 reportTraceError 隔离，业务提交与观察失败各自保留原语义。
@@ -285,6 +286,8 @@ export interface EngineContext {
   onReasoningStarted?(): void
   onExecutionEvent?(event: import('@boai/shared/domain/execution').ExecutionEvent): Promise<void>
   requestNativeAction?(action: import('@boai/shared/domain/execution').NativeActionInput, signal?: AbortSignal): Promise<import('@boai/shared/domain/execution').NativeActionResponse>
+  /** Scoped to the employee sessions started by one group instruction. */
+  sessionTools?: RuntimeToolOperation[]
   /** Lazily creates product Work only for explicit collaboration/publication tools. */
   ensureNativeWork?(intent?: import('@boai/shared/domain').ParticipationDecision['work'], replacesArtifactId?: string): Promise<void>
   /** Public messages use actual employee identity; tool-call identity is idempotent. */

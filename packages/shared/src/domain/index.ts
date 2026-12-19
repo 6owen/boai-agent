@@ -1,4 +1,5 @@
 /*
+ * [OUTPUT]: 记录同事留言的来源运行和工作会话已尝试的操作。
  * [OUTPUT]: 群开工与反馈消息关联独立工作会话和原结果。
  * [OUTPUT]: 员工显示信息的修改计数只由宿主维护，不计入定时指令权限。
  * [OUTPUT]: 消息可记录回复原文中的选中片段。
@@ -235,6 +236,8 @@ export type RunStatus = 'queued' | 'running' | 'waiting_approval' | 'completed' 
 export interface Message {
   /** Public instructions and replies link to work sessions without copying their execution logs. */
   groupWorkSessionIds?: string[]
+  /** A colleague's note, never an owner instruction or a new authorization. */
+  sessionNoteRunId?: string
   groupWorkResult?: { messageId: string; fileNames: string[] }
   diagnosisTarget?: import('./task-diagnosis').TaskDiagnosisTarget
   projectSelection?: import('./project-directory').ProjectSelection
@@ -313,6 +316,8 @@ export interface AgentRun {
   traceError?: string
   activityError?: string
   taskQueueMs?: number
+  /** A work session may already have changed external state. Never replay it blindly. */
+  sessionEffect?: boolean
   draft?: WorkDraft
   workId?: string
   workVersion?: number

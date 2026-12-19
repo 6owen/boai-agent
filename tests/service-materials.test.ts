@@ -1,4 +1,5 @@
 /*
+ * [OUTPUT]: 验证仅附材料也能续聊并保护原资料。
  * [OUTPUT]: 2026-11-24 第三阶段：Mastra 第三阶段回归覆盖原生文件/MCP/快照/Trace、实时补充、断流及 OM 致命失败退出；完整结果见实施记录。
  * [OUTPUT]: 图片工具读取真实已发布成果及其材料父来源，未登记路径/外改拒绝并保留原件。
  * [OUTPUT]: 2026-10-15文件预览标注进入原聊天明确修改；成果固定版本修订、附件固定来源/权限和未知回执保持；实际结果归8组14。
@@ -90,6 +91,19 @@ async function send(service: AppService, conversation: Conversation, input: Retu
 }
 
 describe('service material delivery boundaries', () => {
+  it('executes a material-only follow-up in a work session without exposing it in the group', async () => {
+    const { service, root, group, engine } = await fixture()
+    const start = await service.handle('startGroupWork', { conversationId: group.id, employeeIds: ['researcher'], content: '核对', requestId: 'file-only' }) as Message
+    const room = (await snapshot(service)).conversations.find(c => c.id === start.groupWorkSessionIds![0])!
+    await settled(service, room)
+    const { material } = await prepare(service, root, room)
+    const sent = await send(service, room, request(room, material, { mentionIds: [] }))
+    const result = await detail(service, room)
+    expect(result.runs.find(r => r.triggerMessageId === sent.id)?.status).toBe('completed')
+    expect(engine.contexts.at(-1)?.materialRefs?.map(ref => ref.id)).toContain(material.id)
+    expect((await detail(service, group)).messages.at(-1)?.content).toContain('授权资料')
+  })
+
   it('delivers default attachments to current chat members independently of mentions and lets new members read sent history', async () => {
     const { service, engine, root, group } = await fixture()
     const text = await prepare(service, root, group, '群聊天附件 CURRENT_MEMBERS_TEXT_CANARY', null)

@@ -1,4 +1,5 @@
 /*
+ * [OUTPUT]: API 员工仅在群内工作会话获得本次可用的群消息与同事工具。
  * [OUTPUT]: 普通聊天的工具事件按本阶段实际注册的操作与官方 Memory 工具身份核对。
  * [OUTPUT]: 各阶段依据原有范围装配领域操作，共用 Mastra 绑定与显式媒体转换。
  * [OUTPUT]: 2026-11-24 第三阶段：官方 Durable Agent/Session.steer、Workspace 文件工具、LocalSandbox 进程和原生 Trace；授权及发布保留业务适配。
@@ -166,6 +167,7 @@ async function createStageInstance(phase: AgentPhase, context: EngineContext, co
       ], mcpModelOutput),
       ...taskRuntime?.tools,
       ...bindMastraOperations([
+        ...(ctx.sessionTools ?? []),
         ...createApplicationTools(ctx),
         ...createStateTools(ctx),
         ...createHistorySearchOperations(ctx),
