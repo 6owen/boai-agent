@@ -1,4 +1,5 @@
 /*
+ * [OUTPUT]: 群内原有执行按群和员工定位，保留原消息目标与浏览历史。
  * [OUTPUT]: 群内点名沿消息请求分配，侧栏高亮当前会话，配置定位到执行员工。
  * [OUTPUT]: 从存储定位聊天后展示会话列表，收起旧员工或群组详情，保留详情标签。
  * [INPUT]: 类型化桌面请求和事件、会话与员工上下文、页面导航、草稿及关闭守卫。
@@ -71,6 +72,7 @@ import type { ComposerAgentPatch, ComposerAgentSaveResult } from '@/pages/conver
 import { ConversationList } from '@/pages/conversations/-components/conversation-list'
 import { ConversationTopics } from '@/pages/conversations/-components/conversation-header'
 import { ConversationTitleDialog } from '@/pages/conversations/-components/conversation-title-dialog'
+import { groupEmployeeHistory } from '@/pages/conversations/group-chat'
 import { groupAssignment, MESSAGE_SEND_PENDING_KEY, pendingMessageRequests, restorePendingMessageDrafts, draftFingerprint, matchingMessageSubmission } from '@/pages/conversations/message-send-state'
 import { conversationDisplayTitle, type ChatDraft } from '@/pages/conversations/presentation'
 import { draftContent } from '@/pages/conversations/inline-mentions'
@@ -148,7 +150,7 @@ function firstMessageRequest(previous: CoreChatDraftRequest | undefined, draft: 
 }
 type EmployeeChatDraftRequest = CoreChatDraftRequest & Pick<Methods['startEmployeeTopic']['input'], 'employeeId'>
 const employeeChatDraftKey = (target?: EmployeeChatDraft) => target ? `${target.role}:${target.employeeId}` : undefined
-interface Route { employeeChatDraft?: EmployeeChatDraft; page: Page; conversationId: string | null; coreDraft?: true; focusMessage?: { id: string; requestId: string }; focusApproval?: { id: string; requestId: string } }
+interface Route { groupWorkerId?: string; employeeChatDraft?: EmployeeChatDraft; page: Page; conversationId: string | null; coreDraft?: true; focusMessage?: { id: string; requestId: string }; focusApproval?: { id: string; requestId: string } }
 const EMPTY: Snapshot = { agents: [], conversations: [], connections: [], resources: [], approvals: [], dataPath: '' }
 const DEFAULT_LIST_WIDTH = 312
 const EMPTY_DRAFT: ChatDraft = { text: '', mentionIds: [] }
@@ -314,6 +316,13 @@ export function AppShell() {
   const relocatedCanvas = canvasLocation && allDetailTabs.find(tab => tab.key === canvasLocation.key)?.target
   const canvasCentered = canvasEnabled && canvasLocation?.placement === 'center' && relocatedCanvas?.type === 'canvas' && relocatedCanvas.conversationId === selectedId && route.page === 'conversations'
   const currentDetail = detail?.conversation.id === selectedId ? detail : null
+  const groupOwners = conversation?.kind === 'group' && !conversation.groupWork && !conversation.channel && !conversation.channelDiscussion &&
+    conversation.purpose !== 'automation' ? conversation.agentIds.filter(id => conversation.groupWorkerIds?.includes(id) ||
+      currentDetail?.workItems?.some(item => item.ownerAgentId === id)) : []
+  const groupWorker = route.groupWorkerId && groupOwners.includes(route.groupWorkerId)
+    ? snapshot.agents.find(employee => employee.id === route.groupWorkerId) : undefined
+  const listSnapshot = groupOwners.length && conversation ? { ...snapshot, conversations: snapshot.conversations.map(room =>
+    room.id === conversation.id ? { ...room, groupWorkerIds: groupOwners } : room) } : snapshot
   useEffect(() => {
     const target = snapshot.conversations.find(room => room.id === selectedRef.current)?.mergedInto
     if (!target) return
@@ -517,7 +526,7 @@ export function AppShell() {
       return
     }
     const next = requested
-    if (addHistory && (next.page !== route.page || next.conversationId !== route.conversationId || next.coreDraft !== route.coreDraft || employeeChatDraftKey(next.employeeChatDraft) !== employeeChatDraftKey(route.employeeChatDraft))) { history.current = history.current.slice(0, historyIndex.current + 1); history.current.push(next); historyIndex.current++ }
+    if (addHistory && (next.page !== route.page || next.conversationId !== route.conversationId || next.groupWorkerId !== route.groupWorkerId || next.coreDraft !== route.coreDraft || employeeChatDraftKey(next.employeeChatDraft) !== employeeChatDraftKey(route.employeeChatDraft))) { history.current = history.current.slice(0, historyIndex.current + 1); history.current.push(next); historyIndex.current++ }
     if (next.conversationId !== selectedRef.current || next.page !== routeRef.current.page || next.focusMessage?.requestId !== routeRef.current.focusMessage?.requestId || next.focusApproval?.requestId !== routeRef.current.focusApproval?.requestId) detailRequest.current++
     if (next.conversationId !== selectedRef.current) { selectedRef.current = next.conversationId; setDetail(null); setDetailLoading(Boolean(next.conversationId && next.page === 'conversations')) }
     routeRef.current = next
@@ -902,6 +911,7 @@ export function AppShell() {
     const id = conversationId
     const matching = matchingMessageSubmission(sendingDraft, steer)
     const sent: ChatDraft = selection ? { text: selection.content, replyId: selection.messageId, replyExcerpt: selection.excerpt, mentionIds: [] } : { ...sendingDraft, submission: matching }
+    const worker = conversationId === selectedId ? groupWorker : undefined
     const sentText = draftContent(sent)
     if (!sent.submission && sent.replyExcerpt && sentText.length + sent.replyExcerpt.length > 100_000) {
       toast.error('消息超过 10 万字，请缩短选文或正文。')
@@ -957,7 +967,7 @@ export function AppShell() {
       if (items.some(item => item.status !== 'ready' || item.material?.status !== 'ready' || item.busy)) { toast.error('请等待材料就绪；失败材料需要重试或移除后才能发送。'); return }
       if (items.reduce((total, item) => total + (item.material?.format === 'txt' || item.material?.format === 'markdown' ? item.material.characterCount ?? MATERIAL_LIMITS.messageCharacters + 1 : 0), 0) > MATERIAL_LIMITS.messageCharacters) { toast.error(`每条消息的材料正文最多 ${MATERIAL_LIMITS.messageCharacters} 字，请分批发送。`); return }
       if (items.length && sentText.length > MATERIAL_LIMITS.messageTextCharacters) { toast.error(`带材料消息的正文最多 ${MATERIAL_LIMITS.messageTextCharacters} 字，请拆分发送。`); return }
-      submission = { ...(conversation?.employeeTaskId && !steer ? { kind: 'employee-task' as const } : {}), requestId: crypto.randomUUID(), status: 'pending', fingerprint: selection ? undefined : draftFingerprint(sent), input: { ...(steer ? { steer } : {}), ...(draftResourceReferences(sent).length ? { composerReferences: draftResourceReferences(sent) } : {}), ...(sent.channelReference ? { channelReference: sent.channelReference } : {}), ...(sent.browserReference ? {browserReference:{instanceId:sent.browserReference.instanceId,pageVersion:sent.browserReference.pageVersion}}:{}), ...(sent.materialEdit ? { materialReference: sent.materialEdit.reference } : {}), content: sent.materialEdit ? fileEditContent(sentText, sent.materialEdit.annotation) : sentText, mentionIds: sent.materialEdit ? [sent.materialEdit.targetAgentId] : [...sent.mentionIds], replyToMessageId: sent.replyId, replyExcerpt: sent.replyExcerpt, materialSelections: items.length ? items.map(item => ({ id: item.material!.id, revision: item.material!.revision })) : undefined } }
+      submission = { ...(conversation?.employeeTaskId && !steer ? { kind: 'employee-task' as const } : {}), requestId: crypto.randomUUID(), status: 'pending', fingerprint: selection ? undefined : draftFingerprint(sent), input: { ...(steer ? { steer } : {}), ...(draftResourceReferences(sent).length ? { composerReferences: draftResourceReferences(sent) } : {}), ...(sent.channelReference ? { channelReference: sent.channelReference } : {}), ...(sent.browserReference ? {browserReference:{instanceId:sent.browserReference.instanceId,pageVersion:sent.browserReference.pageVersion}}:{}), ...(sent.materialEdit ? { materialReference: sent.materialEdit.reference } : {}), content: sent.materialEdit ? fileEditContent(sentText, sent.materialEdit.annotation) : sentText, mentionIds: sent.materialEdit ? [sent.materialEdit.targetAgentId] : worker && !sent.mentionIds.length ? [worker.id] : [...sent.mentionIds], replyToMessageId: sent.replyId, replyExcerpt: sent.replyExcerpt, materialSelections: items.length ? items.map(item => ({ id: item.material!.id, revision: item.material!.revision })) : undefined } }
       drafts.current.set(id, { ...sendingDraft, submission }); bumpDrafts()
       persistMessageRequests()
     }
@@ -966,7 +976,7 @@ export function AppShell() {
       updateSubmission(id, request.requestId, 'pending')
       onDispatch?.()
       try {
-        const assignment = groupAssignment(conversation, request, snapshot.agents)
+        const assignment = !worker && groupAssignment(conversation, request, snapshot.agents)
         const receipt = assignment
           ? await api.request('startGroupWork', assignment)
           : await api.request(request.kind === 'employee-task' ? 'sendEmployeeTaskMessage' : 'sendMessage', { conversationId: id, requestId: request.requestId, ...request.input })
@@ -1125,7 +1135,9 @@ export function AppShell() {
     const topicList = employeeChat && (mainChat || conversationSection(room) === 'topic') &&
       <ConversationTopics key={id} conversation={room} conversations={snapshot.conversations} messageTimes={messageTimes} onSelect={selectConversation} />
     const topicAction = employee && <Tooltip><TooltipTrigger render={<Button variant="ghost" size="icon-sm" aria-label="新话题" onClick={() => openEmployeeTopic(employee)} />}><Plus /></TooltipTrigger><TooltipContent>新话题</TooltipContent></Tooltip>
-    return <FloatingLayerScope active={window.pageActive}><ChatView {...window} conversation={room} hideHeader={!!taskTrace} historyHeader={historyHeader} headerActions={headerActions ?? <>{topicList}{topicAction}</>} api={api!} snapshot={snapshot}
+    const worker = !withinKey && scope === 'conversations' && id === selectedId ? groupWorker : undefined
+    return <FloatingLayerScope active={window.pageActive}><ChatView key={worker?.id} {...window} groupWorker={worker}
+      detail={worker && window.detail ? groupEmployeeHistory(window.detail, worker.id) : window.detail} conversation={room} hideHeader={!!taskTrace} historyHeader={historyHeader} headerActions={headerActions ?? <>{topicList}{topicAction}</>} api={api!} snapshot={snapshot}
       onSendSelection={withinKey || scope !== 'conversations' ? undefined : (message, onDispatch) => send(id, onDispatch, undefined, message)}
       onPublish={channel ? message => {
         if (!message) return
@@ -1240,7 +1252,9 @@ export function AppShell() {
     </DropdownMenu></div></nav>
     <div className={`content-frame${panel?' detail-open':''}${effectiveList?' list-open':''}`}>
       <div className="content-main">{artifactStorageError&&<Banner onClose={()=>setArtifactStorageError('')}>{artifactStorageError}</Banner>}
-      {<FloatingLayerScope active={route.page === 'conversations'}><div className="conversation-layout" style={{ display: route.page === 'conversations' ? undefined : 'none' }}><PanelResize open={effectiveList} side="left" divider={listResizer}><aside className="conversation-list-container"><ConversationList mainDraftEmployeeId={route.employeeChatDraft?.role === "main" ? route.employeeChatDraft.employeeId : undefined} onOpenMain={openDirect} onCreateTopic={openEmployeeTopic} onConfigureAgent={agent => openContact({ kind: 'agent', id: agent.id })} onOpenChannels={openChannels} snapshot={snapshot} selectedId={selectedId} previews={previews} messageTimes={messageTimes} onSelect={selectConversation} onChange={changeConversationList} onEditTitle={setEditingTitle} onClear={clearConversationHistory} busy={busy} onCreate={type=>openCreation({type})}/></aside></PanelResize>
+      {<FloatingLayerScope active={route.page === 'conversations'}><div className="conversation-layout" style={{ display: route.page === 'conversations' ? undefined : 'none' }}><PanelResize open={effectiveList} side="left" divider={listResizer}><aside className="conversation-list-container"><ConversationList mainDraftEmployeeId={route.employeeChatDraft?.role === "main" ? route.employeeChatDraft.employeeId : undefined} onOpenMain={openDirect} onCreateTopic={openEmployeeTopic} onConfigureAgent={agent => openContact({ kind: 'agent', id: agent.id })} onOpenChannels={openChannels} snapshot={listSnapshot} activeWorkerId={groupWorker?.id}
+        onWorker={(conversationId, groupWorkerId) => navigate(() => applyRoute({ page: 'conversations', conversationId, groupWorkerId }))}
+        selectedId={selectedId} previews={previews} messageTimes={messageTimes} onSelect={selectConversation} onChange={changeConversationList} onEditTitle={setEditingTitle} onClear={clearConversationHistory} busy={busy} onCreate={type=>openCreation({type})}/></aside></PanelResize>
         <div className="conversation-stage"><div ref={setCanvasCenterHost} className="min-h-0 flex-1 flex-col" style={{ display: canvasCentered ? 'flex' : 'none' }} /><div className="min-h-0 flex-1 flex-col" style={{ display: canvasCentered ? 'none' : 'flex' }} inert={canvasCentered || undefined}>{route.coreDraft || route.employeeChatDraft ? <CoreChatStart employeeId={route.employeeChatDraft?.employeeId} topic={route.employeeChatDraft?.role === "topic"} pageActive={route.page === 'conversations' && !conversationSearchOpen && !canvasCentered} api={api} snapshot={snapshot} draft={draft} setDraft={setDraft} busy={busy} materialsLocked={busy} onSend={send} onSettings={openModelSettings} onConfigureAgent={agent => openContact({ kind: 'agent', id: agent.id })} onChangeAgent={changeComposerAgent} configurationLocked={anyDirty}/>:conversation?renderChat({ detail: currentDetail, conversation, loading: !currentDetail && (loading || detailLoading), onRetry: () => { setDetailLoading(true); void refreshDetail(conversation.id) }, pageActive: route.page === 'conversations' && !conversationSearchOpen && !canvasCentered,
           onReading: updateReading, onLocation: (messageId, following, offset) => { const id = conversation.id; viewLocations.current.set(id, { initialized: true, messageId: following ? undefined : messageId, offset, focusRequestId: viewLocations.current.get(id)?.focusRequestId }) },
           onPage: direction => void loadMessagePage(direction), onLatest: isCurrent => showLatestMessages(conversation.id, isCurrent), paging, pageEdges, restoreAnchor: viewLocations.current.get(conversation.id)?.messageId ? { messageId: viewLocations.current.get(conversation.id)!.messageId!, offset: viewLocations.current.get(conversation.id)?.offset } : undefined,

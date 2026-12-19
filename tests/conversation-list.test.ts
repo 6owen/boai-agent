@@ -1,4 +1,5 @@
 /*
+ * [OUTPUT]: 核对员工按群去重、移除成员和普通群聊不产生子行。
  * [OUTPUT]: 快照按活动优先级、消息序号和渠道持久页生成，核对排序复用与流式状态变化；标题与隐藏操作不读消息时间。
  * [OUTPUT]: 核心主聊与普通会话共用置顶及排序，兼容旧核心话题。
  * [OUTPUT]: 2026-10-14现行分离合同：主列表一员工一项、员工渠道私聊/群范围隔离及原排序分类回归。
@@ -194,4 +195,14 @@ it('prioritizes active runs and considers the latest run and turn independently 
   expect(activity([run('failed', '3'), run('completed', '2')], [turn('completed', '4')])).toBe('failed')
   expect(activity([run('completed', '3')], [turn('failed', '1')])).toBe('failed')
   expect(activity([run('failed', '3'), run('completed', '3')], [turn('completed', '1')])).toBe('idle')
+})
+
+it('lists a group worker once across assignments, never including conversation-only or removed members', () => {
+  const group = { ...conversation('team', ''), agentIds: ['researcher', 'writer'] }
+  const run = (agentId: string, workId?: string) => ({ conversationId: group.id, agentId, workId, createdAt: '1', status: 'completed' } as AgentRun)
+  const input = { rooms: [group], messages: [], runs: [run('researcher'), run('writer', 'a'), run('writer', 'b'), run('removed', 'c')],
+    turns: [], channelMessages: new Map(), channelUnread: new Map() }
+  expect(conversationOverviews(input)[0].groupWorkerIds).toEqual(['writer'])
+  expect(conversationOverviews({ ...input, runs: [] })[0].groupWorkerIds).toBeUndefined()
+  expect(conversationOverviews({ ...input, rooms: [{ ...group, groupWork: { groupId: 'parent', messageId: 'root' } }] })[0].groupWorkerIds).toBeUndefined()
 })

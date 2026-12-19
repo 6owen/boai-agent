@@ -1,4 +1,5 @@
 /*
+ * [OUTPUT]: 群列表从已有任务运行提取员工，按成员顺序去重。
  * [INPUT]: One snapshot of resident conversations, messages, runs and turns, plus authoritative channel rows.
  * [OUTPUT]: List timestamps, completed previews and activity, preserving channel and historical ordering rules.
  * [POS]: Conversation list read model. All derived state lives only for the current request.
@@ -29,7 +30,7 @@ export function conversationMessageTimes(messages: Iterable<Message>): Record<st
 }
 
 type TimedStatus = { status: string; createdAt: string }
-type Activity = { run?: TimedStatus; turn?: TimedStatus; waiting?: boolean; running?: boolean; queued?: boolean }
+type Activity = { workers?: Set<string>; run?: TimedStatus; turn?: TimedStatus; waiting?: boolean; running?: boolean; queued?: boolean }
 
 function activities(runs: Iterable<AgentRun>, turns: Iterable<DiscussionTurn>) {
   const states = new Map<string, Activity>()
@@ -38,6 +39,7 @@ function activities(runs: Iterable<AgentRun>, turns: Iterable<DiscussionTurn>) {
     if (!state) { state = {}; states.set(item.conversationId, state) }
     if (item.status === 'queued') state.queued = true
     if (kind === 'run') {
+      if ('workId' in item && item.workId && 'agentId' in item && item.agentId) (state.workers ??= new Set()).add(item.agentId)
       if (item.status === 'waiting_approval') state.waiting = true
       if (item.status === 'running') state.running = true
     }
@@ -71,8 +73,12 @@ export function conversationOverviews(input: {
   }
   return input.rooms.map(room => {
     const messages = heads.get(room.id)
+    const workers = states.get(room.id)?.workers
+    const groupWorkerIds = workers && room.kind === 'group' && !room.groupWork && !room.channel && !room.channelDiscussion &&
+      room.purpose !== 'automation' ? room.agentIds.filter(id => workers.has(id)) : []
     return {
       ...room,
+      ...(groupWorkerIds.length ? { groupWorkerIds } : {}),
       ...(input.channelMessages.has(room.id) ? { channelUnreadCount: input.channelUnread.get(room.id) ?? 0 } : {}),
       activity: activity(states.get(room.id)),
       lastMessageAt: messages?.latest?.createdAt,

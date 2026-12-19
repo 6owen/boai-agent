@@ -1,4 +1,5 @@
 /*
+ * [OUTPUT]: 通过同一侧栏切换群聊、原群员工和独立会话，验证引用与接话目标。
  * [OUTPUT]: 核对两名员工直接回复，原群无重复运行、子会话无正式委派。
  * [OUTPUT]: 从群输入框点名两人，侧栏切换、原会话补充并点群名返回。
  * [OUTPUT]: 聊天标题隐藏头像，最新员工回复保留整页视线，旧头像保留消息模式。
@@ -54,6 +55,16 @@ Given('产品讨论组已有研究结论和已交付报告', async ({ runtime, g
 When('我在群里点名研究员和写手核对报价', async ({ runtime }) => {
   const { page } = runtime
   await expect(page.getByRole('button', { name: '开始工作' })).toHaveCount(0)
+  const history = page.getByRole('button', { name: '写手 · 群内会话', exact: true })
+  await history.click()
+  await expect(history).toHaveAttribute('aria-current', 'page')
+  await expect(page.locator('#message-history-writer')).toBeVisible()
+  await expect(page.locator('#message-history-research')).toHaveCount(0)
+  await expect(page.locator('#message-history-writer')).toContainText('我整理了三类产品')
+  await expect(page.locator('#message-history-user')).toBeVisible()
+  await page.screenshot({ path: 'test-results/group-session-history.png', scale: 'css' })
+  await page.getByRole('button', { name: '产品讨论组', exact: true }).click()
+  await expect(page.locator('#message-history-research')).toBeVisible()
   const input = page.getByRole('textbox', { name: '消息内容' })
   await input.fill('@研究')
   await page.getByRole('option', { name: '@研究员', exact: true }).click()
@@ -67,10 +78,22 @@ Then('左侧群下直接显示两个会话并可切回原群', async ({ runtime,
   const { page } = runtime
   const groupId = groupDesign.fixture!.group.id
   const sessions = page.getByRole('group', { name: '产品讨论组 的员工会话', exact: true })
-  await expect(sessions.getByRole('button')).toHaveCount(2)
+  await expect(sessions.getByRole('button', { name: /请分别核对两份报价/ })).toHaveCount(2)
+  await expect(sessions.getByRole('button', { name: /群内会话/ })).toHaveCount(2)
   await expect(page.getByRole('dialog')).toHaveCount(0)
   const detail = (id: string) => page.evaluate(id => window.boai.request('getConversation', { id }), id)
-  await expect.poll(async () => (await detail(groupId)).messages.filter(m => m.groupWorkResult).length).toBe(2)
+  await expect.poll(async () => {
+    const messages = (await detail(groupId)).messages
+    const results = messages.filter(m => m.groupWorkResult)
+    if (results.length !== 2) {
+      const ids = messages.find(message => message.groupWorkSessionIds?.length === 2)?.groupWorkSessionIds ?? []
+      for (const id of ids) {
+        const failure = (await detail(id)).runs.find(run => run.status === 'failed')
+        if (failure) throw new Error(failure.agentName + ' 执行失败 ' + failure.error)
+      }
+    }
+    return results.length
+  }).toBe(2)
   const parent = await detail(groupId)
   const instruction = parent.messages.find(message => message.groupWorkSessionIds?.length === 2)!
   const results = parent.messages.filter(message => message.replyToMessageId === instruction.id && message.groupWorkResult)
@@ -95,12 +118,24 @@ Then('左侧群下直接显示两个会话并可切回原群', async ({ runtime,
       await input.fill('请再核对一次')
       await input.press('Enter')
       await expect.poll(async () => (await detail(child.conversation.id)).runs.filter(r => r.status === 'completed' && r.phase === 'execution').length).toBe(2)
-      await expect(sessions.getByRole('button')).toHaveCount(2)
+      await expect(sessions.getByRole('button', { name: /请分别核对两份报价/ })).toHaveCount(2)
+      await expect(sessions.getByRole('button', { name: /群内会话/ })).toHaveCount(2)
     }
     await page.getByRole('button', { name: '产品讨论组', exact: true }).click()
     await expect(page.locator('.chat-panel:visible')).toHaveAttribute('data-conversation-id', groupId)
     await expect(page.locator('#message-' + instruction.id)).toBeVisible()
   }
+  await sessions.getByRole('button', { name: '研究员 · 群内会话', exact: true }).click()
+  const input = page.getByRole('textbox', { name: '消息内容' })
+  await input.fill('请继续核对研究结论')
+  await input.press('Enter')
+  await expect(page.locator('.chat-panel:visible')).toContainText('研究结论已复核。')
+  const history = await detail(groupId)
+  const followup = history.messages.find(message => message.content === '请继续核对研究结论')!
+  expect(followup.mentionIds).toEqual(['researcher'])
+  expect(followup.groupWorkSessionIds).toBeUndefined()
+  expect(history.messages.find(message => message.content === '研究结论已复核。')?.senderId).toBe('researcher')
+  await expect(sessions.getByRole('button')).toHaveCount(4)
 })
 Then('群聊我的发言靠右员工靠左且文件归属明确', async ({ runtime }) => {
   const page = runtime.page

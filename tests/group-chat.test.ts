@@ -1,4 +1,5 @@
 /*
+ * [OUTPUT]: 核对员工会话保留来源，过滤他人消息与独立分配。
  * [OUTPUT]: 触发消息分组保持顺序，同员工仅较新判断替代失败，显式引用与历史原件保持。
  * [INPUT]: 群聊展示投影与消息、工作、产物合同。
  * [OUTPUT]: 即时宿主证据优先且 false 不回退陈旧正文、不覆盖人工待审；普通回复去除重复触发引用而保留明确引用/原数据、连续发言不得跨边界、固定成果原消息缺失不得换挂、歧义文件不得错挂、审批不得错归属、无证据不得显示已交付。
@@ -6,7 +7,7 @@
  * [PROTOCOL]: 一旦本文件变化，必须同步更新 Header，并上浮检查所属目录 .folder.md。
  */
 import { describe, expect, it } from 'vitest'
-import { approvalsByMessage, artifactsByMessage, byMessageId, continuesMessage, failedDecisionsForTrigger, groupMessages, workDisplayState } from '../apps/electron/src/renderer/pages/conversations/group-chat'
+import { approvalsByMessage, artifactsByMessage, byMessageId, continuesMessage, failedDecisionsForTrigger, groupEmployeeHistory, groupMessages, workDisplayState } from '../apps/electron/src/renderer/pages/conversations/group-chat'
 import type { ConversationDetail, Message, WorkItem } from '../packages/shared/src/domain'
 
 const message: Message = { id: 'm', conversationId: 'c', senderType: 'agent', senderId: 'writer', senderName: '写手', content: '报告已完成', status: 'completed', sequence: 1, turnId: 't', runId: 'r', createdAt: '2026-09-29T10:00:00Z' }
@@ -28,6 +29,19 @@ describe('group messages preserve origin and result boundaries', () => {
   })
 
   const user: Message = { ...message, id: 'u', senderType: 'user', senderId: 'user', senderName: '你', content: '大家好', runId: undefined }
+  it('keeps the original employee stream, including its request, without pulling in other sessions', () => {
+    const parent = { ...detail, messages: [user, message, { ...message, id: 'else', senderId: 'other' },
+      { ...message, id: 'independent', groupWorkSessionIds: ['other-room'] },
+      { ...user, id: 'followup', mentionIds: ['writer'] }, { ...user, id: 'unrelated' }] }
+    const history = groupEmployeeHistory({ ...parent, messagePage: { conversationId: 'c',
+      items: parent.messages.map(m => ({ messageId: m.id, sequence: m.sequence, status: 'available' })) },
+      reading: { id: 'reading', conversationId: 'c', userId: 'user', epoch: 1, revision: 0, boundary: 0, sparseSeen: [],
+        completionCount: 0, unreadCount: 0, legacyCompletedUnknown: false, anchor: null } }, 'writer')
+    expect(history.conversation).toBe(parent.conversation)
+    expect(history.messagePage.items.map(m => m.messageId)).toEqual(['u', 'm', 'followup'])
+    expect(history.messages).toBe(parent.messages)
+  })
+
   it('omits a current-request quote during streaming and after completion without changing stored context', () => {
     for (const status of ['streaming', 'completed'] as const) {
       const reply = { ...message, status, replyToMessageId: user.id }
