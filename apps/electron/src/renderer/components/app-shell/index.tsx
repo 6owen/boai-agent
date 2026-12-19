@@ -1,5 +1,5 @@
 /*
- * [OUTPUT]: 向右侧员工会话传入列表宽度和当前群消息，供会话侧栏显示摘要。
+ * [OUTPUT]: 右侧员工会话通过聊天标题切换，沿用详情面板宽度。
  * [OUTPUT]: 分配任务后等待工作会话出现，列表暂空时保持已定位的右侧面板。
  * [OUTPUT]: 群主聊与话题保持在中间。分配成功和任务链接定位右侧员工会话，草稿按会话分开。
  * [OUTPUT]: 从存储定位聊天后展示会话列表，收起旧员工或群组详情，保留详情标签。
@@ -309,7 +309,7 @@ export function AppShell() {
   const refreshTimer = useRef<ReturnType<typeof setTimeout> | null>(null)
   const activeTab = detailTabs.tabs.find(tab => tab.key === detailTabs.activeKey)
   const panel = detailTabs.shown ? activeTab?.detail ?? activeTab?.target : undefined, selectedId = route.conversationId
-  const detailLayout = useDetailPanelLayout(panel?.type === 'group-sessions' ? { listWidth, listShown } : undefined)
+  const detailLayout = useDetailPanelLayout()
   const detailOpen = Boolean(panel)
   const lastDetailView = useRef({ page: route.page, open: detailOpen, key: detailTabs.activeKey, animate: true })
   const previousDetail = lastDetailView.current
@@ -1351,7 +1351,7 @@ export function AppShell() {
             {target.type === 'channel-files' && <ConversationFiles api={api} snapshot={snapshot} active={active} conversationId={target.id} onPreview={(row, current) => previewConversationFile(row, current, withinKey)} onNavigate={(source, current) => openFileSource(source, current, withinKey)} />}
             {target.type === 'group-sessions' && conversation && conversation.id === target.id && <GroupSessions
               key={target.initialId ?? groupSessions[0]?.id ?? target.id} api={api} active={active} group={conversation} sessions={groupSessions}
-              employees={snapshot.agents} workers={groupOwners} messages={currentDetail?.messages} sidebarWidth={detailLayout.sidebarWidth}
+              employees={snapshot.agents} workers={groupOwners}
               initialId={target.initialId} focusMessage={target.focusMessage} focusApproval={target.focusApproval}
               onMaterials={materialDrafts.reconcile} renderChat={(window, worker) => renderChat({ ...window, sideChat: { worker } }, tab.scope)} />}
             {target.type === 'channel-discussion' && snapshot.agents.find(agent => agent.id === target.agentId) && <ChannelsTab internal api={api} agent={snapshot.agents.find(agent => agent.id === target.agentId)!} target={{ type: 'channels', id: target.agentId, conversationId: target.id, requestId: target.requestId, focusMessage: target.focusMessage }} active={active} chatActive={!conversationSearchOpen} onMaterials={materialDrafts.reconcile}

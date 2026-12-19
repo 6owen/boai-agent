@@ -1,10 +1,10 @@
 /*
- * [OUTPUT]: 员工会话侧栏单独占宽，缩小窗口时为两边聊天区留出空间，保留用户的详情宽度设置。
+ * [OUTPUT]: 员工会话与其他详情共用原面板宽度和调宽逻辑。
  * [OUTPUT]: 标签条按内容宽度收缩并给加号保留空间，消除单个文件预览后加号的空白偏移。
  * [OUTPUT]: 标签栏加号打开工具开始页，悬停沿左侧窗口标签同款表面/细边框；独立于标签选择/排序且窄面板保留操作。
  * [OUTPUT]: 详情标签显露仅局部调整列表scrollLeft；ResizeObserver按帧合并，避免展开时逐帧滚动祖先布局。
  * [OUTPUT]: 详情容器共用 PanelResize 展开/收起；拖动时关闭面板及顶栏过渡，原隐藏停读状态立即生效。
- * [OUTPUT]: 系统右侧容器统一持久宽度/窗口约束、拖拽/键盘复位；隐藏仍保留容器。
+ * [OUTPUT]: 系统右侧容器统一持久宽度/窗口约束、拖拽/键盘复位；内容类型和主页面不参与尺寸选择，隐藏仍保留容器。
  * [OUTPUT]: 窄标题栏内详情标签按实际可用宽度收缩，标题省略且独立关闭按钮保持可达；多个标签仍局部滚动。
  * [OUTPUT]: 明确消息/审批来源导航恢复旧详情header时只展示标签，不抢原聊天焦点；后续显式切标签仍聚焦。
  * [INPUT]: 多个详情名称、图标、选中/未保存状态、排序与关闭回调与统一窗口 Tabs。
@@ -87,8 +87,8 @@ export function DetailPanelHeader({ tabs, activeKey, onClose, onMove, onOpenStar
 
 const DEFAULT_WIDTH = 360, MIN_WIDTH = 300, MAX_WIDTH = 960
 
-/** Keep one saved content width. An employee conversation list occupies additional space only while visible. */
-export function useDetailPanelLayout(group?: { listWidth: number; listShown: boolean }) {
+/** Layout owns one width for every detail tab and page. Content cannot request a different size. */
+export function useDetailPanelLayout() {
   const [resizing, setResizing] = useState(false)
   const [preferredWidth, setPreferredWidth] = useState(() => {
     try {
@@ -106,20 +106,10 @@ export function useDetailPanelLayout(group?: { listWidth: number; listShown: boo
   useEffect(() => {
     try { localStorage.setItem('boai.v2.detailWidth', String(preferredWidth)) } catch { /* Preferences are optional. */ }
   }, [preferredWidth])
-  // Give both chats room before expanding the employee list to match the main list.
-  const available = Math.max(MIN_WIDTH, viewportWidth - 64 - (group?.listShown ? group.listWidth : 0))
-  const compactList = Math.min(176, Math.floor(available * 0.3))
-  const sidebarWidth = group ? Math.min(group.listWidth, Math.max(compactList, available - 2 * 280)) : 0
-  const mainChat = Math.min(280, Math.floor((available - sidebarWidth) / 2))
-  const max = group ? Math.min(MAX_WIDTH, available - mainChat)
-    : Math.max(MIN_WIDTH, Math.min(MAX_WIDTH, viewportWidth - 56 - 280))
-  const min = Math.min(max, MIN_WIDTH + sidebarWidth)
-  const resize = (width: number) => {
-    if (group && min === max) return
-    setPreferredWidth(Math.max(MIN_WIDTH, Math.min(max, width) - sidebarWidth))
-  }
-  return { width: Math.min(preferredWidth + sidebarWidth, max), sidebarWidth, min, max, resize,
-    reset: () => resize(DEFAULT_WIDTH + sidebarWidth), resizing, setResizing }
+  // Reserve the navigation rail and main content; window shrinkage never overwrites the user's width.
+  const max = Math.max(MIN_WIDTH, Math.min(MAX_WIDTH, viewportWidth - 56 - 280))
+  const resize = (width: number) => setPreferredWidth(Math.max(MIN_WIDTH, Math.min(max, width)))
+  return { width: Math.min(preferredWidth, max), min: MIN_WIDTH, max, resize, reset: () => resize(DEFAULT_WIDTH), resizing, setResizing }
 }
 
 export function DetailPanel({ title, hidden, layout, children }: { title: string; hidden?: boolean; layout: ReturnType<typeof useDetailPanelLayout>; children: ReactNode }) {

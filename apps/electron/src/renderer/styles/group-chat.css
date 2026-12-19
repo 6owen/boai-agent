@@ -1,5 +1,5 @@
 /*
- * [OUTPUT]: 员工会话与主会话共用消息排版，右侧竖列使用会话列表的背景和分隔线。
+ * [OUTPUT]: 员工会话共用聊天排版，标题菜单沿用通用浮层。
  * [OUTPUT]: 回复失败、中断或停止后，状态与错误详情入口保持可见。
  * [OUTPUT]: 等待群成员响应时，群头像沿用标题尺寸，内部成员按拼图格子缩放。
  * [OUTPUT]: 执行步骤与提及选择沿现行控件，清除已无元素的旧时间轴、卡片和选择列表规则。
@@ -348,9 +348,4 @@
 }
 @container (max-width:340px) {
   .chat-model-trigger .chat-model-name { display:none }
-}
-
-.group-session-sidebar { flex:none;min-height:0;background:var(--list);border-right:1px solid var(--border) }
-@container (max-width:136px) {
-  .group-session-sidebar .conversation-title time { display:none }
 }

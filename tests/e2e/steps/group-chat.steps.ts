@@ -1,5 +1,5 @@
 /*
- * [OUTPUT]: 员工会话沿用主会话的搜索、竖向列表和相邻聊天区。
+ * [OUTPUT]: 员工会话从标题菜单切换，检查关闭菜单、还原草稿与群话题隔离。
  * [OUTPUT]: 覆盖主群与话题切换、右侧任务接话、原群历史和分离的草稿。
  * [OUTPUT]: 核对两名员工直接回复，原群无重复运行、子会话无正式委派。
  * [OUTPUT]: 聊天标题隐藏头像，最新员工回复保留整页视线，旧头像保留消息模式。
@@ -36,6 +36,27 @@ const openFiles = async (page: Page) => { await page.locator('.chat-header').get
 const openExecution = async (page: Page, runId: string, status = '等待批准') => { await page.locator('.chat-header').getByRole('button', { name: '会话操作', exact: true }).click(); await page.getByRole('menuitem', { name: '执行过程', exact: true }).click(); const run = page.locator(`.detail-panel [data-slot="card"][data-execution-run-id="${runId}"]`); const heading = run.getByRole('button', { name: /^(展开|收起)执行：/ }); await expect(heading).toBeVisible(); if (await heading.getAttribute('aria-expanded') === 'false') await heading.click(); await expect(run).toContainText(status); return run }
 const openWorkRecords = async (page: Page) => { await page.locator('.chat-header').getByRole('button', { name: '会话操作', exact: true }).click(); await page.getByRole('menuitem', { name: '任务与产物', exact: true }).click() }
 
+async function openEmployeeSessions(page: Page) {
+  const panel = page.getByRole('region', { name: '员工会话', exact: true })
+  await panel.locator('.chat-header').getByRole('button', { name: '切换员工会话' }).click()
+  const menu = page.locator('[data-slot="popover-content"][aria-label="员工会话列表"]')
+  await expect(menu).toBeVisible()
+  await expect.poll(async () => {
+    const bounds = await menu.boundingBox()
+    const panelBounds = await panel.boundingBox()
+    return bounds && panelBounds && bounds.x >= panelBounds.x
+  }).toBe(true)
+  return menu
+}
+
+async function switchEmployeeSession(page: Page, name: string) {
+  const menu = await openEmployeeSessions(page)
+  await menu.getByRole('button', { name, exact: true }).click()
+  await expect(menu).toBeHidden()
+  const panel = page.getByRole('region', { name: '员工会话', exact: true })
+  await expect(panel.locator('.chat-title')).toHaveText(name.replace(/ · 群内会话$/, ''))
+}
+
 async function locateApproval(page: Page, execution: Locator, expected: { conversationId: string; runId: string; approvalId: string }) {
   const target = await page.evaluate(input => window.boai.request('resolveExecutionMessage', input), { conversationId: expected.conversationId, runId: expected.runId })
   expect(target.conversationId).toBe(expected.conversationId)
@@ -71,21 +92,13 @@ When('我在群里点名研究员和写手核对报价', async ({ runtime }) => 
   await expect.poll(() => inputText(input)).toBe('主群草稿')
   await chat.getByRole('button', { name: '员工会话', exact: true }).click()
   const side = page.getByRole('region', { name: '员工会话', exact: true })
-  const sidebar = side.getByRole('navigation', { name: '员工会话列表' })
-  const search = side.getByLabel('搜索员工会话')
-  const history = sidebar.getByRole('button', { name: '写手 · 群内会话', exact: true })
-  await expect(sidebar.locator('.conversation-item')).toHaveCount(2)
-  await search.fill('写手')
-  await expect(sidebar.locator('.conversation-item')).toHaveCount(1)
-  await expect(history).toBeVisible()
-  await search.fill('')
-  await history.click()
-  await expect(history).toHaveAttribute('aria-current', 'page')
-  await expect.poll(() => side.evaluate(panel => {
-    const [first, second] = Array.from(panel.querySelectorAll('.conversation-item'), row => row.getBoundingClientRect())
-    const chat = panel.querySelector('.chat-panel')?.getBoundingClientRect()
-    return !!(first?.width && second?.width && chat?.width && first.bottom <= second.top && first.right <= chat.left)
-  })).toBe(true)
+  await expect(side.locator('.conversation-list-panel')).toHaveCount(0)
+  const menu = await openEmployeeSessions(page)
+  await expect(menu.getByRole('button', { name: /群内会话/ })).toHaveCount(2)
+  await page.keyboard.press('Escape')
+  await expect(menu).toBeHidden()
+  await expect(side).toBeVisible()
+  await switchEmployeeSession(page, '写手 · 群内会话')
   await expect(side.locator('#worker-message-history-writer')).toContainText('我整理了三类产品')
   await expect(side.locator('#worker-message-history-research')).toHaveCount(0)
   await expect(side.locator('#worker-message-history-user')).toBeVisible()
@@ -113,9 +126,15 @@ Then('群聊保持在中间且员工任务只在右侧打开', async ({ runtime,
   await expect(list.getByRole('button', { name: /群内会话|请分别核对两份报价/ })).toHaveCount(0)
   await expect(chat).toHaveAttribute('data-conversation-id', groupId)
   await expect(list.getByRole('button', { name: '产品讨论组', exact: true })).toHaveAttribute('aria-current', 'page')
-  await expect(sessions.getByRole('button', { name: /请分别核对两份报价/ })).toHaveCount(2)
-  await expect(sessions.getByRole('button', { name: /群内会话/ })).toHaveCount(2)
+  await expect(sessions.locator('.chat-panel:visible')).toHaveAttribute('data-conversation-id', /.+/)
   await expect(page.getByRole('dialog')).toHaveCount(0)
+  const menu = await openEmployeeSessions(page)
+  await expect(menu.getByRole('button', { name: /请分别核对两份报价/ })).toHaveCount(2)
+  await expect(menu.getByRole('button', { name: /群内会话/ })).toHaveCount(2)
+  await expect(menu.locator('[aria-current="page"]')).toHaveCount(1)
+  await page.screenshot({ path: 'test-results/group-session-list.png', scale: 'css' })
+  await page.keyboard.press('Escape')
+  await expect(menu).toBeHidden()
   const detail = (id: string) => page.evaluate(id => window.boai.request('getConversation', { id }), id)
   await expect.poll(async () => {
     const messages = (await detail(groupId)).messages
@@ -135,11 +154,8 @@ Then('群聊保持在中间且员工任务只在右侧打开', async ({ runtime,
   expect(new Set(results.map(message => message.senderId))).toEqual(new Set(['researcher', 'writer']))
   expect(parent.runs.some(run => run.triggerMessageId === instruction.id)).toBe(false)
   await expect(page.locator('.message-row').getByRole('button', { name: /工作会话/ })).toHaveCount(0)
-  await page.screenshot({ path: 'test-results/group-session-list.png', scale: 'css' })
   for (const result of results) {
-    const entry = sessions.getByRole('button', { name: result.senderName + ' · 请分别核对两份报价', exact: true })
-    await entry.click()
-    await expect(entry).toHaveAttribute('aria-current', 'page')
+    await switchEmployeeSession(page, result.senderName + ' · 请分别核对两份报价')
     await expect(sessions.locator('.chat-panel:visible')).toHaveAttribute('data-conversation-id', result.groupWorkSessionIds![0])
     const child = await detail(result.groupWorkSessionIds![0])
     expect(child.workItems ?? []).toHaveLength(0)
@@ -153,15 +169,19 @@ Then('群聊保持在中间且员工任务只在右侧打开', async ({ runtime,
       await input.fill('请再核对一次')
       await input.press('Enter')
       await expect.poll(async () => (await detail(child.conversation.id)).runs.filter(r => r.status === 'completed' && r.phase === 'execution').length).toBe(2)
-      await expect(sessions.getByRole('button', { name: /请分别核对两份报价/ })).toHaveCount(2)
-      await expect(sessions.getByRole('button', { name: /群内会话/ })).toHaveCount(2)
+      await openEmployeeSessions(page)
+      await expect(menu.getByRole('button', { name: /请分别核对两份报价/ })).toHaveCount(2)
+      await expect(menu.getByRole('button', { name: /群内会话/ })).toHaveCount(2)
+      await expect(menu.locator('[aria-current="page"]')).toHaveAccessibleName('研究员 · 请分别核对两份报价')
+      await page.keyboard.press('Escape')
+      await expect(menu).toBeHidden()
     }
     await expect(chat).toHaveAttribute('data-conversation-id', groupId)
     await expect(page.locator('#message-' + instruction.id)).toBeVisible()
   }
-  await sessions.getByRole('button', { name: '写手 · 群内会话', exact: true }).click()
+  await switchEmployeeSession(page, '写手 · 群内会话')
   await expect.poll(() => inputText(sessions.getByRole('textbox', { name: '消息内容' }))).toBe('给写手的草稿')
-  await sessions.getByRole('button', { name: '研究员 · 群内会话', exact: true }).click()
+  await switchEmployeeSession(page, '研究员 · 群内会话')
   await expect(sessions.locator('#worker-message-history-research')).toBeVisible()
   const input = sessions.getByRole('textbox', { name: '消息内容' })
   await input.fill('请继续核对研究结论')
@@ -172,7 +192,10 @@ Then('群聊保持在中间且员工任务只在右侧打开', async ({ runtime,
   expect(followup.mentionIds).toEqual(['researcher'])
   expect(followup.groupWorkSessionIds).toBeUndefined()
   expect(history.messages.find(message => message.content === '研究结论已复核。')?.senderId).toBe('researcher')
-  await expect(sessions.getByRole('button', { name: /群内会话|请分别核对两份报价/ })).toHaveCount(4)
+  await openEmployeeSessions(page)
+  await expect(menu.getByRole('button', { name: /群内会话|请分别核对两份报价/ })).toHaveCount(4)
+  await page.keyboard.press('Escape')
+  await expect(menu).toBeHidden()
   await expect(chat).toHaveAttribute('data-conversation-id', groupId)
   await expect(list.getByRole('button', { name: /群内会话|请分别核对两份报价/ })).toHaveCount(0)
   await list.getByRole('button', { name: '新话题 1', exact: true }).click()
@@ -184,8 +207,11 @@ Then('群聊保持在中间且员工任务只在右侧打开', async ({ runtime,
   await page.getByRole('option', { name: '@写手', exact: true }).click()
   await page.keyboard.insertText(' 请分别核对两份报价')
   await topicInput.press('Enter')
-  await expect(sessions.getByRole('button', { name: /请分别核对两份报价/ })).toHaveCount(1)
-  await expect(sessions.getByRole('button', { name: /群内会话/ })).toHaveCount(0)
+  await openEmployeeSessions(page)
+  await expect(menu.getByRole('button', { name: /请分别核对两份报价/ })).toHaveCount(1)
+  await expect(menu.getByRole('button', { name: /群内会话/ })).toHaveCount(0)
+  await page.keyboard.press('Escape')
+  await expect(menu).toBeHidden()
   await expect(sessions.locator('.chat-panel:visible')).toContainText('两份报价的金额一致。')
   await expect(chat.locator('.chat-heading')).toHaveText('新话题 1')
   expect((await detail(groupId)).messages).toHaveLength(history.messages.length)
