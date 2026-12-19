@@ -1,4 +1,5 @@
 /*
+ * [OUTPUT]: 群下员工会话行缩进，高亮跟随当前会话。
  * [OUTPUT]: 会话话题箭头在悬停或键盘聚焦前退出行内布局，文件夹标题复用列表折叠和拖放样式。
  * [OUTPUT]: 定时记录行的删除与打开会话共用悬停、键盘和触屏显示规则，弹窗分组内使用紧凑时间行。
  * [OUTPUT]: 移除旧联系人配置卡、任务列表和技能选择控件专用规则，保留实际使用的管理弹窗和轨迹样式。
@@ -410,6 +411,12 @@
   min-height:var(--folder-pin-gap);
   margin-block:calc(-1 * var(--folder-pin-gap)) 0
 }
+.conversation-list .group-session-row {
+  display:flex; align-items:center; justify-content:flex-start; width:100%; min-width:0;
+  gap:8px; padding:6px 12px 6px 32px; border-radius:var(--radius-md); color:var(--foreground)
+}
+.conversation-list .group-session-row[aria-current=page] { background:var(--selection) }
+.conversation-list .group-session-row>.app-icon { flex:none; width:14px; height:14px }
 .conversation-pin-grid { display:flex;flex-wrap:wrap;justify-content:center;gap:6px;padding:4px }
 .conversation-pin-item { flex:0 0 var(--conversation-pin-width);min-width:0;max-width:100% }
 .conversation-pin-tile.conversation-item { flex-direction:column;justify-content:center;gap:4px;min-height:82px;padding:6px 3px;margin:0;text-align:center }

@@ -1,5 +1,5 @@
 /*
- * [OUTPUT]: 工作会话借用原群侧栏选中态，跳转原消息，配置定位到执行员工。
+ * [OUTPUT]: 群内点名沿消息请求分配，侧栏高亮当前会话，配置定位到执行员工。
  * [OUTPUT]: 从存储定位聊天后展示会话列表，收起旧员工或群组详情，保留详情标签。
  * [INPUT]: 类型化桌面请求和事件、会话与员工上下文、页面导航、草稿及关闭守卫。
  * [OUTPUT]: 主窗口同步装载新聊天输入，历史聊天和非首页视图首次进入才装载，设置和定时页保留已打开的编辑状态。
@@ -71,7 +71,7 @@ import type { ComposerAgentPatch, ComposerAgentSaveResult } from '@/pages/conver
 import { ConversationList } from '@/pages/conversations/-components/conversation-list'
 import { ConversationTopics } from '@/pages/conversations/-components/conversation-header'
 import { ConversationTitleDialog } from '@/pages/conversations/-components/conversation-title-dialog'
-import { MESSAGE_SEND_PENDING_KEY, pendingMessageRequests, restorePendingMessageDrafts, draftFingerprint, matchingMessageSubmission } from '@/pages/conversations/message-send-state'
+import { groupAssignment, MESSAGE_SEND_PENDING_KEY, pendingMessageRequests, restorePendingMessageDrafts, draftFingerprint, matchingMessageSubmission } from '@/pages/conversations/message-send-state'
 import { conversationDisplayTitle, type ChatDraft } from '@/pages/conversations/presentation'
 import { draftContent } from '@/pages/conversations/inline-mentions'
 import { ChannelConversationInfo } from '@/components/employee/channel-conversation-info'
@@ -966,7 +966,10 @@ export function AppShell() {
       updateSubmission(id, request.requestId, 'pending')
       onDispatch?.()
       try {
-        const receipt = await api.request(request.kind === 'employee-task' ? 'sendEmployeeTaskMessage' : 'sendMessage', { conversationId: id, requestId: request.requestId, ...request.input })
+        const assignment = groupAssignment(conversation, request, snapshot.agents)
+        const receipt = assignment
+          ? await api.request('startGroupWork', assignment)
+          : await api.request(request.kind === 'employee-task' ? 'sendEmployeeTaskMessage' : 'sendMessage', { conversationId: id, requestId: request.requestId, ...request.input })
         if ('nativeSteering' in receipt && receipt.nativeSteering) {
           if (receipt.nativeSteering.delivery === 'submitted') toast.success('已补充到当前执行')
           else toast.error('补充接收结果未确认，请查看原消息；没有自动重发')
@@ -1237,7 +1240,7 @@ export function AppShell() {
     </DropdownMenu></div></nav>
     <div className={`content-frame${panel?' detail-open':''}${effectiveList?' list-open':''}`}>
       <div className="content-main">{artifactStorageError&&<Banner onClose={()=>setArtifactStorageError('')}>{artifactStorageError}</Banner>}
-      {<FloatingLayerScope active={route.page === 'conversations'}><div className="conversation-layout" style={{ display: route.page === 'conversations' ? undefined : 'none' }}><PanelResize open={effectiveList} side="left" divider={listResizer}><aside className="conversation-list-container"><ConversationList mainDraftEmployeeId={route.employeeChatDraft?.role === "main" ? route.employeeChatDraft.employeeId : undefined} onOpenMain={openDirect} onCreateTopic={openEmployeeTopic} onConfigureAgent={agent => openContact({ kind: 'agent', id: agent.id })} onOpenChannels={openChannels} snapshot={snapshot} selectedId={conversation?.groupWork?.groupId ?? selectedId} previews={previews} messageTimes={messageTimes} onSelect={selectConversation} onChange={changeConversationList} onEditTitle={setEditingTitle} onClear={clearConversationHistory} busy={busy} onCreate={type=>openCreation({type})}/></aside></PanelResize>
+      {<FloatingLayerScope active={route.page === 'conversations'}><div className="conversation-layout" style={{ display: route.page === 'conversations' ? undefined : 'none' }}><PanelResize open={effectiveList} side="left" divider={listResizer}><aside className="conversation-list-container"><ConversationList mainDraftEmployeeId={route.employeeChatDraft?.role === "main" ? route.employeeChatDraft.employeeId : undefined} onOpenMain={openDirect} onCreateTopic={openEmployeeTopic} onConfigureAgent={agent => openContact({ kind: 'agent', id: agent.id })} onOpenChannels={openChannels} snapshot={snapshot} selectedId={selectedId} previews={previews} messageTimes={messageTimes} onSelect={selectConversation} onChange={changeConversationList} onEditTitle={setEditingTitle} onClear={clearConversationHistory} busy={busy} onCreate={type=>openCreation({type})}/></aside></PanelResize>
         <div className="conversation-stage"><div ref={setCanvasCenterHost} className="min-h-0 flex-1 flex-col" style={{ display: canvasCentered ? 'flex' : 'none' }} /><div className="min-h-0 flex-1 flex-col" style={{ display: canvasCentered ? 'none' : 'flex' }} inert={canvasCentered || undefined}>{route.coreDraft || route.employeeChatDraft ? <CoreChatStart employeeId={route.employeeChatDraft?.employeeId} topic={route.employeeChatDraft?.role === "topic"} pageActive={route.page === 'conversations' && !conversationSearchOpen && !canvasCentered} api={api} snapshot={snapshot} draft={draft} setDraft={setDraft} busy={busy} materialsLocked={busy} onSend={send} onSettings={openModelSettings} onConfigureAgent={agent => openContact({ kind: 'agent', id: agent.id })} onChangeAgent={changeComposerAgent} configurationLocked={anyDirty}/>:conversation?renderChat({ detail: currentDetail, conversation, loading: !currentDetail && (loading || detailLoading), onRetry: () => { setDetailLoading(true); void refreshDetail(conversation.id) }, pageActive: route.page === 'conversations' && !conversationSearchOpen && !canvasCentered,
           onReading: updateReading, onLocation: (messageId, following, offset) => { const id = conversation.id; viewLocations.current.set(id, { initialized: true, messageId: following ? undefined : messageId, offset, focusRequestId: viewLocations.current.get(id)?.focusRequestId }) },
           onPage: direction => void loadMessagePage(direction), onLatest: isCurrent => showLatestMessages(conversation.id, isCurrent), paging, pageEdges, restoreAnchor: viewLocations.current.get(conversation.id)?.messageId ? { messageId: viewLocations.current.get(conversation.id)!.messageId!, offset: viewLocations.current.get(conversation.id)?.offset } : undefined,

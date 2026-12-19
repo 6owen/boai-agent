@@ -1,7 +1,6 @@
 // @vitest-environment jsdom
 /*
- * [OUTPUT]: 覆盖开工与回执同时断线后切群核对，防止重复执行。
- * [OUTPUT]: 覆盖按草稿选人开工、文件入口和回到原群消息。
+ * [OUTPUT]: 群下直接列出员工会话，按独立 ID 切换、搜索和置顶。
  * [OUTPUT]: 文件夹本地隔离、名称校验、空白主聊接续、话题归属、键盘调序、置顶和搜索折叠回归。
  * [OUTPUT]: 会话整行启用视线跟随，置顶时拖影仅用原画。
  * [OUTPUT]: 核心聊天内容标题使用绑定员工的名称，与左侧员工资料入口并列。
@@ -521,51 +520,41 @@ it('reorders folders by keyboard, keeps row shortcuts inside their folder and ac
   expect(folderRows('收件箱').contains(primaryRow('group'))).toBe(true)
 })
 
-it('reconciles an unknown group start after navigation without submitting it twice', async () => {
-  const { GroupWorkActions } = await import('../apps/electron/src/renderer/pages/conversations/-components/group-work')
-  const group = room('pending-group', { purpose: undefined, kind: 'group', agentIds: ['a'] })
-  const snapshot = { ...props.snapshot, agents: [{ ...coreAgent, systemRole: undefined, id: 'a', name: '员工 A' }], conversations: [group] }
-  const request = vi.fn().mockRejectedValueOnce(new Error('连接已断开')).mockRejectedValueOnce(new Error('回执暂不可用'))
-    .mockResolvedValueOnce({ conversationId: group.id, groupWorkSessionIds: ['original'], mentionIds: ['a'], content: '核对' })
-  const actions = { snapshot, draft: { text: '核对', mentionIds: ['a'] }, api: { request } as unknown as ComponentProps<typeof GroupWorkActions>['api'], busy: false, onConsumed: vi.fn(), onOpen: vi.fn(), room: group }
-  const mount = () => act(async () => root.render(h(GroupWorkActions, actions)))
-  const submit = (label: string) => act(async () => [...document.querySelectorAll<HTMLButtonElement>('[role="dialog"] button')].find(el => el.textContent === label)!.click())
-  await mount(); await confirm('开始工作'); await submit('开始工作')
-  const { requestId } = request.mock.calls[0][1]
-  await act(async () => root.render(null))
-  await mount(); await confirm('核对开工'); await submit('核对回执')
-  expect(request.mock.calls.map(([method]) => method)).toEqual(['startGroupWork', 'getMessageReceipt', 'getMessageReceipt'])
-  expect(request.mock.calls.at(-1)![1]).toEqual({ requestId })
-  expect(actions.onConsumed).toHaveBeenCalledOnce()
-  expect(host.textContent).toContain('开始工作')
+it('shows assigned sessions under their own group and navigates between siblings and the parent in one click', async () => {
+  const group = room('team', { title: '研发组', purpose: undefined, kind: 'group', agentIds: ['coder'] })
+  const work = (id: string, subject: string, groupId = group.id) => room(id, { title: 'Codex · ' + subject, purpose: undefined,
+    kind: 'group', agentIds: ['coder'], groupWork: { groupId, messageId: 'source-' + id } })
+  const coder = { ...coreAgent, id: 'coder', name: 'Codex', systemRole: undefined }
+  props.snapshot = { ...props.snapshot, agents: [coder], conversations: [work('other', '不相关', 'missing'), work('one', '历史记录'), group, work('two', '核对报价')] }
+  props.selectedId = 'two'
+  await render()
+  const sessions = folderRows('研发组 的员工会话')
+  expect([...sessions.querySelectorAll('button')].map(b => b.getAttribute('aria-label'))).toEqual(['Codex · 历史记录', 'Codex · 核对报价'])
+  expect(sessions.previousElementSibling?.textContent).toContain('研发组')
+  expect(host.textContent).not.toContain('不相关')
+  expect(primaryRow('Codex · 核对报价').getAttribute('aria-current')).toBe('page')
+  expect(primaryRow('研发组').getAttribute('aria-current')).toBeNull()
+  for (const name of ['Codex · 历史记录', '研发组', 'Codex · 核对报价']) await act(async () => primaryRow(name).click())
+  expect(vi.mocked(props.onSelect).mock.calls.map(args => args[0])).toEqual(['one', 'team', 'two'])
+  expect(document.querySelector('[role=dialog]')).toBeNull()
+  expect(host.querySelectorAll('.group-session-row')).toHaveLength(2)
+  const input = host.querySelector('input')!
+  await act(async () => {
+    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(input, '报价')
+    input.dispatchEvent(new Event('input', { bubbles: true }))
+  })
+  expect(primaryRow('研发组')).toBeTruthy()
+  expect(primaryRow('Codex · 历史记录')).toBeNull()
+  expect(primaryRow('Codex · 核对报价')).toBeTruthy()
 })
 
-it('starts selected group work from a draft, opens the exact result and returns to the original instruction', async () => {
-  const { GroupWorkActions, GroupWorkLinks } = await import('../apps/electron/src/renderer/pages/conversations/-components/group-work')
-  const group = room('group', { purpose: undefined, kind: 'group', agentIds: ['a', 'b'] })
-  const work = room('work', { purpose: undefined, kind: 'group', title: '员工 A · 核对', agentIds: ['a'], groupWork: { groupId: group.id, messageId: 'instruction' } })
-  const agents = group.agentIds.map(id => ({ ...coreAgent, systemRole: undefined, id, name: '员工 ' + id.toUpperCase() }))
-  const snapshot = { ...props.snapshot, agents, conversations: [group, work] }
-  const draft = { text: '核对', mentionIds: ['a'] }, request = vi.fn(), onConsumed = vi.fn(), onOpen = vi.fn()
-  const actions = { snapshot, draft, api: { request } as unknown as ComponentProps<typeof GroupWorkActions>['api'], busy: false, onConsumed, onOpen }
-  props.snapshot = snapshot
+it('keeps a pinned group and its archived session together without turning the session into a separate pin', async () => {
+  const group = room('team', { title: '研发组', purpose: undefined, kind: 'group', agentIds: ['coder'], list: { pinned: true } })
+  const session = room('history', { title: 'Codex · 历史记录', purpose: undefined, kind: 'group', agentIds: ['coder'], groupWork: { groupId: group.id, messageId: 'm', archived: true } })
+  props.snapshot = { ...props.snapshot, conversations: [session, group] }
   await render()
-  expect(host.textContent).not.toContain(work.title)
-  await act(async () => root.render(h(GroupWorkActions, { ...actions, room: group })))
-  expect(request).not.toHaveBeenCalled()
-  await confirm('开始工作')
-  const dialog = document.querySelector<HTMLElement>('[role="dialog"]')!
-  expect(dialog.querySelector('textarea')!.value).toBe('核对')
-  expect(dialog.querySelectorAll('[role="checkbox"][aria-checked="true"]')).toHaveLength(1)
-  await act(async () => dialog.querySelectorAll<HTMLElement>('[role="checkbox"]')[1].click())
-  await act(async () => [...dialog.querySelectorAll('button')].find(el => el.textContent === '开始工作')!.click())
-  expect(request).toHaveBeenCalledWith('startGroupWork', { conversationId: 'group', content: '核对', requestId: expect.any(String), employeeIds: ['a', 'b'] })
-  expect(onConsumed).toHaveBeenCalledWith(draft)
-  const message = { conversationId: group.id, groupWorkSessionIds: [work.id], groupWorkResult: { messageId: 'reply', fileNames: ['结果.md'] } } as ComponentProps<typeof GroupWorkLinks>['message']
-  await act(async () => root.render(h(GroupWorkLinks, { snapshot, message, onOpen })))
-  await confirm('员工 A · 结果.md')
-  expect(onOpen).toHaveBeenLastCalledWith('work', 'reply')
-  await act(async () => root.render(h(GroupWorkActions, { ...actions, room: work })))
-  await confirm('返回群聊')
-  expect(onOpen).toHaveBeenLastCalledWith('group', 'instruction')
+  expect(host.querySelectorAll('.conversation-pin-grid .group-session-row')).toHaveLength(1)
+  expect(primaryRow('Codex · 历史记录').textContent).toContain('已归档')
+  await act(async () => primaryRow('Codex · 历史记录').click())
+  expect(props.onSelect).toHaveBeenCalledWith(session.id)
 })

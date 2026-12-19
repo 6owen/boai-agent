@@ -1,6 +1,6 @@
 /*
  * [OUTPUT]: 核对两名员工直接回复，原群无重复运行、子会话无正式委派。
- * [OUTPUT]: 从群聊启动两个独立会话，检查回复、返回原消息及没有额外群轮次。
+ * [OUTPUT]: 从群输入框点名两人，侧栏切换、原会话补充并点群名返回。
  * [OUTPUT]: 聊天标题隐藏头像，最新员工回复保留整页视线，旧头像保留消息模式。
  * [OUTPUT]: 选文引用先写入可取消的回复草稿，手动发送后显示同一引用样式。
  * [OUTPUT]: 原生鼠标选区可展开快捷发送；用原 IPC 核对消息来源与草稿。
@@ -51,33 +51,55 @@ type State = { fixture?: Awaited<ReturnType<typeof prepareGroupChat>>; approvalC
 export const test = base.extend<{ groupDesign: State }>({ groupDesign: async ({}, use) => use({}) })
 const { Given, When, Then } = createBdd(test)
 Given('产品讨论组已有研究结论和已交付报告', async ({ runtime, groupDesign }) => { groupDesign.fixture = await prepareGroupChat(runtime) })
-When('我在群里让研究员和写手分别开工', async ({ runtime }) => {
+When('我在群里点名研究员和写手核对报价', async ({ runtime }) => {
   const { page } = runtime
-  await page.getByRole('button', { name: '开始工作', exact: true }).click()
-  const dialog = page.getByRole('dialog', { name: '开始工作' })
-  for (const name of ['研究员', '写手']) await dialog.getByText(name, { exact: true }).click()
-  await dialog.getByRole('textbox', { name: '工作内容' }).fill('请分别核对两份报价')
-  await dialog.getByRole('button', { name: '开始工作' }).click()
+  await expect(page.getByRole('button', { name: '开始工作' })).toHaveCount(0)
+  const input = page.getByRole('textbox', { name: '消息内容' })
+  await input.fill('@研究')
+  await page.getByRole('option', { name: '@研究员', exact: true }).click()
+  await page.keyboard.insertText(' @写')
+  await page.getByRole('option', { name: '@写手', exact: true }).click()
+  await page.keyboard.insertText(' 请分别核对两份报价')
+  await expect(page.locator('.chat-composer .composer-mention-tag')).toHaveCount(2)
+  await input.press('Enter')
 })
-Then('两人各自回复后能查看工作会话并返回原群消息', async ({ runtime, groupDesign }) => {
+Then('左侧群下直接显示两个会话并可切回原群', async ({ runtime, groupDesign }) => {
   const { page } = runtime
   const groupId = groupDesign.fixture!.group.id
-  const links = page.locator('.message-row').getByRole('button', { name: /工作会话/ })
-  await expect(links).toHaveCount(4)
-  const parent = await page.evaluate(id => window.boai.request('getConversation', { id }), groupId)
+  const sessions = page.getByRole('group', { name: '产品讨论组 的员工会话', exact: true })
+  await expect(sessions.getByRole('button')).toHaveCount(2)
+  await expect(page.getByRole('dialog')).toHaveCount(0)
+  const detail = (id: string) => page.evaluate(id => window.boai.request('getConversation', { id }), id)
+  await expect.poll(async () => (await detail(groupId)).messages.filter(m => m.groupWorkResult).length).toBe(2)
+  const parent = await detail(groupId)
   const instruction = parent.messages.find(message => message.groupWorkSessionIds?.length === 2)!
   const results = parent.messages.filter(message => message.replyToMessageId === instruction.id && message.groupWorkResult)
   expect(new Set(results.map(message => message.senderId))).toEqual(new Set(['researcher', 'writer']))
   expect(parent.runs.some(run => run.triggerMessageId === instruction.id)).toBe(false)
+  await expect(page.locator('.message-row').getByRole('button', { name: /工作会话/ })).toHaveCount(0)
+  await page.screenshot({ path: 'test-results/group-session-list.png', scale: 'css' })
   for (const result of results) {
-    await page.locator('#message-' + result.id).getByRole('button', { name: /工作会话/ }).click()
+    const entry = sessions.getByRole('button', { name: result.senderName + ' · 请分别核对两份报价', exact: true })
+    await entry.click()
+    await expect(entry).toHaveAttribute('aria-current', 'page')
     await expect(page.locator('.chat-panel:visible')).toHaveAttribute('data-conversation-id', result.groupWorkSessionIds![0])
-    const child = await page.evaluate(id => window.boai.request('getConversation', { id }), result.groupWorkSessionIds![0])
+    const child = await detail(result.groupWorkSessionIds![0])
     expect(child.workItems ?? []).toHaveLength(0)
     expect(child.runs.filter(run => run.phase === 'execution')).toMatchObject([{ status: 'completed' }])
     await expect(page.locator('#message-' + result.groupWorkResult!.messageId)).toContainText('两份报价的金额一致。')
-    await page.getByRole('button', { name: '返回群聊' }).click()
-    await expect(page.locator('#message-' + instruction.id)).toHaveClass(/message-target/)
+    await expect(page.getByRole('button', { name: '返回群聊' })).toHaveCount(0)
+    await page.mouse.move(10, 10)
+    await page.screenshot({ path: 'test-results/group-session-' + result.senderId + '.png', scale: 'css' })
+    if (result.senderId === 'researcher') {
+      const input = page.getByRole('textbox', { name: '消息内容' })
+      await input.fill('请再核对一次')
+      await input.press('Enter')
+      await expect.poll(async () => (await detail(child.conversation.id)).runs.filter(r => r.status === 'completed' && r.phase === 'execution').length).toBe(2)
+      await expect(sessions.getByRole('button')).toHaveCount(2)
+    }
+    await page.getByRole('button', { name: '产品讨论组', exact: true }).click()
+    await expect(page.locator('.chat-panel:visible')).toHaveAttribute('data-conversation-id', groupId)
+    await expect(page.locator('#message-' + instruction.id)).toBeVisible()
   }
 })
 Then('群聊我的发言靠右员工靠左且文件归属明确', async ({ runtime }) => {
