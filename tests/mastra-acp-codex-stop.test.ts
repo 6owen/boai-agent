@@ -1,4 +1,5 @@
 /*
+ * [OUTPUT]: 终端视图可读同轮原回复，保留原进程和调用次数断言。
  * [OUTPUT]: 安装的 Codex 在首次输出前确认同轮补充，停止后仅提交新消息。
  * [PROTOCOL]: 变化同步 Header 和 .folder.md。
  * [INPUT]: Installed Codex and Pi CLIs, isolated native configuration and a loopback Responses fixture.
@@ -100,6 +101,7 @@ for (const provider of ['codex', 'pi'] as const) {
       await expect.poll(async () => { const run = await findRun(second); return run?.error ?? run?.status }, { timeout: 45000 }).toBe('completed')
       const completed = await detail()
       expect(completed.messages.filter(m => m.senderId === employee.id).map(m => m.content)).toContain(answer)
+      expect(await service!.handle('getEmployeeTerminal', { conversationId: chat.id, columns: 100, dark: false })).toContain(answer)
       expect(prompts).toHaveLength(2)
       expect(prompts[1]).toContain(followup)
       const turn = userTexts[1].find(text => text.includes(followup))!

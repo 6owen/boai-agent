@@ -1,5 +1,5 @@
 /*
- * [OUTPUT]: 核对单员工原生终端与聊天共用执行，切换保留草稿。
+ * [OUTPUT]: 核对空闲、首发、执行中切换及删除主聊后保留话题，ACP 只执行一次。
  * [OUTPUT]: 员工会话从标题菜单切换，检查关闭菜单、还原草稿与群话题隔离。
  * [OUTPUT]: 覆盖主群与话题切换、右侧任务接话、原群历史和分离的草稿。
  * [OUTPUT]: 核对两名员工直接回复，原群无重复运行、子会话无正式委派。
@@ -23,6 +23,7 @@
  * [POS]: 单聊/群聊共享交互 E2E；不改写生产 DOM 或模拟业务响应。
  * [PROTOCOL]: 一旦本文件变化，必须同步更新 Header，并上浮检查所属目录 .folder.md。
  */
+import { prepareExternalTask } from '../support/external-task'
 import { selectChatExcerpt } from '../support/chat-selection'
 import { openComposerMentions, openComposerSubmenu } from '../support/composer'
 import { expect, type Locator, type Page } from '@playwright/test'
@@ -676,13 +677,18 @@ Then('快捷命令只填草稿或打开已有功能', async ({ runtime, groupDes
 
 Then('我可以切换研究员的 Mastra Code 终端并保留草稿', async ({ runtime, groupDesign }) => {
   const page = runtime.page, { scrolling, state } = groupDesign.fixture!
-  const open = page.getByRole('button', { name: '显示 Mastra Code 终端', exact: true })
-  const terminal = page.getByRole('region', { name: 'Mastra Code 终端' })
+  const open = page.getByRole('button', { name: '显示终端视图', exact: true })
+  const terminal = page.getByRole('region', { name: '终端视图' })
   const input = page.getByRole('textbox', { name: '消息内容' })
   await expect(open).toHaveCount(0)
   await page.getByRole('navigation', { name: '会话列表' }).getByRole('button', { name: '研究员', exact: true }).click()
+  const before = state.calls
   await open.click()
   await expect(page.getByRole('button', { name: '切回聊天' })).toBeVisible()
+  await expect(terminal.locator('.xterm-rows')).toContainText('第 12 轮阅读记录', { timeout: 12000 })
+  await expect(page.getByText(/下次发消息时显示/)).toHaveCount(0)
+  expect(state.calls).toBe(before)
+  await page.screenshot({ path: 'test-results/employee-terminal-idle.png', scale: 'css' })
   await input.fill('UI滚动验收')
   await page.getByRole('button', { name: '发送消息', exact: true }).click()
   await expect.poll(scrolling.started, { timeout: 30000 }).toBe(true)
@@ -707,17 +713,67 @@ Then('我可以切换研究员的 Mastra Code 终端并保留草稿', async ({ r
   await page.getByRole('button', { name: '新话题', exact: true }).click()
   await expect.poll(() => inputText(input)).toBe('')
   const send = page.getByRole('button', { name: '发送消息', exact: true })
+  await open.click()
+  await expect(terminal.locator('.xterm-rows')).toContainText('研究员')
+  await page.screenshot({ path: 'test-results/employee-terminal-empty.png', scale: 'css' })
   await input.fill('请继续核对研究结论')
   await send.click()
-  await expect(page.locator('.messages')).toContainText('研究结论已复核。', { timeout: 30000 })
+  await expect(terminal.locator('.xterm-rows')).toContainText('研究结论已复核。', { timeout: 30000 })
+  await page.getByRole('button', { name: '切回聊天' }).click()
+  await expect(page.locator('.messages')).toContainText('研究结论已复核。')
   await open.click()
+  await expect(terminal.locator('.xterm-rows')).toContainText('研究结论已复核。')
   await input.fill('请继续核对研究结论')
   await send.click()
   await expect(terminal.locator('.xterm-rows')).toContainText('研究结论已复核', { timeout: 20000 })
   await expect(terminal.locator('.xterm-rows')).not.toContainText('UI_SCROLL_DONE')
   await expect(page.getByRole('button', { name: '停止回复', exact: true })).toHaveCount(0)
   await page.screenshot({ path: 'test-results/employee-terminal-topic.png', scale: 'css' })
+  const list = page.getByRole('navigation', { name: '会话列表' })
+  const main = list.getByRole('button', { name: '研究员', exact: true })
+  await main.click()
+  await expect(terminal.locator('.xterm-rows')).toContainText('UI_SCROLL_DONE')
+  await main.click({ button: 'right' })
+  await page.getByRole('menuitem', { name: '删除会话', exact: true }).click()
+  await page.getByRole('button', { name: '删除会话及记录', exact: true }).click()
+  await expect(main).toHaveCount(0)
+  const removed = await page.evaluate(id => window.boai.request('getConversation', { id }), groupDesign.fixture!.direct.id)
+  expect(removed.conversation.list?.hidden).toBe(true)
+  expect(removed.messages).toHaveLength(0)
+  await page.reload()
+  await expect(list.locator('.conversation-core-title')).toHaveCount(1)
+  await expect(main).toHaveCount(0)
+  await list.locator('.conversation-core-title').click()
+  await expect(page.locator('.messages')).toContainText('研究结论已复核。')
+  await page.screenshot({ path: 'test-results/employee-after-delete.png', scale: 'css' })
   expect(state.errors).toEqual([])
+  expect(runtime.errors).toEqual([])
+})
+
+When('我在空白 ACP 会话打开终端并执行一次任务', async ({ runtime }) => {
+  const conversation = await prepareExternalTask(runtime)
+  const page = runtime.page
+  await page.getByRole('navigation', { name: '主导航' }).getByRole('button', { name: '会话', exact: true }).click()
+  const name = await page.evaluate(async id => (await window.boai.request('snapshot', undefined)).agents.find(agent => agent.id === id)!.name, conversation.agentIds[0])
+  await page.getByRole('navigation', { name: '会话列表' }).getByRole('button', { name, exact: true }).click()
+  const open = page.getByRole('button', { name: '显示终端视图', exact: true })
+  const rows = page.getByRole('region', { name: '终端视图' }).locator('.xterm-rows')
+  const detail = () => page.evaluate(id => window.boai.request('getConversation', { id }), conversation.id)
+  await open.click()
+  await expect(rows).toBeVisible()
+  expect((await detail()).runs).toHaveLength(0)
+  await page.getByRole('textbox', { name: '消息内容' }).fill('生成原外部任务文件')
+  await page.getByRole('button', { name: '发送消息', exact: true }).click()
+  await expect(rows).toContainText('ACP report', { timeout: 30000 })
+  await expect(rows).not.toContainText('PRIVATE_THOUGHT_DO_NOT_PUBLISH')
+  await page.getByRole('button', { name: '切回聊天' }).click()
+  await expect(page.locator('.messages')).toContainText('ACP report')
+  await open.click()
+  await expect(rows).toContainText('ACP report')
+  const result = await detail()
+  expect(result.runs).toHaveLength(1)
+  expect(result.runs[0]).toMatchObject({ status: 'completed', backend: { kind: 'acp-local', externalInvocations: 1 } })
+  await page.screenshot({ path: 'test-results/employee-terminal-acp.png', scale: 'css' })
   expect(runtime.errors).toEqual([])
 })
 
@@ -886,7 +942,8 @@ Then('单聊和群聊新消息保持阅读位置并继续跟随底部', async ({
   const page = runtime.page
   await page.getByRole('button', { name: '显示或隐藏会话列表', exact: true }).click()
   for (const [kind, conversation] of [['direct', groupDesign.fixture!.direct], ['group', groupDesign.fixture!.group]] as const) {
-    await page.locator('.conversation-item').filter({ hasText: conversation.title }).click()
+    const name = await page.evaluate(async id => (await window.boai.request('snapshot', undefined)).agents.find(agent => agent.id === id)!.name, conversation.agentIds[0])
+  await page.getByRole('navigation', { name: '会话列表' }).getByRole('button', { name, exact: true }).click()
     const messages = page.locator('.messages')
     expect(await messages.evaluate(element => element.scrollHeight - element.clientHeight)).toBeGreaterThan(100)
     await messages.hover(); await page.mouse.wheel(0, 100_000)

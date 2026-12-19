@@ -1,4 +1,5 @@
 /*
+ * [OUTPUT]: 终端视图可读同轮原回复，保留原进程和调用次数断言。
  * [INPUT]: An explicitly selected installed Claude CLI, an isolated native config and a loopback Messages endpoint.
  * [OUTPUT]: Per-turn product artifacts, warm Claude and Mastra ACP process reuse, cancellation, and application shutdown.
  * [POS]: Claude employee integration across the BOAI, Mastra ACP and Claude Code process boundaries.
@@ -150,6 +151,7 @@ it.skipIf(!executable)('Mastra ACP reuses the live Claude process, publishes art
       expect(run.backend).toMatchObject({ kind: 'claude-local', inputAccepted: true })
       const reply = detail.messages.find(candidate => candidate.id === run.messageId)
       expect(reply?.content).toBe(content.includes(first) ? firstReply : secondReply)
+      expect(await service!.handle('getEmployeeTerminal', { conversationId: chat.id, columns: 100, dark: false })).toContain(reply!.content)
       return { detail, id: run.backend!.sessionId!, runId: run.id }
     }
     const nativeSession = async (id: string) => {

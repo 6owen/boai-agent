@@ -1,4 +1,5 @@
 /*
+ * [OUTPUT]: 仅单员工聊天和首发草稿共享显示选择，群聊与侧栏保持原样。
  * [OUTPUT]: 右侧员工会话通过聊天标题切换，沿用详情面板宽度。
  * [OUTPUT]: 分配任务后等待工作会话出现，列表暂空时保持已定位的右侧面板。
  * [OUTPUT]: 群主聊与话题保持在中间。分配成功和任务链接定位右侧员工会话，草稿按会话分开。
@@ -173,6 +174,11 @@ export function AppShell() {
   })
   const [artifactPending, setArtifactPending] = useState<ArtifactPendingMap>(restoredArtifacts.pending), artifactPendingRef = useRef(restoredArtifacts.pending)
   const [route, setRoute] = useState<Route>(initialRoute)
+  const [terminalEmployee, setTerminalEmployee] = useState<string>()
+  const terminalFor = (id: string) => ({
+    open: terminalEmployee === id,
+    setOpen: (open: boolean) => setTerminalEmployee(open ? id : undefined),
+  })
   const routeRef = useRef(route); routeRef.current = route
   const sourceNavigationRequest = useRef(0), sourceNavigationEpochs = useRef(new Map<string, number>())
   const detailRef = useRef(detail); detailRef.current = detail
@@ -1186,6 +1192,7 @@ export function AppShell() {
     const sideAction = localGroup && hasSideChat && <Tooltip><TooltipTrigger render={<Button variant="ghost" size="icon-sm" aria-label="员工会话"
       onClick={() => showPanel({ type: 'group-sessions', id })} />}><MessageCircle /></TooltipTrigger><TooltipContent>员工会话</TooltipContent></Tooltip>
     return <FloatingLayerScope active={window.pageActive}><ChatView key={worker?.id} {...window} groupWorker={worker}
+      terminalMode={employeeChat && !side && !room.groupWork && room.agentIds.length === 1 ? terminalFor(ownerId) : undefined}
       detail={worker && window.detail ? groupEmployeeHistory(window.detail, worker.id) : window.detail} conversation={room} hideHeader={!!taskTrace || !!side} historyHeader={historyHeader} headerActions={headerActions ?? <>{sideAction}{topicList}{topicAction}</>} api={api!} snapshot={snapshot}
       onSendSelection={side || withinKey || scope !== 'conversations' ? undefined : (message, onDispatch) => send(id, onDispatch, undefined, message)}
       onPublish={channel ? message => {
@@ -1303,7 +1310,7 @@ export function AppShell() {
       <div className="content-main">{artifactStorageError&&<Banner onClose={()=>setArtifactStorageError('')}>{artifactStorageError}</Banner>}
       {<FloatingLayerScope active={route.page === 'conversations'}><div className="conversation-layout" style={{ display: route.page === 'conversations' ? undefined : 'none' }}><PanelResize open={effectiveList} side="left" divider={listResizer}><aside className="conversation-list-container"><ConversationList mainDraftEmployeeId={route.employeeChatDraft?.role === "main" ? route.employeeChatDraft.employeeId : undefined} onOpenMain={openDirect} onCreateTopic={openEmployeeTopic} onConfigureAgent={agent => openContact({ kind: 'agent', id: agent.id })} onOpenChannels={openChannels} snapshot={snapshot}
         selectedId={selectedId} previews={previews} messageTimes={messageTimes} onSelect={selectConversation} onChange={changeConversationList} onEditTitle={setEditingTitle} onClear={clearConversationHistory} busy={busy} onCreate={type=>openCreation({type})}/></aside></PanelResize>
-        <div className="conversation-stage"><div ref={setCanvasCenterHost} className="min-h-0 flex-1 flex-col" style={{ display: canvasCentered ? 'flex' : 'none' }} /><div className="min-h-0 flex-1 flex-col" style={{ display: canvasCentered ? 'none' : 'flex' }} inert={canvasCentered || undefined}>{route.coreDraft || route.employeeChatDraft ? <CoreChatStart employeeId={route.employeeChatDraft?.employeeId} topic={route.employeeChatDraft?.role === "topic"} pageActive={route.page === 'conversations' && !conversationSearchOpen && !canvasCentered} api={api} snapshot={snapshot} draft={draft} setDraft={setDraft} busy={busy} materialsLocked={busy} onSend={send} onSettings={openModelSettings} onConfigureAgent={agent => openContact({ kind: 'agent', id: agent.id })} onChangeAgent={changeComposerAgent} configurationLocked={anyDirty}/>:conversation?renderChat({ detail: currentDetail, conversation, loading: !currentDetail && (loading || detailLoading), onRetry: () => { setDetailLoading(true); void refreshDetail(conversation.id) }, pageActive: route.page === 'conversations' && !conversationSearchOpen && !canvasCentered,
+        <div className="conversation-stage"><div ref={setCanvasCenterHost} className="min-h-0 flex-1 flex-col" style={{ display: canvasCentered ? 'flex' : 'none' }} /><div className="min-h-0 flex-1 flex-col" style={{ display: canvasCentered ? 'none' : 'flex' }} inert={canvasCentered || undefined}>{route.coreDraft || route.employeeChatDraft ? <CoreChatStart terminalMode={terminalFor(route.employeeChatDraft?.employeeId ?? CORE_AGENT_ID)} employeeId={route.employeeChatDraft?.employeeId} topic={route.employeeChatDraft?.role === "topic"} pageActive={route.page === 'conversations' && !conversationSearchOpen && !canvasCentered} api={api} snapshot={snapshot} draft={draft} setDraft={setDraft} busy={busy} materialsLocked={busy} onSend={send} onSettings={openModelSettings} onConfigureAgent={agent => openContact({ kind: 'agent', id: agent.id })} onChangeAgent={changeComposerAgent} configurationLocked={anyDirty}/>:conversation?renderChat({ detail: currentDetail, conversation, loading: !currentDetail && (loading || detailLoading), onRetry: () => { setDetailLoading(true); void refreshDetail(conversation.id) }, pageActive: route.page === 'conversations' && !conversationSearchOpen && !canvasCentered,
           onReading: updateReading, onLocation: (messageId, following, offset) => { const id = conversation.id; viewLocations.current.set(id, { initialized: true, messageId: following ? undefined : messageId, offset, focusRequestId: viewLocations.current.get(id)?.focusRequestId }) },
           onPage: direction => void loadMessagePage(direction), onLatest: isCurrent => showLatestMessages(conversation.id, isCurrent), paging, pageEdges, restoreAnchor: viewLocations.current.get(conversation.id)?.messageId ? { messageId: viewLocations.current.get(conversation.id)!.messageId!, offset: viewLocations.current.get(conversation.id)?.offset } : undefined,
           focusMessage: route.focusMessage, focusApproval: route.focusApproval, scrollPosition: scrollPositions.current.get(conversation.id), onScrollPosition: position => scrollPositions.current.set(conversation.id, position),

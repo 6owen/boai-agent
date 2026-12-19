@@ -1,4 +1,5 @@
 /*
+ * [OUTPUT]: 首发前可切换终端，仍在首次发送时创建会话。
  * [OUTPUT]: 首发页面的单个欢迎头像使用原版整页视线跟随。
  * [OUTPUT]: 首发草稿的聊天标题展示当前员工的可打开员工资料的空闲头像，所选附件在发送前可移除。
  * [OUTPUT]: 2026-11-09 bobo首发不配置项目目录，使用默认工作区。
@@ -23,6 +24,7 @@ import { MATERIAL_LIMITS } from '@boai/shared/domain/materials'
 import { FileText, X } from '@/components/icons'
 import { Attachment, AttachmentContent, AttachmentMedia, AttachmentTitle } from '@/components/ui/attachment'
 import { Button } from '@/components/ui/button'
+import { EmployeeTerminal, TerminalButton, type TerminalMode } from './employee-terminal'
 import { PromptBar } from './prompt-bar'
 import { ChatHeaderAvatar } from './chat-header-avatar'
 import { ConversationHeaderLayout } from './conversation-header'
@@ -32,12 +34,13 @@ import type { ChatDraft } from '../presentation'
 import { draftContent } from '../inline-mentions'
 
 interface Props {
+  terminalMode?: TerminalMode
   employeeId?: string; topic?: boolean
   pageActive: boolean
   api: DesktopApi; snapshot: Snapshot; draft: ChatDraft; setDraft(value: ChatDraft): void; busy: boolean; configurationLocked: boolean; materialsLocked: boolean
   onSend(): void; onSettings(agent?: DigitalAgent): void; onConfigureAgent(agent: DigitalAgent): void; onChangeAgent(agent: DigitalAgent, patch: ComposerAgentPatch): Promise<ComposerAgentSaveResult>
 }
-export function CoreChatStart({ pageActive, api, snapshot, draft, setDraft, busy, configurationLocked, onSend, onSettings, onConfigureAgent, onChangeAgent, employeeId, topic, materialsLocked }: Props) {
+export function CoreChatStart({ terminalMode, pageActive, api, snapshot, draft, setDraft, busy, configurationLocked, onSend, onSettings, onConfigureAgent, onChangeAgent, employeeId, topic, materialsLocked }: Props) {
   const employee = employeeId ? snapshot.agents.find(agent => agent.id === employeeId) : snapshot.agents.find(isCoreAgent)
   const members = employee ? [employee] : []
   const name = employee?.name ?? CORE_AGENT_DEFAULT_NAME
@@ -73,11 +76,14 @@ export function CoreChatStart({ pageActive, api, snapshot, draft, setDraft, busy
       avatar={employee && <ChatHeaderAvatar key={employee.id} resources={snapshot.resources} onConfigureAgent={onConfigureAgent} members={members} title={name} active={pageActive} />}>
       {employee && <ChatModelPicker key={employee.id} api={api} agent={employee} snapshot={snapshot} locked={busy || configurationLocked || !employee.active}
         onSave={onChangeAgent} onConfigure={onConfigureAgent} onProviders={() => onSettings()} />}
+      {employee && terminalMode && <TerminalButton {...terminalMode} />}
     </ConversationHeaderLayout>
-    <div className="messages"><div className="chat-empty">
+    {terminalMode?.open ? <div className="chat-messages-transition">
+      <EmployeeTerminal api={api} name={name} onClose={() => terminalMode.setOpen(false)} />
+    </div> : <div className="messages"><div className="chat-empty">
       <div className="avatar-stack">{employee && <Avatar mode="focus" name={employee.name} seed={employee.id} avatar={employee.avatar} color={employee.color} />}</div>
       {!topic && <h2>与{name}聊一聊</h2>}
-    </div></div>
+    </div></div>}
     <div className="composer-wrap">
       {supportsAttachments && <input ref={fileInput} type="file" multiple hidden aria-label="选择图片或文件" onChange={event => {
         const selected = Array.from(event.currentTarget.files ?? [])

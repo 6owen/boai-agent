@@ -1,5 +1,6 @@
 // @vitest-environment jsdom
 /*
+ * [OUTPUT]: 主会话删除后不复活，独立话题保持可用。
  * [OUTPUT]: 左侧群下只展示群话题，搜索和置顶也不展示员工任务。
  * [OUTPUT]: 文件夹本地隔离、名称校验、空白主聊接续、话题归属、键盘调序、置顶和搜索折叠回归。
  * [OUTPUT]: 会话整行启用视线跟随，置顶时拖影仅用原画。
@@ -235,6 +236,20 @@ it.each([
   expect(buttonByName(employeeLabel)?.getAttribute('aria-current')).toBe('page')
 })
 
+
+it('keeps the remaining employee topic accessible without reinserting the deleted main conversation', async () => {
+  const main = room('employee', { purpose: 'personal', agentIds: ['employee'], list: { hidden: true } })
+  const topic = room('留下的话题', { purpose: 'personal', employeeChat: 'topic', agentIds: ['employee'] })
+  props.snapshot.conversations = [main, topic]
+  await render()
+  expect(host.querySelector('button[aria-label="employee"]')).toBeNull()
+  await act(async () => host.querySelector<HTMLButtonElement>('button[aria-label="留下的话题"]')!.click())
+  expect(props.onSelect).toHaveBeenCalledExactlyOnceWith(topic.id)
+  props.snapshot.conversations = [main, { ...topic, list: { hidden: true } }]
+  await render()
+  expect(host.querySelector('button[aria-label="留下的话题"]')).toBeNull()
+  expect(host.querySelector('button[aria-label="employee"]')).toBeNull()
+})
 
 it('hides a deleted Bobo main chat and only keeps an entry when another topic is visible', async () => {
   const main = room('bobo-main', { employeeChat: 'main', title: 'hi' })

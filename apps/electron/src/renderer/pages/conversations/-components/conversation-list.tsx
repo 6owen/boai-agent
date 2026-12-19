@@ -1,4 +1,5 @@
 /*
+ * [OUTPUT]: 主会话删除后仅保留独立话题，不再用隐藏主会话充当入口。
  * [OUTPUT]: 主列表的搜索和摘要只在主会话列表中使用。
  * [OUTPUT]: 群下仅展开群话题。员工任务由右侧会话承接，员工私聊与话题维持原交互。
  * [OUTPUT]: 主列表按本机文件夹折叠、拖放和归组，员工话题随主聊，置顶与渠道独立。搜索只临时展开命中组。
@@ -181,12 +182,7 @@ function ConversationListContent({ snapshot, selectedId, previews, messageTimes,
   const visibleConversations = channelAgent ? (channelsByAgent.get(channelAgent.id) ?? []) : mainConversations(conversations, messageTimes)
   const confirm = (conversation: Conversation, hide: boolean) => setConfirmation({ conversation: { ...conversation, title: title(conversation) }, hide })
   const allCore = coreAgent ? visible.filter(room => isCoreConversation(room) && !isChannelConversation(room)) : []
-  const ordinary = channelAgent ? [] : [...visibleConversations]
-  for (const id of topicsByAgent.keys()) {
-    if (id === CORE_AGENT_ID || ordinary.some(room => isEmployeeMainChat(room, id))) continue
-    const main = snapshot.conversations.find(room => isEmployeeMainChat(room, id))
-    if (main) ordinary.push(main)
-  }
+  const ordinary = channelAgent ? [] : visibleConversations
   const pinName = (room: Conversation) => room.kind === 'direct' ? snapshot.agents.find(agent => agent.id === room.agentIds[0])?.name ?? room.title : room.title
   const ordinaryMatches = ordinary.filter(room => matches(room) || Boolean(room.list?.pinned && pinName(room).toLocaleLowerCase().includes(search)) ||
     topicsByAgent.get(room.kind === 'group' ? room.id : room.agentIds[0])?.some(matches))
@@ -307,6 +303,7 @@ function ConversationListContent({ snapshot, selectedId, previews, messageTimes,
         }}</DragListItem>
   }
   const renderEmployee = (conversation: Conversation) => {
+    if (conversationSection(conversation) === 'topic') return renderConversation(conversation)
     const employeeId = conversation.kind === 'group' ? conversation.id : conversation.agentIds[0]
     const topics = shownTopics(employeeId)
     const topicOwner = title(conversation)
@@ -319,7 +316,7 @@ function ConversationListContent({ snapshot, selectedId, previews, messageTimes,
   const channel = (channelAgent ? visibleConversations : []).filter(matches)
   const placedCoreId = showCoreStart ? CORE_MAIN_ENTRY : coreMainPlacement && ordinaryMatches.find(room => room.id === coreMain?.id)?.id
   const pinned = ordinaryMatches.filter(item => item.id !== placedCoreId && !item.list?.hidden && item.list?.pinned)
-  const regular = ordinaryMatches.filter(item => item.id !== placedCoreId && (item.list?.hidden || !item.list?.pinned))
+  const regular = ordinaryMatches.filter(item => item.id !== placedCoreId && !item.list?.pinned)
   const pinnedIds = pinned.map(item => item.id)
   const regularIds = regular.map(item => item.id)
   const corePinned = Boolean(coreMainPlacement?.pinned)
@@ -331,11 +328,15 @@ function ConversationListContent({ snapshot, selectedId, previews, messageTimes,
   if (placedCoreId && corePinned) pinnedEmployees.add(CORE_AGENT_ID)
   const otherRows = [...channel,
     ...(!channelAgent ? visible.filter(room => conversationSection(room) === 'topic' && !pinnedEmployees.has(room.groupTopicOf ?? room.agentIds[0]) && matches(room)) : [])]
+  // A surviving topic remains independently accessible after its parent is deleted.
+  const owners = new Set(ordinary.map(room => room.kind === 'group' ? room.id : room.agentIds[0]))
+  const standalone = otherRows.filter(room => !channelAgent && !owners.has(room.groupTopicOf ?? room.agentIds[0]) && (room.groupTopicOf || room.agentIds[0] !== CORE_AGENT_ID))
   const byId = new Map([...ordinaryMatches, ...otherRows].map(room => [room.id, room]))
   const memberOf = (id: string) => id === CORE_MAIN_ENTRY ? `employee:${CORE_AGENT_ID}` : conversationMember(byId.get(id)!)
   const folderOf = (id: string) => layout.folderOf(memberOf(id))
   const rows = new Map(layout.folders.map(folder => [folder.id, [] as string[]]))
   for (const id of regularIds) rows.get(folderOf(id))!.push(id)
+  for (const topic of standalone) rows.get(folderOf(topic.id))!.push(topic.id)
   const folderIds = grouped && !channelAgent ? layout.folders.map(folder => folder.id) : []
   const dragIds = [...folderIds, ...pinnedIds, ...regularIds, ...otherRows.map(room => room.id)].filter(id => !byId.get(id)?.list?.hidden)
   const isPinned = (id: string) => id === placedCoreId ? corePinned : Boolean(byId.get(id)?.list?.pinned)

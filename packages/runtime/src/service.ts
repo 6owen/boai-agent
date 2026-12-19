@@ -1,5 +1,5 @@
 /*
- * [OUTPUT]: 单员工 API 终端复用执行权限，仅返回所属会话画面。
+ * [OUTPUT]: 员工终端只读当前会话公开消息和执行摘要，API、ACP 共用。
  * [OUTPUT]: 群话题与原群共用成员及共享知识，各自独立聊天和分配任务。解散原群一并清理。
  * [OUTPUT]: 群内工作直接回复，支持按需读群与同次开工的定向留言，核对来源、撤权与重试。
  * [OUTPUT]: 开工消息、员工工作会话和调度一次受理，结果回原群。成员撤权归档，清群同步清理。
@@ -143,7 +143,7 @@ import { persistentObservation, publicNativeRecord } from './modules/conversatio
 import { nativeActivity } from './adapters/native-events'
 import { quotaProfiles, readPlanUsage } from './modules/backends/plan-usage'
 import { testClaudeProgram } from './adapters/claude/turn'
-import { EmployeeTerminals } from './adapters/mastra/employee-terminal'
+import { renderEmployeeTerminal } from './adapters/mastra/employee-terminal'
 import { backendProtocol, isNativeBackend } from '@boai/shared/domain/backends'
 import { assertChannelSourceAccess, channelContentHash, channelReferenceMessage } from './modules/channels/channel-workspace'
 import type { ChannelPublishInput, ChannelDelivery } from '@boai/shared/domain/channels'
@@ -303,7 +303,6 @@ async function isAcpAuthRequired(error: unknown) {
 const fail = (message: string): never => { throw new Error(message) }
 
 export class AppService {
-  private readonly employeeTerminals: EmployeeTerminals
   private readonly cliRunAccess = new RunCliAccess()
   runCliAccess(input: RunCliAccessRequest) { return this.cliRunAccess.request(input) }
   private readonly desktopPlugin: DesktopPluginService
@@ -464,7 +463,6 @@ export class AppService {
 
   constructor(private readonly options: { toolClientPath?: string; applicationHost?: ApplicationHostPort; channelTransport?: ChannelTransportFactory; browserHost?: BrowserHostBridge; dataPath: string; teamPlanner?: TeamPlanner; teamFileCheckpoint?: TeamFileCheckpoint; boboFileCheckpoint?: BoboCollaborationHooks['checkpoint']; skillDiscovery?: SkillDiscoveryOptions; skillDownloads?: DownloadTransport; skillMarketplaceFetch?: typeof fetch; engine: AgentEngine; secrets: SecretStore; emit: (event: AppEvent) => void }) {
     this.dataPath = resolve(options.dataPath)
-    this.employeeTerminals = new EmployeeTerminals(this.dataPath)
     this.store = new ProductStore(join(this.dataPath, 'boai.sqlite'))
     this.localSettings = new LocalAgentSettings(this.store)
     this.connectionCredentials = new ConnectionCredentials(this.store, options.secrets)
@@ -1262,13 +1260,20 @@ export class AppService {
       return root
     }
     if (method === 'getEmployeeTerminal') {
-      const { conversationId, size } = z.object({
-        conversationId: id, size: z.object({ columns: z.number().int().min(20).max(300), rows: z.number().int().min(4).max(120) }).strict().nullable(),
+      const { conversationId, columns, dark } = z.object({
+        conversationId: id, columns: z.number().int().min(20).max(300), dark: z.boolean(),
       }).strict().parse(input)
       const room = this.getConversation(conversationId)
       if (room.kind !== 'direct' || room.agentIds.length !== 1 || room.groupWork || room.employeeTaskId || isChannelConversation(room) ||
-          (this.getAgent(room.agentIds[0]).executionBackend?.kind ?? 'mastra-model') !== 'mastra-model') fail('仅支持单员工的 Mastra 会话')
-      return this.employeeTerminals.read(room.id, size, runId => this.executionScope(room.id, runId))
+          room.list?.hidden || this.clearingConversations.has(room.id)) fail('仅支持当前单员工会话')
+      const page = await this.conversationBrowsing.messagePage({ conversationId })
+      const messages = page.items.flatMap(item => item.status === 'available' && item.message ? [item.message] : [])
+      return renderEmployeeTerminal(columns, dark, messages, runId => {
+        // Imported and copied messages can outlive their source execution.
+        if (this.runs.get(runId)?.conversationId !== room.id) return
+        const run = this.executionScope(room.id, runId)
+        return { run, preview: this.replyPreviews.get(run) }
+      })
     }
     if (method === 'getApplicationCatalog') return this.application.catalog(input as Methods['getApplicationCatalog']['input'])
     if (method === 'executeApplicationOperation') return this.application.call(input as Methods['executeApplicationOperation']['input'])
@@ -5299,10 +5304,6 @@ export class AppService {
       })
       context.directoryAccess = access
       this.directoryRuns.set(run.id, { access, context })
-    }
-    if (!runtimeProfile && !origin && run.turnId && run.phase === 'execution' && conversation.kind === 'direct' &&
-        !conversation.groupWork && !conversation.employeeTaskId && !isChannelConversation(conversation)) {
-      context.employeeTerminals = this.employeeTerminals
     }
     if (!runtimeProfile && !origin && run.turnId) context.registerControllerInput = async send => {
       const unregister = this.steering.register(run, signal, {
