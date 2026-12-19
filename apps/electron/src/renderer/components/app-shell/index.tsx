@@ -1,4 +1,5 @@
 /*
+ * [OUTPUT]: 分配任务后等待工作会话出现，列表暂空时保持已定位的右侧面板。
  * [OUTPUT]: 群主聊与话题保持在中间。分配成功和任务链接定位右侧员工会话，草稿按会话分开。
  * [OUTPUT]: 从存储定位聊天后展示会话列表，收起旧员工或群组详情，保留详情标签。
  * [INPUT]: 类型化桌面请求和事件、会话与员工上下文、页面导航、草稿及关闭守卫。
@@ -330,7 +331,9 @@ export function AppShell() {
   const hasSideChat = groupOwners.length > 0 || groupSessions.length > 0
   useEffect(() => {
     for (const tab of detailWorkspaces.conversations?.tabs ?? []) {
-      if (tab.target.type === 'group-sessions' && (tab.target.id !== selectedId || (currentDetail && !hasSideChat))) {
+      if (tab.target.type !== 'group-sessions') continue
+      // The assignment receipt can precede the snapshot containing its first session.
+      if (tab.target.id !== selectedId || (!tab.target.initialId && currentDetail && !hasSideChat)) {
         dispatchWorkspace({ scope: 'conversations', action: { type: 'close', key: tab.key } })
       }
     }

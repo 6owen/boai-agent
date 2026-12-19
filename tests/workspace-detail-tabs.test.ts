@@ -1,4 +1,5 @@
 /*
+ * [OUTPUT]: 群会话清理时移除已定位的员工会话，保留其他群的侧聊。
  * [OUTPUT]: 2026-10-29 文件浏览器入口/预览/启停与目录撤权回归，原终端生命周期断言保持。
  * [INPUT]: 工作区文件/开始身份、真实终端ID和跨页面清理事件。
  * [OUTPUT]: 文件按员工隔离、终端保持实例、显式关闭回开始和清理不复活的状态合同。
@@ -42,6 +43,14 @@ describe('user workspace tabs', () => {
     const hidden = detailTabsReducer(closed, { type: 'close', key: closed.activeKey!, keepWorkspace: true }, 'conversations')
     expect(hidden).toEqual(emptyDetailTabs)
   })
+  it('removes only the cleared group’s side chat, including a session still loading', () => {
+    const scope = 'conversations'
+    const open = (id: string) => ({ scope, action: { type: 'open', target: { type: 'group-sessions', id, initialId: 'work-' + id } } } as const)
+    const state = detailWorkspacesReducer(detailWorkspacesReducer({}, open('a')), open('b'))
+    const cleared = detailWorkspacesReducer(state, { type: 'remove-workspace', id: 'b' })
+    expect(cleared[scope].tabs.map(tab => tab.target)).toEqual([open('a').action.target])
+  })
+
   it('clears all owned workspace views without recreating a start tab or closing other conversations', () => {
     let state = {}
     for (const scope of ['conversations', 'contacts']) {
