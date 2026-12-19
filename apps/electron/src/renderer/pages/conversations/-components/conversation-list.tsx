@@ -1,5 +1,5 @@
 /*
- * [OUTPUT]: 会话列表和右侧员工会话共用原搜索框、标题、时间与摘要。
+ * [OUTPUT]: 主列表的搜索和摘要只在主会话列表中使用。
  * [OUTPUT]: 群下仅展开群话题。员工任务由右侧会话承接，员工私聊与话题维持原交互。
  * [OUTPUT]: 主列表按本机文件夹折叠、拖放和归组，员工话题随主聊，置顶与渠道独立。搜索只临时展开命中组。
  * [OUTPUT]: 置顶和普通会话共用可见行表情与整行跟随，拖拽影像只复制对应原画。
@@ -117,23 +117,6 @@ interface Props {
   onBack?(): void
   onOpenChannels?(agent: DigitalAgent, conversationId?: string): void
 }
-export function ConversationSearch({ query, setQuery, label = '搜索会话' }: {
-  query: string; setQuery(value: string): void; label?: string
-}) {
-  return <InputGroup><InputGroupAddon><Search /></InputGroupAddon><InputGroupInput aria-label={label} placeholder="搜索会话名称" value={query} onChange={event => setQuery(event.target.value)} /></InputGroup>
-}
-
-export function ConversationSummary({ title, messageTime, preview, notification }: {
-  title: string; messageTime?: string; preview: string; notification?: boolean
-}) {
-  return <span className="conversation-copy">
-    <span className="conversation-title">{title}
-      {messageTime && <time dateTime={messageTime}>{timeText(messageTime)}</time>}
-    </span>
-    <span className={cn('conversation-preview', { 'pr-24': notification })}>{preview}</span>
-  </span>
-}
-
 export function ConversationList(props: Props) {
   return <ConversationListContent key={props.snapshot.dataPath} {...props} />
 }
@@ -301,8 +284,9 @@ function ConversationListContent({ snapshot, selectedId, previews, messageTimes,
               }} aria-current={selectedId === conversation.id ? 'page' : undefined} aria-description={`${topicActive ? conversation.kind === 'group' ? '当前会话是此群的话题。' : '当前会话是此员工的话题。' : ''}${conversation.list?.pinned ? '已置顶。' : ''}可拖拽排序，或按 Alt 加上下方向键移动。右键打开菜单。`}
               onClick={() => { if (!dragging) onSelect(conversation.id) }}>
               {avatar}
-              {tile ? <span className="conversation-pin-name">{pinName(conversation)}</span> : <ConversationSummary title={title(conversation)}
-                messageTime={messageTime} preview={previews[conversation.id] || conversation.lastMessagePreview || ''} notification={!!notification} />}
+              {tile ? <span className="conversation-pin-name">{pinName(conversation)}</span> : <span className="conversation-copy"><span className="conversation-title">{title(conversation)}
+                {messageTime && <time dateTime={messageTime}>{timeText(messageTime)}</time>}
+              </span><span className={cn('conversation-preview', { 'pr-24': notification })}>{previews[conversation.id] || conversation.lastMessagePreview || ''}</span></span>}
             </ContextMenuTrigger>}
             <ContextMenuContent className="w-40">{(!isChannel || employee && onConfigureAgent) && <><ContextMenuGroup>
               {employee && (isChannel ? onConfigureAgent && <ContextMenuItem onClick={() => onConfigureAgent(employee)}><Settings />员工配置</ContextMenuItem> : renderEmployeeActions(employee))}
@@ -411,7 +395,7 @@ function ConversationListContent({ snapshot, selectedId, previews, messageTimes,
     {showHeading && <div className="list-heading"><h2>{channelAgent ? `${channelAgent.name}的渠道` : '会话'}</h2><div className="list-heading-actions">{channelAgent ? onBack && <Button variant="ghost" size="icon-sm" aria-label="返回员工主聊天" onClick={onBack}><ChevronLeft /></Button> :
       <AddContactMenu onCreate={onCreate}><DropdownMenuItem onClick={() => layout.setAction({ kind: 'create' })}><FolderOpen />新增文件夹</DropdownMenuItem></AddContactMenu>}
     </div></div>}
-    <ConversationSearch query={query} setQuery={setQuery} />
+    <InputGroup><InputGroupAddon><Search /></InputGroupAddon><InputGroupInput aria-label="搜索会话" placeholder="搜索会话名称" value={query} onChange={event => setQuery(event.target.value)} /></InputGroup>
     <div ref={listRef} data-bot-list="" className={cn('conversation-list', !channelAgent && 'conversation-sidebar-list', !channelAgent && grouped && 'conversation-folder-list')} role="navigation" aria-label="会话列表">
       <DragList ids={dragIds} disabled={sortingBusy || Boolean(search)} canMove={(id, targetId) => {
         if (rows.has(id) || rows.has(targetId)) return rows.has(id) && rows.has(targetId)
