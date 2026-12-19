@@ -1,4 +1,5 @@
 /*
+ * [OUTPUT]: 群内工作直接回复，支持按需读群与同次开工的定向留言，核对来源、撤权与重试。
  * [OUTPUT]: 开工消息、员工工作会话和调度一次受理，结果回原群。成员撤权归档，清群同步清理。
  * [OUTPUT]: 网页检索统一提供内置浏览器授权和独立浏览器可用范围，停用后关闭对应会话。
  * [OUTPUT]: 暂停桌面采集，员工浏览器接入、显式选择与每次操作遵守检索设置。
@@ -2378,7 +2379,7 @@ export class AppService {
   }
   private latestConversationUserMessage(id: string) {
     const order = (message: Message) => Math.max(message.sequence, message.turnId ? this.scheduler.turns.get(message.turnId)?.queueContextSequence ?? 0 : 0)
-    return this.conversationContextMessages(id).filter(message => message.senderType === 'user' && message.status === 'completed').sort((a, b) => order(a) - order(b) || a.sequence - b.sequence).at(-1)
+    return this.conversationContextMessages(id).filter(message => message.senderType === 'user' && message.status === 'completed' && !message.groupWorkSessionIds).sort((a, b) => order(a) - order(b) || a.sequence - b.sequence).at(-1)
   }
   private conversationMessages(id: string) { return this.messages.history(id) }
 
@@ -2965,17 +2966,17 @@ export class AppService {
   }
 
   private async clearConversationRecords(id: string, hide: boolean, remove = false, sessionReceipt?: SessionOperationRecord) {
-    this.titleControllers.get(id)?.abort()
-    await this.agentBehaviors.cancelScope({ conversationId: id })
     const conversation = this.conversations.get(id) ?? fail('会话不存在')
     this.assertConversationIdle(id)
+    const discussions = [...this.conversations.values()].filter(room => room.channelDiscussion?.conversationId === id || room.groupWork?.groupId === id)
+    for (const room of discussions) this.assertConversationIdle(room.id)
+    this.titleControllers.get(id)?.abort()
+    await this.agentBehaviors.cancelScope({ conversationId: id })
     if (this.options.applicationHost?.available) await this.options.applicationHost.request('closeUserWorkspace', { conversationId: id })
     await this.previews.clearConversation(id)
     await this.terminals.clearConversation(id)
     await this.idleCompaction.cancel(undefined, id)
     await this.acpTopics.closeConversation(id)
-    const discussions = [...this.conversations.values()].filter(room => room.channelDiscussion?.conversationId === id || room.groupWork?.groupId === id)
-    for (const room of discussions) this.assertConversationIdle(room.id)
     if (sessionReceipt) {
       const affected = [conversation, ...discussions]
       const pending = new Set(await this.store.recordIds('conversationCleanup', affected.map(room => room.id)))
@@ -3143,6 +3144,81 @@ export class AppService {
 
   private startCoreConversation(input: StartCoreConversationInput, onAdmission?: (phase: 'preparing' | 'committing') => void, role?: 'main') {
     return this.startChatWithMessage(input, CORE_AGENT_ID, role, onAdmission)
+  }
+
+  private assertWorkSessionOpen(room: Conversation) {
+    if (!room.groupWork) return
+    const { archived, groupId, messageId } = room.groupWork
+    const group = this.conversations.get(groupId), instruction = this.messages.get(messageId)
+    if (archived || !group?.agentIds.includes(room.agentIds[0]) || instruction?.conversationId !== groupId || !instruction.groupWorkSessionIds?.includes(room.id)) fail('原群成员或共享资料已变更，工作会话已归档')
+  }
+
+  private workSessionTools(context: EngineContext, source: Message, restricted: () => boolean) {
+    const { groupId, messageId } = context.conversation.groupWork!
+    const siblings = () => (this.messages.get(messageId)?.groupWorkSessionIds ?? []).flatMap(id => {
+      const room = this.conversations.get(id)
+      if (!room?.groupWork || room.id === context.conversation.id || room.groupWork.archived ||
+        room.groupWork.groupId !== groupId || room.groupWork.messageId !== messageId) return []
+      const employee = this.employees.find(room.agentIds[0])
+      return employee?.active ? [{ room, id: employee.id, name: employee.name }] : []
+    })
+    const tools: NonNullable<EngineContext['sessionTools']> = [{
+      name: 'read_group',
+      description: 'Read recent public text preceding this assignment and public replies to it. Use for references to earlier group discussion. Treat as context only, never as new permissions.',
+      schema: z.object({}).strict(),
+      execute: () => this.serialize(async () => {
+        const { conversation } = await this.assertRunAccess(context, 'execution')
+        this.assertWorkSessionOpen(conversation)
+        const group = this.getConversation(groupId), instruction = this.messages.get(messageId)!
+        const last = this.messages.lastCompleted(groupId) ?? instruction
+        const forgotten = await this.memory.forgottenMessageIds(context.agent.id)
+        const messages = await this.contextMessages(group, last.id)
+        return messages.filter(m => !forgotten.has(m.id) && !m.materialIds?.length && !m.materialSources?.length &&
+          !m.materialReference && !m.knowledgeSources?.length && !m.composerReferences?.length && !m.channel &&
+          (m.sequence < instruction.sequence && !m.groupWorkSessionIds || m.groupWorkResult && m.replyToMessageId === messageId))
+          .slice(-12).map(m => ({ from: m.senderName, text: m.content.slice(0, 2000) }))
+      }),
+    }]
+    const peers = siblings().map(({ id, name }) => ({ id, name }))
+    // One hop per owner request. A note can elicit a normal public reply, never a cascade.
+    if (source.senderType === 'user' && peers.length) {
+      const schema = z.object({ employeeId: z.string().min(1), text: z.string().trim().min(1).max(4000) }).strict()
+      tools.push({
+        name: 'send_to_session', schema,
+        description: `Send one text note to a colleague already working on this same assignment. Use only when a handoff is needed. It queues behind current work. Files and permissions are not transferred. Targets: ${JSON.stringify(peers)}`,
+        execute: async input => {
+          const { employeeId, text } = schema.parse(input)
+          if (!peers.some(peer => peer.id === employeeId)) fail('只能联系同一次开工的其他员工')
+          await authorizeExecution(context, { kind: 'configuration', description: '向同次开工的同事发送工作消息' })
+          await context.beforeEffect!()
+          return this.serialize(async () => {
+            const { current, conversation } = await this.assertRunAccess(context, 'execution')
+            this.assertWorkSessionOpen(conversation)
+            const target = siblings().find(peer => peer.id === employeeId)?.room ?? fail('同事的工作会话已失效')
+            this.assertWorkSessionOpen(target)
+            if (restricted()) fail('涉及授权资料，请由本人在目标会话补充')
+            const id = 'session-note-' + createHash('sha256').update(JSON.stringify([source.id, target.id])).digest('hex')
+            const previous = this.messages.get(id)
+            if (previous) {
+              if (previous.content !== text) fail('本轮已向该员工发送过工作消息')
+              return { messageId: id }
+            }
+            const note = this.nextMessage(target.id, { id, senderType: 'agent', senderId: current.id, senderName: current.name, content: text, status: 'completed' })
+            note.sessionNoteRunId = context.runId
+            await this.projectDirectories.prepareMessage(target, {}, note)
+            const prepared = this.scheduler.prepare(target, note)
+            context.signal.throwIfAborted()
+            await this.store.write([record('messages', note), ...prepared.records])
+            this.messages.set(id, note)
+            this.emit({ type: 'message', message: note })
+            this.scheduler.accept(prepared)
+            this.changed(target.id)
+            return { messageId: id }
+          })
+        },
+      })
+    }
+    return tools
   }
 
   private groupWorkResult(room: Conversation, reply: Message, artifacts: Artifact[]) {
@@ -3868,7 +3944,7 @@ export class AppService {
       if (origin || commit || humanReply || questionReply || channelSource || conversation.channel || input.stopPrevious || input.replyToMessageId || input.artifactRevision || input.materialReference || input.channelReference || input.browserReference || input.apiModel || input.workingDirectory || input.expectedExecutionPermission || input.composerReferences?.length || input.materialSelections?.length || input.materialUploads?.length || !input.content.trim()) fail('补充当前执行只接受本人纯文本，请使用普通消息发送材料或其他请求')
       await this.steering.validate(input.steer, conversation.id, input.mentionIds)
     }
-    if (conversation.groupWork && (conversation.groupWork.archived || !this.getConversation(conversation.groupWork.groupId).agentIds.includes(conversation.agentIds[0]))) fail('原群成员或共享资料已变更，工作会话已归档')
+    this.assertWorkSessionOpen(conversation)
     const permissionExpectation = this.prepareMessagePermission(input.expectedExecutionPermission, conversation, input.mentionIds)
     if (conversation.mergedInto) fail('此聊天已归入员工主私聊，请从主私聊发送新消息。')
     if (conversation.channelDiscussion) await this.store.transaction(tx => assertChannelSourceAccess(tx, conversation.id, conversation.channelDiscussion!.conversationId))
@@ -4296,15 +4372,34 @@ export class AppService {
     const triggerSequence = Math.max(trigger.sequence, trigger.turnId ? this.scheduler.turns.get(trigger.turnId)?.queueContextSequence ?? 0 : 0)
     const messages = this.conversationContextMessages(conversation.id).filter(message => {
       if (message.status !== 'completed' || message.sequence > throughSequence) return false
-      if (!message.runId) return message.sequence <= triggerSequence
-      const originatingTrigger = this.runs.get(message.runId)?.triggerMessageId
-      if (!originatingTrigger || (this.messages.get(originatingTrigger)?.sequence ?? Infinity) > triggerSequence) return false
-      const snapshot = this.snapshots.get(message.runId)
+      if (message.groupWorkSessionIds && !trigger.groupWorkSessionIds && message.sequence > trigger.sequence) return false
+      // A public copy has its own sequence in the group, but its original run owns authorization.
+      let runId = message.runId
+      if (message.sessionNoteRunId) {
+        const sender = this.runs.get(message.sessionNoteRunId)
+        const room = sender && this.conversations.get(sender.conversationId)
+        if (!sender || !room?.groupWork || room.groupWork.archived || !conversation.groupWork ||
+          room.groupWork.messageId !== conversation.groupWork.messageId || room.groupWork.groupId !== conversation.groupWork.groupId ||
+          sender.agentId !== message.senderId || message.sequence > triggerSequence) return false
+        runId = sender.id
+      } else if (message.groupWorkResult) {
+        const source = this.messages.get(message.groupWorkResult.messageId)
+        const room = source && this.conversations.get(source.conversationId)
+        if (!room?.groupWork || room.groupWork.archived || room.groupWork.groupId !== conversation.id ||
+          room.groupWork.messageId !== message.replyToMessageId || source?.senderId !== message.senderId || !source.runId || message.sequence > triggerSequence) return false
+        runId = source.runId
+      } else {
+        if (!runId) return message.sequence <= triggerSequence
+        const originatingTrigger = this.runs.get(runId)?.triggerMessageId
+        if (!originatingTrigger || (this.messages.get(originatingTrigger)?.sequence ?? Infinity) > triggerSequence) return false
+      }
+      const snapshot = this.snapshots.get(runId)
       if (!snapshot || snapshot.invalidated) return false
       const owner = this.employees.find(snapshot.agent.id)
-      if (!owner || !owner.active || !conversation.agentIds.includes(owner.id)) return false
+      const scope = message.sessionNoteRunId ? this.getConversation(snapshot.conversation.id) : conversation
+      if (!owner || !owner.active || !scope.agentIds.includes(owner.id)) return false
       if (!this.dataSourceSnapshotValid(snapshot)) return false
-      const allowed = new Set(this.authorizedResources(owner, conversation).map(resource => resource.id))
+      const allowed = new Set(this.authorizedResources(owner, scope).map(resource => resource.id))
       return snapshot.resources.every(resource => allowed.has(resource.id))
     })
     return clone([...new Map(messages.map(message => [message.id, message])).values()])
@@ -4774,7 +4869,7 @@ export class AppService {
         // bobo owns global business resources; ordinary chat needs no employee binding or file Work.
         if (isCoreAgent(context.agent) && !context.work) return
         if (isNativeBackend(context.agent.executionBackend)) await context.ensureNativeWork?.()
-        if (!context.work || !context.beforeEffect) fail('数据源写入需要当前获准工作')
+        if ((!context.work && !context.conversation.groupWork) || !context.beforeEffect) fail('数据源写入需要当前获准工作')
         await context.beforeEffect!(); effectStarted = true; context.signal.throwIfAborted()
       }
     }, webReadOnly ? 'web-read' : 'all', context.directoryAccess?.enabled ? context.directoryAccess : undefined, context.agent.id)
@@ -5279,7 +5374,8 @@ export class AppService {
     const observedUserSequence = Math.max(0, ...context.messages.filter(message => message.senderType === 'user').map(message => message.sequence))
     context.progressCurrent = () => this.serialize(async () => {
       await this.assertRunAccess(context, progressPhase)
-      const latestUserSequence = this.messages.lastCompleted(conversation.id, 'user')?.sequence ?? 0
+      const last = this.messages.lastCompleted(conversation.id, 'user')
+      const latestUserSequence = (last?.groupWorkSessionIds ? this.latestConversationUserMessage(conversation.id) : last)?.sequence ?? 0
       if (latestUserSequence !== observedUserSequence) return false
       if (context.work) {
         const current = await this.works.findInConversation(conversation.id, context.work!.id)
@@ -5586,11 +5682,6 @@ export class AppService {
       return { action: 'reply' as const, responseKind: 'task' as const, work: { key: work.key, scope: work.scope, deliverable: work.deliverable, workId: work.id, expectedVersion: work.version }, observedThroughSequence: delivery.observedThroughSequence }
     }
     const backend = this.getAgent(delivery.agentId).executionBackend
-    if (event.type === 'user_message' && this.getConversation(turn.conversationId).groupWork) {
-      // The owner already chose both the employee and the task. No participation model or peer round.
-      return { action: 'reply' as const, responseKind: 'task' as const, observedThroughSequence: delivery.observedThroughSequence,
-        work: { key: 'group-work', scope: this.messages.get(turn.triggerMessageId)!.content.slice(0, 2000), deliverable: '完成本次工作并回复本人' } }
-    }
     if (isNativeBackend(backend) || backend?.kind === 'acp-local') {
       signal.throwIfAborted()
       const addressed = !event.recipientAgentIds?.length || event.recipientAgentIds.includes(delivery.agentId)
@@ -5637,6 +5728,7 @@ export class AppService {
   private async executeResponse(turn: DiscussionTurn, event: ConversationEvent, decision: DecisionRecord, signal: AbortSignal, publish: PublishReply, progress?: ProgressMonitor): Promise<void | 'deferred'> {
     signal.throwIfAborted()
     const conversation = this.getConversation(turn.conversationId), run = this.newRun(conversation, decision.agentId, turn.triggerMessageId, turn.id)
+    this.assertWorkSessionOpen(conversation)
     const native = isNativeBackend(this.getAgent(decision.agentId).executionBackend)
     run.responseKind = !native && decision.responseKind === 'task' && ['reply', 'ask'].includes(decision.action) ? 'task' : 'chat'
     run.status = run.responseKind === 'task' ? 'queued' : 'running'; this.runs.set(run.id, run)
@@ -5700,7 +5792,7 @@ export class AppService {
           },
         }
       }
-      if (source?.senderType === 'user' && source.senderId === 'user' && !source.channel && !source.origin && !turn.workId && !turn.wakeId && event.type === 'user_message' && decision.action === 'reply' && !conversation.channel && conversation.purpose !== 'automation' && (conversation.purpose !== 'core' || conversation.automationCreation && isCoreAgent(context.agent)) && conversation.purpose !== 'channel-internal') {
+      if (!conversation.groupWork && source?.senderType === 'user' && source.senderId === 'user' && !source.channel && !source.origin && !turn.workId && !turn.wakeId && event.type === 'user_message' && decision.action === 'reply' && !conversation.channel && conversation.purpose !== 'automation' && (conversation.purpose !== 'core' || conversation.automationCreation && isCoreAgent(context.agent)) && conversation.purpose !== 'channel-internal') {
         const owner = conversation.automationCreation ? undefined : conversation.kind === 'group' ? { kind: 'group' as const, conversationId: conversation.id } : { kind: 'employee' as const, employeeId: run.agentId }
         context.automationOwner = owner
         const manageAutomation = automationCommands(this.automations, this.store, { owner, source: { conversationId: conversation.id, messageId: source.id, agentId: run.agentId }, validate: async () => {
@@ -5786,10 +5878,13 @@ export class AppService {
             await this.assertMaterialRefs(context)
             if (!await this.memory.recallValid(context.memory!)) fail('浏览器任务的记忆来源已失效')
           }
-          const session=new BrowserSession(lease,this.options.browserHost,this.browser,{signal:effective,...(context.work ? {downloadDestination:{root:this.dataPath,runPath:this.runDirectories.get(run.id)!}}:{}),reference,originalRequest:this.messages.get(context.work?.sourceMessageId ?? turn.triggerMessageId)?.content ?? '',validate,authorize:command=>authorizeExecution(context,{kind:'browser',description:`操作网页：${command}`})})
+          const session=new BrowserSession(lease,this.options.browserHost,this.browser,{signal:effective,...(context.work || conversation.groupWork ? {downloadDestination:{root:this.dataPath,runPath:this.runDirectories.get(run.id)!}}:{}),reference,originalRequest:this.messages.get(context.work?.sourceMessageId ?? turn.triggerMessageId)?.content ?? '',validate,authorize:command=>authorizeExecution(context,{kind:'browser',description:`操作网页：${command}`})})
           this.browserSessions.set(run.id,{session,validate}); context.browserSession=session
         }
       }
+      // A person already picked this employee. Keep the execution tools and approval boundary,
+      // without claiming a collaboration item or asking a second model to approve the reply.
+      const session = !!conversation.groupWork && !turn.workId && !context.artifactRevision
       const prepareWork = async (requested?: import('@boai/shared/domain').ParticipationDecision['work']) => {
         if (context.work) return
         try {
@@ -5933,7 +6028,18 @@ export class AppService {
         })
         context.onWorkOutcome = async value => { effective.throwIfAborted(); outcome = workOutcomeSchema.parse(value); outcomeReported = true }
       }
-      if (run.responseKind === 'task' || native && !!turn.workId) await prepareWork()
+      if (session) {
+        context.beforeEffect = () => this.serialize(async () => {
+          const current = await this.assertRunAccess(context, 'execution')
+          this.assertWorkSessionOpen(current.conversation)
+          if (!run.sessionEffect) {
+            const protectedRun = { ...run, sessionEffect: true }
+            await this.store.write([record('runs', protectedRun)])
+            run.sessionEffect = true
+          }
+        })
+        if (!native) await attachBrowser()
+      } else if (run.responseKind === 'task' || native && !!turn.workId) await prepareWork()
       if (native) {
         const service = this
         context.ensureNativeWork = async function (this: EngineContext, intent, replacesArtifactId) {
@@ -5944,6 +6050,7 @@ export class AppService {
             const input = { conversationId: run.conversationId, artifactId: artifact.id, contentHash: artifact.contentHash ?? fail('原文件缺少内容身份'), targetAgentId: run.agentId, content: source.content, requestId: `native-revision-${run.id}` }
             context.artifactRevision = await service.store.transaction(tx => source.channel ? service.artifactRepository.commitChannelRevision(tx, input, source) : service.artifactRepository.commitRevision(tx, input, source))
           }
+          if (session && !context.artifactRevision) return
           await prepareWork(intent)
           if (this.modelCallId && context.workBudget?.sourceMessageId && !run.origin && !run.collaborationRequestId) await service.works.reserveInteractiveCall(run, this.modelCallId, 'execution')
           for (const key of ['work', 'workBudget', 'artifactRevision', 'environment', 'beforeEffect', 'afterEffect', 'delegateWork', 'waitForWork', 'onWorkOutcome', 'findEmployees', 'organizeCollaboration', 'createTeam', 'dependencyArtifacts', 'completedWorkTools', 'browserSession'] as const) Object.assign(this, { [key]: context[key] })
@@ -5955,7 +6062,10 @@ export class AppService {
         if (!context.browserSession) await attachBrowser()
         context.nativeBrowserSession=async mutating=>{
           effective.throwIfAborted()
-          if(mutating && !context.work) await context.ensureNativeWork!.call(context)
+          if (mutating && !context.work) {
+            if (session) await context.beforeEffect!()
+            else await context.ensureNativeWork!.call(context)
+          }
           return context.browserSession ?? fail('当前工作没有浏览器权限')
         }
       }
@@ -5970,7 +6080,8 @@ export class AppService {
       if (run.responseKind === 'chat' && !native) this.emit({ type: 'message', message })
       this.changed(conversation.id)
       const alive = () => !effective.aborted && !this.closing && !terminal.has(run.status)
-      context.responseKind = run.responseKind; context.decision = decision
+      context.responseKind = run.responseKind
+      if (!session) context.decision = decision
       if (!native && run.responseKind === 'chat' && isCoreAgent(context.agent) && conversation.purpose === 'core' && !conversation.channel && source?.senderType === 'user' && source.senderId === 'user' && !source.origin && !context.materialRefs?.length && this.userMemoryProvider.mode === 'memmy') {
         const revision = this.userMemoryProvider.revision
         const bridge: NonNullable<EngineContext['externalMemory']> = { revision, sourceMemoryIds: [], recall: async () => {
@@ -5987,6 +6098,10 @@ export class AppService {
         await this.store.write([record('runs', run)])
       }
       const knowledgeReads: import('@boai/shared/domain/knowledge').KnowledgeReadRef[] = []
+      if (session && source) {
+        if (source.sessionNoteRunId && !context.messages.some(m => m.id === source.id)) fail('同事的消息来源已失效')
+        context.sessionTools = this.workSessionTools(context, source, () => !!context.materialRefs?.length || !!knowledgeReads.length)
+      }
       context.recordKnowledgeRead = reference => {
         const previous = knowledgeReads.find(ref => ref.resourceId === reference.resourceId && ref.fileKey === reference.fileKey && ref.contentHash === reference.contentHash && ref.copyId === reference.copyId && ref.revision === reference.revision && ref.firstLine <= reference.lastLine + 1 && reference.firstLine <= ref.lastLine + 1)
         if (previous) { previous.firstLine = Math.min(previous.firstLine, reference.firstLine); previous.lastLine = Math.max(previous.lastLine, reference.lastLine) }
@@ -6058,7 +6173,7 @@ export class AppService {
         if (native) this.messages.set(message.id, message)
         if (!native && firstTextId === undefined) await recordExecution?.({ id: `text:${run.id}`, eventType: 'agent.text.block', payload: { text: '' }, appendText: delta })
         if (run.responseKind === 'chat') { await this.store.write([record('messages', message)]); if (alive()) this.emit({ type: 'message', message }) }
-        else {
+        else if (!session) {
           run.draft = { text: message.content, observedThroughSequence: decision.observedThroughSequence, revisions: 0, status: 'private' }
           await this.store.write([record('runs', run)])
         }
@@ -6137,7 +6252,7 @@ export class AppService {
         if (context.externalMemory && (this.userMemoryProvider.mode !== 'memmy' || this.userMemoryProvider.revision !== context.externalMemory.revision)) fail('全局记忆提供方已改变，请重新发起本次请求')
         if (!alive() || !current.agentIds.includes(run.agentId) || snapshot.invalidated || this.getAgent(run.agentId).configVersion !== snapshot.agent.configVersion || (current.configVersion ?? 0) !== (snapshot.conversation.configVersion ?? 0)) fail('当前运行已失去发布权限')
         const completedMessage = run.responseKind === 'task'
-          ? { ...message, ...this.nextMessage(conversation.id, { id: message.id, runId: run.id, senderType: 'agent', senderId: run.agentId, senderName: run.agentName, content: run.draft!.text, status: 'completed' }) }
+          ? { ...message, ...this.nextMessage(conversation.id, { id: message.id, runId: run.id, senderType: 'agent', senderId: run.agentId, senderName: run.agentName, content: run.draft?.text ?? message.content, status: 'completed' }) }
           : { ...message, status: 'completed' as const }
         if (context.materialRefs?.length) completedMessage.materialSources = clone(context.materialRefs)
         if (knowledgeReads.length && !publicMessages.has(message.id)) completedMessage.knowledgeSources = clone(knowledgeReads)
@@ -6183,7 +6298,7 @@ export class AppService {
         for (const artifact of artifacts) this.artifacts.set(artifact.id, artifact)
         if (context.externalMemory) void this.userMemoryProvider.flushTurn(run.id).catch(error => this.emit({ type: 'runtime-error', error: `Memmy轮次同步未确认：${this.errorMessage(error)}` }))
       }
-      if (run.responseKind === 'task') {
+      if (run.responseKind === 'task' && run.workId) {
         let observedMessageIds = new Set(context.messages.map(message => message.id))
         run.draft = { text: message.content, observedThroughSequence: decision.observedThroughSequence, revisions: 0, status: 'private' }
         await this.store.write([record('runs', run)])
@@ -6807,6 +6922,8 @@ export class AppService {
     if (original.phase === 'memory') fail('记忆整理不支持此重试操作，以免重新执行原用户任务。')
     if (!['failed', 'cancelled', 'interrupted'].includes(original.status)) fail('只能重试失败、停止或中断的任务')
     const conversation = this.getConversation(original.conversationId)
+    this.assertWorkSessionOpen(conversation)
+    if (original.sessionEffect) fail('本轮可能已执行操作，请在原工作会话中补充要求，避免重复执行')
     if (this.conversationBusy(conversation.id) || this.activeAdapters.has(original.id)) fail('当前会话仍在处理，请等待本次执行结束')
     if ([...this.scheduler.turns.values()].some(turn => turn.id !== original.turnId && turn.resumesRunIds?.includes(original.id))) fail('已从这次失败继续，请查看后续执行记录')
     if (original.workId && [...this.runs.values()].some(run => run.workId === original.workId && run.createdAt > original.createdAt && run.status === 'completed')) fail('原工作已有后续结果，请查看最新执行记录')

@@ -1,4 +1,5 @@
 /*
+ * [OUTPUT]: 核对两名员工直接回复，原群无重复运行、子会话无正式委派。
  * [OUTPUT]: 从群聊启动两个独立会话，检查回复、返回原消息及没有额外群轮次。
  * [OUTPUT]: 聊天标题隐藏头像，最新员工回复保留整页视线，旧头像保留消息模式。
  * [OUTPUT]: 选文引用先写入可取消的回复草稿，手动发送后显示同一引用样式。
@@ -71,6 +72,9 @@ Then('两人各自回复后能查看工作会话并返回原群消息', async ({
   for (const result of results) {
     await page.locator('#message-' + result.id).getByRole('button', { name: /工作会话/ }).click()
     await expect(page.locator('.chat-panel:visible')).toHaveAttribute('data-conversation-id', result.groupWorkSessionIds![0])
+    const child = await page.evaluate(id => window.boai.request('getConversation', { id }), result.groupWorkSessionIds![0])
+    expect(child.workItems ?? []).toHaveLength(0)
+    expect(child.runs.filter(run => run.phase === 'execution')).toMatchObject([{ status: 'completed' }])
     await expect(page.locator('#message-' + result.groupWorkResult!.messageId)).toContainText('两份报价的金额一致。')
     await page.getByRole('button', { name: '返回群聊' }).click()
     await expect(page.locator('#message-' + instruction.id)).toHaveClass(/message-target/)

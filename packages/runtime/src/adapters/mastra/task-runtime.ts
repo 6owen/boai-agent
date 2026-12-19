@@ -1,4 +1,5 @@
 /*
+ * [OUTPUT]: 群内工作复用已有执行工具及操作前检查。
  * [OUTPUT]: 宿主执行与工具批准归 authorization；旧命令授权沿原事务与配置撤销。
  * [OUTPUT]: 任务知识操作以当前冻结环境绑定至 Mastra 工具。
  * [OUTPUT]: 2026-11-24 第三阶段：官方 Durable Agent/Session.steer、Workspace 文件工具、LocalSandbox 进程和原生 Trace；授权及发布保留业务适配。
@@ -276,7 +277,7 @@ export async function createTaskRuntime(ctx: EngineContext, commandTimeoutMs = 0
         inputSchema: directoryRequest.schema,
         execute: input => fileOperation(() => directoryRequest.execute(input)),
       }) } : {}),
-      ...(ctx.browserSession && isBrowserCapableAgent(ctx.agent) && ctx.work && !ctx.work.organization && ctx.responseKind === 'task' ? { browser_tool: createBrowserTool(ctx.browserSession) } : {}),
+      ...(ctx.browserSession && isBrowserCapableAgent(ctx.agent) && (ctx.work || ctx.conversation.groupWork) && !ctx.work?.organization && ctx.responseKind === 'task' ? { browser_tool: createBrowserTool(ctx.browserSession) } : {}),
       ...(isCoreAgent(ctx.agent) && ctx.createTeam ? {
         create_team: createTool({
           id: 'create_team', description: 'Create the team explicitly requested by the user and its group chat in one product operation. Choose the team name, member names, roles and working instructions from the requirement. Returns the committed group and member identities; only a successful receipt proves creation. New members inherit the core Agent execution backend and model configuration with independent identities, workspaces and sessions, with no commands or resource bindings. Do not call for ordinary conversation or repeat an already delivered creation.',

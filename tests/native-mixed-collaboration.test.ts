@@ -1,4 +1,5 @@
 /*
+ * [OUTPUT]: 覆盖 API 与本机混合开工时无正式工作记录。
  * [OUTPUT]: 三员工群通过本地 HTTP 与两个 ACP 测试程序核对文件回传、会话隔离、续聊和同轮补充。
  * [INPUT]: 原生纠偏合同、生产调度与Mastra/API协议夹具。
  * [OUTPUT]: 本机/API双向委派与Codex/Claude混合群，独立员工和原共享账本；不是模型质量证据。
@@ -86,6 +87,8 @@ it('runs a group instruction in API, Codex and Claude work sessions and routes e
   expect(parent.artifacts).toHaveLength(0)
   for (const [index, session] of sessions.entries()) {
     expect(session.conversation.agentIds).toEqual([employeeIds[index]])
+    expect(session.workItems ?? []).toHaveLength(0)
+    expect(session.runs.every(run => !run.workId && !run.disposition)).toBe(true)
     const reply = parent.messages.find(message => message.senderId === employeeIds[index])!
     expect(reply.groupWorkSessionIds).toEqual([session.conversation.id])
     expect(reply.groupWorkResult?.messageId).toBe(session.messages.at(-1)!.id)
@@ -96,6 +99,10 @@ it('runs a group instruction in API, Codex and Claude work sessions and routes e
   }
   expect(prompts[0]).toContain('NATIVE_PUBLISH')
   expect(prompts[0]).not.toContain('Private participation decision')
+  const tools = JSON.parse(prompts[0]).tools.map((tool: { function: { name: string } }) => tool.function.name)
+  expect(tools).toContain('send_to_session')
+  expect(tools).toContain('read_group')
+  for (const name of ['delegate_work', 'wait_for_work', 'report_work']) expect(tools).not.toContain(name)
   expect(sessions[2].runs.filter(run => run.phase === 'decision')).toHaveLength(0)
   const codex = sessions[0].runs[0].backend?.sessionId
   expect(codex).toBeTruthy()

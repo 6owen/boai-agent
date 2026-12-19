@@ -1,5 +1,6 @@
 // @vitest-environment jsdom
 /*
+ * [OUTPUT]: 覆盖开工与回执同时断线后切群核对，防止重复执行。
  * [OUTPUT]: 覆盖按草稿选人开工、文件入口和回到原群消息。
  * [OUTPUT]: 文件夹本地隔离、名称校验、空白主聊接续、话题归属、键盘调序、置顶和搜索折叠回归。
  * [OUTPUT]: 会话整行启用视线跟随，置顶时拖影仅用原画。
@@ -518,6 +519,25 @@ it('reorders folders by keyboard, keeps row shortcuts inside their folder and ac
   expect(target.getAttribute('aria-expanded')).toBe('true')
   expect(folderRows('收件箱').contains(primaryRow('employee'))).toBe(true)
   expect(folderRows('收件箱').contains(primaryRow('group'))).toBe(true)
+})
+
+it('reconciles an unknown group start after navigation without submitting it twice', async () => {
+  const { GroupWorkActions } = await import('../apps/electron/src/renderer/pages/conversations/-components/group-work')
+  const group = room('pending-group', { purpose: undefined, kind: 'group', agentIds: ['a'] })
+  const snapshot = { ...props.snapshot, agents: [{ ...coreAgent, systemRole: undefined, id: 'a', name: '员工 A' }], conversations: [group] }
+  const request = vi.fn().mockRejectedValueOnce(new Error('连接已断开')).mockRejectedValueOnce(new Error('回执暂不可用'))
+    .mockResolvedValueOnce({ conversationId: group.id, groupWorkSessionIds: ['original'], mentionIds: ['a'], content: '核对' })
+  const actions = { snapshot, draft: { text: '核对', mentionIds: ['a'] }, api: { request } as unknown as ComponentProps<typeof GroupWorkActions>['api'], busy: false, onConsumed: vi.fn(), onOpen: vi.fn(), room: group }
+  const mount = () => act(async () => root.render(h(GroupWorkActions, actions)))
+  const submit = (label: string) => act(async () => [...document.querySelectorAll<HTMLButtonElement>('[role="dialog"] button')].find(el => el.textContent === label)!.click())
+  await mount(); await confirm('开始工作'); await submit('开始工作')
+  const { requestId } = request.mock.calls[0][1]
+  await act(async () => root.render(null))
+  await mount(); await confirm('核对开工'); await submit('核对回执')
+  expect(request.mock.calls.map(([method]) => method)).toEqual(['startGroupWork', 'getMessageReceipt', 'getMessageReceipt'])
+  expect(request.mock.calls.at(-1)![1]).toEqual({ requestId })
+  expect(actions.onConsumed).toHaveBeenCalledOnce()
+  expect(host.textContent).toContain('开始工作')
 })
 
 it('starts selected group work from a draft, opens the exact result and returns to the original instruction', async () => {

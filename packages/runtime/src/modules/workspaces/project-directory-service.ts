@@ -1,4 +1,5 @@
 /*
+ * [OUTPUT]: 群内工作续接保持开工时已选项目目录。
  * [OUTPUT]: 执行状态沿 shared/domain/automations 的完整状态或在途判断读取。
  * [OUTPUT]: 2026-11-09 无显式目录/版本的空闲主聊和群消息沿当前员工配置；已有任务、待决工作及历史消息保持原目录。
  * [INPUT]: Original conversations, assignments, messages and live execution fences.
@@ -77,7 +78,7 @@ export class ProjectDirectoryService {
     const roots = [await realpath(this.dataPath)]
     // Owner UI no longer chooses a per-chat project. Refresh idle ordinary chats at admission;
     // existing tasks and pending work keep their accepted location, including after restart.
-    const followDefault = !room.employeeTaskId && input.expectedProjectRevision === undefined && !input.workingDirectory
+    const followDefault = !room.employeeTaskId && !room.groupWork && input.expectedProjectRevision === undefined && !input.workingDirectory
     let idle: Promise<boolean> | undefined
     const currentDefault = async (agentId: string, previous: ProjectSelection) => {
       const next = await this.employeeDefault(agentId, previous)

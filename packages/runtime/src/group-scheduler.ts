@@ -1,4 +1,5 @@
 /*
+ * [OUTPUT]: 已选员工直接执行，后续消息排队，公开回复不唤醒其他成员。
  * [OUTPUT]: 群内纯文本点名只投递给目标，明确交接可以邀请尚未发言的成员。
  * [OUTPUT]: 工作额度与结果证据沿 shared/domain/work 的业务规则判断；预留、核权和结算由宿主事务负责。
  * [OUTPUT]: 主聊天新消息沿IM接收并交接后续处理；任务会话按原轮次串行，取消后仍等真实执行退出。
@@ -173,7 +174,17 @@ export class GroupScheduler {
   accept(prepared: ReturnType<GroupScheduler['prepare']>) {
     this.turns.set(prepared.turn.id, prepared.turn); this.events.set(prepared.event.id, prepared.event)
     for (const delivery of prepared.deliveries) this.deliveries.set(delivery.id, delivery)
-    if (!prepared.turn.wakeId && (!this.hooks.conversation(prepared.turn.conversationId).employeeTaskId || prepared.turn.replyToTurnIds?.length)) for (const previous of this.active.values()) if (previous.turn.conversationId === prepared.turn.conversationId) { previous.yielded = true; if (previous.done) previous.controller.abort(new Error('优先处理用户的新消息')); previous.wake() }
+    const { conversationId, wakeId, replyToTurnIds } = prepared.turn
+    const room = this.hooks.conversation(conversationId)
+    // A colleague's note must wait for the owner’s running turn.
+    if (!wakeId && !room.groupWork && (!room.employeeTaskId || replyToTurnIds?.length)) {
+      for (const previous of this.active.values()) {
+        if (previous.turn.conversationId !== conversationId) continue
+        previous.yielded = true
+        if (previous.done) previous.controller.abort(new Error('优先处理用户的新消息'))
+        previous.wake()
+      }
+    }
     this.kick(prepared.turn.conversationId)
   }
   activeInRoom(conversationId: string) {
@@ -289,7 +300,18 @@ export class GroupScheduler {
       }
     }
     await this.store.write(records)
-    const coordination = await this.hooks.interpretGroup?.(active.turn, active.controller.signal)
+    const room = this.hooks.conversation(active.turn.conversationId)
+    const session = room.groupWork && active.latestEvent.type === 'user_message' && !active.turn.workId
+    if (session) {
+      const delivery = active.pending.get(room.agentIds[0])
+      if (!delivery || active.pending.size !== 1 || !this.hooks.agent(delivery.agentId).active) throw new Error('工作会话的员工已失效')
+      // Enter the existing execution queue directly. No participation, vote, or peer round.
+      active.pending.clear()
+      active.ready.set(delivery.agentId, { id: delivery.id, deliveryId: delivery.id, turnId: active.turn.id,
+        agentId: delivery.agentId, action: 'reply', responseKind: 'task', createdAt: now(),
+        observedThroughSequence: delivery.observedThroughSequence })
+    }
+    const coordination = session ? undefined : await this.hooks.interpretGroup?.(active.turn, active.controller.signal)
     if (coordination) await this.hooks.critical(async () => {
       if (!this.alive(active) || active.yielded) return
       const waiting = coordination.mode === 'ordered' ? [...active.pending.values()].filter(delivery => delivery.agentId !== coordination.agentIds[0]).map(delivery => ({ ...delivery, status: 'waiting' as const })) : []
@@ -511,8 +533,9 @@ export class GroupScheduler {
         const previousContributions = active.contributions.get(decision.agentId) ?? 0
         const nextContribution = contribution ? { ...contribution, status: 'completed' as const, resultMessageIds: [...contribution.resultMessageIds, message.id], artifactIds: [...contribution.artifactIds, ...records.filter(record => record.collection === 'artifacts').map(record => record.id)] } : undefined
         const next: EventRecord = { id: randomUUID(), turnId: active.turn.id, conversationId: active.turn.conversationId, ...(active.turn.collaborationRequestId ? { collaborationRequestId: active.turn.collaborationRequestId } : {}), type: decision.action === 'request_handoff' ? 'handoff' : 'agent_message', agentId: decision.agentId, messageId: message.id, recipientAgentIds: decision.recipientAgentIds, sequence: Math.max(active.latestEvent.sequence, message.sequence), generation: previousContributions === 0 ? 1 : event.generation + 1, createdAt: now() }
-        const shouldDispatch = !ordered && !active.turn.wakeId && !active.yielded && this.hooks.conversation(active.turn.conversationId).kind === 'group'
-        const candidates = shouldDispatch ? this.hooks.conversation(active.turn.conversationId).agentIds.filter(agentId => !active.turn.cancelledAgentIds?.includes(agentId) && agentId !== decision.agentId &&
+        const room = this.hooks.conversation(active.turn.conversationId)
+        const shouldDispatch = !ordered && !active.turn.wakeId && !active.yielded && room.kind === 'group' && !room.groupWork
+        const candidates = shouldDispatch ? room.agentIds.filter(agentId => !active.turn.cancelledAgentIds?.includes(agentId) && agentId !== decision.agentId &&
           (next.type === 'handoff' ? next.recipientAgentIds?.includes(agentId) : active.handled.has(agentId)) && (!active.ready.has(agentId) || !this.independentChat(active.ready.get(agentId)!))).map(agentId => this.delivery(next, agentId)) : []
         const nextCoordination = ordered ? { ...ordered, revision: ordered.revision + 1, completed: [...ordered.completed, { agentId: decision.agentId, messageId: message.id, eventId: next.id, contentHash: createHash('sha256').update(message.content).digest('hex') }] } : undefined
         const nextAgentId = nextCoordination?.agentIds[nextCoordination.completed.length]
