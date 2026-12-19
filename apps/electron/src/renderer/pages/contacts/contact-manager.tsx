@@ -1,4 +1,5 @@
 /*
+ * [OUTPUT]: 删除员工的影响范围按原群计数。
  * [OUTPUT]: 删除员工时按实际群聊统计影响范围。
  * [OUTPUT]: 筛选、搜索与批量编辑共用标签索引和编辑器，保存沿原版本化操作。
  * [OUTPUT]: 管理表格与已选员工浮层各自错开表情，悬停按行跟随。
@@ -82,7 +83,7 @@ function ContactManager({ snapshot, busy, preferences, refresh, onRemoved, onOpe
         saved = await preferences.change(action)
         if (!saved) return
         if (action.kind === 'delete-agents') {
-          const groups = snapshot.conversations.filter(group => group.kind === 'group' && !group.groupWork && group.agentIds.length && group.agentIds.every(id => action.agentIds.includes(id))).map(group => group.id)
+          const groups = snapshot.conversations.filter(group => group.kind === 'group' && !group.groupWork && !group.groupTopicOf && group.agentIds.length && group.agentIds.every(id => action.agentIds.includes(id))).map(group => group.id)
           onRemoved(action.agentIds, groups)
           await refresh()
         }

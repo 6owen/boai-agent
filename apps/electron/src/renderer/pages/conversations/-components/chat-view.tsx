@@ -1,6 +1,6 @@
 /*
+ * [OUTPUT]: 右侧员工聊天复用原输入框，旧任务按员工筛选，消息锚点与主群分开。
  * [OUTPUT]: 群内会话显示员工姓名，发送指向该员工，停止仅针对本人的运行。
- * [OUTPUT]: 群聊沿用输入框和点名，工作会话在左侧列表打开，文件保留原件入口。
  * [OUTPUT]: 聊天与定时任务共用员工回复行，已有消息直接显示原文和底部错误详情，尚无消息时按原轮次补位。
  * [OUTPUT]: 新问题进入处理后在原问题下方展示临时员工头像与状态，执行卡及正文优先，上一轮头像不承接本轮动作。
  * [OUTPUT]: 消息行按原触发、运行和员工身份查找回执与执行结果。标题头像暂时隐藏，最新员工消息或执行卡使用会话动效和整页视线，历史头像仅在悬停时互动。
@@ -178,7 +178,7 @@ function ChatLayout(props: ChatViewProps & { conversation: Conversation }) {
   const sendingLocked = !detail || busy || archived
 
   const members = conversation.agentIds.map(id => snapshot.agents.find(agent => agent.id === id)).filter((agent): agent is DigitalAgent => Boolean(agent))
-  const materialsAllowed = Boolean(detail) && !historicalChannel && !replyMode && (group || members[0]?.executionBackend?.kind !== 'acp-local') && members.length > 0
+  const materialsAllowed = !props.groupWorker && Boolean(detail) && !historicalChannel && !replyMode && (group || members[0]?.executionBackend?.kind !== 'acp-local') && members.length > 0
   const materialDrafts = draft.materials ?? []
   const canSend = !historicalChannel && !archived && (!draft.artifactRevision || Boolean(artifactRevisionTarget(members.find(value => value.id === draft.artifactRevision!.targetAgentId), snapshot.connections))) && (!draft.materialEdit || Boolean(artifactRevisionTarget(members.find(value => value.id === draft.materialEdit!.targetAgentId), snapshot.connections))) && (!draft.questionReply || !questionReplies.storageError) && materialDrafts.every(item => item.status === 'ready' && item.material?.status === 'ready' && !item.busy) && Boolean(draftContent(draft) || materialDrafts.length)
   const [draggingFiles, setDraggingFiles] = useState(false)
@@ -652,7 +652,7 @@ function ChatHistory({ groupWorker, avatarMotion, onSendSelection, historyHeader
           return useCard ? <MessageCard message={message} provisional={preview} separateBubbles={Boolean(replyRun)} attachments={hasFile && attachments} separateAttachments={Boolean(showBubble || message.replyToMessageId)} profile={snapshot.userProfile} receipt={!group && isPersonalMessage(message) ? <MessageReceipt runs={sourceRuns} steering={message.nativeSteering} /> : undefined} onReply={() => quote(message.id)} onTrace={openTrace ?? (() => onTrace(message))} onCreateTask={onCreateTask && message.senderType === 'user' && !message.employeeTaskId && !message.automationPublication && !message.origin ? () => onCreateTask(message) : undefined} onTask={message.employeeTaskId && onEmployeeTask ? () => onEmployeeTask(message.employeeTaskId!) : onTasks && (message.automationPublication || message.origin?.kind === 'automation') ? () => onTasks(message.automationPublication?.occurrenceId ?? (message.origin?.kind === 'automation' ? message.origin.occurrenceId : undefined)) : undefined} onPublish={channel && !historicalChannel && message.senderType === 'agent' && message.status === 'completed' && onPublish ? () => onPublish(message) : undefined} publishDisabled={busy || receipts.some(delivery => ['sent', 'sending'].includes(delivery.status))} publishDescription={channelDeliveryDescription(receipts)}>{body}</MessageCard> : <>{body}{hasFile && attachments}</>
         }
         return <Fragment key={message.id}><ChatMessage as="article" align={message.senderType === 'user' ? 'end' : 'start'}
-          className={`message-row gap-[var(--message-avatar-gap)] ${message.senderType}${continued ? ' message-continuation' : ''}${focusMessage?.id === message.id ? ' message-target' : ''}`} aria-label={`${sender} ${timeText(message.createdAt)}`} tabIndex={-1} key={message.id} id={preview ? undefined : `message-${message.id}`} data-reading-message-id={preview ? undefined : message.id}>
+          className={`message-row gap-[var(--message-avatar-gap)] ${message.senderType}${continued ? ' message-continuation' : ''}${focusMessage?.id === message.id ? ' message-target' : ''}`} aria-label={`${sender} ${timeText(message.createdAt)}`} tabIndex={-1} key={message.id} id={preview ? undefined : groupWorker ? `worker-message-${message.id}` : `message-${message.id}`} data-reading-message-id={preview ? undefined : message.id}>
           {messageAvatar}
           <MessageContent className="message-main block w-auto" data-chat-execution-run={replyRun && isFailedExecution(replyRun) ? replyRun.id : undefined}>
             {(group || !replyRun) && <div className={`message-meta${!group ? ' message-meta-direct' : ''}`}>

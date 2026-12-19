@@ -1,4 +1,5 @@
 /*
+ * [OUTPUT]: 本地群与单员工各自列出同一归属的话题，沿用话题改名入口。
  * [OUTPUT]: 工作会话显示执行员工，清理由原群统一管理。
  * [OUTPUT]: 暂时隐藏已有会话和新话题标题左侧的头像，保留头像插槽供恢复。
  * [INPUT]: 标题头像接收聊天页统一计算的会话动效与状态说明。
@@ -74,8 +75,10 @@ export function ConversationTopics({ conversation, conversations, messageTimes, 
 }) {
   const [open, setOpen] = useState(false)
   const employeeId = conversation.agentIds[0]
+  const groupId = conversation.kind === 'group' ? conversation.groupTopicOf ?? conversation.id : undefined
   const topics = useMemo(() => sortedConversations(conversations.filter(room =>
-    room.agentIds[0] === employeeId && conversationSection(room) === 'topic'), messageTimes), [conversations, employeeId, messageTimes])
+    groupId ? room.groupTopicOf === groupId : !room.groupTopicOf && room.agentIds[0] === employeeId && conversationSection(room) === 'topic'), messageTimes),
+    [conversations, employeeId, groupId, messageTimes])
   if (!topics.length) return null
   return <Popover open={open} onOpenChange={setOpen}>
     <PopoverTrigger render={<Button variant="ghost" size="icon-sm" aria-label="话题列表" title="话题列表" />}><List /></PopoverTrigger>
@@ -119,7 +122,7 @@ export function ConversationHeader({ conversation, members, resources, onConfigu
           <DropdownMenuContent align="end" className="w-44">
             <DropdownMenuGroup>
               <DropdownMenuItem onClick={() => afterMenuClose(onDetails)}><Settings />{channel ? '渠道信息' : '配置'}</DropdownMenuItem>
-              {(conversation.employeeChat === 'topic' || isCoreConversation(conversation) && conversation.employeeChat !== 'main') && <DropdownMenuItem disabled={busy} onClick={() => afterMenuClose(() => onEditTitle(conversation))}><Pencil />编辑标题</DropdownMenuItem>}
+              {conversationSection(conversation) === 'topic' && <DropdownMenuItem disabled={busy} onClick={() => afterMenuClose(() => onEditTitle(conversation))}><Pencil />编辑标题</DropdownMenuItem>}
               {onTasks && <DropdownMenuItem onClick={() => afterMenuClose(onTasks)}><span className="app-icon i-carbon-task" />任务</DropdownMenuItem>}
               {onFiles && <DropdownMenuItem onClick={() => afterMenuClose(onFiles)}><FolderOpen />会话文件</DropdownMenuItem>}
               {onKnowledge && <DropdownMenuItem onClick={() => afterMenuClose(onKnowledge)}><BookOpen />知识资料</DropdownMenuItem>}

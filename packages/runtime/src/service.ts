@@ -1,4 +1,5 @@
 /*
+ * [OUTPUT]: 群话题与原群共用成员及共享知识，各自独立聊天和分配任务。解散原群一并清理。
  * [OUTPUT]: 群内工作直接回复，支持按需读群与同次开工的定向留言，核对来源、撤权与重试。
  * [OUTPUT]: 开工消息、员工工作会话和调度一次受理，结果回原群。成员撤权归档，清群同步清理。
  * [OUTPUT]: 网页检索统一提供内置浏览器授权和独立浏览器可用范围，停用后关闭对应会话。
@@ -261,7 +262,7 @@ const gatewaySchema = z.object({ kind: z.literal('magpie'), protocol: z.enum(['c
 export const connectionSchema = z.object({ id: id.optional(), expectedRevision: z.number().int().positive().optional(), gateway: gatewaySchema.optional(), providerPreset: z.enum(connectionPresetIds).optional(), name: text(100), provider: z.enum(['openai', 'anthropic', 'openai-compatible']), api: z.enum(['chat', 'responses']).optional(), localConfigId: z.string().regex(/^[a-f0-9]{64}$/).optional(), baseUrl: z.string().max(2000), defaultModel: text(MODEL_ID_MAX_LENGTH).refine(value => validModelId(value), '无效的模型 ID'), apiKey: z.string().max(12000).optional() }).strict()
 const modelCatalogSchema = connectionSchema.pick({ id: true, baseUrl: true, apiKey: true, gateway: true, expectedRevision: true }).extend({ baseUrl: text(2000) })
 const memoryContextSchema = z.object({ kind: z.enum(['conversation', 'work']), id }).strict()
-export const conversationSchema = z.object({ memoryScope: z.enum(['employee', 'conversation']).optional(), memoryContextRef: memoryContextSchema.nullable().optional(), teamSetup: teamSetupSchema.nullable().optional(), id: id.optional(), expectedConfigVersion: z.number().int().positive().optional(), kind: z.enum(['direct', 'group']), title: text(200), agentIds: ids.min(1).max(12), mode: z.enum(['natural', 'mention', 'coordinator']).optional(), sharedKnowledgeIds: ids.optional() }).strict()
+export const conversationSchema = z.object({ groupTopicOf: id.optional(), memoryScope: z.enum(['employee', 'conversation']).optional(), memoryContextRef: memoryContextSchema.nullable().optional(), teamSetup: teamSetupSchema.nullable().optional(), id: id.optional(), expectedConfigVersion: z.number().int().positive().optional(), kind: z.enum(['direct', 'group']), title: text(200), agentIds: ids.min(1).max(12), mode: z.enum(['natural', 'mention', 'coordinator']).optional(), sharedKnowledgeIds: ids.optional() }).strict()
 const conversationListSchema = z.discriminatedUnion('action', [
   z.object({ id, action: z.literal('rename'), title: text(CONVERSATION_TITLE_MAX_LENGTH) }).strict(),
   z.object({ id, action: z.literal('pin'), pinned: z.boolean() }).strict(),
@@ -2909,9 +2910,10 @@ export class AppService {
     const conversation = this.conversations.get(id) ?? fail('会话不存在')
     if (isChannelConversation(conversation)) fail('渠道会话不能解散远端群；可清空聊天记录或删除本地会话。')
     if (conversation.mergedInto) fail('此群聊已归一，请从主群聊继续操作。')
-    if (conversation.kind !== 'group' || conversation.groupWork) fail('只能通过通讯录解散群聊')
+    if (conversation.kind !== 'group' || conversation.groupWork || conversation.groupTopicOf) fail('只能通过通讯录解散群聊')
     this.assertConversationIdle(id)
-    for (const room of this.conversations.values()) if (room.groupWork?.groupId === id) this.assertConversationIdle(room.id)
+    const topics = new Set([...this.conversations.values()].filter(room => room.groupTopicOf === id).map(room => room.id))
+    for (const room of this.conversations.values()) if (topics.has(room.id) || room.groupWork && (room.groupWork.groupId === id || topics.has(room.groupWork.groupId))) this.assertConversationIdle(room.id)
     await this.automations.detachContacts([], [id])
     await this.clearConversationHistory(id, false, true)
   }
@@ -2968,7 +2970,7 @@ export class AppService {
   private async clearConversationRecords(id: string, hide: boolean, remove = false, sessionReceipt?: SessionOperationRecord) {
     const conversation = this.conversations.get(id) ?? fail('会话不存在')
     this.assertConversationIdle(id)
-    const discussions = [...this.conversations.values()].filter(room => room.channelDiscussion?.conversationId === id || room.groupWork?.groupId === id)
+    const discussions = [...this.conversations.values()].filter(room => room.channelDiscussion?.conversationId === id || room.groupWork?.groupId === id || (remove && room.groupTopicOf === id))
     for (const room of discussions) this.assertConversationIdle(room.id)
     this.titleControllers.get(id)?.abort()
     await this.agentBehaviors.cancelScope({ conversationId: id })
@@ -3501,6 +3503,14 @@ export class AppService {
   private async saveConversation(input: z.infer<typeof conversationSchema>, commit?: (conversation: Conversation, created: boolean) => Promise<void>) {
     const previous = input.id ? this.getConversation(input.id) : undefined
     if (previous?.groupWork) fail('工作会话归属原群聊，不能改绑员工')
+    if (previous?.groupTopicOf) fail('请在原群聊中管理成员与资料')
+    if (input.groupTopicOf) {
+      const group = this.getConversation(input.groupTopicOf)
+      if (input.id || input.kind !== 'group' || group.kind !== 'group' || group.groupTopicOf || group.groupWork ||
+        group.channel || group.channelDiscussion || group.mergedInto || group.purpose && group.purpose !== 'personal') fail('只能从本地群聊新建话题')
+      input = { kind: 'group', title: input.title, groupTopicOf: group.id, agentIds: [...group.agentIds],
+        sharedKnowledgeIds: [...group.sharedKnowledgeIds], teamSetup: group.teamSetup, memoryScope: 'conversation' }
+    }
     if (previous?.purpose === 'channel-internal') fail('内部讨论的员工和记忆范围由原渠道确定，不能改绑。')
     if (previous && isChannelConversation(previous)) fail('渠道会话不能修改群成员或来源；请从员工渠道配置管理绑定。')
     if (input.kind !== 'group' && input.teamSetup !== undefined) fail('团队背景仅用于群聊')
@@ -3544,38 +3554,43 @@ export class AppService {
     await mkdir(conversation.workspacePath, { recursive: true })
     if (conversation.kind === 'direct' && conversation.employeeChat !== 'topic' && !previous?.channel && conversation.purpose !== 'automation' && conversation.purpose !== 'core' && conversation.purpose !== 'channel-internal') conversation.mainPrivate = true
     const removedMembers = previous?.agentIds.filter(id => !conversation.agentIds.includes(id)) ?? []
+    const topics = previous?.kind === 'group' ? [...this.conversations.values()].filter(room => room.groupTopicOf === previous.id)
+      .map(room => ({ ...room, agentIds: conversation.agentIds, sharedKnowledgeIds: conversation.sharedKnowledgeIds, teamSetup: conversation.teamSetup,
+        projectSelections: Object.fromEntries(conversation.agentIds.map(id => [id, room.projectSelections?.[id] ?? conversation.projectSelections?.[id] ?? legacyProjectSelection()])),
+        configVersion: (room.configVersion ?? 1) + 1 })) : []
+    const groupIds = new Set([conversation.id, ...topics.map(room => room.id)])
     // Historical sessions remain readable. Membership or knowledge revocation cannot be undone by re-adding a member.
-    const archived = previous ? [...this.conversations.values()].filter(room => room.groupWork?.groupId === previous.id && !room.groupWork.archived &&
+    const archived = previous ? [...this.conversations.values()].filter(room => room.groupWork && groupIds.has(room.groupWork.groupId) && !room.groupWork.archived &&
       (removedMembers.includes(room.agentIds[0]) || room.sharedKnowledgeIds.some(id => !conversation.sharedKnowledgeIds.includes(id))))
       .map(room => ({ ...room, groupWork: { ...room.groupWork!, archived: true }, sharedKnowledgeIds: [], configVersion: (room.configVersion ?? 1) + 1 })) : []
     for (const room of archived) this.assertConversationIdle(room.id)
-    const closingScopes = removedMembers.map(employeeId => `scope:${JSON.stringify([employeeId, conversation.id])}`)
+    const closingScopes = [...groupIds].flatMap(id => removedMembers.map(employeeId => `scope:${JSON.stringify([employeeId, id])}`))
     for (const scope of closingScopes) this.userWorkspaceClosures.add(scope)
     try {
       // Revoke the exact old employee/room attachment before publishing membership.
       // Other members, other rooms and metadata-only edits keep their terminal alive.
-      if (this.options.applicationHost?.available) for (const employeeId of removedMembers) await this.options.applicationHost.request('closeUserWorkspace', { employeeId, conversationId: conversation.id })
+      if (this.options.applicationHost?.available) for (const conversationId of groupIds) for (const employeeId of removedMembers) await this.options.applicationHost.request('closeUserWorkspace', { employeeId, conversationId })
       if (commit) await commit(conversation, !previous)
-      else await this.store.write([record('conversations', conversation), ...archived.map(room => record('conversations', room))])
+      else await this.store.write([record('conversations', conversation), ...[...topics, ...archived].map(room => record('conversations', room))])
       this.conversations.set(conversation.id, conversation)
-      for (const room of archived) this.conversations.set(room.id, room)
+      for (const room of [...topics, ...archived]) this.conversations.set(room.id, room)
       for (const room of archived) {
         await this.acpTopics.closeConversation(room.id)
         await this.memory.invalidateConversation(room.agentIds[0], room.id)
       }
     } finally { for (const scope of closingScopes) this.userWorkspaceClosures.delete(scope) }
-    if (previous) {
+    if (previous) for (const current of [conversation, ...topics]) {
       const removed = removedMembers
-      const revoked = previous.sharedKnowledgeIds.filter(id => !conversation.sharedKnowledgeIds.includes(id))
-      await this.cancelWhere(run => run.conversationId === conversation.id && (removed.includes(run.agentId) || !!this.snapshots.get(run.id)?.resources.some(resource => revoked.includes(resource.id)) || (run.phase === 'coordination' && (removed.length > 0 || revoked.length > 0))), '群成员或共享资料权限已变更')
+      const revoked = previous.sharedKnowledgeIds.filter(id => !current.sharedKnowledgeIds.includes(id))
+      await this.cancelWhere(run => run.conversationId === current.id && (removed.includes(run.agentId) || !!this.snapshots.get(run.id)?.resources.some(resource => revoked.includes(resource.id)) || (run.phase === 'coordination' && (removed.length > 0 || revoked.length > 0))), '群成员或共享资料权限已变更')
       if (removed.length || revoked.length) {
-        for (const work of await this.works.listInConversation(conversation.id)) if (removed.includes(work.ownerAgentId) || revoked.length) await this.works.cancelTree(work.id, '群成员或共享资料权限已变更')
-        await this.scheduler.cancel(conversation.id, '群成员或共享资料权限已变更')
+        for (const work of await this.works.listInConversation(current.id)) if (removed.includes(work.ownerAgentId) || revoked.length) await this.works.cancelTree(work.id, '群成员或共享资料权限已变更')
+        await this.scheduler.cancel(current.id, '群成员或共享资料权限已变更')
       }
-      if (previous.memoryScope !== 'conversation' && conversation.memoryScope === 'conversation') for (const member of previous.agentIds) await this.memory.restrictConversation(member, conversation.id)
-      for (const member of removed) await this.memory.invalidateConversation(member, conversation.id)
-      if (revoked.length) for (const member of conversation.agentIds) await this.memory.invalidateConversation(member, conversation.id)
-      if (removed.length) for (const member of conversation.agentIds) await this.invalidateEmployeeMemory(member, entry => entry.sourceMessageIds.some(id => removed.includes(this.messages.get(id)?.senderId ?? '')), conversation.id)
+      if (current.id === previous.id && previous.memoryScope !== 'conversation' && current.memoryScope === 'conversation') for (const member of previous.agentIds) await this.memory.restrictConversation(member, current.id)
+      for (const member of removed) await this.memory.invalidateConversation(member, current.id)
+      if (revoked.length) for (const member of current.agentIds) await this.memory.invalidateConversation(member, current.id)
+      if (removed.length) for (const member of current.agentIds) await this.invalidateEmployeeMemory(member, entry => entry.sourceMessageIds.some(id => removed.includes(this.messages.get(id)?.senderId ?? '')), current.id)
     }
     if (previous) await this.memoryChanged(previous.agentIds)
     this.changed(conversation.id); return clone(conversation)
@@ -4168,7 +4183,7 @@ export class AppService {
 
   private async automationFingerprint(target: string | AutomationInput, mode?: 'legacy' | 'delivery') {
     const c = typeof target === 'string' ? this.getConversation(target) : target.conversationPolicy !== 'new-conversation' ? this.getConversation(target.conversationId!) : undefined
-    if (c?.groupWork) fail('群内工作会话不能作为定时任务目标')
+    if (c?.groupWork || c?.groupTopicOf) fail('群内工作会话和话题不能作为定时任务目标')
     const agentIds = c?.agentIds ?? (typeof target !== 'string' ? target.employeeIds! : [])
     const plan = typeof target === 'string' ? c && (c.purpose === 'automation' || isScheduledEmployeeTopic(c)) && c.occurrenceId ? (await this.store.get<AutomationOccurrence>('automationOccurrences', c.occurrenceId))?.plan : undefined : target
     const owner = plan?.owner

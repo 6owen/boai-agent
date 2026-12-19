@@ -1,6 +1,6 @@
 /*
+ * [OUTPUT]: 群话题与原群使用同一会话文件夹。
  * [INPUT]: 当前工作空间、会话入口身份和侧栏拖放操作。
- * [OUTPUT]: 保存本机文件夹顺序、折叠和归属。员工主聊、空白入口及话题共用员工身份，群聊按会话身份归组。
  * [POS]: 会话侧栏的本地展示偏好，置顶和会话排序仍由原列表接口持久化。
  * [PROTOCOL]: 一旦本文件变化，必须同步更新 Header，并上浮检查所属目录 .folder.md。
  */
@@ -15,7 +15,7 @@ export type ConversationFolder = { id: string; name: string; collapsed: boolean;
 export type FolderAction = { kind: 'create' } | { kind: 'rename' | 'delete'; folder: ConversationFolder }
 
 export function conversationMember(room: Conversation) {
-  return room.kind === 'direct' ? `employee:${room.agentIds[0]}` : `group:${room.id}`
+  return room.kind === 'direct' ? `employee:${room.agentIds[0]}` : `group:${room.groupTopicOf ?? room.id}`
 }
 
 function readFolders(key: string): ConversationFolder[] {

@@ -1,5 +1,5 @@
 /*
- * [OUTPUT]: groupWorkerIds 仅供群列表显示已有任务的员工，不作持久身份。
+ * [OUTPUT]: groupTopicOf 标记同群的其他话题，groupWork 仍指向具体分配任务的会话。
  * [OUTPUT]: 记录同事留言的来源运行和工作会话已尝试的操作。
  * [OUTPUT]: 群开工与反馈消息关联独立工作会话和原结果。
  * [OUTPUT]: 员工显示信息的修改计数只由宿主维护，不计入定时指令权限。
@@ -178,6 +178,8 @@ export interface Resource {
   ownerAgentId?: string
 }
 export interface Conversation {
+  /** A parallel discussion in the same group, independent of assigned work. */
+  groupTopicOf?: string
   /** One employee's independent session, launched from a local group message. */
   groupWork?: { groupId: string; messageId: string; archived?: boolean }
   /** Snapshot only. Employees who executed assigned work inside the original group. */
@@ -224,6 +226,7 @@ export interface Conversation {
   configVersion?: number
 }
 export interface ConversationInput {
+  groupTopicOf?: string
   memoryContextRef?: MemoryContextRef | null
   memoryScope?: 'employee' | 'conversation'
   teamSetup?: TeamSetup | null

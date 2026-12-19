@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 /*
- * [OUTPUT]: 群下直接列出员工会话，按独立 ID 切换、搜索和置顶。
+ * [OUTPUT]: 左侧群下只展示群话题，搜索和置顶也不展示员工任务。
  * [OUTPUT]: 文件夹本地隔离、名称校验、空白主聊接续、话题归属、键盘调序、置顶和搜索折叠回归。
  * [OUTPUT]: 会话整行启用视线跟随，置顶时拖影仅用原画。
  * [OUTPUT]: 核心聊天内容标题使用绑定员工的名称，与左侧员工资料入口并列。
@@ -520,41 +520,38 @@ it('reorders folders by keyboard, keeps row shortcuts inside their folder and ac
   expect(folderRows('收件箱').contains(primaryRow('group'))).toBe(true)
 })
 
-it('shows assigned sessions under their own group and navigates between siblings and the parent in one click', async () => {
-  const group = room('team', { title: '研发组', purpose: undefined, kind: 'group', agentIds: ['coder'] })
-  const work = (id: string, subject: string, groupId = group.id) => room(id, { title: 'Codex · ' + subject, purpose: undefined,
-    kind: 'group', agentIds: ['coder'], groupWork: { groupId, messageId: 'source-' + id } })
-  const coder = { ...coreAgent, id: 'coder', name: 'Codex', systemRole: undefined }
-  props.snapshot = { ...props.snapshot, agents: [coder], conversations: [work('other', '不相关', 'missing'), work('one', '历史记录'), group, work('two', '核对报价')] }
-  props.selectedId = 'two'
+it('keeps group topics in the original list and leaves assigned sessions out of it', async () => {
+  const group = room('team', { title: '研发组', purpose: undefined, kind: 'group', agentIds: ['coder'], groupWorkerIds: ['coder'] })
+  const topic = { ...group, id: 'history', title: '群聊第二个话题', groupTopicOf: group.id }
+  const other = { ...group, id: 'other', title: '另一组' }
+  const session = { ...group, id: 'work', title: 'Codex · 核对报价', groupWork: { groupId: group.id, messageId: 'source' } }
+  props.snapshot = { ...props.snapshot, conversations: [session, topic, other, group] }
+  props.selectedId = topic.id
   await render()
-  const sessions = folderRows('研发组 的员工会话')
-  expect([...sessions.querySelectorAll('button')].map(b => b.getAttribute('aria-label'))).toEqual(['Codex · 历史记录', 'Codex · 核对报价'])
-  expect(sessions.previousElementSibling?.textContent).toContain('研发组')
-  expect(host.textContent).not.toContain('不相关')
-  expect(primaryRow('Codex · 核对报价').getAttribute('aria-current')).toBe('page')
-  expect(primaryRow('研发组').getAttribute('aria-current')).toBeNull()
-  for (const name of ['Codex · 历史记录', '研发组', 'Codex · 核对报价']) await act(async () => primaryRow(name).click())
-  expect(vi.mocked(props.onSelect).mock.calls.map(args => args[0])).toEqual(['one', 'team', 'two'])
-  expect(document.querySelector('[role=dialog]')).toBeNull()
-  expect(host.querySelectorAll('.group-session-row')).toHaveLength(2)
-  const input = host.querySelector('input')!
+  expect(primaryRow('另一组')).toBeTruthy()
+  expect(primaryRow('研发组')).toBeTruthy()
+  expect(primaryRow('群聊第二个话题').getAttribute('aria-current')).toBe('page')
+  expect(primaryRow(session.title)).toBeNull()
+  expect(host.textContent).not.toContain('群内会话')
+  await act(async () => primaryRow('研发组').click())
+  expect(props.onSelect).toHaveBeenCalledWith(group.id)
+  await act(async () => primaryRow('群聊第二个话题').click())
+  expect(props.onSelect).toHaveBeenCalledWith(topic.id)
+  const input = host.querySelector<HTMLInputElement>('input')!
   await act(async () => {
     Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(input, '报价')
     input.dispatchEvent(new Event('input', { bubbles: true }))
   })
-  expect(primaryRow('研发组')).toBeTruthy()
-  expect(primaryRow('Codex · 历史记录')).toBeNull()
-  expect(primaryRow('Codex · 核对报价')).toBeTruthy()
+  expect(primaryRow('研发组')).toBeNull()
+  expect(primaryRow(session.title)).toBeNull()
 })
 
-it('keeps a pinned group and its archived session together without turning the session into a separate pin', async () => {
+it('does not put an archived employee session in the pinned group or the main list', async () => {
   const group = room('team', { title: '研发组', purpose: undefined, kind: 'group', agentIds: ['coder'], list: { pinned: true } })
   const session = room('history', { title: 'Codex · 历史记录', purpose: undefined, kind: 'group', agentIds: ['coder'], groupWork: { groupId: group.id, messageId: 'm', archived: true } })
   props.snapshot = { ...props.snapshot, conversations: [session, group] }
   await render()
-  expect(host.querySelectorAll('.conversation-pin-grid .group-session-row')).toHaveLength(1)
-  expect(primaryRow('Codex · 历史记录').textContent).toContain('已归档')
-  await act(async () => primaryRow('Codex · 历史记录').click())
-  expect(props.onSelect).toHaveBeenCalledWith(session.id)
+  expect(primaryRow('研发组')).toBeTruthy()
+  expect(primaryRow(session.title)).toBeNull()
+  expect(host.querySelectorAll('.group-session-row')).toHaveLength(0)
 })

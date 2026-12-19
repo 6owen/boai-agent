@@ -1,5 +1,5 @@
 /*
- * [OUTPUT]: 群内工作会话只在所属群展开。
+ * [OUTPUT]: 群话题按所属群排序和改名，员工任务不进入主列表。
  * [OUTPUT]: 只有实际排序的操作读取消息时间，原记录输入继续可用。
  * [OUTPUT]: 核心主聊与普通会话共用置顶和排序，旧核心会话按同员工话题排序。
  * [OUTPUT]: 用户手动改名同时撤销待生成标题。
@@ -34,7 +34,7 @@ export function isEmployeeMainChat(conversation: Conversation, employeeId: strin
 
 export function conversationSection(conversation: Conversation) {
   if (isChannelConversation(conversation)) return 'channel'
-  if (conversation.employeeChat === 'topic' || isCoreConversation(conversation) && conversation.employeeChat !== 'main') return 'topic'
+  if (conversation.groupTopicOf || conversation.employeeChat === 'topic' || isCoreConversation(conversation) && conversation.employeeChat !== 'main') return 'topic'
   return 'ordinary'
 }
 
@@ -73,14 +73,14 @@ export function conversationListUpdates(conversations: Conversation[], change: C
   const orderedVisible = () => sortedConversations(conversations, typeof messageTimes === 'function' ? messageTimes() : messageTimes)
   const section = conversationSection(item)
   const sameSection = (other: Conversation) => conversationSection(other) === section &&
-    (section !== 'topic' || other.agentIds[0] === item.agentIds[0])
+    (section !== 'topic' || (other.groupTopicOf ?? other.agentIds[0]) === (item.groupTopicOf ?? item.agentIds[0]))
   const putFirst = (pinned: boolean) => [item, ...orderedVisible().filter(other => other.id !== item.id && sameSection(other) && Boolean(other.list?.pinned) === pinned)]
     .map((item, order) => ({ ...item, list: { ...item.list, hidden: false, pinned, order } }))
   if (change.action === 'hide') return [{ ...item, list: { hidden: true, pinned: false } }]
   if (change.action === 'show') return item.list?.hidden ? putFirst(false) : []
   if (item.list?.hidden) throw new Error('请先从通讯录打开会话')
   if (change.action === 'rename') {
-    if (!isCoreConversation(item) && item.employeeChat !== 'topic') throw new Error('仅核心助手会话和独立话题可编辑标题')
+    if (!isCoreConversation(item) && section !== 'topic') throw new Error('仅核心助手会话和独立话题可编辑标题')
     const title = change.title.trim()
     if (!title || title.length > CONVERSATION_TITLE_MAX_LENGTH) throw new Error(`会话标题应为 1–${CONVERSATION_TITLE_MAX_LENGTH} 个字符`)
     const { pendingTitleMessageId: _pendingTitle, ...current } = item
