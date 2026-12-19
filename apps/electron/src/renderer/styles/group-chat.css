@@ -1,5 +1,5 @@
 /*
- * [OUTPUT]: 群聊右侧面板用紧凑员工选择、右对齐提问和无边框回答，保留主会话原样。
+ * [OUTPUT]: 员工会话与主会话共用消息排版，右侧竖列使用会话列表的背景和分隔线。
  * [OUTPUT]: 回复失败、中断或停止后，状态与错误详情入口保持可见。
  * [OUTPUT]: 等待群成员响应时，群头像沿用标题尺寸，内部成员按拼图格子缩放。
  * [OUTPUT]: 执行步骤与提及选择沿现行控件，清除已无元素的旧时间轴、卡片和选择列表规则。
@@ -350,29 +350,7 @@
   .chat-model-trigger .chat-model-name { display:none }
 }
 
-/* Employee side chat has its own switcher in place of the floating conversation header. */
-.group-session-switcher {
-  display:flex;flex-wrap:wrap;align-items:center;gap:4px;flex:none;
-  max-height:32%;overflow-y:auto;padding:8px 12px;border-bottom:1px solid var(--border)
+.group-session-sidebar { flex:none;min-height:0;background:var(--list);border-right:1px solid var(--border) }
+@container (max-width:136px) {
+  .group-session-sidebar .conversation-title time { display:none }
 }
-.group-session-switcher .soft-button { min-width:0;max-width:100%;padding:6px 9px;color:var(--muted-foreground) }
-.group-session-switcher .soft-button:hover { color:var(--foreground) }
-.group-session-switcher .soft-button[aria-current=page] { background:var(--selection);color:var(--foreground) }
-.group-session-switcher .avatar.small { width:22px;height:22px;flex:none }
-.group-session-task,.group-session-task>span { width:100% }
-.group-session-task .group-session-name { max-width:34%;color:var(--foreground) }
-
-.group-sidechat .chat-messages-transition { margin-top:0 }
-.group-sidechat .chat-panel .messages { padding:20px 16px 12px }
-.group-sidechat .chat-panel .message-row { --message-avatar-gap:8px;margin-bottom:20px }
-.group-sidechat .chat-panel .message-row:has(+ .message-continuation) { margin-bottom:8px }
-.group-sidechat .chat-panel .message-row .message-avatar { flex:0 0 22px;margin-top:0 }
-.group-sidechat .chat-panel .message-row .message-avatar .avatar { width:22px;height:22px }
-.group-sidechat .chat-panel .message-row .message-meta:not(.message-meta-bottom) {
-  position:relative;min-height:0;height:0;margin:0;overflow:visible;top:-18px
-}
-.group-sidechat .message-meta>strong { display:none }
-.group-sidechat .chat-panel .message-content { max-width:100% }
-.group-sidechat .chat-panel .message-row.user .message-content { max-width:88% }
-.group-sidechat .chat-panel .message-row .message-card { padding:0;border:0;background:none;box-shadow:none }
-.group-sidechat .chat-panel .message-row.user .message-card { padding:8px 12px;background:var(--muted);border-radius:var(--radius-xl) }

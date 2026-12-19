@@ -1,4 +1,5 @@
 /*
+ * [OUTPUT]: 员工会话沿用主会话的搜索、竖向列表和相邻聊天区。
  * [OUTPUT]: 覆盖主群与话题切换、右侧任务接话、原群历史和分离的草稿。
  * [OUTPUT]: 核对两名员工直接回复，原群无重复运行、子会话无正式委派。
  * [OUTPUT]: 聊天标题隐藏头像，最新员工回复保留整页视线，旧头像保留消息模式。
@@ -70,9 +71,21 @@ When('我在群里点名研究员和写手核对报价', async ({ runtime }) => 
   await expect.poll(() => inputText(input)).toBe('主群草稿')
   await chat.getByRole('button', { name: '员工会话', exact: true }).click()
   const side = page.getByRole('region', { name: '员工会话', exact: true })
-  const history = side.getByRole('button', { name: '写手 · 群内会话', exact: true })
+  const sidebar = side.getByRole('navigation', { name: '员工会话列表' })
+  const search = side.getByLabel('搜索员工会话')
+  const history = sidebar.getByRole('button', { name: '写手 · 群内会话', exact: true })
+  await expect(sidebar.locator('.conversation-item')).toHaveCount(2)
+  await search.fill('写手')
+  await expect(sidebar.locator('.conversation-item')).toHaveCount(1)
+  await expect(history).toBeVisible()
+  await search.fill('')
   await history.click()
   await expect(history).toHaveAttribute('aria-current', 'page')
+  await expect.poll(() => side.evaluate(panel => {
+    const [first, second] = Array.from(panel.querySelectorAll('.conversation-item'), row => row.getBoundingClientRect())
+    const chat = panel.querySelector('.chat-panel')?.getBoundingClientRect()
+    return !!(first?.width && second?.width && chat?.width && first.bottom <= second.top && first.right <= chat.left)
+  })).toBe(true)
   await expect(side.locator('#worker-message-history-writer')).toContainText('我整理了三类产品')
   await expect(side.locator('#worker-message-history-research')).toHaveCount(0)
   await expect(side.locator('#worker-message-history-user')).toBeVisible()
