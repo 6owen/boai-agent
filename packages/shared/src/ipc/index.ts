@@ -1,4 +1,5 @@
 /*
+ * [OUTPUT]: 定义群内开工请求和原消息回执。
  * [OUTPUT]: 增加按检索设置版本保存浏览器授权的调用。
  * [OUTPUT]: 主窗口可请求统计或清理 HTTP 缓存并读取前后字节数。
  * [OUTPUT]: 定时任务核对、仅本次投递及恢复后续计划分开确认，移除标签偏好接口。
@@ -431,6 +432,7 @@ export interface Methods extends EmployeeTaskMethods, MessageQueueMethods, Conte
   chooseProjectDirectory: { input: undefined; output: string | null }
   updateConversationProject: { input: { conversationId: string; expectedRevision: number } & import('../domain/project-directory').ProjectChoice; output: Conversation }
   sendEmployeeMessage: { input: { expectedExecutionPermission?: import('../domain/execution').ExecutionPermission; materialUploads?: import('../domain/material-upload').SubmittedMaterial[]; materialSelections?: MaterialSelection[]; apiModel?: import('../domain/model-source').ApiModelOverride; expectedProjectRevision?: number; workingDirectory?: string; composerReferences?: import('../domain/composer-references').ComposerReference[]; employeeId: string; content: string; requestId: string }; output: Message }
+  startGroupWork: { input: { conversationId: string; employeeIds: string[]; content: string; requestId: string }; output: Message }
   startEmployeeTopic: { input: Pick<Methods['sendEmployeeMessage']['input'], 'employeeId' | 'content' | 'requestId' | 'composerReferences'>; output: Message }
   deleteConversation: { input: { id: string }; output: void }
   updateConversationList: { input: ConversationListChange; output: void }

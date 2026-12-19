@@ -1,4 +1,5 @@
 /*
+ * [OUTPUT]: 验证群内开工与重启去重、并行停止、续接、撤权和定向交接。
  * [OUTPUT]: 选文回复在消息历史与员工输入中分别保留显示正文和引用上下文。
  * [OUTPUT]: 宿主执行与工具批准归 authorization；旧命令授权沿原事务与配置撤销。
  * [OUTPUT]: 用户手动改名在写入成功时使待生成标题的原请求失效，失败保留原状态和显式重试。
@@ -198,6 +199,94 @@ describe('run context ownership', () => {
     expect((await detail(service, room)).messages).toHaveLength(6)
     await service.handle('clearConversationHistory', { id: room.id, hide: false })
     expect(contexts.size).toBe(0)
+  })
+})
+
+describe('group work sessions', () => {
+  it('opens one durable session per selected employee, returns results once and resumes after restart', async () => {
+    const { service, root, secrets, engine } = await fixture(); await configure(service)
+    const group = await conversation(service, true)
+    const input = { conversationId: group.id, employeeIds: group.agentIds, requestId: 'start-work', content: '各自核对' }
+    const instruction = await service.handle('startGroupWork', input) as Message
+    expect(await service.handle('startGroupWork', input)).toEqual(instruction)
+    await expect(service.handle('startGroupWork', { ...input, content: '不同的工作' })).rejects.toThrow('不同请求')
+    const sessions = (await snapshot(service)).conversations.filter(room => room.groupWork?.groupId === group.id)
+    expect(sessions).toHaveLength(2)
+    expect(new Set(sessions.map(room => room.id))).toEqual(new Set(instruction.groupWorkSessionIds))
+    expect(new Set(sessions.map(room => room.workspacePath)).size).toBe(2)
+    await Promise.all(sessions.map(room => idle(service, room, 1)))
+    const parent = await detail(service, group)
+    expect(parent.runs).toHaveLength(0)
+    expect(parent.messages.map(message => message.sequence)).toEqual([1, 2, 3])
+    expect(engine.decisions).toHaveLength(0)
+    for (const room of sessions) {
+      const work = await detail(service, room)
+      const result = parent.messages.find(message => message.senderId === room.agentIds[0])
+      expect(work.runs.filter(run => run.phase === 'execution')).toMatchObject([{ status: 'completed', responseKind: 'task' }])
+      expect(result).toMatchObject({ groupWorkSessionIds: [room.id], replyToMessageId: instruction.id, groupWorkResult: { messageId: work.messages.at(-1)!.id }, content: work.messages.at(-1)!.content })
+    }
+    await service.close()
+    const reopened = new AppService({ dataPath: join(root, 'data'), engine, secrets, emit: () => {} }); services.push(reopened)
+    await reopened.init()
+    expect(await reopened.handle('startGroupWork', input)).toEqual(instruction)
+    await send(reopened, sessions[0], '继续同一件事', 'continue-work', [])
+    await idle(reopened, sessions[0], 2)
+    expect((await detail(reopened, sessions[1])).messages).toHaveLength(2)
+    expect((await detail(reopened, group)).messages).toHaveLength(4)
+    await reopened.handle('clearConversationHistory', { id: group.id, hide: false })
+    expect((await snapshot(reopened)).conversations.filter(room => room.groupWork)).toHaveLength(0)
+    await expect(reopened.handle('startGroupWork', input)).rejects.toThrow('清理')
+  })
+
+  it('isolates concurrent jobs for one employee and cancellation, leaving plain group chat alone', async () => {
+    const { service, engine } = await fixture(); await configure(service)
+    const group = await conversation(service, true)
+    await send(service, group, '聊一下', 'just-chat', [])
+    await idle(service, group, 2)
+    expect((await snapshot(service)).conversations.some(room => room.groupWork)).toBe(false)
+    let release!: () => void
+    const held = new Promise<void>(resolve => { release = resolve })
+    engine.handler = async context => {
+      await Promise.race([held, new Promise<void>(resolve => context.signal.addEventListener('abort', () => resolve(), { once: true }))])
+      context.signal.throwIfAborted()
+      await context.onDelta('完成本轮')
+    }
+    const start = async (requestId: string) => {
+      const message = await service.handle('startGroupWork', { conversationId: group.id, employeeIds: ['researcher'], requestId, content: requestId }) as Message
+      return (await snapshot(service)).conversations.find(room => room.id === message.groupWorkSessionIds![0])!
+    }
+    const first = await start('one'), second = await start('two')
+    try {
+      await until(() => engine.contexts.filter(ctx => ctx.conversation.groupWork).length === 2)
+      await expect(service.handle('clearConversationHistory', { id: group.id, hide: false })).rejects.toThrow('执行')
+      await service.handle('cancelRun', { conversationId: first.id })
+    } finally { release() }
+    await idle(service, first, 1); await idle(service, second, 1)
+    expect((await detail(service, first)).runs[0].status).toBe('cancelled')
+    expect((await detail(service, second)).runs[0].status).toBe('completed')
+    expect((await detail(service, group)).messages.filter(m => m.groupWorkResult).map(m => m.groupWorkSessionIds)).toEqual([[second.id]])
+    await send(service, first, '继续', 'continue-first', [])
+    await idle(service, first, 2)
+    expect((await detail(service, first)).messages.at(-1)?.content).toBe('完成本轮')
+  })
+
+  it('refuses unsupported targets atomically and archives work on membership revocation', async () => {
+    const { service } = await fixture(); await configure(service)
+    const group = await conversation(service, true)
+    const start = (employeeIds: string[], conversationId = group.id) => service.handle('startGroupWork', { conversationId, employeeIds, requestId: 'target', content: '核对点名' }) as Promise<Message>
+    await expect(start(['researcher', 'reviewer'])).rejects.toThrow('本群')
+    await expect(start(['researcher', 'researcher'])).rejects.toThrow('重复')
+    await expect(start(['researcher'], (await conversation(service)).id)).rejects.toThrow('本地群聊')
+    expect((await detail(service, group)).messages).toHaveLength(0)
+    const message = await start(['researcher'])
+    const session = (await snapshot(service)).conversations.find(room => room.id === message.groupWorkSessionIds![0])!
+    await idle(service, session, 1)
+    const edit = { kind: 'group', title: '讨论', agentIds: ['writer'] }
+    await expect(service.handle('createConversation', { ...edit, id: session.id })).rejects.toThrow('改绑')
+    await expect(service.handle('clearConversationHistory', { id: session.id, hide: false })).rejects.toThrow('原群聊')
+    await expect(service.handle('updateConversationList', { id: session.id, action: 'hide' })).rejects.toThrow('原群聊')
+    await service.handle('createConversation', { ...edit, id: group.id })
+    await expect(send(service, session, '继续', 'revoked', [])).rejects.toThrow('归档')
   })
 })
 
@@ -644,6 +733,7 @@ describe('local product service', () => {
     engine.decisionHandler = async context => ({ action: 'pass', observedThroughSequence: context.participation!.observedThroughSequence })
     await send(service, direct, '你好', 'no-plan-direct'); await idle(service, direct, 0)
     await send(service, group, '你好', 'no-plan-one-member', ['writer']); await idle(service, group, 0)
+    expect(engine.decisions.filter(ctx => ctx.conversation.id === group.id).map(ctx => ctx.agent.id)).toEqual(['writer'])
     expect(interpretations).toBe(0)
   })
 
@@ -2026,7 +2116,9 @@ describe('local product service', () => {
     engine.decisionHandler = async context => ({ action: context.agent.id === 'writer' ? 'pass' : 'request_handoff', responseKind: 'chat', recipientAgentIds: context.agent.id === 'researcher' ? ['writer'] : undefined, observedThroughSequence: context.messages.at(-1)!.sequence })
     await send(service, group, '请研究员交接', 'handoff', ['researcher']); await idle(service, group, 1)
     expect(engine.contexts.map(context => context.agent.id)).toEqual(['researcher'])
-    expect(engine.decisions.filter(context => context.agent.id === 'writer')).toHaveLength(2)
+    const writer = engine.decisions.filter(context => context.agent.id === 'writer')
+    expect(writer).toHaveLength(1)
+    expect(writer[0].messages.at(-1)?.senderId).toBe('researcher')
     expect((await detail(service, group)).events?.filter(event => event.type === 'handoff')).toHaveLength(1)
   })
 

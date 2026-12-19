@@ -1,4 +1,5 @@
 /*
+ * [OUTPUT]: 清空群记录前明确提示同时移除工作会话。
  * [OUTPUT]: 单条/批量确认后经全局 Sonner 提示结果。部分失败在通知中报告已完成数，保留继续操作。
  * [INPUT]: 待清理单个会话或已固定的核心助手会话集合、删除标记、宿主清理回调与统一 AlertDialog。
  * [OUTPUT]: 列表/标题共用清空或删除确认；批量逐项沿原清理能力执行，失败即停并保留已完成进度，显式继续不重清已完成项。
@@ -33,7 +34,7 @@ export function ConversationHistoryDialog({ target, busy, onClose, onClear }: Pr
     <AlertDialogContent>
       <AlertDialogHeader>
         <AlertDialogTitle>{title}？</AlertDialogTitle>
-        <AlertDialogDescription>将永久删除{batch ? `“${batch.agentName}”下全部 ${conversations.length} 个会话` : `“${target && 'conversation' in target ? target.conversation.title : ''}”`}的聊天记录、任务记录、会话记忆及专属文件，无法恢复。{target?.hide ? '同时移出会话列表，员工和群配置保留在通讯录。' : '会话和成员配置会保留。'}</AlertDialogDescription>
+        <AlertDialogDescription>将永久删除{batch ? `“${batch.agentName}”下全部 ${conversations.length} 个会话` : `“${target && 'conversation' in target ? target.conversation.title : ''}”`}的聊天记录、任务记录、会话记忆及专属文件，无法恢复。{target && 'conversation' in target && target.conversation.kind === 'group' && !target.conversation.groupWork && !target.conversation.channel && '群内工作会话也会一并删除。'}{target?.hide ? '同时移出会话列表，员工和群配置保留在通讯录。' : '会话和成员配置会保留。'}</AlertDialogDescription>
       </AlertDialogHeader>
       <AlertDialogFooter>
         <Button variant="secondary" disabled={mutation.busy} onClick={close}>取消</Button>

@@ -1,5 +1,6 @@
 // @vitest-environment jsdom
 /*
+ * [OUTPUT]: 覆盖按草稿选人开工、文件入口和回到原群消息。
  * [OUTPUT]: 文件夹本地隔离、名称校验、空白主聊接续、话题归属、键盘调序、置顶和搜索折叠回归。
  * [OUTPUT]: 会话整行启用视线跟随，置顶时拖影仅用原画。
  * [OUTPUT]: 核心聊天内容标题使用绑定员工的名称，与左侧员工资料入口并列。
@@ -517,4 +518,34 @@ it('reorders folders by keyboard, keeps row shortcuts inside their folder and ac
   expect(target.getAttribute('aria-expanded')).toBe('true')
   expect(folderRows('收件箱').contains(primaryRow('employee'))).toBe(true)
   expect(folderRows('收件箱').contains(primaryRow('group'))).toBe(true)
+})
+
+it('starts selected group work from a draft, opens the exact result and returns to the original instruction', async () => {
+  const { GroupWorkActions, GroupWorkLinks } = await import('../apps/electron/src/renderer/pages/conversations/-components/group-work')
+  const group = room('group', { purpose: undefined, kind: 'group', agentIds: ['a', 'b'] })
+  const work = room('work', { purpose: undefined, kind: 'group', title: '员工 A · 核对', agentIds: ['a'], groupWork: { groupId: group.id, messageId: 'instruction' } })
+  const agents = group.agentIds.map(id => ({ ...coreAgent, systemRole: undefined, id, name: '员工 ' + id.toUpperCase() }))
+  const snapshot = { ...props.snapshot, agents, conversations: [group, work] }
+  const draft = { text: '核对', mentionIds: ['a'] }, request = vi.fn(), onConsumed = vi.fn(), onOpen = vi.fn()
+  const actions = { snapshot, draft, api: { request } as unknown as ComponentProps<typeof GroupWorkActions>['api'], busy: false, onConsumed, onOpen }
+  props.snapshot = snapshot
+  await render()
+  expect(host.textContent).not.toContain(work.title)
+  await act(async () => root.render(h(GroupWorkActions, { ...actions, room: group })))
+  expect(request).not.toHaveBeenCalled()
+  await confirm('开始工作')
+  const dialog = document.querySelector<HTMLElement>('[role="dialog"]')!
+  expect(dialog.querySelector('textarea')!.value).toBe('核对')
+  expect(dialog.querySelectorAll('[role="checkbox"][aria-checked="true"]')).toHaveLength(1)
+  await act(async () => dialog.querySelectorAll<HTMLElement>('[role="checkbox"]')[1].click())
+  await act(async () => [...dialog.querySelectorAll('button')].find(el => el.textContent === '开始工作')!.click())
+  expect(request).toHaveBeenCalledWith('startGroupWork', { conversationId: 'group', content: '核对', requestId: expect.any(String), employeeIds: ['a', 'b'] })
+  expect(onConsumed).toHaveBeenCalledWith(draft)
+  const message = { conversationId: group.id, groupWorkSessionIds: [work.id], groupWorkResult: { messageId: 'reply', fileNames: ['结果.md'] } } as ComponentProps<typeof GroupWorkLinks>['message']
+  await act(async () => root.render(h(GroupWorkLinks, { snapshot, message, onOpen })))
+  await confirm('员工 A · 结果.md')
+  expect(onOpen).toHaveBeenLastCalledWith('work', 'reply')
+  await act(async () => root.render(h(GroupWorkActions, { ...actions, room: work })))
+  await confirm('返回群聊')
+  expect(onOpen).toHaveBeenLastCalledWith('group', 'instruction')
 })

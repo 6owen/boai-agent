@@ -1,4 +1,5 @@
 /*
+ * [OUTPUT]: 主窗口可以从本地群聊发起工作。
  * [OUTPUT]: 允许主窗口修改独立浏览器授权。
  * [OUTPUT]: 桌面计划授权核对入口。移除定时标签列表的读写入口。
  * [OUTPUT]: 允许桌面读取本机存储报告。
@@ -75,6 +76,7 @@ const methods = {
   cancelContextHandoff: true,
   updateConversationProject: true,
   sendEmployeeMessage: true,
+  startGroupWork: true,
   startEmployeeTopic: true,
   listGatewayImports: true,
   cancelGatewayImport: true,

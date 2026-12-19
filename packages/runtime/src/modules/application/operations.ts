@@ -1,4 +1,5 @@
 /*
+ * [OUTPUT]: 群列表排除群内工作会话。
  * [OUTPUT]: webSearch.setBrowser 按检索设置版本修改浏览器授权。
  * [OUTPUT]: WT1聚合WT2能力包与Source OAuth工厂，来源元数据沿原schema，原管理回执保持。
  * [OUTPUT]: 外观v2与浏览器配置沿独立薄适配注册；目录/版本/回执保持同一业务入口。
@@ -136,7 +137,7 @@ export function applicationOperations(port: ApplicationPort, schemas: { connecti
   method('sources.test', 'testDataSource', '明确测试已保存的连接；MCP 测试可能启动配置的服务程序。', 'write', dataSourceIdentitySchema, 'DataSource')
   method('sources.bind', 'setDataSourceBindings', '按实际员工版本及原绑定集合替换数据源授权。', 'write', dataSourceBindingsSchema, 'DataSource')
 
-  operation('groups.list', '列出 BOAI 群聊；渠道会话由独立渠道管理。', 'read', empty, 'Conversation[]', async () => (await snapshot()).conversations.filter(room => room.kind === 'group' && !room.channel && !room.mergedInto))
+  operation('groups.list', '列出 BOAI 群聊；渠道会话由独立渠道管理。', 'read', empty, 'Conversation[]', async () => (await snapshot()).conversations.filter(room => room.kind === 'group' && !room.groupWork && !room.channel && !room.mergedInto))
   method('groups.create', 'createConversation', '选择已有员工创建群聊，可选协作模式/背景；不创建员工、不派发工作。', 'write', schemas.conversation.omit({ id: true, expectedConfigVersion: true, kind: true }), 'Conversation', input => ({ ...input, kind: 'group' }))
   method('groups.update', 'createConversation', '按 configVersion 更新群名称、成员、资料与协作设置。', 'write', schemas.conversation.omit({ kind: true }).extend({ id, expectedConfigVersion: version }), 'Conversation', input => ({ ...input, kind: 'group' }))
   method('groups.delete', 'deleteConversation', '删除 BOAI 群聊；沿原群删除与历史清理规则。', 'write', lookup, 'void')

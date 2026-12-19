@@ -1,4 +1,5 @@
 /*
+ * [OUTPUT]: 通讯录与解散计数仅显示独立群，排除群内工作会话。
  * [OUTPUT]: 通讯录和置顶员工共享列表动作，鼠标悬停的联系人整行接管视线。
  * [OUTPUT]: 松手立即更新联系人顺序，以短位移动画落位；保存失败恢复实际顺序。
  * [OUTPUT]: 拖入顶部或下方联系人区即可置顶或取消，保存期间保持横向行的落点。
@@ -70,7 +71,7 @@ export function ContactList({ api, snapshot, selected, busy, onSelect, onMessage
   const disabled = busy || preferences.busy || mutation.busy || Boolean(pendingOrder) || !value
   const sortingDisabled = disabled || Boolean(deleting || managerOpen)
   const search = query.trim().toLocaleLowerCase()
-  const orderedGroups = sortedContacts(snapshot.conversations.filter(item => item.kind === 'group' && !item.mergedInto && !isChannelConversation(item)), pendingOrder?.groupOrder ?? value?.groupOrder ?? [], item => item.title)
+  const orderedGroups = sortedContacts(snapshot.conversations.filter(item => item.kind === 'group' && !item.groupWork && !item.mergedInto && !isChannelConversation(item)), pendingOrder?.groupOrder ?? value?.groupOrder ?? [], item => item.title)
   const pinnedOrder = pendingOrder?.pinnedAgentIds ?? value?.pinnedAgentIds ?? []
   const pinnedIds = new Set(pinnedOrder)
   const orderedPinned = sortedContacts(snapshot.agents.filter(agent => pinnedIds.has(agent.id)), pinnedOrder, agent => agent.name)
@@ -120,7 +121,7 @@ export function ContactList({ api, snapshot, selected, busy, onSelect, onMessage
     order.splice(order.indexOf(move.targetId) + (move.placement === 'after' ? 1 : 0), 0, move.id)
     void saveOrder({ kind: 'move', itemKind, ...move }, { [key]: order }, `${itemKind}:${move.id}`)
   }
-  const removedGroups = (agentIds: string[]) => snapshot.conversations.filter(group => group.kind === 'group' && group.agentIds.length > 0 && group.agentIds.every(id => agentIds.includes(id))).map(group => group.id)
+  const removedGroups = (agentIds: string[]) => snapshot.conversations.filter(group => group.kind === 'group' && !group.groupWork && group.agentIds.length > 0 && group.agentIds.every(id => agentIds.includes(id))).map(group => group.id)
   const row = (item: ContactSelection, name: string, description: string, avatar: ReactNode) => {
     const employee = item.kind === 'agent'
     const core = employee && isCoreAgent(snapshot.agents.find(agent => agent.id === item.id))

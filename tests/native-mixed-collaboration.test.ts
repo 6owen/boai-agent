@@ -1,4 +1,5 @@
 /*
+ * [OUTPUT]: 三员工群通过本地 HTTP 与两个 ACP 测试程序核对文件回传、会话隔离、续聊和同轮补充。
  * [INPUT]: 原生纠偏合同、生产调度与Mastra/API协议夹具。
  * [OUTPUT]: 本机/API双向委派与Codex/Claude混合群，独立员工和原共享账本；不是模型质量证据。
  * [POS]: 新原生路径混合协作回归，替代旧私有阶段计数断言。
@@ -6,8 +7,11 @@
  */
 import { afterEach, expect, it } from 'vitest'
 import { resolve } from 'node:path'
+import { createServer } from 'node:http'
+import { MastraEngine } from '../packages/runtime/src/adapters/mastra/engine'
+import { streamText } from './fixtures/gateway-stream'
 import type { AgentEngine, EngineContext } from '../packages/runtime/src/contracts'
-import type { Conversation, ConversationDetail, DigitalAgent, LaunchProfile } from '../packages/shared/src/domain'
+import type { Conversation, ConversationDetail, DigitalAgent, LaunchProfile, Message } from '../packages/shared/src/domain'
 import { nativeFixture } from './fixtures/native-product'
 import { createTaskRuntime } from '../packages/runtime/src/adapters/mastra/task-runtime'
 const cleanup:(()=>Promise<void>)[]=[]
@@ -44,3 +48,70 @@ it('runs Codex and Claude as distinct native employees and resumes their own ses
  for(const agent of [f.agent,claude])expect(new Set(detail!.runs.filter(r=>r.agentId===agent.id).map(r=>r.backend?.sessionId)).size).toBe(1)
  expect(new Set(detail!.runs.map(r=>r.backend?.sessionId)).size).toBe(2)
 })
+
+it('runs a group instruction in API, Codex and Claude work sessions and routes each file back to its own session', async () => {
+  const prompts: string[] = []
+  const server = createServer(async (request, response) => {
+    let body = ''
+    for await (const chunk of request) body += chunk
+    prompts.push(body)
+    streamText(response, 'chat', '核对完成', 'complete')
+  })
+  await new Promise<void>(resolve => server.listen(0, '127.0.0.1', resolve))
+  cleanup.push(async () => { server.closeAllConnections(); await new Promise<void>(resolve => server.close(() => resolve())) })
+  const baseUrl = 'http://127.0.0.1:' + (server.address() as { port: number }).port + '/v1'
+  const f = await nativeFixture('codex', cleanup, new MastraEngine())
+  const draft = { name: '混合Claude', executable: resolve('tests/fixtures/native-claude-conversation.mjs'), args: [], protocol: 'claude-cli', useExistingLogin: true, hostAccessAcknowledged: true }
+  await f.service.handle('testLaunchProfileDraft', draft)
+  const profile = await f.service.handle('saveLaunchProfile', draft) as LaunchProfile
+  const { id, configVersion, workspaceRef, memoryNamespace, policyVersion, ...input } = f.agent
+  const claude = await f.service.handle('saveAgent', { ...input, name: 'Claude同事', executionBackend: { kind: 'claude-local', profileId: profile.id } }) as DigitalAgent
+  const connection = await f.service.handle('saveConnection', { name: '隔离API', provider: 'openai-compatible', baseUrl, defaultModel: 'fixture' }) as { id: string }
+  const api = await f.service.handle('saveAgent', { ...input, name: 'API同事', connectionId: connection.id, modelId: 'fixture', executionBackend: { kind: 'mastra-model' } }) as DigitalAgent
+  const employeeIds = [f.agent.id, claude.id, api.id]
+  const group = await f.service.handle('createConversation', { kind: 'group', title: '三人群', agentIds: employeeIds }) as Conversation
+  const start = async (ids: string[], content: string) => {
+    const result = await f.service.handle('startGroupWork', { employeeIds: ids, conversationId: group.id, content, requestId: crypto.randomUUID() }) as Message
+    return result.groupWorkSessionIds!
+  }
+  const rooms = await start(employeeIds, 'NATIVE_PUBLISH 各自完成工作')
+  const completed = async (room: string, count: number) => {
+    await expect.poll(async () => (await f.detail(room)).runs.filter(run => run.phase === 'execution' && run.status === 'completed').length, { timeout: 15000 }).toBe(count)
+    return f.detail(room)
+  }
+  const sessions = await Promise.all(rooms.map(room => completed(room, 1)))
+  const parent = await f.detail(group.id)
+  expect(parent.runs).toHaveLength(0)
+  expect(parent.messages).toHaveLength(4)
+  expect(parent.artifacts).toHaveLength(0)
+  for (const [index, session] of sessions.entries()) {
+    expect(session.conversation.agentIds).toEqual([employeeIds[index]])
+    const reply = parent.messages.find(message => message.senderId === employeeIds[index])!
+    expect(reply.groupWorkSessionIds).toEqual([session.conversation.id])
+    expect(reply.groupWorkResult?.messageId).toBe(session.messages.at(-1)!.id)
+    if (index < 2) {
+      expect(session.artifacts).toHaveLength(1)
+      expect(reply.groupWorkResult?.fileNames).toEqual([session.artifacts[0].name])
+    } else expect(reply.content).toBe('核对完成')
+  }
+  expect(prompts[0]).toContain('NATIVE_PUBLISH')
+  expect(prompts[0]).not.toContain('Private participation decision')
+  expect(sessions[2].runs.filter(run => run.phase === 'decision')).toHaveLength(0)
+  const codex = sessions[0].runs[0].backend?.sessionId
+  expect(codex).toBeTruthy()
+  const [other] = await start([f.agent.id], 'NATIVE_STEER_WAIT')
+  const original = (await f.detail(other)).messages[0]
+  const live = await f.waitForMessages(original, value => value.runs.some(run => run.backend?.canSteer))
+  const running = live.runs.find(run => run.backend?.canSteer)!
+  expect(running.backend?.sessionId).toBeTruthy()
+  expect(running.backend?.sessionId).not.toBe(codex)
+  const steer = { runId: running.id, turnId: running.backend!.turnId! }
+  const inputMessage = { conversationId: other, steer, content: '保留原始数字', mentionIds: [], requestId: crypto.randomUUID() }
+  const receipt = await f.service.handle('sendMessage', inputMessage) as Message
+  expect(receipt.nativeSteering?.delivery).toBe('submitted')
+  expect((await completed(other, 1)).messages.at(-1)?.content).toContain('保留原始数字')
+  expect((await f.detail(group.id)).messages.filter(message => message.groupWorkSessionIds?.includes(other))).toHaveLength(2)
+  await f.service.handle('sendMessage', { conversationId: rooms[0], content: '继续原来的工作', mentionIds: [], requestId: crypto.randomUUID() })
+  const continued = await completed(rooms[0], 2)
+  expect(continued.runs.filter(r => r.phase === 'execution').map(r => r.backend?.sessionId)).toEqual([codex, codex])
+}, 45000)

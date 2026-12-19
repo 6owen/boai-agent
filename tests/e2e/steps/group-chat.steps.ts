@@ -1,4 +1,5 @@
 /*
+ * [OUTPUT]: 从群聊启动两个独立会话，检查回复、返回原消息及没有额外群轮次。
  * [OUTPUT]: 聊天标题隐藏头像，最新员工回复保留整页视线，旧头像保留消息模式。
  * [OUTPUT]: 选文引用先写入可取消的回复草稿，手动发送后显示同一引用样式。
  * [OUTPUT]: 原生鼠标选区可展开快捷发送；用原 IPC 核对消息来源与草稿。
@@ -49,6 +50,32 @@ type State = { fixture?: Awaited<ReturnType<typeof prepareGroupChat>>; approvalC
 export const test = base.extend<{ groupDesign: State }>({ groupDesign: async ({}, use) => use({}) })
 const { Given, When, Then } = createBdd(test)
 Given('产品讨论组已有研究结论和已交付报告', async ({ runtime, groupDesign }) => { groupDesign.fixture = await prepareGroupChat(runtime) })
+When('我在群里让研究员和写手分别开工', async ({ runtime }) => {
+  const { page } = runtime
+  await page.getByRole('button', { name: '开始工作', exact: true }).click()
+  const dialog = page.getByRole('dialog', { name: '开始工作' })
+  for (const name of ['研究员', '写手']) await dialog.getByText(name, { exact: true }).click()
+  await dialog.getByRole('textbox', { name: '工作内容' }).fill('请分别核对两份报价')
+  await dialog.getByRole('button', { name: '开始工作' }).click()
+})
+Then('两人各自回复后能查看工作会话并返回原群消息', async ({ runtime, groupDesign }) => {
+  const { page } = runtime
+  const groupId = groupDesign.fixture!.group.id
+  const links = page.locator('.message-row').getByRole('button', { name: /工作会话/ })
+  await expect(links).toHaveCount(4)
+  const parent = await page.evaluate(id => window.boai.request('getConversation', { id }), groupId)
+  const instruction = parent.messages.find(message => message.groupWorkSessionIds?.length === 2)!
+  const results = parent.messages.filter(message => message.replyToMessageId === instruction.id && message.groupWorkResult)
+  expect(new Set(results.map(message => message.senderId))).toEqual(new Set(['researcher', 'writer']))
+  expect(parent.runs.some(run => run.triggerMessageId === instruction.id)).toBe(false)
+  for (const result of results) {
+    await page.locator('#message-' + result.id).getByRole('button', { name: /工作会话/ }).click()
+    await expect(page.locator('.chat-panel:visible')).toHaveAttribute('data-conversation-id', result.groupWorkSessionIds![0])
+    await expect(page.locator('#message-' + result.groupWorkResult!.messageId)).toContainText('两份报价的金额一致。')
+    await page.getByRole('button', { name: '返回群聊' }).click()
+    await expect(page.locator('#message-' + instruction.id)).toHaveClass(/message-target/)
+  }
+})
 Then('群聊我的发言靠右员工靠左且文件归属明确', async ({ runtime }) => {
   const page = runtime.page
   await expect(page.locator('.group-chat')).toBeVisible()
