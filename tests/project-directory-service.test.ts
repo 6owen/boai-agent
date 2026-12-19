@@ -1,4 +1,5 @@
 /*
+ * [OUTPUT]: 群内代码任务切换项目后，续接旧会话仍在原目录运行同名 Node 脚本。
  * [INPUT]: 真实AppService/ProductStore、隔离目录与仅替换模型层的可控Engine。
  * [OUTPUT]: 默认复制与群成员隔离、定时话题/旧人工任务/主聊快照、活动默认修改不取消、发送CAS与执行门禁、重启/旧记录、路径失效及真实Mastra文件和命令落点验收。
  * [POS]: WT3 W1/W3服务定向验收；不调用外部模型、个人数据或Electron。
@@ -212,6 +213,47 @@ it('keeps group members project snapshots independent and reconciles added and r
   expect(changed.projectSelections?.[retained.id]).toEqual(accepted.projectSelections?.[retained.id])
   expect(changed.projectSelections?.[added.id]).toMatchObject({ directory: f.b, source: 'employee-default', revision: 1 })
   expect((await detail(f.service, changed)).conversation.projectSelections).toEqual(changed.projectSelections)
+})
+
+it('runs the same script in A, then B, then A again when resuming the first group task', async () => {
+  const f = await fixture()
+  const coder = await f.createAgent({ defaultProjectDirectory: f.a })
+  const reviewer = await f.createAgent({ name: '审查员' })
+  const group = await f.service.handle('createConversation', {
+    kind: 'group', title: '开发', agentIds: [coder.id, reviewer.id],
+  }) as Conversation
+  await writeFile(join(f.a, 'check.cjs'), "console.log('project A')")
+  await writeFile(join(f.b, 'check.cjs'), "console.log('project B')")
+
+  const results: unknown[] = []
+  f.control.run = async ctx => {
+    const runtime = await createTaskRuntime(ctx)
+    try {
+      const command = runtime.tools.execute_command
+      if (!command?.execute) throw new Error('群任务未提供命令工具')
+      const result = await command.execute({ command: 'node check.cjs' }, { requestContext: new RequestContext(), observe: noopObserve })
+      results.push(result)
+    } finally { await runtime.dispose() }
+  }
+  const assign = async (requestId: string) => {
+    const message = await f.service.handle('startGroupWork', {
+      conversationId: group.id, employeeIds: [coder.id], requestId, content: '运行 check.cjs',
+    }) as Message
+    const room = (await snapshot(f.service)).conversations.find(item => item.id === message.groupWorkSessionIds![0])!
+    await f.idle(room)
+    return room
+  }
+
+  const original = await assign('project-a')
+  await f.service.handle('saveAgent', agentInput(coder, { defaultProjectDirectory: f.b }))
+  const next = await assign('project-b')
+  await f.service.handle('sendMessage', { conversationId: original.id, content: '再跑一次', mentionIds: [], requestId: 'resume-a' })
+
+  await vi.waitFor(async () => {
+    const replies = (await detail(f.service, group)).messages.filter(message => message.groupWorkResult)
+    expect(replies.map(reply => reply.groupWorkSessionIds)).toEqual([[original.id], [next.id], [original.id]])
+  }, { timeout: 10000 })
+  expect(results).toMatchObject(['A', 'B', 'A'].map(project => ({ exitCode: 0, stdout: `project ${project}\n` })))
 })
 
 it('refuses changed symbolic links, missing directories and protected data roots without falling back or erasing the choice', async () => {
