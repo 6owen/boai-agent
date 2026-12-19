@@ -1,4 +1,5 @@
 /*
+ * [OUTPUT]: 核对群话题隔离、原群配置同步、权限收回与解散清理。
  * [OUTPUT]: 覆盖群内工作按需读群、交接、撤权、重试、清理与原任务隔离。
  * [OUTPUT]: 验证群内开工与重启去重、并行停止、续接、撤权和定向交接。
  * [OUTPUT]: 选文回复在消息历史与员工输入中分别保留显示正文和引用上下文。
@@ -204,6 +205,34 @@ describe('run context ownership', () => {
 })
 
 describe('group work sessions', () => {
+  it('keeps parallel group topics under one group and scopes assignments, changes and deletion', async () => {
+    const { service } = await fixture(); await configure(service)
+    const group = await conversation(service, true)
+    const input = { kind: 'group', title: '项目乙', groupTopicOf: group.id, agentIds: ['writer'] }
+    const first = await service.handle('createConversation', input) as Conversation
+    const second = await service.handle('createConversation', { ...input, title: '项目丙' }) as Conversation
+    expect(first.agentIds).toEqual(group.agentIds)
+    expect(first.memoryScope).toBe('conversation')
+    expect(first.workspacePath).not.toBe(second.workspacePath)
+    expect(first.groupTopicOf).toBe(group.id)
+    await service.handle('updateConversationList', { id: first.id, action: 'rename', title: '核对乙' })
+    expect((await detail(service, first)).conversation.title).toBe('核对乙')
+    expect((await detail(service, group)).conversation.title).toBe(group.title)
+    await expect(service.handle('createConversation', { ...input, groupTopicOf: first.id })).rejects.toThrow()
+    await expect(service.handle('createConversation', { ...input, id: second.id })).rejects.toThrow()
+    const message = await service.handle('startGroupWork', { conversationId: first.id, employeeIds: ['researcher'], requestId: 'in-topic', content: '只核对乙' }) as Message
+    const child = message.groupWorkSessionIds![0]
+    await vi.waitFor(async () => expect((await detail(service, first)).messages.some(m => m.groupWorkResult)).toBe(true), { timeout: 10000 })
+    expect((await detail(service, second)).messages).toEqual([])
+    expect((await detail(service, group)).messages).toEqual([])
+    await service.handle('createConversation', { kind: 'group', title: '讨论', agentIds: ['writer'], id: group.id })
+    expect((await detail(service, second)).conversation.agentIds).toEqual(['writer'])
+    expect((await snapshot(service)).conversations.find(c => c.id === child)?.groupWork?.archived).toBe(true)
+    await expect(service.handle('deleteConversation', { id: first.id })).rejects.toThrow()
+    await service.handle('deleteConversation', { id: group.id })
+    expect((await snapshot(service)).conversations.filter(c => [group.id, first.id, second.id, child].includes(c.id))).toEqual([])
+  })
+
   it('opens one durable session per selected employee, returns results once and resumes after restart', async () => {
     const { service, root, secrets, engine } = await fixture(); await configure(service)
     const group = await conversation(service, true)

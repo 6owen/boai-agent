@@ -1,6 +1,5 @@
 /*
- * [OUTPUT]: 群内原有执行按群和员工定位，保留原消息目标与浏览历史。
- * [OUTPUT]: 群内点名沿消息请求分配，侧栏高亮当前会话，配置定位到执行员工。
+ * [OUTPUT]: 群主聊与话题保持在中间。分配成功和任务链接定位右侧员工会话，草稿按会话分开。
  * [OUTPUT]: 从存储定位聊天后展示会话列表，收起旧员工或群组详情，保留详情标签。
  * [INPUT]: 类型化桌面请求和事件、会话与员工上下文、页面导航、草稿及关闭守卫。
  * [OUTPUT]: 主窗口同步装载新聊天输入，历史聊天和非首页视图首次进入才装载，设置和定时页保留已打开的编辑状态。
@@ -106,6 +105,8 @@ const ArtifactTab = lazyView(async () => (await import('../detail-panel/artifact
 const AutomationEditorTab = lazyView(async () => (await import('@/pages/schedules/automation-editor')).AutomationEditorTab)
 const AutomationOccurrenceView = lazyView(async () => (await import('@/pages/schedules/automation-history')).AutomationOccurrenceView)
 const ChannelPublishPanel = lazyView(async () => (await import('../detail-panel/channel-publish-panel')).ChannelPublishPanel)
+const GroupSessions = lazyView(async () => (await import('../detail-panel/group-sessions')).GroupSessions)
+const workerDraftKey = (id: string, worker?: DigitalAgent) => worker ? id + '/worker/' + worker.id : id
 const ChannelsTab = lazyView(async () => (await import('../detail-panel/channels-tab')).ChannelsTab)
 const ChatView = lazyView(async () => (await import('@/pages/conversations/-components/chat-view')).ChatView)
 const ContactsPage = lazyView(async () => (await import('@/pages/contacts')).ContactsPage)
@@ -150,7 +151,7 @@ function firstMessageRequest(previous: CoreChatDraftRequest | undefined, draft: 
 }
 type EmployeeChatDraftRequest = CoreChatDraftRequest & Pick<Methods['startEmployeeTopic']['input'], 'employeeId'>
 const employeeChatDraftKey = (target?: EmployeeChatDraft) => target ? `${target.role}:${target.employeeId}` : undefined
-interface Route { groupWorkerId?: string; employeeChatDraft?: EmployeeChatDraft; page: Page; conversationId: string | null; coreDraft?: true; focusMessage?: { id: string; requestId: string }; focusApproval?: { id: string; requestId: string } }
+interface Route { employeeChatDraft?: EmployeeChatDraft; page: Page; conversationId: string | null; coreDraft?: true; focusMessage?: { id: string; requestId: string }; focusApproval?: { id: string; requestId: string } }
 const EMPTY: Snapshot = { agents: [], conversations: [], connections: [], resources: [], approvals: [], dataPath: '' }
 const DEFAULT_LIST_WIDTH = 312
 const EMPTY_DRAFT: ChatDraft = { text: '', mentionIds: [] }
@@ -274,11 +275,16 @@ export function AppShell() {
     try { localStorage.setItem(MESSAGE_SEND_PENDING_KEY, JSON.stringify(pendingMessageRequests(drafts.current))) }
     catch { /* The live IPC request still owns its receipt when local storage is unavailable. */ }
   }, [])
+  const clearRoomDrafts = useCallback((id: string) => {
+    drafts.current.delete(id)
+    for (const key of drafts.current.keys()) if (key.startsWith(id + '/worker/')) drafts.current.delete(key)
+    persistMessageRequests()
+  }, [persistMessageRequests])
   const bumpDrafts = useCallback(() => setDraftVersion(value => value + 1), [])
   useEffect(() => {
     if (!snapshotReady) return
     let changed = false
-    for (const [id, draft] of drafts.current) if (draft.submission && !snapshot.conversations.some(conversation => conversation.id === id)) { drafts.current.delete(id); changed = true }
+    for (const [id, draft] of drafts.current) if (draft.submission && !snapshot.conversations.some(conversation => conversation.id === id.split('/worker/')[0])) { drafts.current.delete(id); changed = true }
     if (changed) { persistMessageRequests(); bumpDrafts() }
   }, [snapshotReady, snapshot.conversations, persistMessageRequests, bumpDrafts])
   const materialDrafts = useChatMaterials({ api, snapshot, drafts, onChange: bumpDrafts, onError: toast.error })
@@ -319,10 +325,16 @@ export function AppShell() {
   const groupOwners = conversation?.kind === 'group' && !conversation.groupWork && !conversation.channel && !conversation.channelDiscussion &&
     conversation.purpose !== 'automation' ? conversation.agentIds.filter(id => conversation.groupWorkerIds?.includes(id) ||
       currentDetail?.workItems?.some(item => item.ownerAgentId === id)) : []
-  const groupWorker = route.groupWorkerId && groupOwners.includes(route.groupWorkerId)
-    ? snapshot.agents.find(employee => employee.id === route.groupWorkerId) : undefined
-  const listSnapshot = groupOwners.length && conversation ? { ...snapshot, conversations: snapshot.conversations.map(room =>
-    room.id === conversation.id ? { ...room, groupWorkerIds: groupOwners } : room) } : snapshot
+  const groupSessions = conversation?.kind === 'group' && !conversation.groupWork
+    ? snapshot.conversations.filter(room => room.groupWork?.groupId === selectedId).sort((a, b) => b.createdAt.localeCompare(a.createdAt)) : []
+  const hasSideChat = groupOwners.length > 0 || groupSessions.length > 0
+  useEffect(() => {
+    for (const tab of detailWorkspaces.conversations?.tabs ?? []) {
+      if (tab.target.type === 'group-sessions' && (tab.target.id !== selectedId || (currentDetail && !hasSideChat))) {
+        dispatchWorkspace({ scope: 'conversations', action: { type: 'close', key: tab.key } })
+      }
+    }
+  }, [selectedId, hasSideChat, currentDetail, detailWorkspaces.conversations])
   useEffect(() => {
     const target = snapshot.conversations.find(room => room.id === selectedRef.current)?.mergedInto
     if (!target) return
@@ -471,7 +483,7 @@ export function AppShell() {
         clearArtifactPending(id)
         materialDrafts.invalidate(id)
         liveMessages.current.clear(id)
-        drafts.current.delete(id); persistMessageRequests()
+        clearRoomDrafts(id)
         clearConversationLocation(id, event.type === 'conversation:deleted' || Boolean(event.hidden))
         setPreviews(previous => ({ ...previous, [id]: '' })); setMessageTimes(previous => ({ ...previous, [id]: '' }))
         schedule(); return
@@ -508,6 +520,12 @@ export function AppShell() {
   const action = async (fn: () => Promise<void>) => { if (busyRef.current) return; busyRef.current = true; setBusy(true); try { await fn() } catch (e) { if (mounted.current) toast.error(errorText(e)) } finally { busyRef.current = false; if (mounted.current) setBusy(false) } }
   const applyRoute = (requested: Route, addHistory = true, navigated?: () => void) => {
     const target = snapshotRef.current.conversations.find(room => room.id === requested.conversationId)
+    if (requested.page === 'conversations' && target?.groupWork) {
+      const id = target.groupWork.groupId
+      applyRoute({ page: 'conversations', conversationId: id }, addHistory, navigated)
+      dispatchDetails({ type: 'open', target: { type: 'group-sessions', id, initialId: target.id, focusMessage: requested.focusMessage, focusApproval: requested.focusApproval } }, 'conversations')
+      return
+    }
     if (requested.page === 'conversations' && target?.purpose === 'channel-internal' && target.channelDiscussion) {
       const agentId = target.agentIds[0]!
       openPanel({ type: 'channels', id: agentId, conversationId: target.channelDiscussion.conversationId, requestId: crypto.randomUUID() }, 'conversations', undefined, () => {
@@ -526,7 +544,7 @@ export function AppShell() {
       return
     }
     const next = requested
-    if (addHistory && (next.page !== route.page || next.conversationId !== route.conversationId || next.groupWorkerId !== route.groupWorkerId || next.coreDraft !== route.coreDraft || employeeChatDraftKey(next.employeeChatDraft) !== employeeChatDraftKey(route.employeeChatDraft))) { history.current = history.current.slice(0, historyIndex.current + 1); history.current.push(next); historyIndex.current++ }
+    if (addHistory && (next.page !== route.page || next.conversationId !== route.conversationId || next.coreDraft !== route.coreDraft || employeeChatDraftKey(next.employeeChatDraft) !== employeeChatDraftKey(route.employeeChatDraft))) { history.current = history.current.slice(0, historyIndex.current + 1); history.current.push(next); historyIndex.current++ }
     if (next.conversationId !== selectedRef.current || next.page !== routeRef.current.page || next.focusMessage?.requestId !== routeRef.current.focusMessage?.requestId || next.focusApproval?.requestId !== routeRef.current.focusApproval?.requestId) detailRequest.current++
     if (next.conversationId !== selectedRef.current) { selectedRef.current = next.conversationId; setDetail(null); setDetailLoading(Boolean(next.conversationId && next.page === 'conversations')) }
     routeRef.current = next
@@ -620,7 +638,7 @@ export function AppShell() {
     clearConversationLocation(id, hide)
     materialDrafts.invalidate(id)
     liveMessages.current.clear(id)
-    drafts.current.delete(id); persistMessageRequests()
+    clearRoomDrafts(id)
     setPreviews(previous => ({ ...previous, [id]: '' }))
     setMessageTimes(previous => ({ ...previous, [id]: '' }))
     if (hide) {
@@ -697,6 +715,18 @@ export function AppShell() {
     applyRoute({ page: 'conversations', conversationId: null, employeeChatDraft: { employeeId, role } })
     requestAnimationFrame(() => document.querySelector<HTMLElement>('.core-chat-start [aria-label="消息内容"]')?.focus())
   })
+  const openGroupTopic = (room: Conversation) => {
+    const group = snapshot.conversations.find(item => item.id === (room.groupTopicOf ?? room.id))
+    if (!api || !group || busyRef.current) return
+    const origin = routeRef.current
+    void action(async () => {
+      const count = snapshot.conversations.filter(item => item.groupTopicOf === group.id).length
+      const topic = await api.request('createConversation', { kind: 'group', groupTopicOf: group.id,
+        title: '新话题 ' + (count + 1), agentIds: group.agentIds })
+      await refreshSnapshot()
+      if (routeRef.current === origin) selectConversation(topic.id)
+    })
+  }
   const openEmployeeTopic = (agent: DigitalAgent) => openEmployeeChatDraft(agent.id, 'topic')
   const openCatalogResult = (kind: 'skill' | 'source' | 'resource', id: string, name?: string) => navigate(() => {
     if (kind === 'source') { const requestId = crypto.randomUUID(); setFocusedSource({ id, requestId }); setFocusedSkill(undefined); dispatchDetails({ type: 'open', target: { type: 'source', id, name: name ?? '数据源', requestId } }, 'skills') }
@@ -829,7 +859,8 @@ export function AppShell() {
       persistMessageRequests()
       bumpDrafts()
     }
-    if (selectedRef.current === id) await refreshDetail(id)
+    const roomId = id.split('/worker/')[0]
+    if (selectedRef.current === roomId) await refreshDetail(roomId)
     await refreshSnapshot()
   }
   const updateSubmission = (id: string, requestId: string, status: NonNullable<ChatDraft['submission']>['status']) => {
@@ -837,8 +868,8 @@ export function AppShell() {
     if (current?.submission?.requestId !== requestId) return
     drafts.current.set(id, { ...current, submission: { ...current.submission, status } }); persistMessageRequests(); bumpDrafts()
   }
-  const send = (conversationId = selectedId, onDispatch?: () => void, steer?: import('@boai/shared/domain/execution').NativeSteeringTarget, selection?: SelectionMessage) => {
-    const sendingDraft = conversationId ? drafts.current.get(conversationId) ?? EMPTY_DRAFT : draft
+  const send = (conversationId = selectedId, onDispatch?: () => void, steer?: import('@boai/shared/domain/execution').NativeSteeringTarget, selection?: SelectionMessage, worker?: DigitalAgent) => {
+    const sendingDraft = conversationId ? drafts.current.get(workerDraftKey(conversationId, worker)) ?? EMPTY_DRAFT : draft
     const conversation = snapshot.conversations.find(room => room.id === conversationId) ?? Object.values(taskSessions).find(room => room?.id === conversationId)
     const text = draftContent(sendingDraft)
     if (!api || busyRef.current) return
@@ -911,7 +942,7 @@ export function AppShell() {
     const id = conversationId
     const matching = matchingMessageSubmission(sendingDraft, steer)
     const sent: ChatDraft = selection ? { text: selection.content, replyId: selection.messageId, replyExcerpt: selection.excerpt, mentionIds: [] } : { ...sendingDraft, submission: matching }
-    const worker = conversationId === selectedId ? groupWorker : undefined
+    const draftId = workerDraftKey(id, worker)
     const sentText = draftContent(sent)
     if (!sent.submission && sent.replyExcerpt && sentText.length + sent.replyExcerpt.length > 100_000) {
       toast.error('消息超过 10 万字，请缩短选文或正文。')
@@ -943,18 +974,18 @@ export function AppShell() {
       const request = sent.submission
       if (request.status === 'pending') return
       void action(async () => {
-        updateSubmission(id, request.requestId, 'pending')
+        updateSubmission(draftId, request.requestId, 'pending')
         onDispatch?.()
         try { await api.request('sendExternalTask', { conversationId: id, content: request.input.content, replyToMessageId: request.input.replyToMessageId, replyExcerpt: request.input.replyExcerpt, requestId: request.requestId }) }
         catch (failure) {
-          updateSubmission(id, request.requestId, 'unknown')
+          updateSubmission(draftId, request.requestId, 'unknown')
           let receipt: Message | import('@boai/shared/domain').AutomationOccurrence | null | undefined
           try { receipt = await api.request('getExternalTaskReceipt', { conversationId: id, requestId: request.requestId }) } catch { /* Preserve the original identity while acceptance is unknown. */ }
-          if (receipt) { await acceptMessage(id, request); return }
-          if (receipt === null) updateSubmission(id, request.requestId, 'not_accepted')
+          if (receipt) { await acceptMessage(draftId, request); return }
+          if (receipt === null) updateSubmission(draftId, request.requestId, 'not_accepted')
           throw failure
         }
-        await acceptMessage(id, request)
+        await acceptMessage(draftId, request)
       })
       return
     }
@@ -968,32 +999,40 @@ export function AppShell() {
       if (items.reduce((total, item) => total + (item.material?.format === 'txt' || item.material?.format === 'markdown' ? item.material.characterCount ?? MATERIAL_LIMITS.messageCharacters + 1 : 0), 0) > MATERIAL_LIMITS.messageCharacters) { toast.error(`每条消息的材料正文最多 ${MATERIAL_LIMITS.messageCharacters} 字，请分批发送。`); return }
       if (items.length && sentText.length > MATERIAL_LIMITS.messageTextCharacters) { toast.error(`带材料消息的正文最多 ${MATERIAL_LIMITS.messageTextCharacters} 字，请拆分发送。`); return }
       submission = { ...(conversation?.employeeTaskId && !steer ? { kind: 'employee-task' as const } : {}), requestId: crypto.randomUUID(), status: 'pending', fingerprint: selection ? undefined : draftFingerprint(sent), input: { ...(steer ? { steer } : {}), ...(draftResourceReferences(sent).length ? { composerReferences: draftResourceReferences(sent) } : {}), ...(sent.channelReference ? { channelReference: sent.channelReference } : {}), ...(sent.browserReference ? {browserReference:{instanceId:sent.browserReference.instanceId,pageVersion:sent.browserReference.pageVersion}}:{}), ...(sent.materialEdit ? { materialReference: sent.materialEdit.reference } : {}), content: sent.materialEdit ? fileEditContent(sentText, sent.materialEdit.annotation) : sentText, mentionIds: sent.materialEdit ? [sent.materialEdit.targetAgentId] : worker && !sent.mentionIds.length ? [worker.id] : [...sent.mentionIds], replyToMessageId: sent.replyId, replyExcerpt: sent.replyExcerpt, materialSelections: items.length ? items.map(item => ({ id: item.material!.id, revision: item.material!.revision })) : undefined } }
-      drafts.current.set(id, { ...sendingDraft, submission }); bumpDrafts()
+      drafts.current.set(draftId, { ...sendingDraft, submission }); bumpDrafts()
       persistMessageRequests()
     }
     const request = submission
     void action(async () => {
-      updateSubmission(id, request.requestId, 'pending')
+      updateSubmission(draftId, request.requestId, 'pending')
       onDispatch?.()
+      const assignment = !worker && groupAssignment(conversation, request, snapshot.agents)
+      const accepted = async (initialId?: string) => {
+        await acceptMessage(draftId, request)
+        if (assignment && selectedRef.current === id && routeRef.current.page === 'conversations') {
+          dispatchDetails({ type: 'open', target: { type: 'group-sessions', id, initialId } }, 'conversations')
+        }
+      }
+      let initialId: string | undefined
       try {
-        const assignment = !worker && groupAssignment(conversation, request, snapshot.agents)
         const receipt = assignment
           ? await api.request('startGroupWork', assignment)
           : await api.request(request.kind === 'employee-task' ? 'sendEmployeeTaskMessage' : 'sendMessage', { conversationId: id, requestId: request.requestId, ...request.input })
+        if ('groupWorkSessionIds' in receipt) initialId = receipt.groupWorkSessionIds?.[0]
         if ('nativeSteering' in receipt && receipt.nativeSteering) {
           if (receipt.nativeSteering.delivery === 'submitted') toast.success('已补充到当前执行')
           else toast.error('补充接收结果未确认，请查看原消息；没有自动重发')
         }
       }
       catch (failure) {
-        updateSubmission(id, request.requestId, 'unknown')
+        updateSubmission(draftId, request.requestId, 'unknown')
         let receipt: Message | import('@boai/shared/domain').AutomationOccurrence | null | undefined
         try { receipt = await api.request(request.kind === 'employee-task' ? 'getEmployeeTaskMessageReceipt' : 'getMessageReceipt', { requestId: request.requestId }) } catch { /* Preserve the frozen request while its receipt is unknown. */ }
-        if (receipt) { await acceptMessage(id, request); return }
-        if (receipt === null) updateSubmission(id, request.requestId, 'not_accepted')
+        if (receipt) return accepted('groupWorkSessionIds' in receipt ? receipt.groupWorkSessionIds?.[0] : undefined)
+        if (receipt === null) updateSubmission(draftId, request.requestId, 'not_accepted')
         throw failure
       }
-      await acceptMessage(id, request)
+      await accepted(initialId)
     })
   }
   const changeComposerAgent = async (agent: DigitalAgent, patch: ComposerAgentPatch): Promise<ComposerAgentSaveResult> => {
@@ -1065,6 +1104,7 @@ export function AppShell() {
   const roomTitleById = (id?: string) => roomTitle(snapshot.conversations.find(room => room.id === id))
   const title = route.page === 'conversations' ? roomTitle(conversation) ?? '会话' : labels[route.page]
   const describePanel = (item: Panel) => {
+    if (item.type === 'group-sessions') return { title: '员工会话', label: '员工会话', description: '员工会话', icon: <MessageCircle /> }
     const title = item.type === 'canvas' ? '画板' : item.type === 'employee-tasks' ? '任务' : item.type === 'employee-workspace' ? '工作区' : item.type === 'user-workspace' ? (item.view === 'start' ? '开始' : '授权目录') : item.type === 'user-terminal' ? '终端' : item.type === 'workspace' ? '网页预览' : item.type === 'knowledge' ? '知识资料' : item.type === 'files' ? '会话文件' : item.type === 'channel-discussion' ? '历史会话' : item.type === 'channel-publish' ? '发送到渠道' : item.type === 'channel-files' ? '会话文件' : item.type === 'channels' ? '渠道会话' : item.type === 'artifact' ? '成果预览' : item.type === 'material' ? '材料原文' : item.type === 'automation-editor' ? (item.id ? '编辑定时任务' : '新建定时任务') : item.type === 'agent' ? '数字员工' : item.type === 'group' ? (snapshot.conversations.some(room => room.id === item.id && isChannelConversation(room)) ? '渠道信息' : '群聊详情') : item.type === 'trace' || item.type === 'activity' || item.type === 'automation-occurrence' ? '执行过程' : item.type === 'prompt' ? '提示词详情' : item.type === 'source' ? '数据源详情' : item.type === 'local-skill' ? '技能详情' : item.type === 'resource' ? '资源详情' : item.type === 'marketplace' ? '商店详情' : '任务详情'
     const name = item.type === 'canvas' ? item.name : item.type === 'knowledge' ? `${snapshot.agents.find(agent => agent.id === item.id)?.name ?? '员工'} · 知识资料` : item.type === 'employee-tasks' ? `${snapshot.agents.find(agent => agent.id === item.id)?.name ?? '员工'} · 任务` : item.type === 'employee-workspace' ? `${snapshot.agents.find(agent => agent.id === item.id)?.name ?? '员工'} · 工作区` : item.type === 'user-terminal' ? item.name ?? '终端' : item.type === 'user-workspace' && item.view === 'files' ? `${snapshot.agents.find(agent => agent.id === item.employeeId)?.name ?? '员工'} · 授权目录` : item.type === 'files' ? `${item.owner === 'employee' ? snapshot.agents.find(agent => agent.id === item.id)?.name ?? '员工' : roomTitleById(item.id) ?? '会话'} · ${title}` : item.type === 'channels' ? `${snapshot.agents.find(a => a.id === item.id)?.name ?? '员工'}的渠道` : item.type === 'artifact' || item.type === 'material' ? item.name : item.type === 'automation-editor' ? item.name : item.type === 'marketplace' || item.type === 'local-skill' || item.type === 'source' || item.type === 'prompt' ? item.name : item.type === 'trace' ? '执行' : item.type === 'agent' ? snapshot.agents.find(a => a.id === item.id)?.name : item.type === 'group' ? roomTitleById(item.id) : item.type === 'resource' ? snapshot.resources.find(r => r.id === item.id)?.name : undefined
     const context = item.type === 'agent' || item.type === 'artifact' || item.type === 'material' ? roomTitleById(item.conversationId) : (item.type === 'activity' || item.type === 'trace') ? roomTitleById(item.id) : undefined
@@ -1118,7 +1158,8 @@ export function AppShell() {
     return () => document.removeEventListener('keydown', onShortcut)
   })
   const listResizer = <div className="resize-handle list-resizer" role="separator" tabIndex={0} aria-label={`调整${labels[route.page]}${route.page === 'settings' ? '分类' : '列表'}宽度`} aria-orientation="vertical" aria-valuemin={232} aria-valuemax={360} aria-valuenow={listWidth} onPointerDown={startListResize} onDoubleClick={() => setListWidth(DEFAULT_LIST_WIDTH)} onKeyDown={resizeListKey} />
-  const renderChat = (window: Omit<ChannelChatWindow, 'detail'> & Pick<ChatViewProps, 'detail' | 'conversation' | 'loading' | 'onRetry'>, scope = 'conversations', withinKey?: string, headerActions?: ReactNode, taskTrace?: (message?: Message) => void, historyHeader?: ReactNode) => {
+  const renderChat = (window: Omit<ChannelChatWindow, 'detail'> & Pick<ChatViewProps, 'detail' | 'conversation' | 'loading' | 'onRetry'> & { sideChat?: { worker?: DigitalAgent } }, scope = 'conversations', withinKey?: string, headerActions?: ReactNode, taskTrace?: (message?: Message) => void, historyHeader?: ReactNode) => {
+    const side = window.sideChat
     const source = window.conversation ?? window.detail?.conversation
     if (!source) return null
     const savedRoom = snapshot.conversations.find(room => room.id === source.id) ?? Object.values(taskSessions).find(room => room?.id === source.id)
@@ -1132,13 +1173,17 @@ export function AppShell() {
     const employee = employeeChat && (mainChat || room.employeeChat === 'topic')
       ? snapshot.agents.find(agent => agent.id === ownerId && agent.active && agent.executionBackend?.kind !== 'acp-local')
       : undefined
-    const topicList = employeeChat && (mainChat || conversationSection(room) === 'topic') &&
+    const localGroup = !side && !withinKey && !taskTrace && !channel && !internal && room.kind === 'group' && !room.groupWork && room.purpose !== 'automation'
+    const topicList = (localGroup || employeeChat && (mainChat || conversationSection(room) === 'topic')) &&
       <ConversationTopics key={id} conversation={room} conversations={snapshot.conversations} messageTimes={messageTimes} onSelect={selectConversation} />
-    const topicAction = employee && <Tooltip><TooltipTrigger render={<Button variant="ghost" size="icon-sm" aria-label="新话题" onClick={() => openEmployeeTopic(employee)} />}><Plus /></TooltipTrigger><TooltipContent>新话题</TooltipContent></Tooltip>
-    const worker = !withinKey && scope === 'conversations' && id === selectedId ? groupWorker : undefined
+    const topicAction = (localGroup || employee) && <Tooltip><TooltipTrigger render={<Button variant="ghost" size="icon-sm" aria-label="新话题" onClick={() => employee ? openEmployeeTopic(employee) : openGroupTopic(room)} />}><Plus /></TooltipTrigger><TooltipContent>新话题</TooltipContent></Tooltip>
+    const worker = side?.worker
+    const draftId = workerDraftKey(id, worker)
+    const sideAction = localGroup && hasSideChat && <Tooltip><TooltipTrigger render={<Button variant="ghost" size="icon-sm" aria-label="员工会话"
+      onClick={() => showPanel({ type: 'group-sessions', id })} />}><MessageCircle /></TooltipTrigger><TooltipContent>员工会话</TooltipContent></Tooltip>
     return <FloatingLayerScope active={window.pageActive}><ChatView key={worker?.id} {...window} groupWorker={worker}
-      detail={worker && window.detail ? groupEmployeeHistory(window.detail, worker.id) : window.detail} conversation={room} hideHeader={!!taskTrace} historyHeader={historyHeader} headerActions={headerActions ?? <>{topicList}{topicAction}</>} api={api!} snapshot={snapshot}
-      onSendSelection={withinKey || scope !== 'conversations' ? undefined : (message, onDispatch) => send(id, onDispatch, undefined, message)}
+      detail={worker && window.detail ? groupEmployeeHistory(window.detail, worker.id) : window.detail} conversation={room} hideHeader={!!taskTrace || !!side} historyHeader={historyHeader} headerActions={headerActions ?? <>{sideAction}{topicList}{topicAction}</>} api={api!} snapshot={snapshot}
+      onSendSelection={side || withinKey || scope !== 'conversations' ? undefined : (message, onDispatch) => send(id, onDispatch, undefined, message)}
       onPublish={channel ? message => {
         if (!message) return
         void action(async () => {
@@ -1160,13 +1205,13 @@ export function AppShell() {
       onTasks={EMPLOYEE_TASK_BOARD_ENABLED && room.kind === 'direct' && room.purpose !== 'automation' && !channel && !internal && room.agentIds[0] ? occurrenceId => showPanel({ type: 'employee-tasks', id: room.agentIds[0], occurrenceId, requestId: crypto.randomUUID() }) : undefined}
       onChannels={room.kind === 'direct' && room.purpose !== 'automation' && !channel && !internal ? () => { const agent = snapshot.agents.find(agent => agent.id === room.agentIds[0]); if (agent) openChannels(agent) } : undefined}
       questionReplies={questionReplies} artifactActions={artifactActions}
-      onOpenCatalog={openCatalogResult} onTeamGroup={(id, messageId) => selectConversation(id, true, messageId)} draft={drafts.current.get(id) ?? EMPTY_DRAFT} setDraft={value => { drafts.current.set(id, value); bumpDrafts() }} busy={busy} onSend={(onDispatch, steer) => send(id, onDispatch, steer)}
+      onOpenCatalog={openCatalogResult} onTeamGroup={(id, messageId) => selectConversation(id, true, messageId)} draft={drafts.current.get(draftId) ?? EMPTY_DRAFT} setDraft={value => { drafts.current.set(draftId, value); bumpDrafts() }} busy={busy} onSend={(onDispatch, steer) => send(id, onDispatch, steer, undefined, worker)}
       onDetails={() => {
         if (room.groupWork) { openContact({ kind: 'agent', id: room.agentIds[0] }); return }
         if (channel) { showPanel({ type: 'group', id }); return }
-        openContact(room.kind === 'group' ? { kind: 'group', id } : { kind: 'agent', id: room.agentIds[0]! })
+        openContact(room.kind === 'group' ? { kind: 'group', id: room.groupTopicOf ?? id } : { kind: 'agent', id: room.agentIds[0]! })
       }}
-      onManageModels={agent => openContact(room.kind === 'group' && !room.groupWork && !channel ? { kind: 'group', id } : { kind: 'agent', id: agent.id })}
+      onManageModels={agent => openContact(room.kind === 'group' && !room.groupWork && !channel ? { kind: 'group', id: room.groupTopicOf ?? id } : { kind: 'agent', id: agent.id })}
       onConfigureAgent={agent => openContact({ kind: 'agent', id: agent.id })} onProfile={openUserProfile}
       onEditTitle={setEditingTitle} onClear={clearConversationHistory}
       onTrace={taskTrace ?? (message => showPanel(room.purpose === 'automation' && room.occurrenceId ? { type: 'automation-occurrence', id: room.occurrenceId } : message?.automationPublication ? { type: 'automation-occurrence', id: message.automationPublication.occurrenceId } : { type: 'trace', requestId: crypto.randomUUID(), id, runId: message?.nativeSteering?.runId, messageId: message?.id, turnId: message?.turnId, agentId: message?.senderType === 'agent' ? message.senderId : undefined }))}
@@ -1252,8 +1297,7 @@ export function AppShell() {
     </DropdownMenu></div></nav>
     <div className={`content-frame${panel?' detail-open':''}${effectiveList?' list-open':''}`}>
       <div className="content-main">{artifactStorageError&&<Banner onClose={()=>setArtifactStorageError('')}>{artifactStorageError}</Banner>}
-      {<FloatingLayerScope active={route.page === 'conversations'}><div className="conversation-layout" style={{ display: route.page === 'conversations' ? undefined : 'none' }}><PanelResize open={effectiveList} side="left" divider={listResizer}><aside className="conversation-list-container"><ConversationList mainDraftEmployeeId={route.employeeChatDraft?.role === "main" ? route.employeeChatDraft.employeeId : undefined} onOpenMain={openDirect} onCreateTopic={openEmployeeTopic} onConfigureAgent={agent => openContact({ kind: 'agent', id: agent.id })} onOpenChannels={openChannels} snapshot={listSnapshot} activeWorkerId={groupWorker?.id}
-        onWorker={(conversationId, groupWorkerId) => navigate(() => applyRoute({ page: 'conversations', conversationId, groupWorkerId }))}
+      {<FloatingLayerScope active={route.page === 'conversations'}><div className="conversation-layout" style={{ display: route.page === 'conversations' ? undefined : 'none' }}><PanelResize open={effectiveList} side="left" divider={listResizer}><aside className="conversation-list-container"><ConversationList mainDraftEmployeeId={route.employeeChatDraft?.role === "main" ? route.employeeChatDraft.employeeId : undefined} onOpenMain={openDirect} onCreateTopic={openEmployeeTopic} onConfigureAgent={agent => openContact({ kind: 'agent', id: agent.id })} onOpenChannels={openChannels} snapshot={snapshot}
         selectedId={selectedId} previews={previews} messageTimes={messageTimes} onSelect={selectConversation} onChange={changeConversationList} onEditTitle={setEditingTitle} onClear={clearConversationHistory} busy={busy} onCreate={type=>openCreation({type})}/></aside></PanelResize>
         <div className="conversation-stage"><div ref={setCanvasCenterHost} className="min-h-0 flex-1 flex-col" style={{ display: canvasCentered ? 'flex' : 'none' }} /><div className="min-h-0 flex-1 flex-col" style={{ display: canvasCentered ? 'none' : 'flex' }} inert={canvasCentered || undefined}>{route.coreDraft || route.employeeChatDraft ? <CoreChatStart employeeId={route.employeeChatDraft?.employeeId} topic={route.employeeChatDraft?.role === "topic"} pageActive={route.page === 'conversations' && !conversationSearchOpen && !canvasCentered} api={api} snapshot={snapshot} draft={draft} setDraft={setDraft} busy={busy} materialsLocked={busy} onSend={send} onSettings={openModelSettings} onConfigureAgent={agent => openContact({ kind: 'agent', id: agent.id })} onChangeAgent={changeComposerAgent} configurationLocked={anyDirty}/>:conversation?renderChat({ detail: currentDetail, conversation, loading: !currentDetail && (loading || detailLoading), onRetry: () => { setDetailLoading(true); void refreshDetail(conversation.id) }, pageActive: route.page === 'conversations' && !conversationSearchOpen && !canvasCentered,
           onReading: updateReading, onLocation: (messageId, following, offset) => { const id = conversation.id; viewLocations.current.set(id, { initialized: true, messageId: following ? undefined : messageId, offset, focusRequestId: viewLocations.current.get(id)?.focusRequestId }) },
@@ -1301,6 +1345,10 @@ export function AppShell() {
             </div>}
             {target.type === 'knowledge' && <EmployeeKnowledge key={target.id} api={api} snapshot={snapshot} agentId={target.id} active={active} composer={active ? knowledgeComposerFor(target.id) : undefined} />}
             {target.type === 'channel-files' && <ConversationFiles api={api} snapshot={snapshot} active={active} conversationId={target.id} onPreview={(row, current) => previewConversationFile(row, current, withinKey)} onNavigate={(source, current) => openFileSource(source, current, withinKey)} />}
+            {target.type === 'group-sessions' && conversation && conversation.id === target.id && <GroupSessions
+              key={target.initialId ?? groupSessions[0]?.id ?? target.id} api={api} active={active} group={conversation} sessions={groupSessions}
+              employees={snapshot.agents} workers={groupOwners} initialId={target.initialId} focusMessage={target.focusMessage} focusApproval={target.focusApproval}
+              onMaterials={materialDrafts.reconcile} renderChat={(window, worker) => renderChat({ ...window, sideChat: { worker } }, tab.scope)} />}
             {target.type === 'channel-discussion' && snapshot.agents.find(agent => agent.id === target.agentId) && <ChannelsTab internal api={api} agent={snapshot.agents.find(agent => agent.id === target.agentId)!} target={{ type: 'channels', id: target.agentId, conversationId: target.id, requestId: target.requestId, focusMessage: target.focusMessage }} active={active} chatActive={!conversationSearchOpen} onMaterials={materialDrafts.reconcile}
               listProps={{ snapshot, selectedId: target.id, previews, messageTimes, busy, onSelect: () => {}, onChange: changeConversationList, onClear: clearConversationHistory, onEditTitle: setEditingTitle, onCreate: type => openCreation({ type }) }}
               renderChat={window => renderChat(window, tab.scope, withinKey)} />}
