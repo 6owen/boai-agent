@@ -1,4 +1,5 @@
 /*
+ * [OUTPUT]: 原群或话题被清空、删除时，关闭它的员工会话面板。
  * [OUTPUT]: 每个群会话可在右侧打开员工会话标签，重复定位复用已有面板。
  * [OUTPUT]: 2026-11-07 画板按员工/会话/board身份复用标签，重开更新名称，清空会话撤下对应视图。
  * [OUTPUT]: 2026-11-06 员工知识资料以knowledge身份复用独立标签，与files标签互不覆盖。
@@ -94,7 +95,7 @@ export function detailTabsReducer(state: DetailTabsState, action: DetailTabsActi
 export type DetailWorkspaces = Record<string, DetailTabsState>
 export function detailWorkspacesReducer(state: DetailWorkspaces, event: { scope: string; action: DetailTabsAction } | { type: 'remove-automation-occurrence' | 'remove-workspace'; id: string } | { type: 'remove-misplaced-employee-tasks' }): DetailWorkspaces {
   if ('type' in event && event.type === 'remove-misplaced-employee-tasks') return Object.fromEntries(Object.entries(state).map(([scope, value]) => [scope, scope === 'conversations' ? value : value.tabs.reduce((next, tab) => tab.target.type === 'employee-tasks' ? detailTabsReducer(next, { type: 'close', key: tab.key }, scope) : next, value)]))
-  if ('type' in event) return Object.fromEntries(Object.entries(state).map(([scope, value]) => [scope, value.tabs.reduce((next, tab) => (event.type === 'remove-workspace' ? ((tab.target.type === 'workspace' || tab.target.type === 'user-workspace') && tab.target.id === event.id || (tab.target.type === 'user-terminal' || tab.target.type === 'canvas') && tab.target.conversationId === event.id) : tab.target.type === 'automation-occurrence' && tab.target.id === event.id) ? detailTabsReducer(next, { type: 'close', key: tab.key }, scope) : next, value)]))
+  if ('type' in event) return Object.fromEntries(Object.entries(state).map(([scope, value]) => [scope, value.tabs.reduce((next, tab) => (event.type === 'remove-workspace' ? ((tab.target.type === 'workspace' || tab.target.type === 'user-workspace' || tab.target.type === 'group-sessions') && tab.target.id === event.id || (tab.target.type === 'user-terminal' || tab.target.type === 'canvas') && tab.target.conversationId === event.id) : tab.target.type === 'automation-occurrence' && tab.target.id === event.id) ? detailTabsReducer(next, { type: 'close', key: tab.key }, scope) : next, value)]))
   const { scope, action } = event
   const previous = state[scope] ?? emptyDetailTabs
   const next = detailTabsReducer(previous, action, scope)
