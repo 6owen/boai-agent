@@ -1,4 +1,5 @@
 /*
+ * [OUTPUT]: 员工侧聊复用原会话标题布局，与主聊天使用相同的消息和输入框。
  * [OUTPUT]: 右侧员工聊天复用原输入框，旧任务按员工筛选，消息锚点与主群分开。
  * [OUTPUT]: 群内会话显示员工姓名，发送指向该员工，停止仅针对本人的运行。
  * [OUTPUT]: 聊天与定时任务共用员工回复行，已有消息直接显示原文和底部错误详情，尚无消息时按原轮次补位。
@@ -122,7 +123,7 @@ import { ExternalFiles } from './external-files'
 import { ConversationQueue } from './conversation-queue'
 import { ChatModelPicker } from './chat-model-picker'
 import { ComposerToolbar, type ComposerAgentPatch, type ComposerAgentSaveResult } from './composer-toolbar'
-import { ConversationHeader } from './conversation-header'
+import { ConversationHeader, ConversationHeaderLayout } from './conversation-header'
 import { Fragment, useCallback, useEffect, useImperativeHandle, useLayoutEffect, useRef, useState, type ReactNode, type RefObject } from 'react'
 import { FileText, LoaderCircle, Reply, ShieldCheck, X } from '@/components/icons/index'
 import type { AgentRun, Approval, Artifact, Conversation, ConversationDetail, DigitalAgent, DiscussionTurn, Message, Snapshot } from '@boai/shared/domain'
@@ -210,6 +211,7 @@ function ChatLayout(props: ChatViewProps & { conversation: Conversation }) {
   const modelPicker = employee && <ChatModelPicker key={conversation.id + ':' + employee.id} api={api} agent={employee} snapshot={snapshot}
     locked={busy || configurationLocked || !employee.active} onSave={onChangeAgent} onConfigure={onManageModels} onProviders={() => onSettings()} />
   return <div data-conversation-view="chat" data-conversation-id={conversation.id} className={`chat-panel${group ? ' group-chat' : ''}`} onDragOver={event => { if (event.dataTransfer.types.includes('Files')) event.preventDefault() }} onDrop={event => { if (event.dataTransfer.types.includes('Files')) event.preventDefault() }}>
+    {props.hideHeader && (props.groupWorker || conversation.groupWork) && <ConversationHeaderLayout title={props.groupWorker?.name ?? conversation.title} />}
     {!props.hideHeader && <ConversationHeader resources={snapshot.resources} onConfigureAgent={onConfigureAgent} members={members} avatarStatus={avatarStatus} active={pageActive} onTasks={props.onTasks ? () => props.onTasks!() : undefined} onFiles={onFiles} onKnowledge={props.onKnowledge} headerActions={<>{modelPicker}{headerActions}</>} onChannels={onChannels} conversation={headerConversation} busy={busy} onDetails={onDetails} onEditTitle={onEditTitle} onClear={onClear} />}
     <div className="conversation-chat-body">
       <ChatMessagesTransition conversationId={conversation.id} loading={!detail && loading} active={pageActive}>
