@@ -1,4 +1,5 @@
 /*
+ * [OUTPUT]: 群任务并发重试只执行一次，清空话题不影响同一员工在主群的任务。
  * [OUTPUT]: 核对群话题隔离、原群配置同步、权限收回与解散清理。
  * [OUTPUT]: 覆盖群内工作按需读群、交接、撤权、重试、清理与原任务隔离。
  * [OUTPUT]: 验证群内开工与重启去重、并行停止、续接、撤权和定向交接。
@@ -233,12 +234,40 @@ describe('group work sessions', () => {
     expect((await snapshot(service)).conversations.filter(c => [group.id, first.id, second.id, child].includes(c.id))).toEqual([])
   })
 
+  it('keeps the main session open when clearing a topic assigned to the same employee', async () => {
+    const { service } = await fixture()
+    await configure(service)
+    const group = await conversation(service, true)
+    const topic = await service.handle('createConversation', {
+      kind: 'group', groupTopicOf: group.id, title: '修复分支', agentIds: group.agentIds,
+    }) as Conversation
+    const assign = async (room: Conversation) => {
+      const instruction = await service.handle('startGroupWork', {
+        conversationId: room.id, employeeIds: ['researcher'], requestId: room.id, content: '运行测试',
+      }) as Message
+      return (await snapshot(service)).conversations.find(item => item.id === instruction.groupWorkSessionIds![0])!
+    }
+    const main = await assign(group)
+    const topicSession = await assign(topic)
+    await Promise.all([idle(service, main, 1), idle(service, topicSession, 1)])
+
+    await service.handle('clearConversationHistory', { id: topic.id, hide: false })
+    expect((await snapshot(service)).conversations).not.toContainEqual(expect.objectContaining({ id: topicSession.id }))
+    await send(service, main, '再跑一次', 'repeat-main', [])
+    await idle(service, main, 2)
+    const replies = (await detail(service, group)).messages.filter(message => message.groupWorkResult)
+    expect(replies.map(message => message.groupWorkSessionIds)).toEqual([[main.id], [main.id]])
+    expect((await detail(service, topic)).messages).toEqual([])
+  })
+
   it('opens one durable session per selected employee, returns results once and resumes after restart', async () => {
     const { service, root, secrets, engine } = await fixture(); await configure(service)
     const group = await conversation(service, true)
     const input = { conversationId: group.id, employeeIds: group.agentIds, requestId: 'start-work', content: '各自核对' }
-    const instruction = await service.handle('startGroupWork', input) as Message
-    expect(await service.handle('startGroupWork', input)).toEqual(instruction)
+    const start = () => service.handle('startGroupWork', input) as Promise<Message>
+    const [instruction, retry] = await Promise.all([start(), start()])
+    expect(retry).toEqual(instruction)
+    expect(await start()).toEqual(instruction)
     await expect(service.handle('startGroupWork', { ...input, content: '不同的工作' })).rejects.toThrow('不同请求')
     const sessions = (await snapshot(service)).conversations.filter(room => room.groupWork?.groupId === group.id)
     expect(sessions).toHaveLength(2)
