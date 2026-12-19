@@ -1,4 +1,5 @@
 /*
+ * [OUTPUT]: 允许主窗口读取员工终端。
  * [OUTPUT]: 主窗口可以从本地群聊发起工作。
  * [OUTPUT]: 允许主窗口修改独立浏览器授权。
  * [OUTPUT]: 桌面计划授权核对入口。移除定时标签列表的读写入口。
@@ -163,6 +164,7 @@ const methods = {
   getChannelBindingReceipt: true,
   getConnectionApiKey: true,
   getContactList: true,
+  getEmployeeTerminal: true,
   getConversation: true,
   getConversationMetadata: true,
   getConversationReading: true,

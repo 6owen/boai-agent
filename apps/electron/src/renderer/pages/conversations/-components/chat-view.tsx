@@ -1,4 +1,5 @@
 /*
+ * [OUTPUT]: 单员工 API 会话可切换到 Mastra Code，输入与审批仍在聊天处理。
  * [OUTPUT]: 员工切换由右侧标题管理，旧群消息的阅读位置只由中间群聊写入。
  * [OUTPUT]: 右侧员工聊天复用原输入框，旧任务按员工筛选，消息锚点与主群分开。
  * [OUTPUT]: 群内会话显示员工姓名，发送指向该员工，停止仅针对本人的运行。
@@ -116,6 +117,7 @@ import { CatalogResults, catalogResultsByMessage, useCatalogResults } from './ca
 import { CoreCollaborationResults } from './core-collaboration-results'
 
 import { Button } from '@/components/ui/button'
+import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
 import { ScrollArea } from '@/components/ui/scroll-area'
 import { ChatStopScope, ExecutionStopButton } from '@/components/detail-panel/execution-stop-button'
 import { PromptBar, type PromptBarHandle } from './prompt-bar'
@@ -125,7 +127,7 @@ import { ChatModelPicker } from './chat-model-picker'
 import { ComposerToolbar, type ComposerAgentPatch, type ComposerAgentSaveResult } from './composer-toolbar'
 import { ConversationHeader } from './conversation-header'
 import { Fragment, useCallback, useEffect, useImperativeHandle, useLayoutEffect, useRef, useState, type ReactNode, type RefObject } from 'react'
-import { FileText, LoaderCircle, Reply, ShieldCheck, X } from '@/components/icons/index'
+import { FileText, LoaderCircle, Reply, ShieldCheck, Terminal, X } from '@/components/icons/index'
 import type { AgentRun, Approval, Artifact, Conversation, ConversationDetail, DigitalAgent, DiscussionTurn, Message, Snapshot } from '@boai/shared/domain'
 import { MATERIAL_LIMITS, type ConversationMaterial } from '@boai/shared/domain/materials'
 import { isChannelConversation } from '@boai/shared/domain/conversation-list'
@@ -208,12 +210,25 @@ function ChatLayout(props: ChatViewProps & { conversation: Conversation }) {
     snapshot.conversations.find(item => item.id === conversation.id) ?? conversation
   const avatarStatus = useChatAvatarStatus(detail, headerConversation.activity, pageActive)
   const employee = !group && members[0]
+  const [terminalId, setTerminalId] = useState<string>()
+  const closeTerminal = useCallback(() => setTerminalId(undefined), [])
+  const canShowTerminal = employee && conversation.kind === 'direct' && conversation.agentIds.length === 1 &&
+    !channel && !props.hideHeader && !conversation.groupWork && !conversation.employeeTaskId &&
+    (employee.executionBackend?.kind ?? 'mastra-model') === 'mastra-model'
+  const terminalOpen = canShowTerminal && terminalId === conversation.id
+  const terminalLabel = terminalOpen ? '切回聊天' : '显示 Mastra Code 终端'
+  const terminalButton = canShowTerminal && <Tooltip><TooltipTrigger delay={500} render={
+    <Button variant="ghost" size="icon-sm" aria-pressed={Boolean(terminalOpen)} aria-label={terminalLabel}
+      onClick={() => setTerminalId(terminalOpen ? undefined : conversation.id)} />
+  }><Terminal /></TooltipTrigger><TooltipContent>{terminalLabel}</TooltipContent></Tooltip>
+  const needsInput = replyMode || replyRuns.some(run => run.status === 'waiting_approval') || snapshot.approvals.some(item => item.conversationId === conversation.id)
   const modelPicker = employee && <ChatModelPicker key={conversation.id + ':' + employee.id} api={api} agent={employee} snapshot={snapshot}
     locked={busy || configurationLocked || !employee.active} onSave={onChangeAgent} onConfigure={onManageModels} onProviders={() => onSettings()} />
   return <div data-conversation-view="chat" data-conversation-id={conversation.id} className={`chat-panel${group ? ' group-chat' : ''}`} onDragOver={event => { if (event.dataTransfer.types.includes('Files')) event.preventDefault() }} onDrop={event => { if (event.dataTransfer.types.includes('Files')) event.preventDefault() }}>
-    {!props.hideHeader && <ConversationHeader resources={snapshot.resources} onConfigureAgent={onConfigureAgent} members={members} avatarStatus={avatarStatus} active={pageActive} onTasks={props.onTasks ? () => props.onTasks!() : undefined} onFiles={onFiles} onKnowledge={props.onKnowledge} headerActions={<>{modelPicker}{headerActions}</>} onChannels={onChannels} conversation={headerConversation} busy={busy} onDetails={onDetails} onEditTitle={onEditTitle} onClear={onClear} />}
+    {!props.hideHeader && <ConversationHeader resources={snapshot.resources} onConfigureAgent={onConfigureAgent} members={members} avatarStatus={avatarStatus} active={pageActive} onTasks={props.onTasks ? () => props.onTasks!() : undefined} onFiles={onFiles} onKnowledge={props.onKnowledge} headerActions={<>{modelPicker}{terminalButton}{headerActions}</>} onChannels={onChannels} conversation={headerConversation} busy={busy} onDetails={onDetails} onEditTitle={onEditTitle} onClear={onClear} />}
     <div className="conversation-chat-body">
-      <ChatMessagesTransition conversationId={conversation.id} loading={!detail && loading} active={pageActive}>
+      <ChatMessagesTransition conversationId={conversation.id} loading={!detail && loading} active={pageActive}
+        terminal={terminalOpen && pageActive && !needsInput && detail ? { api, live: replyRuns.length > 0, onClose: closeTerminal } : undefined}>
         {detail ? <ChatHistory {...props} key={conversation.id} detail={detail} avatarMotion={avatarStatus.motion} composerRef={composerRef} historyRef={historyRef} /> : !loading && <div className="chat-history-retry"><Button variant="ghost" onClick={onRetry}>重新载入消息</Button></div>}
       </ChatMessagesTransition>
     <div className="composer-wrap" onDragEnter={event => { if (pageActive && materialsAllowed && !sendingLocked && event.dataTransfer.types.includes('Files')) { event.preventDefault(); setDraggingFiles(true) } }} onDragLeave={event => { if (!event.currentTarget.contains(event.relatedTarget as Node | null)) setDraggingFiles(false) }} onDragOver={event => { if (event.dataTransfer.types.includes('Files')) { event.preventDefault(); event.stopPropagation(); event.dataTransfer.dropEffect = pageActive && materialsAllowed && !sendingLocked ? 'copy' : 'none' } }} onDropCapture={event => { if (!event.dataTransfer.types.includes('Files')) return; event.preventDefault(); event.stopPropagation(); setDraggingFiles(false); if (pageActive && materialsAllowed && !sendingLocked) onDropMaterials(Array.from(event.dataTransfer.files)) }}>
