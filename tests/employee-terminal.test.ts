@@ -1,80 +1,48 @@
 /*
- * [INPUT]: EmployeeTerminals, a controlled Mastra TUI and the actual headless xterm.
- * [OUTPUT]: Direct-session identity, opt-in, disposal, permission changes and failure isolation.
- * [POS]: The isolated desktop scenario exercises the real TUI and employee loop.
+ * [INPUT]: Public employee messages and the installed Mastra Code TUI components.
+ * [OUTPUT]: Idle history, streaming output, scope revocation and isolation checks without an agent.
+ * [POS]: The isolated desktop test covers the composer and both execution backends.
  * [PROTOCOL]: Update tests/.folder.md alongside changes.
  */
-import { mkdtemp, rm } from 'node:fs/promises'
-import { tmpdir } from 'node:os'
-import { join } from 'node:path'
-import { afterEach, beforeEach, expect, it, vi } from 'vitest'
-import type { AgentController, Session } from '@mastra/core/agent-controller'
-import type { MastraTUIOptions } from 'mastracode/tui'
-import { EmployeeTerminals } from '../packages/runtime/src/adapters/mastra/employee-terminal'
+import chalk from 'chalk'
+import { stripVTControlCharacters } from 'node:util'
+import { expect, it, vi } from 'vitest'
+import type { AgentRun, Message } from '@boai/shared/domain'
+import { renderEmployeeTerminal } from '../packages/runtime/src/adapters/mastra/employee-terminal'
 
-const { start, stop } = vi.hoisted(() => ({ start: vi.fn(), stop: vi.fn() }))
-vi.mock('mastracode/tui', () => ({
-  MastraTUI: class {
-    constructor(readonly options: MastraTUIOptions) {}
-    async run() { start(this.options); this.options.terminal!.write('native fixture-key result') }
-    stop = stop
-  },
-}))
-const controller = {} as AgentController
-const session = { thread: { getId: () => 'original' } } as Session
-const size = { columns: 84, rows: 16 }
-let root: string, views: EmployeeTerminals
-const access = vi.fn()
-const read = () => views.read('direct', size, access)
-const attach = () => views.attach('direct', 'run', controller, session, 'fixture-key')
+const prompt = { senderType: 'user', content: '历史问题\x1b[2J' } as Message
+const answer = { senderType: 'agent', id: 'answer', runId: 'run', content: '原回复' } as Message
+const run = { messageId: answer.id, toolEvents: [{ name: 'read', detail: 'report.txt' }], progress: [{ text: '正在核对' }] } as AgentRun
 
-beforeEach(async () => {
-  vi.resetAllMocks()
-  root = await mkdtemp(join(tmpdir(), 'boai-mastra-view-'))
-  for (const key of ['MASTRA_APP_DATA_DIR', 'MASTRACODE_DISABLE_UPDATE_CHECK', 'MASTRACODE_DISABLE_CAFFEINATE']) vi.stubEnv(key, process.env[key])
-  views = new EmployeeTerminals(root)
-})
-afterEach(async () => { vi.unstubAllEnvs(); await rm(root, { recursive: true, force: true }) })
-
-it('uses the original session on demand and revokes a saved frame with its run', async () => {
-  const view = attach()
-  expect(start).not.toHaveBeenCalled()
-  expect(read()).toBe('')
-  await vi.waitFor(() => expect(read()).toContain('native [redacted] result'))
-  expect(start).toHaveBeenCalledTimes(1)
-  expect(start.mock.calls[0]![0].session).toBe(session)
-  expect(start.mock.calls[0]![0].controller).toBe(controller)
-  expect(start.mock.calls[0]![0].resumeThreadId).toBe('original')
-  await view.close()
-  expect(stop).toHaveBeenCalledTimes(1)
-  expect(read()).toContain('native')
-  expect(access).toHaveBeenCalledWith('run')
-  access.mockImplementationOnce(() => { throw new Error('removed') })
-  expect(read).toThrow('removed')
-  expect(read()).toBe('')
-  expect(views.read('another', size, access)).toBe('')
+it('opens an empty chat without allocating an execution or holding the previous screen', async () => {
+  const lookup = vi.fn()
+  expect(await renderEmployeeTerminal(80, true, [], lookup)).toBe('')
+  expect(lookup).not.toHaveBeenCalled()
 })
 
-it('discards approval screens, and stops opting in when the user switches back', async () => {
-  read()
-  const view = attach()
-  await view.ready
-  expect(read()).toContain('native')
-  await view.close(true)
-  await view.close()
-  expect(read()).toBe('')
-  views.read('direct', null, access)
-  await attach().close()
-  expect(start).toHaveBeenCalledTimes(1)
-  expect(stop).toHaveBeenCalledTimes(1)
+it('renders existing messages with actual Mastra components, stripping terminal controls and keeping the original conversation', async () => {
+  const level = chalk.level
+  const lookup = vi.fn(() => ({ run }))
+  const frame = await renderEmployeeTerminal(80, false, [prompt, answer], lookup)
+  expect(lookup).toHaveBeenCalledExactlyOnceWith('run')
+  expect(chalk.level).toBe(level)
+  expect(frame).toContain('\x1b[48;2;')
+  expect(frame).not.toContain('\x1b[2J')
+  for (const text of ['历史问题', '原回复', '正在核对', 'report.txt']) expect(stripVTControlCharacters(frame)).toContain(text)
+  expect(prompt.content).toBe('历史问题\x1b[2J')
 })
 
-it('keeps an optional display failure out of the employee send path', async () => {
-  start.mockImplementation(() => { throw new Error('unavailable') })
-  read()
-  const view = attach()
-  await expect(view.ready).resolves.toBeUndefined()
-  expect(read).toThrow('Mastra Code')
-  await view.close()
-  expect(stop).toHaveBeenCalledOnce()
+it('keeps a readable message when the original run is unavailable', async () => {
+  const frame = await renderEmployeeTerminal(45, false, [answer], () => undefined)
+  expect(frame).toContain('原回复')
+  expect(frame).not.toContain('report.txt')
+})
+
+it('uses only the authorized preview and never replays it after the source is removed', async () => {
+  const messages = [{ ...answer, content: '', status: 'streaming' as const }]
+  const frame = await renderEmployeeTerminal(45, true, messages, () => ({ run, preview: 'partial' }))
+  expect(frame).toContain('partial')
+  const level = chalk.level
+  await expect(renderEmployeeTerminal(45, true, messages, () => { throw new Error('removed') })).rejects.toThrow('removed')
+  expect(chalk.level).toBe(level)
 })

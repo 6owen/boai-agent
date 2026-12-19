@@ -1,18 +1,18 @@
 /*
+ * [OUTPUT]: 按当前视图立即切换，不等待执行回传画面。
  * [INPUT]: 当前会话身份、真实消息加载状态与消息滚动区。
  * [OUTPUT]: 新会话的消息就绪后入场，恢复同一会话时直接展示已挂载的消息。
  * [POS]: ChatView仅消息区的加载过渡，共享消息区与原生终端，固定header/composer由外层持有。
  * [PROTOCOL]: 一旦本文件变化，必须同步更新Header，并上浮检查所属目录.folder.md。
  */
-import { useState, type ReactNode } from 'react'
+import type { ReactNode } from 'react'
 import { EmployeeTerminal, type TerminalView } from './employee-terminal'
 import { usePanelReveal } from '@/components/common/use-panel-reveal'
 // 恢复骨架屏时，取消此导入及下方骨架 JSX 块的注释即可。
 // import { Skeleton } from '@/components/ui/skeleton'
 
 export function ChatMessagesTransition({ conversationId, loading, active = true, children, terminal }: { terminal?: TerminalView; conversationId: string; loading: boolean; active?: boolean; children: ReactNode }) {
-  const [visible, setVisible] = useState(false)
-  const covered = !!terminal && visible
+  const covered = !!terminal
   const content = usePanelReveal(conversationId, active && !loading)
   return <div className="chat-messages-transition" aria-busy={loading}>
     {/* 骨架屏暂时停用，保留实现便于恢复。
@@ -27,6 +27,6 @@ export function ChatMessagesTransition({ conversationId, loading, active = true,
     </div>}
     */}
     <div ref={content} className="chat-messages-content settings-page-transition t-panel-slide" data-open="true" data-settled="true" hidden={loading} inert={loading || covered} aria-hidden={loading || covered || undefined}>{children}</div>
-    {terminal && <EmployeeTerminal {...terminal} key={conversationId} conversationId={conversationId} onVisible={setVisible} />}
+    {terminal && <EmployeeTerminal {...terminal} key={conversationId} />}
   </div>
 }

@@ -1,4 +1,5 @@
 /*
+ * [OUTPUT]: 单聊使用同一个终端视图，需操作时展示原审批和回复控件。
  * [OUTPUT]: 单员工 API 会话可切换到 Mastra Code，输入与审批仍在聊天处理。
  * [OUTPUT]: 员工切换由右侧标题管理，旧群消息的阅读位置只由中间群聊写入。
  * [OUTPUT]: 右侧员工聊天复用原输入框，旧任务按员工筛选，消息锚点与主群分开。
@@ -117,7 +118,7 @@ import { CatalogResults, catalogResultsByMessage, useCatalogResults } from './ca
 import { CoreCollaborationResults } from './core-collaboration-results'
 
 import { Button } from '@/components/ui/button'
-import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
+import { TerminalButton, type TerminalMode } from './employee-terminal'
 import { ScrollArea } from '@/components/ui/scroll-area'
 import { ChatStopScope, ExecutionStopButton } from '@/components/detail-panel/execution-stop-button'
 import { PromptBar, type PromptBarHandle } from './prompt-bar'
@@ -127,7 +128,7 @@ import { ChatModelPicker } from './chat-model-picker'
 import { ComposerToolbar, type ComposerAgentPatch, type ComposerAgentSaveResult } from './composer-toolbar'
 import { ConversationHeader } from './conversation-header'
 import { Fragment, useCallback, useEffect, useImperativeHandle, useLayoutEffect, useRef, useState, type ReactNode, type RefObject } from 'react'
-import { FileText, LoaderCircle, Reply, ShieldCheck, Terminal, X } from '@/components/icons/index'
+import { FileText, LoaderCircle, Reply, ShieldCheck, X } from '@/components/icons/index'
 import type { AgentRun, Approval, Artifact, Conversation, ConversationDetail, DigitalAgent, DiscussionTurn, Message, Snapshot } from '@boai/shared/domain'
 import { MATERIAL_LIMITS, type ConversationMaterial } from '@boai/shared/domain/materials'
 import { isChannelConversation } from '@boai/shared/domain/conversation-list'
@@ -157,7 +158,7 @@ import { ChatSelectionActions, type SelectionMessage } from './chat-selection-ac
 import { ChatMessagesTransition } from './chat-messages-transition'
 import { READING_UI_LIMITS } from '../reading-state'
 import { type ChatQuestionReplies } from '../question-reply'
-export type ChatViewProps = { groupWorker?: DigitalAgent; onSendSelection?(message: SelectionMessage, onDispatch: () => void): void; hideHeader?: boolean; historyHeader?: ReactNode; onEmployeeTask?(taskId: string): void; onCreateTask?(message: ConversationDetail['messages'][number]): void; onTasks?(occurrenceId?: string): void; headerActions?: ReactNode; onPublish?(message?: ConversationDetail['messages'][number]): void; onFiles?(): void; onKnowledge?(): void; api: DesktopApi; pageActive: boolean; questionReplies: ChatQuestionReplies; artifactActions: ChatArtifacts; onTeamGroup(id: string, messageId?: string): void; onOpenCatalog?(kind: 'skill' | 'source', id: string, name?: string): void; detail: ConversationView | null; conversation?: Conversation; loading?: boolean; onRetry?(): void; snapshot: Snapshot; draft: ChatDraft; setDraft: (value: ChatDraft) => void; busy: boolean; onSend: (onDispatch?: () => void, steer?: import('@boai/shared/domain/execution').NativeSteeringTarget) => void; onDetails: () => void; onChannels?: () => void; onConfigureAgent: (agent: DigitalAgent) => void; onManageModels: (agent: DigitalAgent) => void; onEditTitle: (conversation: Conversation) => void; onClear: (id: string, hide: boolean) => Promise<void>; onTrace: (message?: ConversationDetail['messages'][number]) => void; onSettings: (agent?: DigitalAgent) => void; onProfile: () => void; onChangeAgent: (agent: DigitalAgent, patch: ComposerAgentPatch) => Promise<ComposerAgentSaveResult>; configurationLocked: boolean; onApprove: (id: string, approved: boolean, always?: boolean, allowSameKind?: boolean) => void; onOpenPath: (path: string) => void; onPreviewArtifact(artifact: Artifact): void; onAddMaterial(): void; onDropMaterials(files: File[]): void; onPasteMaterials(files?: File[]): void; onRemoveMaterial(item: MaterialDraftItem): void; onRetryMaterial(item: MaterialDraftItem): void; onPreviewMaterial(material: ConversationMaterial, line?: number): void; onKnowledgePreview?(target: import('@boai/shared/domain/knowledge').KnowledgeCitationInput, reference: import('@boai/shared/domain/knowledge').KnowledgeReadRef, agentId: string): void; focusMessage?: { id: string; requestId: string }; focusApproval?: { id: string; requestId: string }; scrollPosition?: number; onScrollPosition: (position: number) => void; onReading(state: ConversationReadingState): void; onLocation(messageId: string | undefined, following: boolean, offset?: number): void; onPage(direction: 'before' | 'after'): void; onLatest(isCurrent: () => boolean): Promise<boolean>; paging: boolean; pageEdges: { before: boolean; after: boolean }; restoreAnchor?: { messageId: string; offset?: number } }
+export type ChatViewProps = { terminalMode?: TerminalMode; groupWorker?: DigitalAgent; onSendSelection?(message: SelectionMessage, onDispatch: () => void): void; hideHeader?: boolean; historyHeader?: ReactNode; onEmployeeTask?(taskId: string): void; onCreateTask?(message: ConversationDetail['messages'][number]): void; onTasks?(occurrenceId?: string): void; headerActions?: ReactNode; onPublish?(message?: ConversationDetail['messages'][number]): void; onFiles?(): void; onKnowledge?(): void; api: DesktopApi; pageActive: boolean; questionReplies: ChatQuestionReplies; artifactActions: ChatArtifacts; onTeamGroup(id: string, messageId?: string): void; onOpenCatalog?(kind: 'skill' | 'source', id: string, name?: string): void; detail: ConversationView | null; conversation?: Conversation; loading?: boolean; onRetry?(): void; snapshot: Snapshot; draft: ChatDraft; setDraft: (value: ChatDraft) => void; busy: boolean; onSend: (onDispatch?: () => void, steer?: import('@boai/shared/domain/execution').NativeSteeringTarget) => void; onDetails: () => void; onChannels?: () => void; onConfigureAgent: (agent: DigitalAgent) => void; onManageModels: (agent: DigitalAgent) => void; onEditTitle: (conversation: Conversation) => void; onClear: (id: string, hide: boolean) => Promise<void>; onTrace: (message?: ConversationDetail['messages'][number]) => void; onSettings: (agent?: DigitalAgent) => void; onProfile: () => void; onChangeAgent: (agent: DigitalAgent, patch: ComposerAgentPatch) => Promise<ComposerAgentSaveResult>; configurationLocked: boolean; onApprove: (id: string, approved: boolean, always?: boolean, allowSameKind?: boolean) => void; onOpenPath: (path: string) => void; onPreviewArtifact(artifact: Artifact): void; onAddMaterial(): void; onDropMaterials(files: File[]): void; onPasteMaterials(files?: File[]): void; onRemoveMaterial(item: MaterialDraftItem): void; onRetryMaterial(item: MaterialDraftItem): void; onPreviewMaterial(material: ConversationMaterial, line?: number): void; onKnowledgePreview?(target: import('@boai/shared/domain/knowledge').KnowledgeCitationInput, reference: import('@boai/shared/domain/knowledge').KnowledgeReadRef, agentId: string): void; focusMessage?: { id: string; requestId: string }; focusApproval?: { id: string; requestId: string }; scrollPosition?: number; onScrollPosition: (position: number) => void; onReading(state: ConversationReadingState): void; onLocation(messageId: string | undefined, following: boolean, offset?: number): void; onPage(direction: 'before' | 'after'): void; onLatest(isCurrent: () => boolean): Promise<boolean>; paging: boolean; pageEdges: { before: boolean; after: boolean }; restoreAnchor?: { messageId: string; offset?: number } }
 
 const isLiveRun = (run: AgentRun) => ['queued', 'running', 'waiting_approval'].includes(run.status)
 const isFailedExecution = (run: AgentRun) => run.phase === 'execution' && ['failed', 'cancelled', 'interrupted'].includes(run.status)
@@ -210,25 +211,15 @@ function ChatLayout(props: ChatViewProps & { conversation: Conversation }) {
     snapshot.conversations.find(item => item.id === conversation.id) ?? conversation
   const avatarStatus = useChatAvatarStatus(detail, headerConversation.activity, pageActive)
   const employee = !group && members[0]
-  const [terminalId, setTerminalId] = useState<string>()
-  const closeTerminal = useCallback(() => setTerminalId(undefined), [])
-  const canShowTerminal = employee && conversation.kind === 'direct' && conversation.agentIds.length === 1 &&
-    !channel && !props.hideHeader && !conversation.groupWork && !conversation.employeeTaskId &&
-    (employee.executionBackend?.kind ?? 'mastra-model') === 'mastra-model'
-  const terminalOpen = canShowTerminal && terminalId === conversation.id
-  const terminalLabel = terminalOpen ? '切回聊天' : '显示 Mastra Code 终端'
-  const terminalButton = canShowTerminal && <Tooltip><TooltipTrigger delay={500} render={
-    <Button variant="ghost" size="icon-sm" aria-pressed={Boolean(terminalOpen)} aria-label={terminalLabel}
-      onClick={() => setTerminalId(terminalOpen ? undefined : conversation.id)} />
-  }><Terminal /></TooltipTrigger><TooltipContent>{terminalLabel}</TooltipContent></Tooltip>
   const needsInput = replyMode || replyRuns.some(run => run.status === 'waiting_approval') || snapshot.approvals.some(item => item.conversationId === conversation.id)
+  const terminal = !needsInput && employee && props.terminalMode
   const modelPicker = employee && <ChatModelPicker key={conversation.id + ':' + employee.id} api={api} agent={employee} snapshot={snapshot}
     locked={busy || configurationLocked || !employee.active} onSave={onChangeAgent} onConfigure={onManageModels} onProviders={() => onSettings()} />
   return <div data-conversation-view="chat" data-conversation-id={conversation.id} className={`chat-panel${group ? ' group-chat' : ''}`} onDragOver={event => { if (event.dataTransfer.types.includes('Files')) event.preventDefault() }} onDrop={event => { if (event.dataTransfer.types.includes('Files')) event.preventDefault() }}>
-    {!props.hideHeader && <ConversationHeader resources={snapshot.resources} onConfigureAgent={onConfigureAgent} members={members} avatarStatus={avatarStatus} active={pageActive} onTasks={props.onTasks ? () => props.onTasks!() : undefined} onFiles={onFiles} onKnowledge={props.onKnowledge} headerActions={<>{modelPicker}{terminalButton}{headerActions}</>} onChannels={onChannels} conversation={headerConversation} busy={busy} onDetails={onDetails} onEditTitle={onEditTitle} onClear={onClear} />}
+    {!props.hideHeader && <ConversationHeader resources={snapshot.resources} onConfigureAgent={onConfigureAgent} members={members} avatarStatus={avatarStatus} active={pageActive} onTasks={props.onTasks ? () => props.onTasks!() : undefined} onFiles={onFiles} onKnowledge={props.onKnowledge} headerActions={<>{modelPicker}{terminal && <TerminalButton {...terminal} />}{headerActions}</>} onChannels={onChannels} conversation={headerConversation} busy={busy} onDetails={onDetails} onEditTitle={onEditTitle} onClear={onClear} />}
     <div className="conversation-chat-body">
       <ChatMessagesTransition conversationId={conversation.id} loading={!detail && loading} active={pageActive}
-        terminal={terminalOpen && pageActive && !needsInput && detail ? { api, live: replyRuns.length > 0, onClose: closeTerminal } : undefined}>
+        terminal={terminal && terminal.open && pageActive && detail && employee ? { api, name: employee.name, detail, onClose: () => terminal.setOpen(false) } : undefined}>
         {detail ? <ChatHistory {...props} key={conversation.id} detail={detail} avatarMotion={avatarStatus.motion} composerRef={composerRef} historyRef={historyRef} /> : !loading && <div className="chat-history-retry"><Button variant="ghost" onClick={onRetry}>重新载入消息</Button></div>}
       </ChatMessagesTransition>
     <div className="composer-wrap" onDragEnter={event => { if (pageActive && materialsAllowed && !sendingLocked && event.dataTransfer.types.includes('Files')) { event.preventDefault(); setDraggingFiles(true) } }} onDragLeave={event => { if (!event.currentTarget.contains(event.relatedTarget as Node | null)) setDraggingFiles(false) }} onDragOver={event => { if (event.dataTransfer.types.includes('Files')) { event.preventDefault(); event.stopPropagation(); event.dataTransfer.dropEffect = pageActive && materialsAllowed && !sendingLocked ? 'copy' : 'none' } }} onDropCapture={event => { if (!event.dataTransfer.types.includes('Files')) return; event.preventDefault(); event.stopPropagation(); setDraggingFiles(false); if (pageActive && materialsAllowed && !sendingLocked) onDropMaterials(Array.from(event.dataTransfer.files)) }}>

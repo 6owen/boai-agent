@@ -1,5 +1,5 @@
 /*
- * [OUTPUT]: 原生终端复用本次 Session，工具审批仍由原有权限入口处理。
+ * [OUTPUT]: 发送、批准和释放仅等待原会话，不附加终端。
  * [OUTPUT]: 2026-11-24 第三阶段：官方 Durable Agent/Session.steer、Workspace 文件工具、LocalSandbox 进程和原生 Trace；授权及发布保留业务适配。
  * [OUTPUT]: 2026-11-24 官方 Session 控制工具待批、批准/拒绝及取消；复合存储承载 Memory 与 Metrics。
  * [INPUT]: 授权阶段 Agent、员工 Memory/Storage、宿主当前输入及取消信号。
@@ -58,7 +58,6 @@ export async function createEmployeeSession(agent: Agent, prepared: Awaited<Retu
     finally { await observation?.flush() }
     throw error
   }
-  const terminal = context.employeeTerminals?.attach(scope, context.runId, controller, session, context.apiKey)
   const idleWaiters = new Set<() => void>()
   const wakeWaiters = () => { for (const resolve of idleWaiters) resolve(); idleWaiters.clear() }
   const abort = () => { session.abort(); wakeWaiters() }
@@ -67,10 +66,7 @@ export async function createEmployeeSession(agent: Agent, prepared: Awaited<Retu
   let error: Error | undefined
   let reason: string | undefined
   const unsubscribe = session.subscribe(event => {
-    if (event.type === 'tool_approval_required') {
-      void permissions.respond(session, event)
-      void terminal?.close(true)
-    }
+    if (event.type === 'tool_approval_required') void permissions.respond(session, event)
     if (event.type === 'error') error = event.error
     if (event.type === 'agent_end') { reason = event.reason; wakeWaiters() }
   })
@@ -78,7 +74,6 @@ export async function createEmployeeSession(agent: Agent, prepared: Awaited<Retu
   const steering = new Set<Promise<void>>()
   let releaseInput: (() => void | Promise<void>) | undefined
   const dispose = async () => {
-    await terminal?.close()
     try { await releaseInput?.() }
     finally {
       context.signal.removeEventListener('abort', abort)
@@ -107,7 +102,6 @@ export async function createEmployeeSession(agent: Agent, prepared: Awaited<Retu
   }) } catch (failure) { await dispose(); throw failure }
   return {
     async send(content: string) {
-      await terminal?.ready
       prepared.guard()
       error = undefined; reason = undefined
       const generation = steeringGeneration

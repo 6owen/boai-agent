@@ -1,5 +1,5 @@
 <!--
-[OUTPUT]: 2026-12-20 单员工 API 会话按需显示官方 Mastra Code 终端，验证与范围见文末。
+[OUTPUT]: 2026-12-20 API、ACP 单聊的终端视图与执行分离，验证与范围见文末。
 [INPUT]: 用户授权将 Mastra/API 执行迁移到官方 AgentController；当前 core 1.71.0、memory 1.32.1。
 [OUTPUT]: 三阶段迁移：Session/Memory、审批/指标及 Durable/Workspace/MCP/Trace；实际验证和预览版本分别记录。
 [POS]: AgentController 迁移的源码、验证和交付记录；不代表个人应用已切换。
@@ -189,13 +189,16 @@
 
 个人预览仍为独立目录 `boai-agent-agent-controller` 的 `c6894163`，本批未重启、未安装，也没有自动合并新 PR。持久快照已接入，跨进程自动续跑仍未接；生产模型速度、质量和 GUI 行为没有在本轮验收。
 
-## 2026-12-20 单员工会话查看 Mastra Code
+## 2026-12-20 单员工终端视图
 
-在已建立的 API 员工聊天里点标题栏的终端图标。执行中会连接当前 Session。空闲时如没有留存画面，下一次发送后显示。再次点图标回到聊天。普通群聊、群内员工面板、渠道和任务页面沿用原交互。
+点标题栏的终端图标即可切换，空会话无需发消息。输入、停止、审批和草稿沿用原会话。切换本身不创建会话、不发请求给模型。员工主聊和独立话题使用各自的消息，主聊删除后只在列表保留未删除的话题。普通群聊、群内侧边会话和任务页保持原样。
 
-- `controller-session.ts` 将现有 AgentController、Session 和当前 thread 交给 [MastraTUI](https://code.mastra.ai/customization)。每轮仍由原会话发送。终端只显示，输入、停止和审批仍由现有控件处理。遇到审批时释放该轮画面，防止官方界面继续显示已经处理的选项。
-- `employee-terminal.ts` 按需载入 `mastracode@0.52.3`。运行时使用数据目录内独立的 `mastracode-view` 配置，跳过首次设置、升级检查和防休眠。xterm 处理官方输出，内存中只保留选中会话的末帧，按原执行重新检查读取权限。没有单独的 shell，也不转发按键。切换到进行中的任务可能错过此前的流式片段。
-- 现有 Core 保持 1.71.0。CLI 自带另一版 Core，两个包的类型隔离集中在 MastraTUI 构造入口。升级时需复验同一 thread、首次设置、流式过程、审批和最终画面。官方界面会显示历史迁移文本、上下文交接和当前轮次说明，保持现有模型输入及权限来源。
-- [AcpAgent](https://mastra.ai/reference/acp/acp-agent) 使用本机程序的 ACP 通道。当前 Codex、Claude 的进程没有可连接的交互终端，也没有可直接交给 MastraTUI 的本地 Session。这里不为它们另起 CLI。
+API 员工由 AgentController 和 Session 执行，本机员工由 [Mastra ACP](https://mastra.ai/reference/acp/acp-agent) 接入。ACP 的 [会话更新](https://agentclientprotocol.com/protocol/prompt-turn) 提供结构化内容，不带 Claude Code 或 Codex CLI 的屏幕。两条路径都使用 `mastracode/tui` 导出的 UserMessageComponent 和 AssistantMessageComponent，在 xterm 显示可读消息、公开进度和回复。该视图只读，不能操作独立 CLI 的斜杠命令。历史范围沿用会话最近一页。
 
-隔离 Electron 场景 `@employee-native-terminal` 通过本地模型端点验证发送、执行中往返切换、草稿、最终回复与独立话题。曾复现聊天已完成而终端停在思考状态，保存前等待官方绘制并排空 xterm 写入后复验通过。受控工具验证批准时执行一次，拒绝时执行零次。未使用个人模型密钥或实际业务数据。
+旧版在运行时附着 MastraTUI，空闲时可能无画面，发送会等待首次绘制。本次去掉会话挂接、等待、轮询、单帧缓存以及对进程环境和 CLI 配置的写入。终端读取失败只影响当前显示。
+
+隔离验证覆盖以下操作。
+
+- Electron 在已有 API 聊天发送前显示历史，在空白话题首次发送前切换，执行中切回聊天保留草稿。删除主聊并刷新后，原记录清空，独立话题仍可继续。
+- 本地 ACP 测试进程在空聊切换时没有执行，发出一条请求后执行一次。切回和重开都能看到同一条回复。群主聊与右侧员工面板分开切换。
+- 本机 Codex、Claude Code、Pi 使用隔离配置和回环模型端点验证。新增断言对照原回复，保留原有进程复用、停止和发送次数检查。首次 Claude Code 遇到可执行文件访问错误，复跑通过。没有调用个人模型或测试真实供应商服务。
