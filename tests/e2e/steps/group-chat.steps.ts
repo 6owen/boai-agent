@@ -1,4 +1,5 @@
 /*
+ * [OUTPUT]: 核对单员工原生终端与聊天共用执行，切换保留草稿。
  * [OUTPUT]: 员工会话从标题菜单切换，检查关闭菜单、还原草稿与群话题隔离。
  * [OUTPUT]: 覆盖主群与话题切换、右侧任务接话、原群历史和分离的草稿。
  * [OUTPUT]: 核对两名员工直接回复，原群无重复运行、子会话无正式委派。
@@ -670,6 +671,53 @@ Then('快捷命令只填草稿或打开已有功能', async ({ runtime, groupDes
   await page.screenshot({ path: 'test-results/group-chat-prompt-narrow-dark.png', scale: 'css' })
   await input.press('Escape'); await input.fill('')
   expect(groupDesign.fixture!.state.calls).toBe(calls)
+  expect(runtime.errors).toEqual([])
+})
+
+Then('我可以切换研究员的 Mastra Code 终端并保留草稿', async ({ runtime, groupDesign }) => {
+  const page = runtime.page, { scrolling, state } = groupDesign.fixture!
+  const open = page.getByRole('button', { name: '显示 Mastra Code 终端', exact: true })
+  const terminal = page.getByRole('region', { name: 'Mastra Code 终端' })
+  const input = page.getByRole('textbox', { name: '消息内容' })
+  await expect(open).toHaveCount(0)
+  await page.getByRole('navigation', { name: '会话列表' }).getByRole('button', { name: '研究员', exact: true }).click()
+  await open.click()
+  await expect(page.getByRole('button', { name: '切回聊天' })).toBeVisible()
+  await input.fill('UI滚动验收')
+  await page.getByRole('button', { name: '发送消息', exact: true }).click()
+  await expect.poll(scrolling.started, { timeout: 30000 }).toBe(true)
+  try {
+    await expect(terminal).toBeVisible({ timeout: 12000 })
+    await input.fill('下一条草稿')
+    await page.screenshot({ path: 'test-results/employee-terminal.png', scale: 'css' })
+    const calls = state.calls
+    await page.getByRole('button', { name: '切回聊天' }).click()
+    await expect(terminal).toHaveCount(0)
+    await expect.poll(() => inputText(input)).toBe('下一条草稿')
+    await open.click()
+    await expect(terminal).toBeVisible()
+    expect(state.calls).toBe(calls)
+  } finally { scrolling.finish() }
+  await expect(terminal.locator('.xterm-rows')).toContainText('UI_SCROLL_DONE', { timeout: 12000 })
+  await page.screenshot({ path: 'test-results/employee-terminal-done.png', scale: 'css' })
+  await page.getByRole('button', { name: '切回聊天' }).click()
+  await expect(page.locator('.messages')).toContainText('UI_SCROLL_DONE')
+  await expect.poll(() => inputText(input)).toBe('下一条草稿')
+
+  await page.getByRole('button', { name: '新话题', exact: true }).click()
+  await expect.poll(() => inputText(input)).toBe('')
+  const send = page.getByRole('button', { name: '发送消息', exact: true })
+  await input.fill('请继续核对研究结论')
+  await send.click()
+  await expect(page.locator('.messages')).toContainText('研究结论已复核。', { timeout: 30000 })
+  await open.click()
+  await input.fill('请继续核对研究结论')
+  await send.click()
+  await expect(terminal.locator('.xterm-rows')).toContainText('研究结论已复核', { timeout: 20000 })
+  await expect(terminal.locator('.xterm-rows')).not.toContainText('UI_SCROLL_DONE')
+  await expect(page.getByRole('button', { name: '停止回复', exact: true })).toHaveCount(0)
+  await page.screenshot({ path: 'test-results/employee-terminal-topic.png', scale: 'css' })
+  expect(state.errors).toEqual([])
   expect(runtime.errors).toEqual([])
 })
 

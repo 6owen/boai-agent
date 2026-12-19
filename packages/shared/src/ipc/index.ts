@@ -1,4 +1,5 @@
 /*
+ * [OUTPUT]: getEmployeeTerminal 读取员工终端。尺寸为空时取消显示。
  * [OUTPUT]: 定义群内开工请求和原消息回执。
  * [OUTPUT]: 增加按检索设置版本保存浏览器授权的调用。
  * [OUTPUT]: 主窗口可请求统计或清理 HTTP 缓存并读取前后字节数。
@@ -437,6 +438,7 @@ export interface Methods extends EmployeeTaskMethods, MessageQueueMethods, Conte
   deleteConversation: { input: { id: string }; output: void }
   updateConversationList: { input: ConversationListChange; output: void }
   clearConversationHistory: { input: { id: string; hide: boolean }; output: void }
+  getEmployeeTerminal: { input: { conversationId: string; size: { columns: number; rows: number } | null }; output: string }
   getConversation: { input: { id: string }; output: ConversationDetail }
   getConversationTrace: { input: { conversationId: string; messageId: string; turnId?: string }; output: StoredTraceSpan[] }
   transferMaterial: { input: import('../domain/material-upload').MaterialUploadInput; output: import('../domain/material-upload').MaterialUploadReceipt }

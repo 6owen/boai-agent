@@ -1,4 +1,5 @@
 /*
+ * [OUTPUT]: 向单员工 API 执行提供可选的原生终端。
  * [OUTPUT]: 按本次会话注入群消息与同事工具。
  * [OUTPUT]: 团队规划接口归宿主合同；普通网关请求身份由共享的模型选择和调用记录生成。
  * [OUTPUT]: 画板命令的类型与输入校验沿插件公开协议，宿主和执行适配器直接使用。
@@ -109,6 +110,8 @@ export interface EngineContext {
   /** API memory sources are authorized by BOAI; storage, recall and observation belong to Mastra. */
   memorySources?(): Promise<import('./adapters/mastra/conversation-memory').MemorySources>
   memoryOwner?: 'mastra' | 'native'
+  /** Optional desktop viewer. The active employee session remains the sole executor. */
+  employeeTerminals?: import('./adapters/mastra/employee-terminal').EmployeeTerminals
   /** Live API input is delivered by the official Controller Session. */
   registerControllerInput?(send: (messageId: string, content: string) => Promise<void>): Promise<() => Promise<void>>
   /** Register only while a native turn can accept explicit text steering. */
